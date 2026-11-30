@@ -834,8 +834,7 @@ def _article(articles: Articles, what: str, args) -> int:
         _print(args, {k: v for k, v in version.items() if k != "body"},
                [f"Version {args.number} als Version {version['number']} wiederhergestellt"])
     elif what == "export":
-        text = articles.export_markdown(args.slug, args.version, with_comments=args.with_comments)
-        Path(args.out).write_text(text, encoding="utf-8")
+        articles.write_markdown(args.slug, Path(args.out), args.version, with_comments=args.with_comments)
         _print(args, {"out": args.out}, [f"geschrieben: {args.out}"])
     elif what == "propose":
         proposal = articles.propose(args.slug, args.position, args.text, actor=actor, basis=args.basis_version)

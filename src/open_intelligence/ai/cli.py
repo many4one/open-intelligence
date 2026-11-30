@@ -15,6 +15,7 @@ Prompts, document text and the API key are never logged.
 import argparse
 from collections import Counter
 import contextlib
+import copy
 import json
 import os
 from pathlib import Path
@@ -22,20 +23,23 @@ import sys
 import uuid
 
 from open_intelligence.ai import analyze as engine
+from open_intelligence.ai import model as model_module
 from open_intelligence.ai import support
 from open_intelligence.ai.document import chunks, prepare
-from open_intelligence.ai.model import GuardedModel, ModelConfig, ModelError, OpenAICompatibleModel, parse_prices
+from open_intelligence.ai.model import (ModelConfig, ModelError, ModelGuard, OpenAICompatibleModel, guarded,
+                                        parse_prices)
 from open_intelligence.cli_common import (
     FAILED, INTEGRITY, OK, PARTIAL, USAGE, add_common, context, operator_authority,
 )
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import deletion_lock
-from open_intelligence.data.protection import Way, authorize
+from open_intelligence.data import protection
 from open_intelligence.data.scope import ScopeError
 
 FORMAT = "open-intelligence/analysis/v3"
 MODEL_FACTORY = OpenAICompatibleModel  # replaced in tests
+ENDPOINT_TRUST = model_module.ENDPOINT_TRUST      # one wording for every command (ADR-079, section 5)
 
 
 def build_parser():
@@ -276,16 +280,29 @@ def main(argv) -> int:
         store, retrieval = ctx.find_original(args.id, authority=authority)
         retrieval, content = store.read(retrieval.retrieval_id, authority=authority)
         store.check(retrieval, Operation.PROCESS, authority=authority)
-        if config is not None and not config.is_trusted and not args.dry_run:
-            if not args.allow_external:
-                return _fail(f"Not sent: {config.base_url} is not listed in OI_TRUSTED_MODEL_ENDPOINTS, so it "
-                             "counts as an external service and document text would leave your trust boundary. "
-                             "Re-run with --allow-external (or OI_ALLOW_EXTERNAL_MODEL=1) if that is intended, "
-                             "or list your own model server in OI_TRUSTED_MODEL_ENDPOINTS.", USAGE)
-            authorize(ctx, authority, Way.EXTERNAL_AI, originals=[(store, retrieval)])
+        guard, endpoint_kind = None, None
+        if config is not None and not args.dry_run:
+            # One guard for the run (ADR-079): every request, also to a listed endpoint and also a repeated
+            # one, is decided for its bytes and its endpoint. Asked here once before the work begins, so a
+            # refusal comes before anything is prepared; this permits nothing.
+            guard = ModelGuard(ctx, authority, protection.originals_subject([retrieval.sha256]),
+                               purpose="analysis of a stored original")
+            for asked in {c.base_url for c in (config, support_config) if c is not None}:
+                if (model_module.endpoint_kind(ctx, asked) == protection.Endpoint.EXTERNAL.value
+                        and not args.allow_external):
+                    return _fail(f"Not sent: {asked} is not listed in OI_TRUSTED_MODEL_ENDPOINTS and is no "
+                                 "registered local model runtime of this workspace, so it counts as an external "
+                                 "service and document text would leave your trust boundary. Re-run with "
+                                 "--allow-external (or OI_ALLOW_EXTERNAL_MODEL=1) if that is intended, or list "
+                                 "your own model server in OI_TRUSTED_MODEL_ENDPOINTS.", USAGE)
+                guard.examine(asked)
+            endpoint_kind = model_module.endpoint_kind(ctx, config.base_url)
     except StoreError as error:
         if error.code == "integrity_failed":
             return _fail("Stored original failed SHA-256 verification; not analyzed.", INTEGRITY)
+        if error.code == "protection" and "external-process" in str(error.detail):
+            return _fail("Not sent: the source restrictions of this original do not permit external model "
+                         f"processing ({error.detail}).", USAGE)
         if error.code == "protection":
             return _fail(f"Not sent: {error.detail}", USAGE)
         if error.code == "restricted" and "external" in str(error):
@@ -309,7 +326,8 @@ def main(argv) -> int:
                 "characters_to_send": sent,
                 "coverage_percent": round(100 * sent / len(prepared.text), 1) if prepared.text else 0.0,
                 "model": config.describe() if config else None,
-                "external": None if config is None else not config.is_trusted}
+                "external": None if config is None else (
+                    model_module.endpoint_kind(ctx, config.base_url) == protection.Endpoint.EXTERNAL.value)}
         print(json.dumps(plan, indent=2) if args.json else "\n".join(f"{k}: {v}" for k, v in plan.items()))
         return OK
 
@@ -320,8 +338,13 @@ def main(argv) -> int:
     previous = _latest_session(directory, key, ctx.scope) if args.resume else None
     source_scope = {"scope": retrieval.scope,
                     "restrictions": retrieval.describe()["restrictions"]}
+    ended = None
     if previous:
         path, record = previous
+        # What a run saved before its proof stands under "provisional" and is no result (ADR-079, section 12):
+        # a continuation starts from what earlier runs proved and takes nothing of it up. The excerpts of that
+        # run are open again, its assessments are gone.
+        ended = record.pop("provisional", None)
         record["scope"] = ctx.scope  # from before scopes: only resumable in public, from a public original
         record["source"].update(source_scope)
         done = set(record["coverage"]["excerpts_analyzed"])
@@ -341,9 +364,9 @@ def main(argv) -> int:
                 "retrieved_at", "content_type")}, **source_scope, "integrity": "sha256 verified before every run"},
             "model": {**config.describe(), "prompt_version": engine.PROMPT_VERSION, "reported_models": []},
             "support_model": None,
-            "disclosure": {"external_transmission": not config.is_trusted,
-                           "endpoint_trust": "trusted endpoint (OI_TRUSTED_MODEL_ENDPOINTS)" if config.is_trusted
-                           else "external service; transmission authorized by the operator (--allow-external)",
+            "disclosure": {"external_transmission": endpoint_kind == protection.Endpoint.EXTERNAL.value,
+                           "endpoint_class": endpoint_kind,
+                           "endpoint_trust": ENDPOINT_TRUST[endpoint_kind],
                            "requests": 0, "characters_sent": 0},
             "preparation": {"method": prepared.method, "mode": prepared.mode, "encoding": prepared.encoding,
                             "transformations": list(prepared.transformations)},
@@ -352,22 +375,48 @@ def main(argv) -> int:
             "limitations": ["Quotation verification establishes source integrity only.",
                             "Semantic support, where assessed, is a model judgment on the cited passage, not proof.",
                             "Findings are what the source reports, not verified facts; no independent corroboration."]}
+    if isinstance(ended, dict):
+        # The process of that run ended before the proof: what it sent is recorded nowhere. Its saved state
+        # shows the excerpts that were answered, not the requests that were written; so the number of
+        # requests that may have reached the endpoint is said to be unknown, not counted.
+        record["runs"].append({"started_at": ended.get("started_at"), "state": "ended without proof",
+                               "requests_sent": "unknown",
+                               "note": "this run ended before its proof was recorded; nothing of it is kept. "
+                                       "How many of its requests reached the endpoint is not known"})
+        print("An earlier run of this analysis ended before its proof was recorded. Nothing of it is kept; how "
+              "many of its requests reached the endpoint is not known. Its excerpts are analysed again.",
+              file=sys.stderr)
+    # ``proven``: the analysis as the runs before this one proved it. Until this run has its proof, that is
+    # what the file says at its top level; what this run brings is written under "provisional" only.
+    proven = copy.deepcopy(record)
     run = {"started_at": engine.now(), "actor": authority.actor, "excerpts_requested": [i + 1 for i in todo]}
     record["runs"].append(run)
     budget = engine.Budget(args.budget_usd)
 
-    def persist():
-        record["coverage"] = engine.coverage(prepared, ranges, record["excerpts"], args.chunk_chars)
-        record["summary"] = summarize(record["findings"])
+    def derive(state):
+        state["coverage"] = engine.coverage(prepared, ranges, state["excerpts"], args.chunk_chars)
+        state["summary"] = summarize(state["findings"])
         prices = _price_table(config, support_config)
         for part in ("extraction", "support"):
-            record["usage"][part] = _totals(record["usage"][part], prices)
-        record["usage"]["total_estimated_cost_usd"] = (
-            None if any(record["usage"][p]["estimated_cost_usd"] is None and record["usage"][p]["by_model"]
+            state["usage"][part] = _totals(state["usage"][part], prices)
+        state["usage"]["total_estimated_cost_usd"] = (
+            None if any(state["usage"][p]["estimated_cost_usd"] is None and state["usage"][p]["by_model"]
                         for p in ("extraction", "support"))
-            else round(sum(record["usage"][p]["estimated_cost_usd"] or 0 for p in ("extraction", "support")), 6))
-        record["updated_at"] = engine.now()
-        if not _save(path, record, ctx, retrieval, authority):
+            else round(sum(state["usage"][p]["estimated_cost_usd"] or 0 for p in ("extraction", "support")), 6))
+        state["updated_at"] = engine.now()
+        return state
+
+    def persist(final=None):
+        """Save the analysis. During the run (``final`` is None): the proven state, with the state of this run
+        marked as provisional and not proven beside it. At the end: ``final`` alone."""
+        derive(record)
+        if final is None:
+            final = {**derive(proven), "provisional": {
+                "state": "provisional: not proven. The run that brought this has no proof yet; nothing of it "
+                         "is a result of the analysis",
+                "requests_sent": "unknown until the proof of the run is recorded",
+                "started_at": run["started_at"], "record": record}}
+        if not _save(path, final, ctx, retrieval, authority):
             deleted.append(True)
 
     deleted = []
@@ -383,20 +432,13 @@ def main(argv) -> int:
     progress = (lambda message: None) if args.json else (lambda message: print("  " + message, file=sys.stderr))
     if not args.json:
         print(f"Original {retrieval.retrieval_id[:12]} verified (SHA-256 {retrieval.sha256}). Model {config.model} "
-              f"at {config.host} ({'trusted endpoint' if config.is_trusted else 'external, authorized'})"
+              f"at {config.host} ({ENDPOINT_TRUST[endpoint_kind]})"
               + (f"; continuing analysis {record['analysis_id'][:12]}" if previous else "") + ".", file=sys.stderr)
     label = f"{retrieval.provider} {retrieval.record_kind} {retrieval.record_id}"
 
     def model_for(model_config):
-        """The model; an external one is authorized again right before every request (level read now)."""
-        model = MODEL_FACTORY(model_config)
-        if model_config.is_trusted:
-            return model
-        def guard():
-            if not ctx.holds(retrieval.retrieval_id, authority=authority):  # deleted: nothing more is sent
-                raise StoreError("not_found", "the original was deleted while it was analysed")
-            return authorize(ctx, authority, Way.EXTERNAL_AI, originals=[(store, retrieval)])
-        return GuardedModel(model, guard)
+        """The model of this run: every request goes through the guard (decided for its bytes and endpoint)."""
+        return guarded(model_config, guard, None if MODEL_FACTORY is OpenAICompatibleModel else MODEL_FACTORY)
     run["stop_reason"] = engine.run_excerpts(
         content, prepared, retrieval.content_type, model_for(config), config, label=label, ranges=ranges,
         indices=todo, budget=budget, findings=record["findings"],
@@ -411,7 +453,35 @@ def main(argv) -> int:
                                         usage=counter, progress=progress)
         record["disclosure"]["requests"] += counter["requests"] - before
     run["finished_at"] = engine.now()
-    persist()
+    try:
+        proof = guard.finish()       # the durable proof of what this run sent (digests and decisions only)
+    except StoreError as error:
+        # Without its proof this is no analysed run (ADR-079, section 12): what the requests of this run
+        # brought is not kept as a result, the excerpts of this run stay open, and the record says how many
+        # requests went out. A request that is out cannot be called back, so that is said, not hidden.
+        # Everything this run changed is discarded, also what it assessed of findings of earlier runs: the
+        # file gets the proven state again, with a note of this run.
+        sent = guard.sent()
+        run.update(proof=None, state="no proof", requests_sent=sent,
+                   proof_error=str(error.detail or error.code)[:300])
+        proven["runs"].append(run)
+        for number in sorted({str(i + 1) for i in todo} & set(record["excerpts"])):
+            proven["excerpts"][number] = {
+                "chunk": int(number), "status": "no proof",
+                "error": "the proof of the run that analysed this excerpt could not be recorded"}
+        persist(derive(proven))
+        print(f"The proof of this run could not be recorded: {error.detail or error.code}. "
+              f"{sent['answered'] + sent['unknown']} request(s) of this run may have reached the endpoint "
+              f"({sent['answered']} answered, {sent['unknown']} without a known outcome). Nothing of this run is "
+              "kept as a result; the excerpts stay open.", file=sys.stderr)
+        return FAILED
+    run["state"] = "proven" if proof is not None else "nothing sent"
+    run["proof"] = None if proof is None else {
+        "run": proof["run"], "proof_sha256": proof["proof_sha256"], "requests": len(proof["requests"]),
+        "endpoint_classes": proof["endpoint_classes"], "external": proof["external"],
+        "unknown_transmissions": proof["unknown_transmissions"], "synthetic": proof["synthetic"],
+        "local_verification": proof["local_verification"]}
+    persist(record)
     if deleted:
         print("The original was deleted while it was analysed; the analysis result was not kept.", file=sys.stderr)
         return FAILED

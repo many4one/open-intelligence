@@ -44,6 +44,9 @@ from open_intelligence.core.foundation import Operation, SourceRestrictions, non
 from open_intelligence.data import scope as scopes, sqlite_schema
 
 FORMAT_VERSION = 2
+# Provider of a file the operator imports into a private workspace (``acquisition.common``): never a public
+# source. The protection decision reads it here, so ``data/`` needs nothing from the modules above it.
+LOCAL_FILE = "local-file"
 DEFAULT_MAX_BYTES = 64 * 1024 * 1024
 MAX_METADATA_BYTES = 256 * 1024
 _HEX = re.compile(r"^[0-9a-f]{64}$")

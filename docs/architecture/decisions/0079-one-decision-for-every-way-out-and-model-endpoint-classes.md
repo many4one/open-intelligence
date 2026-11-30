@@ -83,7 +83,8 @@ permit is not stored as a permission: it is used once, and the next output or re
 Every way listed in appendix D of the audit goes through the decision: released exports, the case package, compare
 pages, the copy of an original, the FtM export, the coverage page, the order file, previews and Markdown working
 copies (owner decision E3: a way of its own, kind `interne Arbeitsausgabe`, checked for level and blocks but not
-for passing-on rules), the frozen report export and the frozen model commands (owner decision E4: connected to the
+for passing-on rules; by section 11 the local compare view and the personal working copy of an original are
+of this kind too), the frozen report export and the frozen model commands (owner decision E4: connected to the
 new decision, nothing else changed). Sharing and research releases keep their own checks and are listed in the same
 table of ways, so the list of ways stays in one place. Connector requests are listed as "not decided yet, R1".
 
@@ -178,8 +179,8 @@ synchronised or publicly reachable directory before the last decision.
 | Model endpoints | class, technical checks, decision before every request, record | operational safeguards (section 5) |
 | Terminal output (`--json`, lists) | prints only what the command shows; no decision | where the output goes (redirection, logs, screen sharing) |
 | Browser of the Redaktion | `Cache-Control: no-store`, CSP, no scripts; downloads are ways out and decided | what the browser keeps (downloads, history, extensions) |
-| Chrome for PDF printing | started with a temporary profile in the store's staging, background networking off | – (not verified whether Chrome stores page content in its profile; the profile is removed with the staging) |
-| Docling and other document libraries | run offline, in process, on content from the store | – (not verified whether they write temporary files outside the store; the documentation says so) |
+| Chrome for PDF printing | profile, disk cache, crash data and temporary files in the store's staging, removed with it; requests of the page to the network pointed at a local port the printing process holds without listening; background networking off | – (examined on Linux with one Chrome version, section 12 and Anhang D; a browser setting, no enforced isolation; macOS: the acceptance on the owner's machine) |
+| Docling and other document libraries | run offline, in process, on content from the store | – (examined for PDF in K0 and for DOCX, XLSX, PPTX in K1 on Linux: no connection, no file with content outside; other libraries and formats not examined) |
 | Operating system temporary directory | not used for content | – |
 | Logs | stderr only, no content beyond messages | where stderr goes |
 | Synchronisation and backup services | refuse synchronised targets for `keine_externe_ki` (heuristic) | which folders are synchronised; backups (step D) |
@@ -209,6 +210,180 @@ synchronised or publicly reachable directory before the last decision.
 6. **Chrome and Docling.** K1 examines both for outbound connections and temporary files. A property that was not
    examined is not presented as a guaranteed security property, neither in documentation nor in the interface.
 
+### 10. Precision for local model endpoints (owner, 29 November 2026)
+
+Proposed as a binding precision of section 5 in the second code review of checkpoint 1 of K1, recommended for
+acceptance in the third, and **accepted by the owner in the fourth** (29 November 2026). The decision
+(`data/protection.py`) follows it; the guard that calls it is built in checkpoint 3.
+
+1. **The class "local" is no technical proof.** It says that an endpoint is registered for the workspace and
+   that the connection is addressed to this machine. The guard of the adapter hands the decision one result for
+   each check (connected address, process at the port, model identity); the decision never fills one in. A
+   missing result refuses.
+2. **`keine_externe_ki`: the process check must have passed.** The process that actually holds the connected
+   port must be established as the registered runtime. A process check that cannot be made (no tool, no
+   permission, a time-out) refuses the request.
+3. **`standard`:** a process check that cannot be made may be allowed; the permit and the record of the run say
+   "not verified" and name the check. It is never recorded as passed.
+4. **Model identity is a question of its own.** A checksum that the runtime does not report, or that is not
+   registered, is "not checked" and does not by itself refuse, at either level. An established contradiction
+   between the model the runtime reports and the registration always refuses.
+5. **No false assurance.** Even with every check passed, the result says only that the registered process
+   answers at a local address with the registered model. It does not say that this process sends nothing on.
+   Technical enforcement of network isolation stays outside K1 (section 5, operational safeguards; E and R).
+
+### 11. Precisions for file outputs (owner, review of checkpoint 2 of K1, 29 November 2026)
+
+Binding decisions of the owner on the ways of section 3. They replace what sections 3 and 7 and the
+implementation order said differently.
+
+1. **Two kinds of output, never one for the other.** An *output to third parties* is decided with the rules
+   for passing on (every stored copy's rules, no internal upload without a public origin, the rule for full
+   texts). An *internal working output* is the operator's own working material, decided for the workspace's
+   level and its blocks, and marked as not for passing on. Which of the two a command produces is fixed by the
+   command (or an explicit option of it). A refused output to third parties is never written as an internal
+   working output instead.
+2. **The local compare view stays** (`compare`, `case compare`): an internal working output that shows the
+   stored texts in full, also of internal uploads without a public origin. Its pages and its result file say
+   what it is. What is handed on is a package.
+3. **A copy of an original is a full text**, and is named so to the decision. Two operations: a personal
+   working copy (internal working output, the default of `originals export`) and a copy to hand on
+   (`--for-third-parties`, output to third parties with the rule for full texts).
+4. **Rule for full texts when passing on.** A ban of the source or of any stored copy on passing an original
+   on in full always refuses; no permission lifts it, and no reason someone types. An original of a source
+   that is not official goes out in full only with a permission the operator recorded for exactly this
+   original. Every original that goes out in full is in `Facts.full_text`, also one that goes out on such a
+   permission; the permission is in `Facts.full_text_permitted`, is checked as one (it belongs to a full text
+   of the output, is one line, is not empty) and is recorded in the permit as *recorded by the operator*.
+   The system does not verify that the permission was given.
+5. **Nothing is overwritten;** `--replace` is gone, and K1 adds no function to renew an output.
+6. **A subject is bound to what the output was made from.** A subject is made before the content. The code
+   that makes the content tells it what the content holds (a case: the originals, those in full, the
+   permissions; an article version: what was shown, the evidence state of every cited claim, the approval).
+   At the decision the facts name what the content was made from *and* what the subject is now; a case whose
+   members changed in between, a claim whose evidence changed, an approval given anew: nothing leaves, and the
+   output is made again.
+7. **Taking an output back is the writer's.** Where an output has a record of its own in a database (released
+   exports, packages), the record is written in one transaction around the decision and the move. If the
+   record is not committed, the writer takes the output back: only the very file or folder it placed, never
+   anything else that stands at its name, and never silently; if it cannot, the error says where the output
+   lies. **The limit:** the move and the commit are two steps, not one transaction. A process that is killed
+   between them leaves the output in its target without a record. The system does not promise otherwise; the
+   exports and releases it lists are those that were recorded.
+8. **Files handed in from outside** (Markdown reports of a package, the result file of an earlier package)
+   are no way around the checks. A report is refused if it lies inside the store, says of itself that it is an
+   internal working copy of an article, cites claims or shares, or repeats wording that is hidden in the
+   workspace or shared by another one; of an earlier result file only the page names are taken, in their form.
+   **The limit:** what a person wrote in their own words about protected content is not recognized; the
+   operator who hands a report in answers for its text.
+
+### 12. Precisions from the review of checkpoint 2 and for the model adapters (owner, 29 November 2026)
+
+1. **Reports of a package need the operator's express confirmation** of their origin and of the permission
+   to pass them on; it is recorded in the release note. The check of a report runs again right before the
+   decision. It recognizes a report's own statement, marks on claims and shares, and wording that is hidden in
+   the workspace or shared with it. It does not recognize content of a workspace that shared nothing, a
+   paraphrase, a translation or a summary; no semantic recognition is built.
+2. **Not finding a placed output is no proof that nothing went out.** If an output that was placed, or its
+   folder, is not found at its place when it should be taken back, its whereabouts are reported as unknown,
+   with the place it was put in; nothing is removed.
+3. **The guard.** Every request to a model is sent by one function of the adapter, which for every single
+   request (also a repeated one) resolves the host, connects directly to a resolved address (no proxy of the
+   environment, no redirect followed), makes the checks of a local endpoint, has the request decided for
+   exactly its bytes and endpoint, compares the connected address with the permit, uses the permit once and
+   then writes the body to that socket. An adapter without a guard sends nothing. A refusal carries the reason
+   of the decision, never the body of a request or a key.
+4. **Permit and proof of a run are two things.** The permit allows one request once and is gone. The proof of
+   a run is a file in the workspace, written once by the decision module from permits it issued and saw used
+   in that process, for that workspace and authority; it holds digests and decisions, no text. It is read only
+   in the workspace it was written for, under the run it was written for. **Every request the guard was
+   permitted to send is in it,** entered before the first byte is written: answered, or of unknown
+   transmission if no answer came. That no answer came is no proof that nothing was sent.
+5. **Way 15.** Proposals of a model, and a run that names originals, are stored in the knowledge layer only
+   with the proof of the run and the answer the proposals were read from: a proof of this workspace, not
+   used by a stored run before, not that of a stand-in for the adapter; an answer that an answered request of
+   that run received; **each proposal a proposal object of that answer, whole** (the same wording, kind,
+   rendering and evidence: original, quote, direction, pointer; strings that stand somewhere in the answer on
+   their own cover nothing, and one object of the answer covers one proposal); originals that are among
+   those the requests were decided for. **A proof is used once, structurally:** storing a run on it creates a
+   marker file next to the proof exclusively; of any number of callers one creates it. The mark is set as the
+   last step inside the storing transaction, when only the commit is left, and it is **never taken back**: an
+   error before that step rolls back for certain and sets no mark; from that step on the outcome is "stored"
+   or not certain (an error at or after the commit, the end of the process), and in both the proof stays
+   used. A proof can so be used up without a stored result (the model run has to be made again), never twice. Whether the run was external is taken from the proof. That a run
+   names no original is no exception. Only a run without proposals and without inputs is a bare record.
+6. **The process at the port** passes only if exactly one process listens for the connected address at the
+   port and its full name is exactly the registered one. Several that could answer, a name that is only
+   similar or cut off, or one at another address: refused. Nothing established: not checked, never passed.
+   The check is made before the request and, where it passed, **once more after the answer**: if it is no
+   longer the same single process, the answer is not used and the proof says "not verified". The decision
+   reads the registration again and refuses if it is no longer the one the checks were made against.
+   **What this is and is not:** the listeners at the port are looked at twice; which process accepted this
+   very connection is not established, and a change between the two looks that is undone again is not seen.
+   A request that is out is not called back.
+7. **Nothing an endpoint says in an error leaves the adapter.** An error names its kind and the HTTP status.
+   The endpoint's text is read inside the adapter for the name of a parameter it does not take, and nowhere
+   else.
+8. **A stand-in for the adapter** (tests) is decided like the adapter, but the guard controls neither its
+   connection nor its bytes. No option, variable or configuration selects it; it is never asked as a local
+   endpoint; the proof of its run is marked synthetic and lets no result into the knowledge layer.
+9. **No enforced isolation.** Section 5 stands: "local" is a registration plus checks of address, process and
+   model. Nothing here enforces that a runtime has no network; the documentation and every record say so.
+10. **No result without the proof of its run.** If the proof cannot be recorded, the command fails: an
+   analysis keeps nothing of that run as a result and leaves its excerpts open, a report is neither written nor
+   exported. It says how many requests went out (answered, and without a known outcome): they may have
+   reached the endpoint. This holds for a refusal of the decision module and for every error of the file
+   system alike. **A proof stands at its place only whole:** it is written and synchronized under another
+   name of its own for that attempt and then linked to its name, which fails if the name exists; whatever fails
+   on the way, nothing stands at the place of the proof, and nothing that stands there is overwritten. A file
+   system that cannot link is refused (owner, acceptance of checkpoint 3): there is no fallback.
+11. **One class of the endpoint.** Every command takes the class from the decision's own derivation
+   (`endpoint_class`): for the check before a run, for what is collected, for the record and for what the
+   operator is told. Plain HTTP is accepted for a listed endpoint and for a literal loopback address (the
+   connection ends on this machine); whether a loopback endpoint is local is still decided by its
+   registration alone.
+12. **What a run has not proved is provisional** (owner, review of `aed2ea9`). While an analysis runs, its
+   file holds at the top level what earlier runs proved, and what this run brings only under `provisional`,
+   marked as not proven, from its first save on. With the proof the state of the run becomes the analysis.
+   Without it (the proof fails, or the process ends before it) nothing of the run is kept: not its excerpts,
+   not its findings, not its assessments of findings of earlier runs. A continuation drops `provisional`,
+   notes that a run ended without proof, and asks again. How many requests of a run that ended this way
+   reached the endpoint is recorded as **unknown**, never counted from what the run had saved.
+13. **The earlier interfaces are removed** (owner, acceptance of checkpoint 3): `authorize`, `Way` and the
+   wrapper `GuardedModel` no longer exist. A kind of output or endpoint the decision does not know (an upload,
+   a publication, sending content over the network) is refused by it: no level is a permission for it.
+14. **Chrome for the PDF of a report** works in a scratch directory of the staging: profile, disk cache, crash
+   data, its own configuration and its temporary files (reached through a short link, because Chrome puts a
+   socket there whose path must be short). Only a link the call made itself is removed, and only while it
+   still points where the call pointed it. What a page names on the network is not fetched: its requests are
+   pointed at a port of the loopback address that the call binds and never listens on while Chrome runs (a
+   connection is refused, and no other process can listen there meanwhile; a fixed port would be closed only
+   by assumption). **What this gives:** the requests Chrome makes for the page end at this machine, if Chrome
+   honours the setting. **What it does not give:** an enforced isolation. Chrome, a later version of it, or
+   the system can use the network in other ways, and nothing here prevents that. Examined, not enforced: see
+   Anhang D for what was observed and on what.
+15. **A proof is kept or there is none; a used permit stands in one proof** (final review of `3cbdc84`).
+   After the proof is linked to its name, its directory and the one above are synchronized. **Until then it
+   is no proof for any reader:** the unfinished file it was written as stays beside it that long, and a
+   proof that has one is not read. If the synchronization fails, the entry is taken back and the run has no
+   proof. If even that fails, or the process ends in between, the file stays with its unfinished companion
+   and is no proof, now or later, and the permits of its requests stay used: where it is not certain what
+   became of a proof, nothing is recorded a second time. A reader opens the file once and asks the open
+   file itself: the unfinished file is a second name of the same file, so a confirmed proof is a file with
+   one name; the directory is listed as well, and a directory that cannot be listed gives no proof. Taking
+   an entry back counts only when that removal is synchronized too; otherwise the permits stay used. Only a
+   file the call created itself is ever removed. The removal of the unfinished file, which confirms the
+   proof, is synchronized as well, and the proof is then read as every reader reads it: only then is the
+   run recorded. If that last synchronization fails, the run is not recorded (owner, last condition before
+   the merge of K1). **A remaining gap, accepted for development operation** (owner, 30 November 2026): if
+   in that case the proof can be neither removed nor marked as unconfirmed, the run is refused and its
+   requests are not recorded again, but the file may still read as a proof; the refusal says exactly that.
+   Its content is true and it is used at most once. Handling this is bound to step D (backup, restore and
+   consistency concept). `record_run` takes the used
+   permits out of the register one by one under its lock before anything is written, so a permit gets into
+   the proof of one run only, also with two calls at once, and gives them back if the call fails. The mark
+   of a used proof is synchronized with its directory before the commit that relies on it.
+
 ## Consequences
 
 - Ways that were open become decided: a workspace without a level no longer produces case packages, compare pages,
@@ -223,5 +398,11 @@ synchronised or publicly reachable directory before the last decision.
 ## Non-Decisions
 
 - Network access of connectors (R1, ADR-075) and the level `rein_lokal`.
-- A technically enforced `netzisoliert` level, users, roles and tenants (E).
+- A technically enforced `netzisoliert` level, users, roles and tenants (E). **Binding network isolation
+  stays an open architecture requirement** (owner, final review of K1): for model runtimes registered as
+  local, for Chrome printing a report, and for document libraries, K1 checks, directs and records, but
+  enforces no isolation. Until a decision on it, no document and no record may say otherwise. **It must be
+  implemented and accepted before productive use with confidential documents** (owner, 29 November 2026).
+  A second documented limit: if the process that prints a report is killed, Chrome goes on running, and the
+  port its page requests are pointed at is no longer held.
 - A shared writer module for all export manifests (K7, step F); this ADR only defines staging, permit and move.

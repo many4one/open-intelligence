@@ -207,15 +207,22 @@ def test_link_only_allows_http_and_adds_pdf_page():
 
 # --- command ----------------------------------------------------------------------------------------------------
 
-def test_cli_writes_pages_and_refuses_to_overwrite_without_replace(case, tmp_path, capsys):
+def test_cli_writes_pages_and_overwrites_nothing(case, tmp_path, capsys):
+    # K1 (ADR-079): an output overwrites nothing. Until then --replace wrote new pages over those of an earlier
+    # run; the option is gone, and a second run needs a new folder.
     root, path = case
     out = tmp_path / "ansicht"
-    common = ["--actor", "tester", "--store", str(root), "--out", str(out)]
-    assert compare_cli.main([str(path), *common]) == 0
+    common = ["--actor", "tester", "--store", str(root)]
+    assert compare_cli.main([str(path), *common, "--out", str(out)]) == 0
     assert "S1 → T1: 1 passage(s)" in capsys.readouterr().out
-    assert compare_cli.main([str(path), *common]) != 0
-    assert "--replace" in capsys.readouterr().err
-    assert compare_cli.main([str(path), *common, "--replace", "--json"]) == 0
+    before = {p.name: p.read_bytes() for p in out.iterdir() if p.is_file()}
+    assert compare_cli.main([str(path), *common, "--out", str(out)]) != 0
+    assert "overwrites nothing" in capsys.readouterr().err
+    assert {p.name: p.read_bytes() for p in out.iterdir() if p.is_file()} == before
+    with pytest.raises(SystemExit):
+        compare_cli.main([str(path), *common, "--out", str(out), "--replace"])
+    capsys.readouterr()
+    assert compare_cli.main([str(path), *common, "--out", str(tmp_path / "ansicht-2"), "--json"]) == 0
     summary = json.loads(capsys.readouterr().out)
     assert summary["pairs"][0]["summary"]["passages"] == 1
 

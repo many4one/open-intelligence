@@ -13,7 +13,7 @@ Every rule lives in the domain modules; this module only reads the form and show
   ``documents.service.process`` (local extraction; Docling and OCR only where they are installed); both are
   repeatable, so what is missing for a stored original (job not started, Redaktion restarted, index lost) is
   caught up on its page with the same job;
-- whether external AI may process it now: ``data.protection.authorize`` (workspace level and the stored and
+- whether external AI may process it now: ``data.protection.examine_model_request`` (workspace level and the stored and
   current rules of the original), not the restrictions stored at import alone;
 - which originals the library shows and what its search finds: ``knowledge.library`` (own partition, readable
   now, text not blocked); what does not pass is not listed, counted or offered as a filter value;
@@ -42,7 +42,7 @@ from open_intelligence.acquisition.imports import QUOTABLE, ImportRefused, impor
 from open_intelligence.cases.store import CaseError, CaseStore, FoundBy
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
-from open_intelligence.data.protection import Way, authorize
+from open_intelligence.data import protection
 from open_intelligence.documents import service
 from open_intelligence.documents.chunking import ChunkConfig
 from open_intelligence.documents.extract import ExtractionConfig
@@ -159,9 +159,11 @@ def _external_ai(ctx, config: Config, holder, retrieval) -> dict:
     as for a run the operator opted in to (level of this workspace, stored and current rules)."""
     asking = cli_common.operator_authority(config.actor, {Operation.READ, Operation.EXTERNAL_PROCESS})
     stored = bool(retrieval.restrictions and Operation.EXTERNAL_PROCESS in retrieval.restrictions.allowed_operations)
-    try:  # every copy of these bytes in the partition: one that forbids decides (ADR-036)
-        copies = holder.list(authority=asking, sha256=retrieval.sha256)
-        authorize(ctx, asking, Way.EXTERNAL_AI, originals=[(holder, copy) for copy in copies])
+    try:
+        # Asked of the one decision (ADR-079), for an endpoint that is neither local nor listed: the level,
+        # the blocks and every stored copy of these bytes. It permits nothing; a request is decided when sent.
+        protection.examine_model_request(ctx, asking, protection.originals_subject([retrieval.sha256]),
+                                         protection.ModelEndpoint("https://external-model.invalid/v1"), env={})
     except StoreError as error:
         return {"allowed": False, "reason": german(str(error.detail or error)), "stored": stored}
     return {"allowed": True, "reason": "", "stored": stored}

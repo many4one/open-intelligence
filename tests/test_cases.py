@@ -402,7 +402,7 @@ def test_cli_from_import_to_pages(root, tmp_path, capsys):
     record = json.loads((out / "ergebnis.json").read_text())
     assert record["case"] == "f" and record["pairs"][0]["summary"]["passages"] == 1
     assert 'href="auftrag.json"' in (out / "index.html").read_text()
-    assert cli(root, "compare", "f", "--out", str(out)) != 0  # not empty, no --replace
+    assert cli(root, "compare", "f", "--out", str(out)) != 0  # not empty: an output overwrites nothing (K1)
 
 
 def test_cli_add_list_confirm_remove(root, capsys):

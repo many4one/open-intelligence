@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 import re
 
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, RedirectResponse, Response
+from starlette.responses import RedirectResponse, Response
 from starlette.routing import Route
 
 from open_intelligence.knowledge.articles import BASES, KINDS, Articles, front_matter
@@ -365,17 +365,19 @@ async def preview(request: Request):
     number = request.query_params.get("version")
     if number is not None and not number.isdigit():
         raise InputError("Version ist eine Zahl")
-    html = Exporter(articles).preview_html(request.path_params["slug"], number=int(number) if number else None,
-                                           assets="/kern/")
-    return _secure(HTMLResponse(html))
+    # an internal working output (ADR-079): decided for exactly the bytes that are sent
+    body = Exporter(articles).preview_response(request.path_params["slug"], number=int(number) if number else None,
+                                               assets="/kern/")
+    return _secure(Response(body, media_type="text/html; charset=utf-8"))
 
 
 @_guarded
 async def markdown(request: Request):
     _, articles = _articles(request)
     slug = request.path_params["slug"]
-    text = articles.export_markdown(slug, with_comments=request.query_params.get("kommentare") == "ja")
-    response = Response(text, media_type="text/markdown; charset=utf-8")
+    # an internal working output (ADR-079): decided for exactly the bytes that are sent
+    body = articles.markdown_response(slug, with_comments=request.query_params.get("kommentare") == "ja")
+    response = Response(body, media_type="text/markdown; charset=utf-8")
     response.headers["Content-Disposition"] = f'attachment; filename="{slug}-arbeitsfassung.md"'
     return _secure(response)
 

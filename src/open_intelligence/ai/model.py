@@ -1,21 +1,35 @@
-"""Provider-independent chat-model adapter for OpenAI-compatible APIs.
+"""Provider-independent chat-model adapter for OpenAI-compatible APIs, and its guard (ADR-079).
 
 Works with hosted services and self-hosted servers (vLLM, Ollama, LM Studio, ...)
 that implement ``POST {base_url}/chat/completions``. Model name, endpoint and key
 come from configuration only. The API key is never logged, printed or included in
 error messages; prompts and responses are not logged.
+
+**Nothing is sent without the guard.** ``ModelGuard.post`` is the only code here that opens a connection
+and writes a request. For every single request, also a repeated one, it resolves the host, connects to one of
+the resolved addresses, makes the checks of a local endpoint, asks ``data/protection.decide_model_request``
+for exactly the bytes of the body and the endpoint, compares the address the socket is connected to with the
+permit, uses the permit once, and only then writes the body to that very socket. The connection is made
+directly: no proxy of the environment is used and no redirect is followed. An adapter that was given no guard
+sends nothing.
 """
 
 from dataclasses import dataclass, field
+import hashlib
+import http.client
+import ipaddress
 import json
 import os
 import socket
+import subprocess
 import time
 import urllib.error
 import urllib.parse
-import urllib.request
+import uuid
 
 from open_intelligence import tls
+from open_intelligence.data import protection
+from open_intelligence.data.original_store import StoreError
 
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 
@@ -26,26 +40,6 @@ class ModelError(Exception):
     def __init__(self, kind: str, message: str):
         self.kind = kind
         super().__init__(message)
-
-
-class GuardedModel:
-    """A model whose every request is authorized right before it is sent (C1.0c, ADR-071): ``check()`` is
-    the one central decision (``data.protection.authorize`` for external model processing). A protection
-    level made stricter while a long run is going stops the next request; nothing more is sent."""
-
-    def __init__(self, model, check):
-        self._model, self._check = model, check
-        self.config = model.config
-
-    def __getattr__(self, name):
-        return getattr(self._model, name)
-
-    def complete(self, messages: list[dict]):
-        try:
-            self._check()
-        except Exception as error:  # noqa: BLE001 - any refusal or unreadable state stops sending (fail closed)
-            raise ModelError("config", f"not sent: {getattr(error, 'detail', '') or error}") from None
-        return self._model.complete(messages)
 
 
 def _origin(url: str) -> tuple[str, str, int, str]:
@@ -99,10 +93,14 @@ class ModelConfig:
     trusted_endpoints: tuple[str, ...] = ()     # explicit operator list, see is_trusted
 
     def __post_init__(self):
-        scheme = _origin(self.base_url)[0]
-        if scheme == "http" and not self.is_trusted:
+        scheme, host = _origin(self.base_url)[:2]
+        try:
+            on_this_machine = ipaddress.ip_address(host.strip("[]")).is_loopback   # a literal address, never a name
+        except ValueError:
+            on_this_machine = False
+        if scheme == "http" and not self.is_trusted and not on_this_machine:
             raise ModelError("config", "plain HTTP is only allowed for an endpoint listed in "
-                                       "OI_TRUSTED_MODEL_ENDPOINTS")
+                                       "OI_TRUSTED_MODEL_ENDPOINTS or at a literal loopback address")
         if not (self.model or "").strip() or len(self.model) > 200:
             raise ModelError("config", "a model name is required (--model or OI_MODEL)")
         if self.timeout <= 0 or not 1 <= self.max_output_tokens <= 200_000:
@@ -166,43 +164,401 @@ class ModelReply:
     completion_tokens: int | None
     reported_model: str | None
     finish_reason: str | None
+    response_sha256: str | None = None      # of the answer as received: what the proof of the run names
 
 
-def _post(url: str, body: bytes, headers: dict, timeout: float):
-    """Return (status, headers, body bytes). No redirects are followed."""
-    class NoRedirect(urllib.request.HTTPRedirectHandler):
-        def redirect_request(self, *args, **kwargs):
-            return None
-    opener = urllib.request.build_opener(NoRedirect, tls.https_handler())
-    request = urllib.request.Request(url, data=body, headers=headers, method="POST")
+def _resolve(host: str, port: int) -> tuple[str, ...]:
+    """The addresses ``host`` resolves to now (a literal address resolves to itself)."""
+    found = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    return tuple(dict.fromkeys(info[4][0] for info in found))
+
+
+def _same_address(a: str, b: str) -> bool:
     try:
-        response = opener.open(request, timeout=timeout)
-    except urllib.error.HTTPError as error:
-        response = error
-    with response:
+        return ipaddress.ip_address(a.split("%")[0]) == ipaddress.ip_address(b.split("%")[0])
+    except ValueError:
+        return False
+
+
+class _Connection:
+    """One opened connection to one of the resolved addresses (TLS done for https). ``peer`` is the address
+    the socket is connected to. Opened directly: proxy settings of the environment are not used."""
+
+    def __init__(self, scheme: str, host: str, port: int, addresses, timeout: float):
+        last = OSError("the model endpoint resolves to no address")
+        for address in addresses:
+            try:
+                sock = socket.create_connection((address, port), timeout=timeout)
+                break
+            except OSError as error:
+                last = error
+        else:
+            raise last
+        self.peer = sock.getpeername()[0]
+        if scheme == "https":
+            try:
+                sock = tls.context().wrap_socket(sock, server_hostname=host)
+            except BaseException:
+                sock.close()
+                raise
+        self._sock, self._host, self._port, self._timeout = sock, host, port, timeout
+
+    def request(self, method: str, path: str, body: bytes | None, headers: dict):
+        """(status, headers, body bytes) of one request on this connection. A redirect is an answer like any
+        other: it is not followed."""
+        connection = http.client.HTTPConnection(self._host, self._port, timeout=self._timeout)
+        connection.sock = self._sock
+        connection.request(method, path, body=body, headers={**headers, "Connection": "close"})
+        response = connection.getresponse()
         data = response.read(MAX_RESPONSE_BYTES + 1)
-        return response.status if hasattr(response, "status") else response.code, \
-            {k.lower(): v for k, v in response.headers.items()}, data
+        return response.status, {k.lower(): v for k, v in response.getheaders()}, data
+
+    def close(self) -> None:
+        try:
+            self._sock.close()
+        except OSError:
+            pass
 
 
-def _provider_message(data: bytes, secret: str | None) -> str:
-    """Short provider error text, with any echoed secret removed."""
+_ANY_ADDRESS = ("*", "0.0.0.0", "::", "[::]")
+
+
+def _listeners(port: int) -> tuple[list[tuple[str, str, str]] | None, str]:
+    """(process id, full process name, local address) of everything that listens on TCP ``port`` of this
+    machine, as the system shows it (``lsof`` on macOS and Linux, ``ss`` on Linux without it), or (None, why
+    it could not be established). A tool that is missing, fails, takes too long, shows nothing or shows a
+    name it may have cut off counts as not established."""
+    try:
+        done = subprocess.run(["lsof", "+c", "0", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fpcn"],
+                              capture_output=True, text=True, timeout=5, check=False)
+    except FileNotFoundError:
+        done = None
+    except (subprocess.TimeoutExpired, OSError) as error:
+        return None, f"lsof did not answer ({type(error).__name__})"
+    if done is not None:
+        found, pid, name = [], "", ""
+        for line in done.stdout.splitlines():
+            if line.startswith("p"):
+                pid, name = line[1:], ""
+            elif line.startswith("c"):
+                name = line[1:]
+            elif line.startswith("n") and pid and name:
+                found.append((pid, name, line[1:].rsplit(":", 1)[0].strip("[]") or "*"))
+        if not found:
+            return None, (f"lsof shows no process listening on port {port} (it may belong to another user, or "
+                          "lsof lacks the permission or does not take +c 0)")
+        return found, "lsof"
+    try:
+        done = subprocess.run(["ss", "-H", "-ltnp", f"sport = :{port}"], capture_output=True, text=True, timeout=5,
+                              check=False)
+    except FileNotFoundError:
+        return None, "neither lsof nor ss is installed"
+    except (subprocess.TimeoutExpired, OSError) as error:
+        return None, f"ss did not answer ({type(error).__name__})"
+    found = []
+    for line in done.stdout.splitlines():
+        fields = line.split()
+        if len(fields) < 4:
+            continue
+        address = fields[3].rsplit(":", 1)[0].strip("[]")
+        for part in line.split('("')[1:]:
+            name, _, rest = part.partition('"')
+            pid = rest.partition("pid=")[2].partition(",")[0]
+            if name and pid.isdigit():
+                found.append((pid, name, address or "*"))
+    if not found:
+        return None, f"ss shows no process listening on port {port} (it may belong to another user)"
+    return found, "ss"
+
+
+def _process_check(peer: str, port: int, registered: str) -> tuple[str, str, str | None]:
+    """(result, detail, process id) of the check "process at the port": **passed** only if exactly one process listens for
+    the connected address at this port (at that address or at every address) and its full name is exactly the
+    registered one. Several processes that could answer there, or one of another name: **failed**. Nothing
+    established: **not checked**, with the reason. Never passed on a guess."""
+    listeners, how = _listeners(port)
+    if listeners is None:
+        return "not checked", how, None
+    here = {(pid, name) for pid, name, address in listeners
+            if address in _ANY_ADDRESS or _same_address(address, peer)}
+    if not here:
+        return "failed", f"no process listens for {peer} at port {port} ({how})", None
+    if len(here) > 1:
+        return "failed", (f"{len(here)} processes listen for {peer} at port {port}; which of them answers is not "
+                          f"determined ({how})"), None
+    (pid, name), = here
+    if not registered or name != registered:
+        return "failed", f"port {port} is held by a process named {name[:40]!r}, registered is {registered[:40]!r}", pid
+    return "passed", f"process {pid} ({name}) alone listens for {peer} at port {port} ({how})", pid
+
+
+class ModelGuard:
+    """The guard of one model run (ADR-079, sections 2, 5, 6, 9 and 10): everything that is sent goes through
+    ``post``. One guard per run and subject; ``finish`` records the proof of the run.
+
+    A refusal is a ``ModelError`` of kind ``config`` that begins "not sent:" and carries the reason of the
+    decision. It never carries the body of a request or a key."""
+
+    def __init__(self, ctx, authority, subject, *, purpose: str = "model processing", env=None):
+        self.ctx, self.authority, self.subject, self.purpose, self._env = ctx, authority, subject, purpose, env
+        self.run = uuid.uuid4().hex
+        self._sent: list[dict] = []
+        self._checked = None     # (address, port, registered name, process id) of the last passed process check
+
+    # -- before a run ------------------------------------------------------------------------------
+
+    def examine(self, base_url: str) -> str:
+        """The class of the endpoint if a request could be sent there now, as far as that can be said before
+        connecting (``protection.examine_model_request``); raises the refusal (``StoreError``). No permit."""
+        return protection.examine_model_request(self.ctx, self.authority, self.subject,
+                                                protection.ModelEndpoint(base_url), env=self._env)
+
+    # -- every request -----------------------------------------------------------------------------
+
+    def post(self, url: str, body: bytes, headers: dict, timeout: float):
+        """Decide and send one request; (status, headers, body bytes) of the answer. Errors of the network
+        are raised as they are (the adapter may try again: that is a new request, decided anew)."""
+        if not isinstance(body, bytes):
+            raise ModelError("config", "not sent: a request is decided for its exact bytes")
+        scheme, host, port, path = _origin(url)
+        endpoint = protection.ModelEndpoint(url, _resolve(host, port))
+        connection = _Connection(scheme, host, port, endpoint.addresses, timeout)
+        try:
+            try:
+                permit = self._decide(endpoint, connection, port, body, scheme, host, path, timeout)
+            except StoreError as error:
+                raise ModelError("config", f"not sent: {error.detail or error.code}") from None
+            # Entered in the run before the first byte is written: if no answer comes (a time-out, a broken
+            # connection), the request stays in the proof as one of unknown transmission. It may have arrived.
+            entry = {"permit": permit, "transmission": protection.UNKNOWN_TRANSMISSION, "response_sha256": None,
+                     "answer_sha256": None}
+            self._sent.append(entry)
+            answer = connection.request("POST", path, body, headers)      # the very bytes that were decided
+            entry.update(transmission=protection.ANSWERED, response_sha256=hashlib.sha256(answer[2]).hexdigest(),
+                         answer_sha256=_answer_digest(answer[2]))
+            changed = self._process_changed()
+            if changed:
+                # The request is out and cannot be called back. Its answer is not used, and the run says that
+                # what was checked before the request did not hold until its end.
+                entry.update(answer_sha256=None, after=changed)
+                raise ModelError("config", "the answer is not used: the process at the port of the local model "
+                                           "runtime changed while the request was answered")
+        finally:
+            connection.close()
+        return answer
+
+    def _process_changed(self) -> str | None:
+        """For a local endpoint whose process check passed before the request: the same check once more after
+        the answer. None if the same single process of the registered name still holds the port; else what was
+        found. (A request to a runtime whose process could not be checked before is not checked after.)"""
+        if self._checked is None or self._checked[3] is None:
+            return None
+        peer, port, registered, pid = self._checked
+        result, detail, now = _process_check(peer, port, registered)
+        if result == "passed" and now == pid:
+            return None
+        return ("process changed after the request" if result == "passed"
+                else f"process changed after the request ({result}: {detail})")[:300]
+
+    def _decide(self, endpoint, connection, port, body, scheme, host, path, timeout):
+        kind, registration = protection.endpoint_class(self.ctx, endpoint, env=self._env)
+        checks, self._checked = (), None
+        if kind is protection.Endpoint.LOCAL:
+            checks = self._local_checks(endpoint, connection.peer, port, registration, body, scheme, host, path,
+                                        timeout)
+        operation = uuid.uuid4().hex
+        digest = hashlib.sha256(body).hexdigest()
+        permit = protection.decide_model_request(self.ctx, self.authority, self.subject, endpoint, digest,
+                                                 operation=operation, purpose=self.purpose, checks=checks,
+                                                 env=self._env, checked_against=registration)
+        try:
+            # the address the socket is connected to is one the permit names (checked before the body is written)
+            if not any(_same_address(connection.peer, address) for address in permit.endpoint.addresses):
+                raise protection.refused("the connection does not end at an address the decision was made for")
+            protection.redeem(permit, ctx=self.ctx, authority=self.authority, way=permit.way, operation=operation,
+                              content_sha256=hashlib.sha256(body).hexdigest(), endpoint=endpoint)
+        finally:
+            protection.withdraw(permit)
+        return permit
+
+    def _local_checks(self, endpoint, peer, port, registration, body, scheme, host, path, timeout) -> tuple:
+        """One result for each check of a local endpoint (``protection.LOCAL_CHECKS``): passed, failed, or not
+        checked with the reason. A check that could not be made is never reported as passed."""
+        registration = registration or {}
+        connected = ("connected address",
+                     "passed" if protection._loopback(peer) and any(_same_address(peer, a) for a in endpoint.addresses)
+                     else "failed", f"connected to {peer}")
+        result, detail, pid = _process_check(peer, port, str(registration.get("runtime") or ""))
+        self._checked = (peer, port, str(registration.get("runtime") or ""), pid if result == "passed" else None)
+        process = (protection.PROCESS_CHECK, result, detail)
+        return connected, process, self._model_identity(registration, body, scheme, host, port, path, peer, timeout)
+
+    def _model_identity(self, registration, body, scheme, host, port, path, peer, timeout) -> tuple:
+        name = protection.MODEL_CHECK
+        try:
+            asked = json.loads(body).get("model")
+        except (ValueError, AttributeError):
+            asked = None
+        registered = registration.get("model")
+        if not isinstance(asked, str) or asked != registered:
+            return name, "failed", "the request asks for another model than the registered one"
+        listing = path[:-len("/chat/completions")] + "/models" if path.endswith("/chat/completions") else None
+        try:
+            if listing is None:
+                raise ValueError("no listing")
+            asking = _Connection(scheme, host, port, (peer,), timeout)
+            try:
+                status, _, data = asking.request("GET", listing, None, {"Accept": "application/json"})
+            finally:
+                asking.close()
+            entries = json.loads(data).get("data") if status == 200 else None
+            if not isinstance(entries, list):
+                raise ValueError("no list")
+        except (OSError, ValueError, AttributeError, http.client.HTTPException):
+            return name, "not checked", "the runtime did not list its models"
+        entry = next((e for e in entries if isinstance(e, dict) and e.get("id") == asked), None)
+        if entry is None:
+            return name, "failed", "the runtime does not list the registered model"
+        reported = str(entry.get("digest") or entry.get("sha256") or "").lower().removeprefix("sha256:")
+        expected = str(registration.get("model_digest") or "")
+        if not expected:
+            return name, "not checked", "no checksum of the model file is registered"
+        if not reported:
+            return name, "not checked", "the runtime reports no checksum of the model"
+        return (name, "passed", "the runtime lists the registered model with the registered checksum") \
+            if reported == expected else (name, "failed", "the checksum the runtime reports is not the registered one")
+
+    # -- a model object without a transport of its own (tests) ---------------------------------------
+
+    def decide_for_substitute(self, base_url: str, messages) -> None:
+        """Decide one request of a model object that does not send through ``post`` (a substitute handed in
+        by a test). The decision is the same, for the canonical bytes of ``messages``; there is no
+        connection, so such an object is never asked as a local endpoint."""
+        body = json.dumps(messages, ensure_ascii=False, sort_keys=True).encode("utf-8")
+        endpoint = protection.ModelEndpoint(base_url)
+        operation = uuid.uuid4().hex
+        try:
+            permit = protection.decide_model_request(self.ctx, self.authority, self.subject, endpoint,
+                                                     hashlib.sha256(body).hexdigest(), operation=operation,
+                                                     purpose=self.purpose, env=self._env)
+            try:
+                protection.redeem(permit, ctx=self.ctx, authority=self.authority, way=permit.way,
+                                  operation=operation, content_sha256=hashlib.sha256(body).hexdigest(),
+                                  endpoint=endpoint)
+            finally:
+                protection.withdraw(permit)
+        except StoreError as error:
+            raise ModelError("config", f"not sent: {error.detail or error.code}") from None
+        # marked as what it is: decided for a stand-in, nothing sent by this system. A run with such an entry
+        # is a synthetic one; its proof lets no result into the knowledge layer.
+        self._sent.append({"permit": permit, "transmission": protection.SUBSTITUTE, "response_sha256": None,
+                           "answer_sha256": None})
+
+    def substitute_answered(self, text: str) -> str:
+        """The digest of what a substitute answered, entered for its last request."""
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        self._sent[-1]["answer_sha256"] = digest
+        return digest
+
+    # -- after the run -----------------------------------------------------------------------------
+
+    def finish(self) -> dict | None:
+        """Record the proof of this run (``protection.record_run``) and return it; None if nothing was sent.
+        A guard is finished once."""
+        if not self._sent:
+            return None
+        proof = protection.record_run(self.ctx, self.authority, self.run, self._sent)
+        self._sent = []          # only now: if the proof cannot be written, what was sent is still known here
+        return proof
+
+    def sent(self) -> dict:
+        """How many requests of this run were written and answered, and how many were written without an
+        answer (they may have reached the endpoint). For saying so when the proof cannot be recorded."""
+        states = [entry["transmission"] for entry in self._sent]
+        return {"answered": states.count(protection.ANSWERED) + states.count(protection.SUBSTITUTE),
+                "unknown": states.count(protection.UNKNOWN_TRANSMISSION)}
+
+
+def _answer_digest(data: bytes) -> str | None:
+    """SHA-256 of the text the model answered (``choices[0].message.content``), if the answer has one: what a
+    result that is taken over later is compared with."""
+    try:
+        text = json.loads(data)["choices"][0]["message"]["content"]
+    except (ValueError, KeyError, IndexError, TypeError):
+        return None
+    return hashlib.sha256(text.encode("utf-8")).hexdigest() if isinstance(text, str) else None
+
+
+# How a record names the class of the endpoint its requests went to (ADR-079, section 5): one wording for every
+# command, taken from the class the decision derives. "local" says where the endpoint was registered and
+# addressed, never that the runtime sends nothing on.
+ENDPOINT_TRUST = {
+    "external": "external service; transmission authorized by the operator (--allow-external)",
+    "administratively trusted": "trusted endpoint (OI_TRUSTED_MODEL_ENDPOINTS)",
+    "local": "local model runtime registered for this workspace (checked before every request; no proof of "
+             "network isolation)"}
+
+
+def endpoint_kind(ctx, base_url: str, env=None) -> str:
+    """The class of the endpoint at ``base_url`` for this workspace, as the decision derives it
+    (``protection.endpoint_class``): the one answer for the checks before a run, for what is collected, for the
+    records and for what the operator is told."""
+    return protection.endpoint_class(ctx, protection.ModelEndpoint(base_url), env=env)[0].value
+
+
+def _no_guard(url, body, headers, timeout):
+    raise ModelError("config", "not sent: a model is asked through its guard only (ModelGuard.post)")
+
+
+class SubstituteModel:
+    """A stand-in for the adapter, for tests: a model object that answers without a network. Each of its
+    requests is decided by the guard first (``decide_for_substitute``), but the guard controls neither its
+    connection nor its bytes. So it is no second adapter: no option, environment variable or configuration
+    selects it (a test replaces a module attribute), it is never asked as a local endpoint, and the proof of
+    its run is marked synthetic and lets no result into the knowledge layer."""
+
+    def __init__(self, model, guard: ModelGuard):
+        self._model, self._guard = model, guard
+        self.config = model.config
+
+    def __getattr__(self, name):
+        return getattr(self._model, name)
+
+    def complete(self, messages: list[dict]):
+        self._guard.decide_for_substitute(self.config.base_url, messages)
+        reply = self._model.complete(messages)
+        text = getattr(reply, "text", None)
+        if isinstance(text, str):
+            self._guard.substitute_answered(text)
+        return reply
+
+
+def guarded(config: "ModelConfig", guard: ModelGuard, factory=None):
+    """The model of a run: the adapter sending through ``guard``, or (``factory``, tests) a substitute whose
+    requests the guard decides."""
+    if factory is None:
+        return OpenAICompatibleModel(config, post=guard.post)
+    return SubstituteModel(factory(config), guard)
+
+
+def _provider_hint(data: bytes) -> str:
+    """What the endpoint's error text says, lower-cased, **for this adapter only**: it is searched for the
+    name of a parameter the endpoint does not take, and never shown, stored or raised. An endpoint may repeat
+    the request in its error text, so no part of it leaves this module."""
     try:
         parsed = json.loads(data)
         message = parsed.get("error", parsed)
         message = message.get("message", "") if isinstance(message, dict) else str(message)
     except (ValueError, AttributeError):
         message = ""
-    message = " ".join(str(message).split())[:300]
-    if secret:
-        message = message.replace(secret, "[redacted]")
-    return message
+    return str(message).lower()
 
 
 class OpenAICompatibleModel:
-    """Chat completions over HTTP. ``post`` is injectable for tests."""
+    """Chat completions over HTTP. ``post`` is the guard's (``ModelGuard.post``); without one nothing is
+    sent. Tests inject a function that answers without a network."""
 
-    def __init__(self, config: ModelConfig, *, post=_post, sleep=time.sleep):
+    def __init__(self, config: ModelConfig, *, post=_no_guard, sleep=time.sleep):
         self.config, self._post, self._sleep = config, post, sleep
         # Parameter variants are learned per instance: some APIs reject max_tokens,
         # temperature or response_format. Adjusted once, then reused.
@@ -229,7 +585,8 @@ class OpenAICompatibleModel:
         while True:
             try:
                 status, response_headers, data = self._post(url, self._body(messages), headers, self.config.timeout)
-            except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError, OSError) as error:
+            except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError, OSError,
+                    http.client.HTTPException) as error:
                 if retries < 2:
                     retries += 1
                     self._sleep(2 * retries)
@@ -238,8 +595,7 @@ class OpenAICompatibleModel:
                                                 f"({type(error).__name__})") from None
             if status == 200:
                 break
-            message = _provider_message(data, self.config.api_key)
-            lowered = message.lower()
+            lowered = _provider_hint(data)      # read for parameter names only; never part of an error
             if status == 400 and adjustments < 4:
                 if "max_tokens" in lowered and self._token_param == "max_tokens":
                     self._token_param, adjustments = "max_completion_tokens", adjustments + 1
@@ -253,17 +609,17 @@ class OpenAICompatibleModel:
             if status in (401, 403):
                 raise ModelError("auth", f"model endpoint refused the credentials (HTTP {status})")
             if status == 404:
-                raise ModelError("not_found", f"model or endpoint not found (HTTP 404): {message}")
+                raise ModelError("not_found", "model or endpoint not found (HTTP 404)")
             if status in (429, 500, 502, 503, 504) and retries < 2:
                 retries += 1
                 wait = response_headers.get("retry-after", "")
                 self._sleep(min(30.0, float(wait)) if wait.replace(".", "", 1).isdigit() else 5.0 * retries)
                 continue
             if status == 429:
-                raise ModelError("rate_limited", f"model endpoint rate-limited the request (HTTP 429): {message}")
+                raise ModelError("rate_limited", "model endpoint rate-limited the request (HTTP 429)")
             if status >= 500:
                 raise ModelError("unavailable", f"model endpoint error (HTTP {status})")
-            raise ModelError("bad_request", f"model endpoint rejected the request (HTTP {status}): {message}")
+            raise ModelError("bad_request", f"model endpoint rejected the request (HTTP {status})")
         if len(data) > MAX_RESPONSE_BYTES:
             raise ModelError("invalid_response", "model response too large")
         try:
@@ -276,4 +632,4 @@ class OpenAICompatibleModel:
         if not isinstance(text, str):
             raise ModelError("invalid_response", "model returned no text content")
         return ModelReply(text, usage.get("prompt_tokens"), usage.get("completion_tokens"),
-                          parsed.get("model"), choice.get("finish_reason"))
+                          parsed.get("model"), choice.get("finish_reason"), hashlib.sha256(data).hexdigest())

@@ -324,7 +324,11 @@ die neue Prüfstelle angebunden, ohne darüber hinausgehende funktionale Erweite
 10. In der Tabelle „Geltungsstatus heute“ wechselt ADR-079 von „geplant“ auf „aktiv“; ADR-071 und ADR-039 sind
    dort als „abgelöst (in Teilen)“ vermerkt. Die Betriebsdokumentation enthält die verbindlichen Sicherungen aus 2.4
    und die Grenzen aus 2.5.
-11. Allgemeine Abnahme nach K4.
+11. **Dateisystemgrenzen unter macOS (verbindlich vor dem Merge von K1, festgelegt in der dritten Codeprüfung
+   von Prüfpunkt 1):** Die Tests des Schreibers über Dateisystemgrenzen laufen auf macOS mit einem zweiten
+   Dateisystem (`OI_TEST_OTHER_FS`, zum Beispiel eine RAM-Disk) und bestehen, im macOS-Workflow und auf dem
+   MacBook des Eigentümers. Befehle: Anhang D des Auditberichts.
+12. Allgemeine Abnahme nach K4.
 
 ## 3. K2: Löschung und Wiederanlauf
 

@@ -3,6 +3,8 @@ the list of sources and the release note."""
 
 import hashlib
 import json
+import os
+from pathlib import Path
 import re
 import socket
 import sqlite3
@@ -190,7 +192,11 @@ def fake_pdf(monkeypatch):
     from open_intelligence.cases import report
     printed = []
 
-    def fake(page, pdf, chrome=None, timeout=180):
+    def fake(page, pdf, chrome=None, timeout=180, *, scratch):
+        # K1 (work package 7): the browser works in the staging, beside what goes out, never in it
+        assert scratch.parent == page.parent.parent and scratch.parent.name != "inhalt" and page.parent.name == "inhalt"
+        scratch.mkdir(parents=True, exist_ok=True)
+        (scratch / "History").write_text("what the browser kept of the page")
         printed.append(page.read_text())
         pdf.write_bytes(b"%PDF-1.7 fake")
         return True
@@ -198,9 +204,11 @@ def fake_pdf(monkeypatch):
     return printed
 
 
+# K1 (review of checkpoint 2, remaining condition 1): a package with reports needs the operator's express
+# confirmation of their origin, so the calls below give --confirm-report-origin; what they test is unchanged.
 def test_the_report_is_the_start_page_and_its_marks_lead_into_the_case(root, case, tmp_path, fake_pdf):
     out = tmp_path / "paket"
-    assert package(root, out, "--report", write_report(tmp_path)) == 0
+    assert package(root, out, "--confirm-report-origin", "--report", write_report(tmp_path)) == 0
     start = (out / "index.html").read_text()
     assert "Was der Verband wollte" in start and "Test Person" in start and "Claude (Anthropic)" in start
     assert 'href="#worum-es-geht"' in start and "<strong>fast</strong>" in start
@@ -228,7 +236,7 @@ def test_the_report_is_the_start_page_and_its_marks_lead_into_the_case(root, cas
 def test_a_second_report_gets_its_own_page_and_pdf(root, case, tmp_path, fake_pdf):
     long = REPORT.replace("---\n\n#", "Kurzname: langfassung\n---\n\n#").replace("Was der Verband wollte", "Langfassung")
     out = tmp_path / "paket"
-    assert package(root, out, "--report", write_report(tmp_path),
+    assert package(root, out, "--confirm-report-origin", "--report", write_report(tmp_path),
                    "--report", write_report(tmp_path, long, "lang.md")) == 0
     assert "Langfassung" in (out / "langfassung.html").read_text() and (out / "langfassung.pdf").exists()
     assert 'href="langfassung.html"' in (out / "index.html").read_text()
@@ -238,7 +246,7 @@ def test_without_chrome_the_print_version_is_offered(root, case, tmp_path, monke
     from open_intelligence.cases import report
     monkeypatch.setattr(report, "find_chrome", lambda: None)
     out = tmp_path / "paket"
-    assert package(root, out, "--report", write_report(tmp_path)) == 0
+    assert package(root, out, "--confirm-report-origin", "--report", write_report(tmp_path)) == 0
     assert not (out / "auswertung.pdf").exists() and 'href="auswertung-druck.html"' in (out / "index.html").read_text()
 
 
@@ -251,7 +259,7 @@ def test_without_chrome_the_print_version_is_offered(root, case, tmp_path, monke
 def test_a_report_with_an_unchecked_mark_or_missing_fact_stops_the_build(root, case, tmp_path, fake_pdf,
                                                                          capsys, change, message):
     out = tmp_path / "paket"
-    assert package(root, out, "--report", write_report(tmp_path, REPORT.replace(*change))) != 0
+    assert package(root, out, "--confirm-report-origin", "--report", write_report(tmp_path, REPORT.replace(*change))) != 0
     assert message in capsys.readouterr().err and not out.exists()
 
 
@@ -494,3 +502,222 @@ def test_a_permission_never_overrides_a_stored_or_current_ban(root, tmp_path, ca
     assert package(root, out) == 0
     docs = {d["key"]: d for d in json.loads((out / "freigabe.json").read_text())["documents"]}
     assert docs["S1"]["included"] == "Ausschnitte" and "file" not in docs["S1"] and "permission" not in docs["S1"]
+
+
+# -- K1, work package 7: where Chrome works when a report is printed (Anhang D) ---------------------
+
+def test_what_the_browser_keeps_of_a_report_is_neither_in_the_package_nor_left_in_the_store(root, case, tmp_path,
+                                                                                         fake_pdf):
+    """The stand-in for Chrome leaves a file in its working directory, as Chrome leaves its history. It lies
+    in the staging beside the content (checked there), so it is no part of the package and goes with the
+    staging."""
+    from open_intelligence.data import output
+    out = tmp_path / "paket"
+    assert package(root, out, "--confirm-report-origin", "--report", write_report(tmp_path)) == 0
+    assert fake_pdf and not any(p.name in ("History", "chrome", "profil") for p in out.rglob("*"))
+    staging = root / output.STAGING
+    assert not staging.exists() or not any(p.is_dir() for p in staging.iterdir())
+    assert not list(root.rglob("History"))
+
+
+def _chrome_call(monkeypatch, outcome):
+    """Replace the start of Chrome; returns the list of (command, environment, what TMPDIR pointed to)."""
+    import subprocess
+    from open_intelligence.cases import report
+    calls = []
+
+    def run(command, **options):
+        environment = options["env"]
+        calls.append((command, environment, os.path.realpath(environment["TMPDIR"])))
+        if isinstance(outcome, BaseException):
+            raise outcome
+        target = next(a.split("=", 1)[1] for a in command if a.startswith("--print-to-pdf="))
+        Path(target).write_bytes(outcome)
+        return subprocess.CompletedProcess(command, 0, b"", b"")
+    monkeypatch.setattr(report.subprocess, "run", run)
+    return calls
+
+
+@pytest.mark.parametrize("outcome", ["printed", "nothing usable", "timeout", "cannot start"])
+def test_chrome_works_only_in_the_scratch_directory_also_when_it_fails(tmp_path, monkeypatch, outcome):
+    """Profile, disk cache, crash data, Chrome's own configuration and its temporary files lie in the scratch
+    directory of the staging; requests of the page are pointed at a closed local port; the short link to the
+    temporary directory is removed whatever happens; the system's temporary directory gets nothing."""
+    import subprocess
+    import tempfile
+    from open_intelligence.cases import report
+    result = {"printed": b"%PDF-1.7", "nothing usable": b"<html>",
+              "timeout": subprocess.TimeoutExpired("chrome", 1), "cannot start": OSError(8, "Exec format error")}[outcome]
+    calls = _chrome_call(monkeypatch, result)
+    scratch, page = tmp_path / "ablage" / "chrome", tmp_path / "ablage" / "inhalt" / "seite.html"
+    page.parent.mkdir(parents=True)
+    page.write_text("<p>Bericht</p>")
+    links_before = {p.name for p in Path("/tmp").glob("oi-*")}
+    system_before = set(os.listdir(tempfile.gettempdir()))
+    made = report.print_pdf(page, page.with_suffix(".pdf"), chrome="/usr/bin/chrome-stand-in", scratch=scratch)
+    assert made is (outcome == "printed")
+    [(command, environment, temporary)] = calls
+    inside = os.path.realpath(scratch)
+    for flag in ("--user-data-dir=", "--disk-cache-dir=", "--crash-dumps-dir="):
+        value = next(a.split("=", 1)[1] for a in command if a.startswith(flag))
+        assert os.path.realpath(value).startswith(inside + os.sep), flag
+    assert temporary.startswith(inside + os.sep) and len(environment["TMPDIR"]) < 30      # short: a socket lies there
+    assert os.path.realpath(environment["XDG_CONFIG_HOME"]).startswith(inside + os.sep)
+    assert os.path.realpath(environment["XDG_CACHE_HOME"]).startswith(inside + os.sep)
+    proxy = next(a for a in command if a.startswith("--proxy-server=http://127.0.0.1:"))
+    assert "--proxy-bypass-list=<-loopback>" in command and int(proxy.rsplit(":", 1)[1]) > 1023
+    assert "--disable-background-networking" in command and "--disable-breakpad" in command
+    assert {p.name for p in Path("/tmp").glob("oi-*")} == links_before, "the link is removed"
+    assert set(os.listdir(tempfile.gettempdir())) - system_before <= {p.name for p in Path("/tmp").glob("oi-*")}
+
+
+def test_a_real_chrome_prints_without_leaving_anything_outside_the_scratch_directory(tmp_path):
+    """With the Chrome of this machine, if it has one (the MacBook acceptance; skipped elsewhere). The page
+    names an image on the network; the PDF is made all the same."""
+    from open_intelligence.cases import report
+    if not report.find_chrome():
+        pytest.skip("no Chrome on this machine")
+    scratch, page = tmp_path / "ablage" / "chrome", tmp_path / "ablage" / "inhalt" / "seite.html"
+    page.parent.mkdir(parents=True)
+    page.write_text('<!doctype html><title>Bericht</title><h1>Bericht</h1><img src="http://192.0.2.1/pixel.png">')
+    before = {p.name for p in Path("/tmp").glob("oi-*")} | {p.name for p in Path("/tmp").glob("*org.chromium*")}
+    assert report.print_pdf(page, page.with_suffix(".pdf"), scratch=scratch, timeout=120)
+    assert page.with_suffix(".pdf").read_bytes().startswith(b"%PDF") and (scratch / "profil").is_dir()
+    after = {p.name for p in Path("/tmp").glob("oi-*")} | {p.name for p in Path("/tmp").glob("*org.chromium*")}
+    assert after == before
+
+
+# -- final review of K1 (``3cbdc84``), point 1: whose link it is ------------------------------------
+
+def _print(tmp_path, **options):
+    from open_intelligence.cases import report
+    scratch, page = tmp_path / "ablage" / "chrome", tmp_path / "ablage" / "inhalt" / "seite.html"
+    page.parent.mkdir(parents=True, exist_ok=True)
+    page.write_text("<p>Bericht</p>")
+    return report.print_pdf(page, page.with_suffix(".pdf"), chrome="/usr/bin/chrome-stand-in", scratch=scratch,
+                            **options)
+
+
+def _names(monkeypatch, *names):
+    """The random names ``print_pdf`` draws for its link, in order."""
+    from open_intelligence.cases import report
+    drawn = list(names)
+    monkeypatch.setattr(report.secrets, "token_hex", lambda size=8: drawn.pop(0))
+
+
+def test_a_link_of_someone_else_at_the_drawn_name_is_left_alone_and_another_name_is_taken(tmp_path, monkeypatch):
+    """On ``3cbdc84`` a name that was taken made the print fail, and the link standing there, which this code
+    had not made, was removed afterwards."""
+    elsewhere = tmp_path / "fremd"
+    elsewhere.mkdir()
+    foreign = Path("/tmp/oi-aaaaaaaaaaaaaaaa")
+    foreign.unlink(missing_ok=True)
+    os.symlink(elsewhere, foreign)
+    try:
+        _names(monkeypatch, "aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb")
+        calls = _chrome_call(monkeypatch, b"%PDF-1.7")
+        assert _print(tmp_path) is True
+        assert foreign.is_symlink() and os.readlink(foreign) == str(elsewhere), "the foreign link stands as it was"
+        [(command, environment, temporary)] = calls
+        assert environment["TMPDIR"] == "/tmp/oi-bbbbbbbbbbbbbbbb" and not Path("/tmp/oi-bbbbbbbbbbbbbbbb").exists()
+        assert list(elsewhere.iterdir()) == []
+    finally:
+        foreign.unlink(missing_ok=True)
+
+
+def test_without_a_free_name_nothing_is_printed_and_nothing_is_removed(tmp_path, monkeypatch):
+    taken = [Path(f"/tmp/oi-{letter * 16}") for letter in "cde"]
+    for link in taken:
+        link.unlink(missing_ok=True)
+        os.symlink(tmp_path, link)
+    try:
+        _names(monkeypatch, "c" * 16, "d" * 16, "e" * 16)
+        calls = _chrome_call(monkeypatch, b"%PDF-1.7")
+        assert _print(tmp_path) is False and calls == []       # Chrome is not started without its own link
+        assert all(link.is_symlink() and os.readlink(link) == str(tmp_path) for link in taken)
+    finally:
+        for link in taken:
+            link.unlink(missing_ok=True)
+
+
+def test_a_link_that_was_replaced_meanwhile_is_not_removed(tmp_path, monkeypatch):
+    """Someone replaces the link while Chrome runs: what stands there afterwards is not this code's."""
+    import subprocess
+    from open_intelligence.cases import report
+    other = tmp_path / "anderes"
+    other.mkdir()
+    _names(monkeypatch, "f" * 16)
+    link = Path("/tmp/oi-" + "f" * 16)
+    link.unlink(missing_ok=True)
+
+    def run(command, **options):
+        link.unlink()
+        os.symlink(other, link)
+        target = next(a.split("=", 1)[1] for a in command if a.startswith("--print-to-pdf="))
+        Path(target).write_bytes(b"%PDF-1.7")
+        return subprocess.CompletedProcess(command, 0, b"", b"")
+    monkeypatch.setattr(report.subprocess, "run", run)
+    try:
+        assert _print(tmp_path) is True
+        assert link.is_symlink() and os.readlink(link) == str(other)
+    finally:
+        link.unlink(missing_ok=True)
+
+
+def test_an_error_while_the_link_is_removed_does_not_change_the_result(tmp_path, monkeypatch):
+    """The PDF is made; removing the link fails. The result stands, and the link is left (it holds nothing)."""
+    _names(monkeypatch, "9" * 16)
+    link = Path("/tmp/oi-" + "9" * 16)
+    link.unlink(missing_ok=True)
+    _chrome_call(monkeypatch, b"%PDF-1.7")
+    real = os.unlink
+
+    def unlink(path, *more, **options):
+        if str(path) == str(link):
+            raise PermissionError(1, "Operation not permitted")
+        return real(path, *more, **options)
+    monkeypatch.setattr(os, "unlink", unlink)
+    try:
+        assert _print(tmp_path) is True
+        assert link.is_symlink()
+    finally:
+        monkeypatch.setattr(os, "unlink", real)
+        link.unlink(missing_ok=True)
+
+
+# -- final review of K1, point 2: where the requests of the page go ---------------------------------
+
+def test_the_port_the_page_is_pointed_at_refuses_and_cannot_be_taken_while_chrome_runs(tmp_path, monkeypatch):
+    """On ``3cbdc84`` the requests went to port 9 of this machine, on the assumption that nothing listens
+    there; a process that did received the addresses the page names. Now the port is one this call holds
+    without listening: a connection is refused and nobody else can listen on it while Chrome runs."""
+    import subprocess
+    from open_intelligence.cases import report
+    seen = {}
+
+    def run(command, **options):
+        port = int(next(a for a in command if a.startswith("--proxy-server=")).rsplit(":", 1)[1])
+        seen["port"] = port
+        probe = socket.socket()
+        probe.settimeout(2)
+        seen["connect"] = probe.connect_ex(("127.0.0.1", port))
+        probe.close()
+        other = socket.socket()
+        try:
+            other.bind(("127.0.0.1", port))
+            other.listen(1)
+            seen["taken"] = True
+        except OSError:
+            seen["taken"] = False
+        finally:
+            other.close()
+        target = next(a.split("=", 1)[1] for a in command if a.startswith("--print-to-pdf="))
+        Path(target).write_bytes(b"%PDF-1.7")
+        return subprocess.CompletedProcess(command, 0, b"", b"")
+    monkeypatch.setattr(report.subprocess, "run", run)
+    assert _print(tmp_path) is True
+    assert seen["port"] != 9 and seen["connect"] != 0, "a connection to the port is refused"
+    assert seen["taken"] is False, "no other process can listen on the port meanwhile"
+    free = socket.socket()                                      # afterwards the port is given back
+    free.bind(("127.0.0.1", seen["port"]))
+    free.close()

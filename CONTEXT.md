@@ -346,7 +346,7 @@ _Avoid_: Freigabe (allein)
 
 **Quellzugriff**:
 Jeder Netzzugriff eines Connectors (Suche, Referenzen, Abruf, Weiterleitung); ein Weg nach außen, den
-`authorize` entscheidet.
+die Schutzentscheidung (`data/protection.py`, ADR-079) entscheidet; noch nicht eingerichtet.
 
 **Bestandsaufnahme**:
 Die Ermittlung von Vorhandenem, Veraltetem und Lücken in der eigenen Wissensbasis vor jeder externen Recherche.

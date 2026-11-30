@@ -146,7 +146,8 @@ def test_renamed_chains_keep_their_pages_and_statements(tmp_path):
              "targets": [{"label": "Entwurf", "sha256": bill.sha256, "kind": "gesetzentwurf", "date": "2026-01-01"},
                          {"label": "Beschluss", "sha256": beschluss.sha256, "kind": "gesetzesbeschluss",
                           "date": "2026-03-01"}]}
-    result = run.run(order, store=str(root), actor="tester")
+    # K1 (B-16): the workspace is the caller's; an order no longer chooses it, so it is named here
+    result = run.run(order, store=str(root), actor="tester", workspace="fall")
     frist = next(c for c in result.history.chains if c.steps[0].position.number == "2")
     renamed = result.renamed({frist.id: "V99"})
     assert [b.relation for b in renamed.references.of("V99")] == [b.relation for b in result.references.of(frist.id)]
@@ -182,7 +183,8 @@ def test_a_comparison_reads_each_version_once(tmp_path, monkeypatch):
     calls = []
     parse = structure.parse
     monkeypatch.setattr(structure, "parse", lambda text, **kw: calls.append(text) or parse(text, **kw))
-    record = run.run(run.load_order(path), store=str(root), actor="tester").record
+    # K1 (B-16): the workspace is the caller's; an order no longer chooses it, so it is named here
+    record = run.run(run.load_order(path), store=str(root), actor="tester", workspace="fall").record
     assert record["history"]["massgaben"]["version"] == "T2"
     # each version once (a Maßgabe that inserts an Artikel is read on its own, as before)
     assert calls.count(BILL) == 1 and calls.count(BESCHLUSS) == 1

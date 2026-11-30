@@ -8,12 +8,9 @@ page (recorded as stated, not verified); external model processing of any import
 with ``--allow-external-processing``, and refused if the stated website forbids it (ADR-072).
 """
 
-from hashlib import sha256
 import json
-import os
 from pathlib import Path
 import sys
-import uuid
 
 from open_intelligence.acquisition.common import LOCAL_FILE, RESEARCH_PURPOSE
 from open_intelligence.acquisition.deletion import (PURGE_OPERATIONS, delete_original, pending, purge_derived,
@@ -24,6 +21,7 @@ from open_intelligence.cli_common import (
     FAILED, INTEGRITY, NOTHING, OK, add_common, context, operator_authority,
 )
 from open_intelligence.core.foundation import Operation
+from open_intelligence.data import output, protection
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import PROTECTION_LEVELS, ScopeContext, WorkspaceRegistry
 
@@ -36,7 +34,9 @@ def add_parsers(sub):
                                       "legacy-list", "classify-public"))
     p.add_argument("id", nargs="?", help="retrieval id (at least 6 characters); import: path of a local file")
     p.add_argument("--provider", choices=tuple(TERMS) + (LOCAL_FILE,), help="list: only this provider")
-    p.add_argument("--output", help="export: new file to write")
+    p.add_argument("--output", help="export: new file to write (a personal working copy, not for passing on)")
+    p.add_argument("--for-third-parties", action="store_true",
+                   help="export: the copy is to be handed on; decided with the rules for passing on (full text)")
     p.add_argument("--confirm", action="store_true",
                    help="delete / purge-derived / classify-public: confirm the change")
     p.add_argument("--sha256", help="purge-derived ID: SHA-256 of the deleted original, checked against the journal")
@@ -52,8 +52,13 @@ def add_parsers(sub):
     add_common(p)
 
     p = sub.add_parser("workspace", help="create or list private research workspaces, or set a protection level")
-    p.add_argument("action", choices=("create", "list", "protect"))
-    p.add_argument("label", nargs="?", help="create, protect: short name of the workspace")
+    p.add_argument("action", choices=("create", "list", "protect", "register-model-runtime"))
+    p.add_argument("label", nargs="?", help="create, protect, register-model-runtime: short name of the workspace")
+    p.add_argument("--base-url", help="register-model-runtime: literal loopback address of the runtime, "
+                                      "e.g. http://127.0.0.1:11434/v1")
+    p.add_argument("--runtime", help="register-model-runtime: name of its process as the system shows it (ollama)")
+    p.add_argument("--model", help="register-model-runtime: the model it serves")
+    p.add_argument("--model-digest", default="", help="register-model-runtime: SHA-256 of the model file, if known")
     p.add_argument("--protection", choices=PROTECTION_LEVELS,
                    help="create (required), protect: protection level; it can only be made stricter. "
                         "keine_externe_ki excludes external model processing whatever a source permits")
@@ -190,19 +195,35 @@ def originals(args) -> int:
     if action == "export":
         if not args.output:
             raise SystemExit("originals export needs --output FILE")
-        output = Path(args.output)
-        if output.exists() or output.is_symlink():
+        target = Path(args.output)
+        if target.exists() or target.is_symlink():
             raise SystemExit("output file already exists; choose a new path")
         holder, retrieval = ctx.find_original(args.id, authority=authority)
         retrieval, content = holder.read(retrieval.retrieval_id, authority=authority)
-        temp = output.parent / f".{output.name}.{uuid.uuid4().hex}.tmp"
-        with open(temp, "xb") as handle:
-            handle.write(content)
-        os.replace(temp, output)
-        if sha256(output.read_bytes()).hexdigest() != retrieval.sha256:
+        # A copy is the whole original, and the decision is told so (ADR-079, section 11). Two different
+        # operations: by default a **personal working copy** for the operator (an internal working output:
+        # level and blocks); with --for-third-parties a copy **to hand on** (the operator's consent to
+        # reference it, every stored copy's rules, no internal upload without a public origin, and the rule
+        # for full texts: a ban of the source is never passed by, and a source that is not official is not
+        # handed on in full here). A refused copy for third parties is never written as a working copy instead.
+        if args.for_third_parties:
+            asking, way = operator_authority(args.actor, {Operation.READ, Operation.REFERENCE}), protection.Output.THIRD_PARTY
+            purpose = "copy of a stored original, to hand on"
+        else:
+            asking, way = operator_authority(args.actor, {Operation.READ}), protection.Output.INTERNAL
+            purpose = "personal working copy of a stored original (not for passing on)"
+        with output.staging(ctx) as stage:
+            (stage.path / target.name).write_bytes(content)
+            record = stage.release(asking, protection.originals_subject([retrieval.sha256],
+                                                                        full_text=[retrieval.sha256]),
+                                   way, purpose, target, single=target.name)
+        if record["files"][0]["sha256"] != retrieval.sha256:
             print("Export written but its SHA-256 does not match; do not use it.", file=sys.stderr)
             return INTEGRITY
-        print(f"Exported {retrieval.byte_length:,} bytes to {output} (sha256 {retrieval.sha256}, verified)")
+        output_path = target
+        kind = "a copy to hand on" if args.for_third_parties else "a personal working copy, not for passing on"
+        print(f"Exported {kind}: {retrieval.byte_length:,} bytes to {output_path} (sha256 {retrieval.sha256}, "
+              "verified)")
         return OK
     if action in ("delete", "purge-derived"):
         if not args.confirm:
@@ -266,6 +287,16 @@ def workspace(args) -> int:
         changed = registry.set_protection(args.label, args.protection, actor=args.actor)
         print(f"Workspace {changed.label}: protection level {changed.protection}. Nothing leaves a workspace "
               "without a set level; keine_externe_ki excludes external model processing.")
+        return OK
+    if args.action == "register-model-runtime":
+        if not (args.label and args.base_url and args.runtime and args.model):
+            raise SystemExit("workspace register-model-runtime needs a label, --base-url, --runtime and --model")
+        entry = registry.register_local_runtime(args.label, base_url=args.base_url, runtime=args.runtime,
+                                                model=args.model, model_digest=args.model_digest, actor=args.actor)
+        print(f"Workspace {args.label}: {entry['runtime']} with {entry['model']} at {entry['base_url']} registered "
+              "as a local model runtime. Before every request the address, the process at the port and the model "
+              "are checked. A registration is your statement, not proof that the runtime sends nothing on: keep "
+              "it without network access while it serves protected content.")
         return OK
     if args.action == "create":
         if not args.label:

@@ -31,12 +31,13 @@ import sys
 
 from open_intelligence.acquisition.common import LOCAL_FILE
 from open_intelligence.acquisition.sources import TERMS
+from open_intelligence.ai import model as model_module
 from open_intelligence.ai import support
-from open_intelligence.ai.model import GuardedModel, ModelConfig, ModelError, OpenAICompatibleModel
+from open_intelligence.ai.model import ModelConfig, ModelError, ModelGuard, guarded
 from open_intelligence.cli_common import FAILED, NOTHING, OK, PARTIAL, USAGE, add_common, context, operator_authority
 from open_intelligence.core.foundation import Operation
+from open_intelligence.data import output, protection
 from open_intelligence.data.original_store import StoreError
-from open_intelligence.data.protection import Way, authorize
 from open_intelligence.documents.device import DEVICES, DeviceError, resolve
 from open_intelligence.documents.embeddings import ENV_MODEL, Encoder, ModelError as EmbeddingError
 from open_intelligence.documents.index import QueryError
@@ -92,14 +93,15 @@ def _slug(text: str) -> str:
     return slug[:50].strip("-") or "bericht"
 
 
-def _write(directory: Path, record: dict, *, only_record: bool = False) -> dict:
+def _write(directory: Path, record: dict, *, only_record: bool = False, staged: bool = False) -> dict:
     """Write into a directory that this call creates: no existing path, no symbolic link,
-    files created exclusively with mode 0600."""
-    if os.path.lexists(directory):
-        raise OSError(f"{directory} already exists; choose a new directory")
-    if not directory.parent.is_dir():
-        raise OSError(f"{directory.parent} is not a directory")
-    directory.mkdir(mode=0o700)
+    files created exclusively with mode 0600. ``staged``: into the (empty) staging of an output instead."""
+    if not staged:
+        if os.path.lexists(directory):
+            raise OSError(f"{directory} already exists; choose a new directory")
+        if not directory.parent.is_dir():
+            raise OSError(f"{directory.parent} is not a directory")
+        directory.mkdir(mode=0o700)
     # The record first, rendered pages after it: a folder left by a stopped process always holds the record
     # ``reports.prune`` checks.
     files = [("report.json", lambda: json.dumps(record, indent=1, ensure_ascii=False) + "\n")]
@@ -177,18 +179,25 @@ def main(argv) -> int:
                                           max_output_tokens=args.max_output_tokens, timeout=args.timeout)
         except ModelError as error:
             return _fail(f"Model configuration: {error}", USAGE)
-        if not config.is_trusted and not args.allow_external:
-            return _fail(f"Not sent: {config.base_url} is not listed in OI_TRUSTED_MODEL_ENDPOINTS, so it counts "
-                         "as an external service and passages would leave your trust boundary. List your own "
-                         "model server (local or rented GPU) in OI_TRUSTED_MODEL_ENDPOINTS, or re-run with "
-                         "--allow-external if that is intended.", USAGE)
     if args.out_dir and os.path.lexists(args.out_dir):
         return _fail(f"--out-dir {args.out_dir} already exists; give a new directory", USAGE)
-    external = config is not None and not config.is_trusted
+    external, endpoint_kind = False, None
     try:
         ctx = context(args.store, args.workspace)
-        if external:  # level and operator first; each passage's original is checked when it is collected
-            authorize(ctx, authority, Way.EXTERNAL_AI)
+        if config is not None:
+            # The class of the endpoint is derived once, as the decision derives it (a registered local runtime
+            # of this workspace is local, a listed endpoint is trusted, everything else external). The check
+            # for --allow-external, what is collected, the record and the guard all use this one answer.
+            endpoint_kind = model_module.endpoint_kind(ctx, config.base_url)
+            external = endpoint_kind == protection.Endpoint.EXTERNAL.value
+            if external and not args.allow_external:
+                return _fail(f"Not sent: {config.base_url} is not listed in OI_TRUSTED_MODEL_ENDPOINTS and is no "
+                             "registered local model runtime of this workspace, so it counts as an external "
+                             "service and passages would leave your trust boundary. List your own model server "
+                             "(local or rented GPU) in OI_TRUSTED_MODEL_ENDPOINTS, or re-run with "
+                             "--allow-external if that is intended.", USAGE)
+            # the level of the workspace against that class, before anything is collected
+            protection.require_level(ctx, protection.Endpoint(endpoint_kind))
         mode, match, encoder = _encoder(args, args.mode)
         passages, search = pipeline.collect(ctx, args.question, authority=authority, mode=mode, match=match,
                                             limit=args.limit, provider=args.provider, encoder=encoder,
@@ -208,9 +217,16 @@ def main(argv) -> int:
               f"(search: {mode}). No model was contacted.")
         return OK
 
-    model = (MODEL_FACTORY or OpenAICompatibleModel)(config)
-    if external:  # authorized again right before every request: a level made stricter meanwhile stops it
-        model = GuardedModel(model, lambda: authorize(ctx, authority, Way.EXTERNAL_AI))
+    # One guard for the run (ADR-079; only the connection, E4): every request, also to a listed endpoint and
+    # also a repeated one, is decided for its bytes and its endpoint. What a request may hold is every
+    # passage that was collected, cited later or not: the originals of all of them are the subject.
+    guard = ModelGuard(ctx, authority, protection.originals_subject(sorted({p.sha256 for p in passages})),
+                       purpose="research report")
+    try:
+        guard.examine(config.base_url)
+    except StoreError as error:
+        return _fail(f"Not sent: {error.detail or error.code}", USAGE)
+    model = guarded(config, guard, MODEL_FACTORY)
     usage = {"requests": 0, "prompt_tokens": 0, "completion_tokens": 0}
     progress = (lambda message: print("  " + message, file=sys.stderr)) if not args.json else (lambda m: None)
     started = datetime.now(timezone.utc)
@@ -249,6 +265,20 @@ def main(argv) -> int:
                 failure = (f"No report text passed the checks ({len(quarantine)} block(s) withheld)"
                            + (f"; problems: {'; '.join(problems)}" if problems else ""), NOTHING)
     published = failure is None
+    try:
+        proof = guard.finish()       # the durable proof of what this run sent (digests and decisions only)
+    except StoreError as error:
+        # Without its proof this is no report (ADR-079, section 12): nothing is written and nothing exported.
+        # A request that is out cannot be called back, so it is said how many went out.
+        sent = guard.sent()
+        return _fail(f"The proof of this run could not be recorded: {error.detail or error.code}. "
+                     f"{sent['answered'] + sent['unknown']} request(s) of this run may have reached the endpoint "
+                     f"({sent['answered']} answered, {sent['unknown']} without a known outcome). No report was "
+                     "written and nothing was exported.", FAILED)
+    run_proof = None if proof is None else {
+        "run": proof["run"], "proof_sha256": proof["proof_sha256"], "requests": len(proof["requests"]),
+        "endpoint_classes": proof["endpoint_classes"], "unknown_transmissions": proof["unknown_transmissions"],
+        "synthetic": proof["synthetic"], "local_verification": proof["local_verification"]}
     record = {
         "format": "open-intelligence-report/v2", "question": args.question, "created_at": started.isoformat(),
         "duration_seconds": round((datetime.now(timezone.utc) - started).total_seconds(), 1),
@@ -258,9 +288,9 @@ def main(argv) -> int:
         "prompt_versions": {"extract": pipeline.EXTRACT_VERSION, "compose": pipeline.COMPOSE_VERSION,
                             "support": support.PROMPT_VERSION if args.support_check else "not run",
                             "text_check": pipeline.TEXT_CHECK_VERSION if args.support_check else "not run"},
-        "disclosure": {"external_transmission": external,
-                       "basis": "endpoint listed in OI_TRUSTED_MODEL_ENDPOINTS" if not external
-                       else "external service; authorized by the operator (--allow-external)"},
+        "disclosure": {"external_transmission": external, "endpoint_class": endpoint_kind,
+                       "basis": model_module.ENDPOINT_TRUST[endpoint_kind],
+                       "run_proof": run_proof},
         "usage": usage, "report": report, "quarantine": quarantine, "issues": issues, "problems": problems,
         "passages": [{**p.__dict__} for p in passages], "findings": findings,
         "used_findings": [f["id"] for f in chosen], "diagnostics": diagnostics,
@@ -278,7 +308,19 @@ def main(argv) -> int:
             if reports._check(ctx, record, args.actor):
                 return _fail("an original the report used was deleted or restricted while it was written; "
                              "nothing was written", FAILED)
-            paths = _write(directory, record, only_record=not published)
+            if args.out_dir:
+                # An output to third parties (ADR-079): made in a staging inside the store, decided for exactly
+                # its files, moved by the writer. Every original a collected passage came from counts, also
+                # of passages no statement of the report cites: the record that goes out holds them all.
+                with output.staging(ctx) as stage:
+                    staged = _write(stage.path, record, only_record=not published, staged=True)
+                    stage.release(authority, protection.originals_subject([p.sha256 for p in passages]),
+                                  protection.Output.THIRD_PARTY, "report export", directory)
+                paths = {file: str(directory / file) for file in staged}
+            else:
+                paths = _write(directory, record, only_record=not published)
+    except StoreError as error:
+        return _fail(f"Could not write the report: {error}", FAILED)
     except OSError as error:
         return _fail(f"Could not write the report: {error}", FAILED)
     if args.out_dir:

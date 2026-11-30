@@ -157,7 +157,7 @@ uv run open-intelligence acquire sec <CIK> --form 10-K --max-filings 2 --actor "
 # 3. Work with stored originals
 uv run open-intelligence originals list --actor "your-name"
 uv run open-intelligence originals show <ID> --actor "your-name"
-uv run open-intelligence originals export <ID> --output copy.htm --actor "your-name"
+uv run open-intelligence originals export <ID> --output copy.htm --actor "your-name"   # a personal working copy
 uv run open-intelligence originals verify --actor "your-name"
 uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
 ```
@@ -320,20 +320,97 @@ vectors after a profile change or into a different chunk under a reused SQLite r
 ## Find shared wording between documents
 
 ```sh
-uv run open-intelligence compare examples/vergleich-jstg2007.json --out ANSICHT_DIR --actor "your-name" [--replace]
+uv run open-intelligence compare examples/vergleich-jstg2007.json --out NEW_DIR --workspace fall-jstg2007 --actor "your-name"
 ```
 
 A comparison order (JSON, format `open-intelligence/comparison-order/v1`) names source
 documents (for example lobby letters) and target documents (draft, committee report,
-enacted law) by the SHA-256 of their stored originals, plus the workspace to read from.
+enacted law) by the SHA-256 of their stored originals. The workspace is the one of the command line
+(`--workspace`); an order that names another one is refused.
 `compare` checks every source against every target and writes static pages to `--out`:
 `index.html` (a matrix of passages and shared words per pair), one side-by-side page per
 pair with matches (`paar-S1-T2.html`; differing words marked, page and character range
 on both sides, link to the original at that page) and `ergebnis.json` (all locations,
 parameters and the hash of the order). The pages need no server, network or JavaScript;
 open `index.html` in a browser. Passages made only of statute references (`§ 43 Abs. 1
-Satz 1 Nr. 1 …`) are counted separately and folded away. A non-empty `--out` is only
-overwritten with `--replace`.
+Satz 1 Nr. 1 …`) are counted separately and folded away.
+
+### What leaves a workspace as a file (ADR-079)
+
+Every command that writes content out of the store asks one decision first (`data/protection.py`) and
+writes through one writer (`data/output.py`). There are two kinds of output, and a command produces one of
+them, never the other instead:
+
+| Kind | Commands | Decided for |
+|---|---|---|
+| **Internal working output** (yours, not for passing on) | `compare`, `case compare` (the local view), `originals export` (a personal working copy), the preview and the Markdown working copy of an article (also as downloads in the Redaktion) | the workspace's level and its blocks |
+| **Output to third parties** | `case package`, `case coverage --out`, `case order --output`, `originals export --for-third-parties`, `graph export-ftm`, `report --out-dir`, the released exports of articles and collections | the same, and the rules for passing on |
+
+What this means when you use them:
+
+- **A workspace needs a protection level.** Without one, or with one this version does not know, none of
+  these commands writes anything (`workspace protect`).
+- **Nothing is overwritten.** The target must be a new file, or a new or empty folder. `compare` and
+  `case compare` have no `--replace` any more; write a second run into a new folder. The same holds for
+  a preview, a working copy, a coverage page and an order file.
+- **The content is made inside the store** (`<store>/ausgaben/`), decided for exactly its files, and only
+  then moved to the target. A refusal leaves nothing in the target.
+- **Outputs to third parties** are refused if an original they rest on is blocked, no longer stored, has a
+  stored copy whose rules do not permit reading and referencing, or is an internal upload without a public
+  origin (import it with `--public-url` if it comes from a public page). A case counts with all its
+  members, also proposed ones, and must not change while its output is made.
+- **Full texts handed on.** An original goes to third parties in full only if its source is official, or
+  with a permission you recorded for it (`case package --full-text KEY=REASON`; the release note and the
+  decision name it as your statement). A ban of the source on passing its documents on in full is never
+  lifted by a reason. `originals export --for-third-parties` hands on official documents only.
+- **The local compare view** shows the stored texts in full, also of internal uploads. Its start page and
+  its `ergebnis.json` say that it is an internal working view. To hand a comparison on, build a package.
+- **Reports in a package** (`--report`) are your own text. A file inside the store, a working copy of an
+  article, a text that cites claims or shares, and a text that repeats wording that is blocked here or
+  shared by another workspace are refused. What you write in your own words is not checked.
+- If recording a released export or a package fails after its files were moved, the files are removed
+  again (only what was placed, nothing else at that name), or the error says where they lie. A process
+  killed between the move and the record leaves files without a record; check the target then.
+- A workspace at `keine_externe_ki` writes nothing into a folder a synchronization service uploads
+  (iCloud Drive, Dropbox, OneDrive, Google Drive and similar; recognized by the path, a heuristic).
+
+Once a file lies in its target, the system cannot take it back; what you do with it is yours to decide.
+
+### What is sent to a model (ADR-079)
+
+`analyze-original` and `report` send text to a chat model. Every single request, also a repeated one, is
+decided right before it is sent, for exactly its bytes and the address it goes to; the connection is made
+directly (no proxy, no redirect followed). Where a model runs decides what it may get:
+
+| Endpoint | How it is recognized | `standard` | `keine_externe_ki` |
+|---|---|---|---|
+| **local** | registered for the workspace with its literal loopback address, and before every request: connected to that address, the registered process holds the port, the registered model is served | allowed; if the process cannot be checked: sent and recorded as "not verified" | only if the process check passed |
+| **administratively trusted** | listed in `OI_TRUSTED_MODEL_ENDPOINTS` (your own remote machine, also behind a tunnel on `localhost`) | only originals that permit external processing | refused |
+| **external** | everything else | with `--allow-external`, and only originals that permit external processing | refused |
+
+```sh
+uv run open-intelligence workspace register-model-runtime fall-2 --base-url http://127.0.0.1:11434/v1 \
+  --runtime ollama --model qwen3.6:27b [--model-digest SHA256] --actor NAME
+```
+
+A registration is your statement. "Local" says that the endpoint is registered and addressed on this
+machine; it is **not** proof that the runtime sends nothing on, and network isolation is not enforced: keep
+the runtime without network access while it serves protected content. **Enforced network isolation is an
+open requirement: it has to be implemented and accepted before this is used productively with confidential
+documents** (`docs/plan.md`). A listing in
+`OI_TRUSTED_MODEL_ENDPOINTS` never makes an endpoint local. Every run leaves a proof in the workspace
+(`modell-laeufe/`): which requests were decided and sent, to which class of endpoint, with which checks; it
+holds digests, no text. Error messages and logs hold neither the text of a request nor a key.
+
+Both commands take the class of the endpoint from this one table: a registered local runtime needs no
+`--allow-external` and gets passages of internal files; its plain-HTTP loopback address is accepted. The
+process at the port is looked at before the request and again after the answer; if it changed, the answer is
+not used and the proof says "not verified" (the request itself is out by then). **Without the proof of its
+run there is no result:** if the proof cannot be recorded, the command fails, an analysis keeps nothing of
+that run and leaves its excerpts open, a report is neither written nor exported, and the message says how many
+requests may have reached the endpoint. While an analysis runs, its file shows what earlier runs proved; what the
+running one brings stands under `provisional` and counts only once its proof is recorded. A run that ends
+before that leaves nothing: `--resume` asks its excerpts again.
 
 ### Cases: collect documents under a question, generate the order
 
@@ -684,10 +761,17 @@ sent still lead to the same Vorschrift. A number used twice (§ 1 struck, later 
 two Vorschriften with two pages: they are told apart by the version each first appears in, and
 no old page name is given to two Vorschriften. The release note records what was kept and moved.
 
-With `--report BERICHT.md` (repeatable) the package gets reports written in Markdown. The
+With `--report BERICHT.md` (repeatable) the package gets reports written in Markdown. A report is a
+text from outside the store, so you confirm its origin expressly with `--confirm-report-origin`: that the
+reports are your texts, or texts of persons who allowed their use, and hold no content of another workspace
+and nothing that may not be passed on to the recipient. The statement is recorded in the release note.
+Without it no package with reports is built. The checks that run on a report (above) recognize hidden and
+shared wording, not paraphrases and not content of a workspace that shared nothing with this one. The
 first one becomes the start page (the case overview moves to `uebersicht.html`), each one is
 also printed as a PDF with the installed Google Chrome (`auswertung.pdf`, or the report's
-`Kurzname`; `--no-pdf` skips it, and without Chrome a print page is written instead). A report
+`Kurzname`; `--no-pdf` skips it, and without Chrome a print page is written instead). Chrome works in the
+staging of the store (profile, cache, temporary files), which is removed afterwards; what a report names on
+the network (an image, a font) is not fetched for the PDF. A report
 starts with the facts `Autorin`, `Stand`, `Hilfsmittel` and `Geprüft durch`; they appear in a
 box on top, and a section "Wie dieser Bericht entstanden ist" is added at the end. Marks tie
 the text to the case and are checked strictly: `[[S16]]` (a document), `[[S16 > "wörtliches

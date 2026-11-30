@@ -317,7 +317,14 @@ def test_private_files_never_leave_without_permission(root, monkeypatch, capsys)
 
 def test_workspace_reports_use_own_and_public_documents_only(setup, capsys):
     root, _ = setup
-    private = store(root, "alpha", b"<p>Interne Kapitalertragsteuer-Recherche mit Zeugin.</p>", name="intern.html")
+    # K1 (ADR-079, owner's decision E2): a listed remote endpoint gets content only of originals that permit
+    # external processing. Until then an internal file went to it unchecked; the file of this test is now
+    # imported with that permission, so the test still shows what it is about: which workspace sees it.
+    from open_intelligence.acquisition.imports import import_original
+    from open_intelligence.cli_common import context as ctx_of
+    private = import_original(ctx_of(root, "alpha"), AUTHORITY,
+                              content=b"<p>Interne Kapitalertragsteuer-Recherche mit Zeugin.</p>", name="intern.html",
+                              public_url="https://example.test/intern.html", allow_external=True).retrieval
     process(root, private.retrieval_id, "alpha")
     assert run(root, "Kapitalertragsteuer Zeugin", workspace="beta") == 0
     _, beta = written(root, "beta")

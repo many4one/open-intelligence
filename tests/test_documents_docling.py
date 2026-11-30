@@ -134,3 +134,71 @@ def test_real_pdf_words_split_by_a_soft_hyphen_are_whole_and_the_running_head_is
 
 def test_ocr_is_off_unless_requested():
     assert ExtractionConfig().ocr is False
+
+
+# -- K1, work package 7: Office formats, also broken ones (examination in Anhang D) ----------------
+
+WORD = "GEHEIMWORT-K1-PROBE"
+
+
+def _office(fmt: str) -> bytes:
+    import io
+    target = io.BytesIO()
+    if fmt == "docx":
+        from docx import Document
+        document = Document()
+        document.add_heading("Vermerk", 1)
+        document.add_paragraph(f"Vertraulicher Absatz {WORD}.")
+        document.save(target)
+    elif fmt == "xlsx":
+        from openpyxl import Workbook
+        book = Workbook()
+        book.active["A1"], book.active["B1"] = "Posten", WORD
+        book.save(target)
+    else:
+        from pptx import Presentation
+        deck = Presentation()
+        slide = deck.slides.add_slide(deck.slide_layouts[1])
+        slide.shapes.title.text, slide.placeholders[1].text = "Folie", f"Punkt {WORD}"
+        deck.save(target)
+    return target.getvalue()
+
+
+def _broken(data: bytes, how: str) -> bytes:
+    import io
+    import zipfile
+    if how == "truncated":
+        return data[:len(data) // 2]
+    if how == "bad xml":   # the part with the text is no XML any more; the word stands in it as a tag name
+        source, target = zipfile.ZipFile(io.BytesIO(data)), io.BytesIO()
+        with zipfile.ZipFile(target, "w") as out:
+            for item in source.infolist():
+                body = source.read(item.filename)
+                if item.filename in ("word/document.xml", "xl/worksheets/sheet1.xml", "ppt/slides/slide1.xml"):
+                    body = body[:len(body) // 2] + f"<{WORD} kaputt".encode()
+                out.writestr(item, body)
+        return target.getvalue()
+    return data
+
+
+@pytest.mark.parametrize("fmt", ["docx", "xlsx", "pptx"])
+@pytest.mark.parametrize("how", ["whole", "truncated", "bad xml"])
+def test_office_files_are_read_offline_without_files_elsewhere_and_errors_name_no_content(fmt, how, tmp_path,
+                                                                                         monkeypatch, capfd):
+    """No connection (the fixture of this module), nothing new in the temporary directory, and what a failed
+    conversion reports (warnings of the extraction, and what Docling prints) holds nothing of the document."""
+    import tempfile
+    data = _broken(_office(fmt), how)                  # made before the temporary directory is watched
+    watched = tmp_path / "tmp"
+    watched.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(watched))
+    monkeypatch.setenv("TMPDIR", str(watched))
+    result = extract(data, None, name=f"vermerk.{fmt}")
+    printed = capfd.readouterr()
+    assert list(watched.iterdir()) == [], "a file was left in the temporary directory"
+    assert not any(WORD in warning for warning in result.warnings)
+    assert WORD not in printed.out and WORD not in printed.err
+    if how == "whole":
+        assert result.status == "ok" and any(WORD in block.text for block in result.blocks)
+    else:
+        assert result.status in ("failed", "unsupported", "partial") and not any(WORD in b.text for b in result.blocks)

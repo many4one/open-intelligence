@@ -22,13 +22,16 @@ from datetime import UTC, datetime
 import hashlib
 from importlib import metadata
 import json
+import os
 from pathlib import Path
-import shutil
+import re
 
 from open_intelligence import cli_common
 from open_intelligence.cases import coverage, report as report_mod
 from open_intelligence.comparison import pages, run as comparison
 from open_intelligence.core.foundation import Operation
+from open_intelligence.data import output
+from open_intelligence.data.protection import Output
 from open_intelligence.documents import source_text
 
 FORMAT = "open-intelligence/package-release/v1"
@@ -166,7 +169,9 @@ def _write_reports(out: Path, reports, marks: dict, record: dict, entries: list[
         printed = out / f"{item.name}-druck.html"
         printed.write_text(report_mod.page(item, marks[item.name], mode="print", nav="", closing=closing,
                                            appendix=_appendix(note, entries)), encoding="utf-8")
-        made = pdf and report_mod.print_pdf(printed, out / f"{item.name}.pdf")
+        # ``out`` is the content of a staging; the staging itself (its parent) is where Chrome works, and it
+        # is removed with it: nothing of the browser's profile is part of the package
+        made = pdf and report_mod.print_pdf(printed, out / f"{item.name}.pdf", scratch=out.parent / "chrome")
         done.append({"name": item.name, "title": item.title, "source": item.source, "source_sha256": _sha(item.raw),
                      "facts": item.meta, "page": "index.html" if number == 0 else f"{item.name}.html",
                      "print_page": printed.name, "pdf": f"{item.name}.pdf" if made else None,
@@ -194,7 +199,8 @@ def _noindex(path: Path) -> None:
 
 def build(store, name: str, out: Path, *, recipient: str, purpose: str, actor: str, store_root: str,
           workspace: str | None, full_text: dict[str, str] | None = None, hosting: str = "",
-          reports: list[Path] = (), pdf: bool = True, keep_names_from: Path | None = None) -> dict:
+          reports: list[Path] = (), pdf: bool = True, keep_names_from: Path | None = None,
+          reports_confirmed: bool = False) -> dict:
     """Write the package for case ``name`` into the empty or missing folder ``out``, record the
     release in the case and return the release note. With ``reports`` (Markdown files) the first
     report becomes the start page and every report is also printed as a PDF (unless ``pdf`` is
@@ -205,31 +211,124 @@ def build(store, name: str, out: Path, *, recipient: str, purpose: str, actor: s
     recipient, purpose, full_text = recipient.strip(), purpose.strip(), dict(full_text or {})
     if not recipient or not purpose:
         raise PackageError("a package needs --recipient and --purpose")
-    if any(not reason.strip() for reason in full_text.values()):
-        raise PackageError("--full-text needs KEY=REASON (the permission, e.g. who allowed it and when)")
+    if any(not reason.strip() or len(reason) > 500 or any(ord(c) < 32 for c in reason)
+           for reason in full_text.values()):
+        raise PackageError("--full-text needs KEY=REASON (the permission, e.g. who allowed it and when; one line "
+                           "of at most 500 characters)")
     out = Path(out)
     if out.exists() and any(out.iterdir()):
         raise PackageError(f"{out} is not empty; a package is always written into a new folder")
+    # the operator's command, with recipient and purpose, is the consent to hand the package on (REFERENCE)
+    authority = cli_common.operator_authority(actor, {Operation.READ, Operation.REFERENCE, Operation.PROCESS})
+    if reports and not reports_confirmed:
+        # A report is a text from outside the store. The operator says expressly where it comes from and that
+        # it may be passed on; the statement is recorded in the release note. No check here can replace it.
+        raise PackageError("a package with reports needs the operator's confirmation (--confirm-report-origin): "
+                           + REPORT_CONFIRMATION)
     parsed = []
     for number, path in enumerate(reports):
-        item = report_mod.parse(Path(path).read_bytes(), Path(path).name)
+        raw = _report_bytes(store.ctx, authority, Path(path))
+        item = report_mod.parse(raw, Path(path).name)
         item.name = item.name or ("auswertung" if number == 0 else f"auswertung-{number + 1}")
         parsed.append(item)
     if len({r.name for r in parsed}) != len(parsed):
         raise PackageError("two reports have the same Kurzname")
-    previous = json.loads(Path(keep_names_from).read_bytes()) if keep_names_from else None
+    previous = _earlier_names(Path(keep_names_from)) if keep_names_from else None
+    # The subject is made before anything of the case is read: it is bound to the case as it is now, and the
+    # decision refuses if a document leaves the case, or is exchanged, while the package is made.
+    subject = store.output_subject(name)
     order_bytes = (json.dumps(store.order(name, workspace=workspace), indent=1, ensure_ascii=False) + "\n").encode()
-    created = not out.exists()
-    out.mkdir(parents=True, exist_ok=True)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    # Made in a staging inside the store (ADR-079): nothing lies in ``out`` before the decision.
+    with output.staging(store.ctx) as stage:
+        note, full, permitted = _build(store, name, stage.path, order_bytes, recipient=recipient, purpose=purpose,
+                                       actor=actor, store_root=store_root, workspace=workspace, full_text=full_text,
+                                       hosting=hosting, reports=parsed, pdf=pdf, previous=previous,
+                                       confirmation={"by": actor, "statement": REPORT_CONFIRMATION} if parsed
+                                       else None)
+        # every member counts (the coverage page reads them all); every document that goes out in full is named
+        # so, with the permission the operator recorded where the source itself does not allow it
+        subject.made_from(full_text=full, permissions=permitted)
+        if parsed:
+            # Checked once more, right before the decision: what was blocked, withdrawn or shared while the
+            # package was built counts (the same check as before the build, on the bytes that were built in).
+            for item in parsed:
+                _report_obstacles(store.ctx, authority, item.source, item.raw.decode("utf-8"))
+        try:
+            # In the transaction that records the release: the decision for exactly these files, their move
+            # into ``out``, then the commit. A refusal records nothing and moves nothing.
+            with store.recording_release(name, note, actor=actor):
+                stage.release(authority, subject, Output.THIRD_PARTY, f"package for {recipient}: {purpose}", out)
+        except BaseException as error:
+            # No release was recorded. Whatever of the package reached ``out`` is taken back by the writer (only
+            # what it placed itself); if that is not possible, the error says where it lies.
+            output.undo(stage, error)
+            raise
+    return note
+
+
+_CHAIN_ID = re.compile(r"[VA][1-9][0-9]{0,5}")
+REPORT_CONFIRMATION = ("the reports are texts of the operator or of persons who allowed their use; they hold no "
+                       "content of another workspace and nothing that may not be passed on to the recipient")
+
+
+def _report_bytes(ctx, authority, path: Path) -> bytes:
+    """A Markdown report the operator hands in (ADR-079, review of checkpoint 2, B4). It is a file from outside
+    the store, written by a person; its marks and quotes are checked against the case when the package is
+    built (``report.check``). Checked here, before anything is built, is where it comes from and that it does
+    not carry protected content of this workspace past the checks of the knowledge layer:
+
+    - a file inside the store is no report (an analysis record, a staging, a stored original);
+    - a working copy of an article, a text that cites claims or shares, and a text that repeats hidden or
+      shared wording are refused (``knowledge.articles.foreign_text_obstacles``).
+
+    The limit: what a person wrote in their own words about protected content is not recognized."""
+    resolved, root = Path(os.path.realpath(path)), Path(os.path.realpath(ctx.root))
+    if resolved == root or root in resolved.parents:
+        raise PackageError(f"--report {path.name}: a file inside the store is no report")
+    raw = path.read_bytes()
     try:
-        return _build(store, name, out, order_bytes, recipient=recipient, purpose=purpose, actor=actor,
-                      store_root=store_root, workspace=workspace, full_text=full_text, hosting=hosting,
-                      reports=parsed, pdf=pdf, previous=previous)
-    except BaseException:
-        shutil.rmtree(out, ignore_errors=True)
-        if not created:
-            out.mkdir()
-        raise
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw                      # ``report.parse`` refuses it with its own message
+    _report_obstacles(ctx, authority, path.name, text)
+    return raw
+
+
+def _report_obstacles(ctx, authority, name: str, text: str) -> None:
+    """Refuse a report that carries protected content of this workspace, as far as that can be recognized:
+    by its own statement, by its marks, and by wording that is hidden here or shared with this workspace.
+
+    **What this does not recognize:** content of another workspace that was never shared with this one (this
+    workspace cannot read it, so it cannot compare), a paraphrase, a translation, a summary, numbers or names
+    taken from protected content. That is why the operator confirms the origin of every report."""
+    from open_intelligence.knowledge.articles import foreign_text_obstacles   # the knowledge layer imports cases
+    from open_intelligence.knowledge.store import READ_OPERATIONS
+    reader = cli_common.operator_authority(authority.actor, set(READ_OPERATIONS) | {Operation.REFERENCE})
+    obstacles = foreign_text_obstacles(ctx, reader, text)
+    if obstacles:
+        raise PackageError(f"--report {name}: {obstacles[0]}"
+                           + (f" (and {len(obstacles) - 1} more)" if len(obstacles) > 1 else ""))
+
+
+def _earlier_names(path: Path) -> dict:
+    """The ``ergebnis.json`` of a package already handed out, for the page names only. It is a file from
+    outside the store; of what it holds, only the ids of its Vorschriften reach the new package (as page names
+    and in the release note), so each must have the form of such an id."""
+    try:
+        previous = json.loads(path.read_bytes())
+    except (OSError, ValueError):
+        raise PackageError("--keep-page-names: not a readable ergebnis.json") from None
+    history = previous.get("history") if isinstance(previous, dict) else None
+    if not isinstance(history, dict):
+        raise PackageError("--keep-page-names: the file holds no Verlauf (not the ergebnis.json of a package)")
+    for part in (history, history.get("amended") or {}):
+        chains = part.get("chains", []) if isinstance(part, dict) else None
+        if not isinstance(chains, list) or any(
+                not isinstance(chain, dict) or not isinstance(chain.get("id"), str)
+                or not _CHAIN_ID.fullmatch(chain["id"]) for chain in chains):
+            raise PackageError("--keep-page-names: a Vorschrift there has a page name that is none (V1, A2, …)")
+    return previous
 
 
 def _chain_key(chain: dict, versions: list[str]) -> str:
@@ -326,17 +425,20 @@ def _write_moved_pages(out: Path, record: dict, moved: dict) -> None:
 
 
 def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_root, workspace, full_text,
-           hosting, reports, pdf, previous=None) -> dict:
+           hosting, reports, pdf, previous=None, confirmation=None) -> tuple[dict, list[str], dict[str, str]]:
+    """Write the package into the staging ``out``; (release note, SHA-256 of every document that goes out in
+    full, and for those among them that go out on a recorded permission: SHA-256 -> the permission)."""
     (out / "auftrag.json").write_bytes(order_bytes)
     order = comparison.load_order(out / "auftrag.json")
-    result = comparison.run(order, store=store_root, actor=actor, workspace=workspace)
+    # the context is the case store's, handed in by the adapter (B-16), not one made here from names
+    ctx = store.ctx
+    reader = cli_common.operator_authority(actor, {Operation.READ, Operation.PROCESS})
+    result = comparison.run(order, actor=actor, ctx=ctx, authority=reader)
     record, documents = result.record, result.documents
     keys = {d["key"] for d in documents}
     unknown = sorted(set(full_text) - keys)
     if unknown:
         raise PackageError(f"--full-text names unknown documents: {', '.join(unknown)} (known: {', '.join(sorted(keys))})")
-    ctx = cli_common.context(store_root, workspace)
-    reader = cli_common.operator_authority(actor, {Operation.READ, Operation.PROCESS})
     disclosure = {d["key"]: ctx.disclosure(d["sha256"], authority=reader) for d in documents}
     for key in sorted(full_text):
         if disclosure[key].barred:
@@ -362,8 +464,7 @@ def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_ro
     if kept:
         _write_moved_pages(out, record, kept["moved"])
 
-    authority = cli_common.operator_authority(actor, {Operation.READ, Operation.PROCESS})
-    ctx = cli_common.context(store_root, workspace)
+    authority = reader
     entries = []
     for doc in documents:
         entry = {"doc": doc}
@@ -403,6 +504,7 @@ def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_ro
                   '<a href="freigabe.html">Freigabevermerk</a></p>', 1),
         encoding="utf-8")
     if reports:
+        note["reports_confirmation"] = confirmation   # the operator's statement on origin and passing on
         note["reports"] = _write_reports(out, reports, marks, record, entries, note, pdf)
     (out / "freigabe.html").write_text(_release_page(note), encoding="utf-8")
     for page in out.glob("*.html"):
@@ -411,5 +513,20 @@ def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_ro
     note["files"] = [{"path": p.relative_to(out).as_posix(), "sha256": _sha(p.read_bytes())} for p in files]
     note["manifest_sha256"] = _sha(json.dumps(note["files"], sort_keys=True).encode())
     (out / "freigabe.json").write_text(json.dumps(note, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    store.record_release(name, note, actor=actor)
-    return note
+    whole = [e for e in entries if e["included"] == "vollständig"]
+    return (note, [e["doc"]["sha256"] for e in whole],
+            {e["doc"]["sha256"]: e["permission"] for e in whole if e.get("permission")})
+
+
+def put_out_order(store, name: str, out, *, workspace: str | None, authority) -> dict:
+    """The comparison order of a case as the new file ``out``: an output to third parties (it names the
+    case's documents, their labels, notes and links), decided and put out by the writer."""
+    out = Path(out)
+    subject = store.output_subject(name)       # before the order is read: bound to the case as it is now
+    order = store.order(name, workspace=workspace)
+    text = json.dumps(order, indent=1, ensure_ascii=False) + "\n"
+    subject.made_from([item["sha256"] for role in ("sources", "targets") for item in order[role]])
+    with output.staging(store.ctx) as stage:
+        (stage.path / out.name).write_text(text, encoding="utf-8")
+        return stage.release(authority, subject, Output.THIRD_PARTY, f"comparison order of case {name}", out,
+                             single=out.name)

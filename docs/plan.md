@@ -315,10 +315,29 @@ löst und die dort verbindlich umgesetzt werden:
   26.11.2026): Abrufe über `acquisition/http.py` fragen `authorize` heute nicht, obwohl schon eine Anfrage
   Rechercheinteressen verrät (ADR-063). Vorschlag: jeder Netzzugriff als Weg „Quellzugriff“, erzwungen im
   `Fetcher`, und die Schutzstufe `rein_lokal` (ADR-075, angenommen, nicht umgesetzt; Schritt R1).
+- **Verbindliche Netzisolation** (offene Architekturanforderung, Eigentümer, Abschlussprüfung K1, 29.11.2026):
+  K1 prüft, lenkt und protokolliert, erzwingt aber keine Isolation, weder für eine als lokal eingetragene
+  Modelllaufzeit noch für Chrome beim PDF-Druck eines Berichts noch für Dokumentbibliotheken (ADR-079,
+  Abschnitte 5, 10 und 12; Nicht-Entscheidungen). Eine erzwungene Isolation (etwa eine Stufe `netzisoliert`
+  mit Mitteln des Betriebssystems) braucht eine eigene Architekturentscheidung. Bis dahin sagt kein Dokument
+  und kein Vermerk etwas anderes. **Sie muss vor dem produktiven Einsatz mit vertraulichen Dokumenten
+  verbindlich umgesetzt und abgenommen sein.** Ebenfalls dokumentierte Grenze: Wird der Prozess, der einen
+  Bericht druckt, mit `SIGKILL` beendet, läuft Chrome weiter, und der Port, an den seine Seitenanfragen
+  gerichtet sind, wird nicht mehr gehalten.
 - **Berechtigungsprüfung vor jedem externen Modellaufruf**, nicht erst beim Speichern des Ergebnisses:
   eine gemeinsame Stelle, über die jeder Aufruf nach außen geht und die Autorität, Quellbedingungen jedes
   beteiligten Originals und die Schutzstufe des Bereichs prüft, bevor Inhalt das Gerät verlässt
   (ADR-039). Heute prüft `knowledge` dies beim Speichern eines Laufs (#147).
+- **Laufnachweise in Sicherung, Wiederherstellung und Konsistenzprüfung** (Restrisiko aus K1; vom Eigentümer
+  am 30.11.2026 für den gegenwärtigen Entwicklungsbetrieb akzeptiert, **verbindlich in Schritt D zu behandeln**).
+  Dazu gehört auch der Mehrfachfehler beim Bestätigen eines Laufnachweises: Ein abgelehnter Lauf kann eine Datei
+  hinterlassen, die sich weiter als Nachweis liest (Anhang D des Audits, Nachtrag »Mehrfachfehler«).
+  Im Einzelnen: Ob ein Laufnachweis gilt und ob er verwendet ist, hängt an Dateien neben ihm (`.unfertig`,
+  `.verwendet`) und daran, dass er genau einen Namen hat. Alle Schritte sind nur so dauerhaft, wie `fsync` es
+  auf dem Gerät ist, und nach einem gescheiterten `fsync` ist kein weiterer Schritt verlässlich dauerhaft;
+  Sicherungsprogramme mit harten Verweisen oder eine Wiederherstellung älterer Stände ändern, welche Nachweise
+  gelten. Im Sicherungs- und Wiederherstellungskonzept (Schritt D) zu berücksichtigen (Anhang D des
+  Audits, Nachtrag »Restkorrektur nach der unabhängigen Codeprüfung«).
 - **Vollständige physische Löschung**: Sicherungen, Time Machine, Journale, Dateisystem- und SSD-Reste;
   heute nur logische Löschung plus SQLite `secure_delete` in der Datenbankdatei (#147).
 - **Mandantenisolation** nach ADR-060.

@@ -81,10 +81,107 @@ def snapshot(path) -> dict:
         documents = [list(r) for r in db.execute("SELECT * FROM documents ORDER BY sha256")]
         captures = [list(r) for r in db.execute("SELECT * FROM captures ORDER BY sha256, retrieval_id")]
         scope = db.execute("SELECT scope FROM partition").fetchone()
-        providers = sorted({r[0] for r in db.execute("SELECT DISTINCT provider FROM captures")})
+        providers = sorted({r[0] for r in db.execute("SELECT DISTINCT provider FROM captures")}, key=str)
+    for provider in providers:
+        _index_value(provider, _PROVIDER, "a provider name")
+    if scope:
+        _index_value(scope[0], _SCOPE, "a scope")
     return {"chunks": len(chunks), "documents": len(documents), "captures": len(captures),
             "scope": scope[0] if scope else None, "providers": providers, "chunks_digest": digest(chunks),
             "documents_digest": digest(documents), "captures_digest": digest(captures)}
+
+
+def require_public(*indexes) -> None:
+    """Refuse an index that is not the public area's. This tool reads index files named by their path and
+    writes what it found without a protection decision (audit II, appendix D, way 19); that is acceptable for
+    public corpora only. An index of a workspace is not evaluated here."""
+    for path in indexes:
+        scope = snapshot(path)["scope"]
+        if scope != "public":
+            raise ComparabilityError(f"{Path(path).name}: scope {scope!r}, not public; the evaluation takes "
+                                     "indexes of the public area only")
+
+
+_COMMIT = re.compile(r"[0-9a-fA-F]{1,40}")
+_MODE = re.compile(r"[a-z][a-z-]{0,30}")
+_HEX = re.compile(r"[0-9a-f]{8,128}")
+_PROVIDER = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
+_SCOPE = re.compile(r"public|private:[0-9a-f]{32}")
+_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:@+-]{0,119}")
+_FORMAT = re.compile(r"[a-z0-9][a-z0-9./-]{0,59}")
+_IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,79}")
+_FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+NOT_SHOWN = "(not shown: not in the expected form)"
+
+
+def shown(value, pattern: re.Pattern):
+    """A value that comes from a file the operator handed in, as it may be repeated in a result: itself if it
+    is None or a string of the expected form, else a fixed note. A result never repeats free text, a number
+    where an identifier belongs, or a nested object taken from such a file. Whether the value **equals** what
+    this run found is decided on the value itself, before this."""
+    if value is None or (isinstance(value, str) and pattern.fullmatch(value)):
+        return value
+    return NOT_SHOWN
+
+
+def _shown_vectors(value):
+    """The recorded description of the baseline's vectors, reduced to its four known fields in their forms."""
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        return NOT_SHOWN
+    dimensions = value.get("dimensions")
+    return {"model": shown(value.get("model"), _MODEL), "model_digest": shown(value.get("model_digest"), _HEX),
+            "dimensions": dimensions if isinstance(dimensions, int) and not isinstance(dimensions, bool) else
+            (None if dimensions is None else NOT_SHOWN), "vectors_digest": shown(value.get("vectors_digest"), _HEX)}
+
+
+_PROFILE_FORMS = {"model": _MODEL, "revision": _MODEL, "digest": _HEX, "files_digest": _HEX, "profile_digest": _HEX}
+_PROFILE_NUMBERS = ("dimensions", "max_tokens")
+
+
+def _shown_profile(description):
+    """The embedding profile an index records, as it may be reported: the known fields in their forms. A
+    field that holds free text (the prefixes put before queries and documents) is reported as the SHA-256 of
+    its text, which is all a comparison needs; any other field is counted, not shown. Nothing a profile holds
+    is copied into a result as wording."""
+    if not isinstance(description, dict):
+        return None
+    reported = {key: shown(description[key], form) for key, form in _PROFILE_FORMS.items() if key in description}
+    for key in _PROFILE_NUMBERS:
+        if key in description:
+            value = description[key]
+            reported[key] = value if isinstance(value, int) and not isinstance(value, bool) else NOT_SHOWN
+    for key in ("query_prefix", "document_prefix"):
+        if key in description:
+            value = description[key]
+            reported[f"{key}_sha256"] = sha256(value.encode("utf-8")).hexdigest() if isinstance(value, str) \
+                else NOT_SHOWN
+    known = set(_PROFILE_FORMS) | set(_PROFILE_NUMBERS) | {"query_prefix", "document_prefix"}
+    reported["other_fields"] = len(set(description) - known)
+    return reported
+
+
+def _file_name(path) -> str:
+    name = Path(path).name
+    return name if _FILE_NAME.fullmatch(name) else "(index)"
+
+
+def _index_value(value, pattern: re.Pattern, what: str):
+    """A name read from an index file. An index whose names are not of the expected form is not evaluated:
+    what it holds there would otherwise be repeated in the result."""
+    if value is not None and not (isinstance(value, str) and pattern.fullmatch(value)):
+        raise ComparabilityError(f"the index holds {what} that is not of the expected form; it is not evaluated")
+    return value
+
+
+def check_run_parameters(*, commit, modes) -> None:
+    """What the operator types and the result repeats: a commit is hexadecimal, a mode a short lower-case
+    word. Nothing else is written into a result from the command line."""
+    if not isinstance(commit, str) or not _COMMIT.fullmatch(commit):
+        raise ComparabilityError("--commit is a hexadecimal commit id (up to 40 characters)")
+    if not modes or any(not isinstance(mode, str) or not _MODE.fullmatch(mode) for mode in modes):
+        raise ComparabilityError("--mode is a retrieval mode such as words, semantic or hybrid")
 
 
 def scope_problems(path, providers=PUBLIC_PROVIDERS) -> list[str]:
@@ -191,8 +288,17 @@ def coverage(path, *, dimensions: int | None = None) -> dict:
         problems.append("index has no chunks")
     if len(rows) != chunks:
         problems.append(f"{len(rows)} vectors for {chunks} chunks")
+    if model:
+        _index_value(model[0], _MODEL, "a model name")
+        _index_value(model[1], _HEX, "a model digest")
+    if description is not None and not (isinstance(description, dict) and all(
+            isinstance(key, str) and _IDENTIFIER.fullmatch(key) and (
+                value is None or isinstance(value, bool | int | float) or (isinstance(value, str) and len(value) <= 300))
+            for key, value in description.items())):
+        raise ComparabilityError("the index holds an embedding profile that is not of the expected form; it is not "
+                                 "evaluated")
     return {"model": model[0] if model else None, "model_digest": model[1] if model else None,
-            "model_description": description, "dimensions": expected, "chunks": chunks, "vectors": len(rows),
+            "model_description": _shown_profile(description), "dimensions": expected, "chunks": chunks, "vectors": len(rows),
             "missing": missing, "orphans": orphans, "duplicates": per_chunk, "wrong_dimensions": wrong,
             "non_finite": non_finite, "not_normalized": bad_norm, "vectors_digest": h.hexdigest() if rows else None,
             "problems": problems, "complete": not problems}
@@ -219,6 +325,8 @@ def _report(baseline, candidate, *, baseline_role, questions, gold, limit, modes
         raise ComparabilityError("questions, gold, modes, limit, commit and dimensions are all required")
     if not Path(questions).is_file():
         raise ComparabilityError("questions file not found")
+    check_run_parameters(commit=commit, modes=modes)
+    require_public(baseline, candidate)          # both indexes, before anything of them is reported
     manifest_sha256 = gold_manifest_sha256(gold)
     base, cand = snapshot(baseline), snapshot(candidate)
     checks = [{"check": key, "baseline": base[key], "candidate": cand[key], "equal": base[key] == cand[key]}
@@ -231,8 +339,8 @@ def _report(baseline, candidate, *, baseline_role, questions, gold, limit, modes
         baseline_vectors = {k: own.get(k) for k in ("model", "model_digest", "dimensions", "vectors_digest")}
     vectors = coverage(candidate, dimensions=dimensions)
     checks.append({"check": "candidate_vectors_complete", "candidate": vectors, "equal": vectors["complete"]})
-    return {"format": FORMAT, "baseline_role": baseline_role, "baseline": {"path": Path(baseline).name, **base},
-            "candidate": {"path": Path(candidate).name, **cand}, "baseline_vectors": baseline_vectors,
+    return {"format": FORMAT, "baseline_role": baseline_role, "baseline": {"path": _file_name(baseline), **base},
+            "candidate": {"path": _file_name(candidate), **cand}, "baseline_vectors": baseline_vectors,
             "shared_inputs": {"questions_sha256": file_sha256(questions), "gold_manifest_sha256": manifest_sha256},
             "retrieval": retrieval_parameters(limit=limit, modes=modes), "code_commit": commit,
             "implementation": implementation(), "checks": checks}
@@ -259,36 +367,44 @@ def verify(baseline, candidate, *, expect: dict, **inputs) -> dict:
     if not isinstance(expect, dict):
         raise ComparabilityError("verify needs the report recorded for the baseline (--expect)")
     report = _report(baseline, candidate, **inputs)
-    # the recorded report must belong to this baseline snapshot, not just carry matching input hashes
-    report["checks"].append({"check": "recorded_report_format", "baseline": expect.get("format"), "candidate": FORMAT,
-                             "equal": expect.get("format") == FORMAT})
+    # the recorded report must belong to this baseline snapshot, not just carry matching input hashes.
+    # ``expect`` is a file the operator hands in: whether a recorded value equals what this run found is
+    # decided on the value as it is; what the result *repeats* of it is only a value of the expected form
+    # (``shown``), never free text or a nested object.
+    report["checks"].append({"check": "recorded_report_format", "baseline": shown(expect.get("format"), _FORMAT),
+                             "candidate": FORMAT, "equal": expect.get("format") == FORMAT})
+    recorded_baseline = expect.get("baseline") if isinstance(expect.get("baseline"), dict) else {}
     for key in ("chunks_digest", "documents_digest", "captures_digest"):
-        recorded = (expect.get("baseline") or {}).get(key)
-        report["checks"].append({"check": f"recorded_baseline_{key}", "baseline": recorded,
+        recorded = recorded_baseline.get(key)
+        report["checks"].append({"check": f"recorded_baseline_{key}", "baseline": shown(recorded, _HEX),
                                  "candidate": report["baseline"][key], "equal": recorded == report["baseline"][key]})
-    recorded_shared, recorded_retrieval = expect.get("shared_inputs") or {}, expect.get("retrieval") or {}
+    recorded_shared = expect.get("shared_inputs") if isinstance(expect.get("shared_inputs"), dict) else {}
+    recorded_retrieval = expect.get("retrieval") if isinstance(expect.get("retrieval"), dict) else {}
     for key, value in report["shared_inputs"].items():
-        report["checks"].append({"check": f"recorded_{key}", "baseline": recorded_shared.get(key), "candidate": value,
-                                 "equal": recorded_shared.get(key) == value})
+        report["checks"].append({"check": f"recorded_{key}", "baseline": shown(recorded_shared.get(key), _HEX),
+                                 "candidate": value, "equal": recorded_shared.get(key) == value})
     recorded = recorded_retrieval.get("digest")
     if recorded is not None and "code_commit" in recorded_retrieval:     # reports before the commit was split off
         recorded = digest({k: v for k, v in recorded_retrieval.items() if k not in ("digest", "code_commit")})
-    report["checks"].append({"check": "recorded_retrieval_parameters", "baseline": recorded,
+    report["checks"].append({"check": "recorded_retrieval_parameters", "baseline": shown(recorded, _HEX),
                              "candidate": report["retrieval"]["digest"], "equal": recorded == report["retrieval"]["digest"]})
     if report["baseline_role"] == "embedded":     # the baseline's own vectors are the recorded ones
-        report["checks"].append({"check": "recorded_baseline_vectors", "baseline": expect.get("baseline_vectors"),
+        report["checks"].append({"check": "recorded_baseline_vectors",
+                                 "baseline": _shown_vectors(expect.get("baseline_vectors")),
                                  "candidate": report["baseline_vectors"],
                                  "equal": expect.get("baseline_vectors") == report["baseline_vectors"]})
     # reported, not gated: whether the recorded report was produced by the same implementation
-    recorded_code = (expect.get("implementation") or {}).get("digest")
-    recorded_commit = expect.get("code_commit") or (expect.get("retrieval") or {}).get("code_commit")   # older reports
+    recorded_implementation = expect.get("implementation") if isinstance(expect.get("implementation"), dict) else {}
+    recorded_code = recorded_implementation.get("digest")
+    recorded_commit = expect.get("code_commit") or recorded_retrieval.get("code_commit")   # older reports
+    same = recorded_code == report["implementation"]["digest"] if recorded_code else None
     report["implementation_compared"] = {
-        "recorded": recorded_code, "recorded_commit": recorded_commit,
-        "same": recorded_code == report["implementation"]["digest"] if recorded_code else None,
-        "note": ("same implementation" if recorded_code == report["implementation"]["digest"] else
+        "recorded": shown(recorded_code, _HEX), "recorded_commit": shown(recorded_commit, _COMMIT),
+        "same": same,
+        "note": ("same implementation" if same else
                  "implementation differs from the recorded one: a comparison across code versions" if recorded_code
                  else "the recorded report has no implementation fingerprint: compared across code versions "
-                      f"(recorded with commit {recorded_commit})")}
+                      f"(recorded with commit {shown(recorded_commit, _COMMIT)})")}
     report["kind"] = "comparability gate against the recorded baseline"
     report["ok"] = all(c["equal"] for c in report["checks"])
     return report
@@ -314,7 +430,15 @@ def compare_rankings(saved: dict, recomputed: dict, *, k: int = 10, score_tolera
     is missing or malformed. ``tolerances`` (mode -> score bound) feed ``gate``."""
     out, missing, problems, results = {}, [], [], 0
     a_all, b_all = saved.get("rankings") or {}, recomputed.get("rankings") or {}
-    qids = sorted(set(a_all) | set(b_all) | set(questions or ()))
+    if not isinstance(a_all, dict) or not isinstance(b_all, dict):
+        raise ComparabilityError("a rankings file holds no rankings by question")
+    qids = sorted(set(a_all) | set(b_all) | set(questions or ()), key=str)
+    names = list(qids) + [mode for per_question in (*a_all.values(), *b_all.values()) if isinstance(per_question, dict)
+                          for mode in per_question] + list(modes or ()) + list(tolerances or ())
+    if any(not isinstance(name, str) or not _IDENTIFIER.fullmatch(name) for name in names) or any(
+            not isinstance(per_question, dict) for per_question in (*a_all.values(), *b_all.values())):
+        # the result names questions and modes: only identifiers are repeated, never text from a file
+        raise ComparabilityError("a rankings file names a question or a mode that is no identifier")
     for qid in qids:
         a, b = a_all.get(qid), b_all.get(qid)
         if a is None or b is None:

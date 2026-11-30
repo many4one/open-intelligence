@@ -340,12 +340,23 @@ def test_external_ai_needs_every_copy_of_the_partition(root, data):
     from open_intelligence.core.foundation import Operation
     opted_in = KnowledgeStore(context(root, "fall"), cli_common.operator_authority("jutta", {
         Operation.READ, Operation.PROCESS, Operation.PERSIST, Operation.EXTERNAL_PROCESS}))
-    with pytest.raises(KnowledgeError):  # also for an operator who opted in to external AI for this run
+    # K1 (ADR-079): whether content may go to an external model is asked of the one decision, before a request,
+    # no longer of the knowledge store when a run is stored (which now takes the proof of the run instead).
+    from open_intelligence.data import protection
+    from open_intelligence.data.original_store import StoreError
+    external = protection.ModelEndpoint("https://models.example.net/v1")
+
+    def asked(sha):
+        return protection.examine_model_request(opted_in.ctx, opted_in.authority,
+                                                protection.originals_subject([sha]), external, env={})
+    with pytest.raises(StoreError):  # also for an operator who opted in to external AI for this run
+        asked(copies[0].sha256)
+    with pytest.raises(KnowledgeError):  # and without a proof nothing of such a run is stored
         opted_in._external_permitted({"external": True, "inputs": [copies[0].sha256]}, [])
     finish(c, upload(c, c.get("/quellen").text, "nur-frei.txt", b"Andere Bytes, nur mit Erlaubnis gespeichert.",
                      adresse="https://ec.europa.eu/nur-frei.txt", extern="ja"))
     [alone] = [r for _, r in library.originals(knowledge) if r.record_id == "nur-frei.txt"]
-    opted_in._external_permitted({"external": True, "inputs": [alone.sha256]}, [])  # every copy permits: accepted
+    assert asked(alone.sha256) == "external"  # every copy permits: accepted
 
 
 # -- last review of PR #175 -----------------------------------------------------------------------------------

@@ -2292,9 +2292,9 @@ diesen Weg sperrt. Pfade relativ zu `src/open_intelligence/`.
 | Modellendpunkte | Klasse, technische Prüfung, Entscheidung vor jeder Anfrage, Protokoll | die betrieblichen Sicherungen für lokale Verarbeitung; eine Schleifenadresse und eine Erklärung allein garantieren keine lokale Verarbeitung |
 | Terminal | zeigt, was der Befehl zeigt | Umleitung, Protokolle, Bildschirmfreigabe |
 | Browser der Redaktion | `no-store`, CSP, keine Skripte; Downloads sind entschiedene Wege | was der Browser behält |
-| Chrome-PDF-Druck | Profil in der Zwischenablage des Speichers, wird mit ihr entfernt; Hintergrundnetz aus | – (nicht geprüft, was Chrome im Profil ablegt) |
-| Docling und andere Dokumentbibliotheken | offline, im Prozess | – (nicht geprüft, ob sie temporäre Dateien außerhalb anlegen) |
-| Temporäres Verzeichnis des Systems | wird für Inhalte nicht benutzt (Ziel; heute benutzt es nur der Chrome-Druck) | – |
+| Chrome-PDF-Druck | Profil, Cache, Absturzdaten und temporäre Dateien in der Zwischenablage des Speichers, werden mit ihr entfernt; Netzanfragen der Seite auf einen geschlossenen lokalen Port gelenkt | – (untersucht unter Linux mit einer Chrome-Version, Nachtrag »Annahme von Prüfpunkt 3 … Abschlussarbeiten«; Browsereinstellung, keine erzwungene Isolation) |
+| Docling und andere Dokumentbibliotheken | offline, im Prozess | – (untersucht für PDF in K0, für DOCX, XLSX, PPTX in K1 unter Linux; andere Bibliotheken und Formate nicht) |
+| Temporäres Verzeichnis des Systems | wird für Inhalte nicht benutzt (seit K1 auch nicht mehr vom Chrome-Druck; nur noch eingefrorene Module, Test) | – |
 | Protokolle | nur stderr, keine Inhalte außer Meldungen | wohin stderr geht |
 | Synchronisierungs- und Sicherungsdienste | lehnt erkannte synchronisierte Ziele bei `keine_externe_ki` ab, warnt bei synchronisiertem Speicher (beides heuristisch, Ziel nach K1) | welche Ordner synchronisiert werden; Sicherungen (D) |
 
@@ -2303,6 +2303,1230 @@ Sammlungsexport, Teilung, Recherchefreigabe). 2 fragen sie unvollständig: der e
 (vollständig im Berichtsweg, in `analyze-original` nur mit einer Kopie und ohne Sperren) und das Speichern
 von Modellvorschlägen (erst nach dem Lauf). 12 fragen sie nicht. Davon sind die Connector-Abrufe
 ausdrücklich für R1 geplant, und der Git-Push der Bewertungen enthält keine Inhalte eines Arbeitsbereichs.
+
+**Nachtrag K1: Bestandsaufnahme am Code vom 29.11.2026** (Stand `main`, Commit `6056165`). Vor der Umsetzung
+von K1 wurde die Liste nicht aus dieser Tabelle, sondern aus dem Quelltext neu gewonnen: Ein Scan
+(`tests/ways_scan.py`) erfasst in jedem Modul des Pakets die Aufrufe, die Dateien schreiben, Prozesse starten,
+Netzmodule einbinden, HTTP-Antworten erzeugen, eine Datenbank öffnen oder Code dynamisch erreichen. 39 Module
+haben solche Aufrufe. Jedes ist entweder einem Weg
+in `data/protection.py:WAYS` zugeordnet oder mit Begründung als Stelle geführt, die im Speicher bleibt
+(`tests/test_ways_out.py`). Die Zahl der Aufrufe je Modul ist festgehalten: Ein neuer Aufrufer in einem schon
+bekannten Modul ändert die Zahl und lässt den Test scheitern, bis er eingeordnet ist.
+
+Ergebnis gegenüber der Tabelle oben:
+
+- Die 18 Wege bestehen alle weiter und an den genannten Stellen. Zeilenangaben haben sich teils verschoben.
+- **Ein weiterer Weg (19):** `evaluation … --out` (eingefroren, `evaluation/__main__.py`) schreibt das Ergebnis
+  eines Vergleichslaufs als Datei an einen frei gewählten Ort, ohne Prüfstelle. Untersucht:
+  - **Herkunft:** eine Indexdatei der Dokumentverarbeitung, die die Bedienperson mit ihrem Pfad nennt
+    (`comparable.snapshot`, `comparable.coverage`; nur lesend). Das Werkzeug arbeitet außerhalb jedes
+    Arbeitsbereichskontexts; der Index kann der eines Arbeitsbereichs sein.
+  - **Inhalt:** Zahl der Chunks, Dokumente und Erfassungen, die Bereichskennung des Index, die Namen der
+    Anbieter, je eine Prüfsumme über alle Chunks, alle Dokumente und alle Erfassungen, Angaben zu den Vektoren
+    (Modellname, Dimension, Prüfsumme), die Prüfsummen der Fragen- und Golddateien, die Parameter des Laufs.
+    Kein Wortlaut, keine Chunk- oder Dokumentkennung, kein SHA-256 eines Originals (Test).
+  - **Schutzprüfung:** keine Schutzentscheidung; dafür ist der Weg **auf öffentliche Korpora begrenzt**
+    (zweite Codeprüfung): Jeder Befehl, der einen Index liest, lehnt einen Index ab, dessen Bereich nicht der
+    öffentliche ist, und zwar für beide Eingangsindizes, bevor etwas berichtet wird. Was die Bedienperson
+    eintippt und das Ergebnis wiederholt, ist geprüft (`--commit` hexadezimal, `--mode` ein kurzes Wort);
+    `--out` legt nur eine neue Datei an, überschreibt nichts und folgt keinem Link. Eine Ausnahme für private
+    Arbeitsbereiche gibt es nicht. Der Befehl `public-scope`, der selbst die Prüfung ist, antwortet weiter für
+    jeden Index. `compare-rankings` liest keine Indizes, sondern zwei Ergebnisdateien, die die Bedienperson
+    übergibt, und schreibt nur auf die Standardausgabe.
+- `case compare` schreibt zusätzlich die Auftragsdatei `auftrag.json` in das Zielverzeichnis, bevor die
+  Vergleichsseiten entstehen; das gehört zu Weg 4.
+- **Eine Abhängigkeit von `data/` nach oben bestand schon:** `ScopeContext.claim_index` band verzögert
+  `knowledge/claim_index.py` ein. Der Aussagenindex ist Speicher und hängt selbst nur von `data/` ab; die Datei
+  liegt jetzt unter `data/claim_index.py`, der alte Name bleibt als Verweis. Ein Test verlangt, dass `data/`
+  nichts aus `knowledge/`, `cases/`, `comparison/` oder `redaktion/` einbindet, auch nicht in einer Funktion.
+- Die Kennung interner Uploads (`LOCAL_FILE`) liegt jetzt in `data/original_store.py`, damit die Entscheidung
+  sie ohne Abhängigkeit nach oben kennt; `acquisition/common.py` führt den Namen weiter.
+- Netzmodule binden nur ein: `acquisition/http.py` und `tls.py` (Connector-Abrufe, Weg 17), `ai/model.py`
+  (Wege 13, 14) und `redaktion/cli.py` (prüft einen lokalen Port und öffnet den Browser der Bedienperson an der
+  lokalen Adresse). Prozesse starten nur: `pdftotext` (zweimal, über die Standardeingabe beziehungsweise für die
+  Versionsangabe), Chrome für den PDF-Druck und die eingefrorene Prüfoberfläche (Git, Streamlit).
+- HTTP-Antworten entstehen nur in der Redaktion (`app.py`, `sources.py`, `writing.py`); der einzige Download ist
+  die Arbeitsfassung (Weg 10), die Anzeige eines Originals steht oben unter den Stellen, die keine Wege nach
+  außen sind.
+
+**Was der Scan sieht und was nicht.** Er löst Namen über die Importe und einfachen Zuweisungen eines Moduls
+auf. Damit sieht er Alias-Importe (`import subprocess as sp`, `from os import replace as move`), einem Namen
+zugewiesene Funktionen (`run = subprocess.run`) und Funktionen, die ohne Aufruf weitergereicht werden
+(`pool.submit(subprocess.run, …)`). Erfasst sind Schreibzugriffe (auch `os.write`, `os.sendfile`, `shutil`,
+`tempfile`, Archive), das Öffnen von Datenbanken, das Starten von Prozessen (auch `os.posix_spawn`, `os.fork`,
+`multiprocessing`), das Einbinden von Netzmodulen (auch `uvicorn`) und, als eigene Kategorie, dynamisch
+erreichter Code (`importlib.import_module`, `importlib.util.spec_from_file_location`, `eval`, `exec`,
+`__import__`, `ctypes`). Davon gibt es im Paket genau eine Stelle: Die eingefrorene Prüfoberfläche
+(`review/gold.py`) lädt ein Skript des Repositorys über `importlib.util`.
+
+**Der Scan ist kein Beweis der Vollständigkeit.** Er sieht nicht: was eine Bibliothek von sich aus tut (das
+Journal von SQLite, temporäre Dateien von Docling, das Profil von Chrome); einen zur Laufzeit gebildeten Namen
+(`getattr(os, name)`); einen Schreibzugriff über ein Objekt, dessen Methode anders heißt als üblich
+(`handle.write`); `VACUUM INTO` oder `ATTACH` in einer SQL-Anweisung; Code außerhalb des Pakets. Ein Test hält
+diese Fälle ausdrücklich als nicht erkannt fest.
+
+**Nachtrag K1, Korrektur von Prüfpunkt 1 nach der Codeprüfung (29.11.2026).** Geprüfter Stand `b252d98`.
+
+*Bestätigte Fehler, behoben, je mit Regressionstest:*
+
+| Fehler in `b252d98` | Behebung | Nachweis |
+|---|---|---|
+| **Zielsperre:** Die Sperrdatei eines Ziels wurde vor dem Freigeben der Sperre gelöscht. Ein wartender Prozess sperrte danach die gelöschte Datei, der nächste legte eine neue an: zwei Halter für ein Ziel. | Eine feste Zahl von Sperrdateien (64), nach dem aufgelösten Zielpfad gewählt, einmal angelegt und nie gelöscht oder ersetzt. Zwei Ziele können sich eine Datei teilen und warten dann aufeinander. | Mehrprozess-Test mit drei Prozessen: A hält, B hat die Datei offen und wartet, A gibt frei, C darf die Sperre nicht bekommen. Auf `b252d98` rot (»a third process got the target«). |
+| **Aufräumen löschte, was der Vermerk nannte:** `sweep` entfernte das Verzeichnis, dessen Pfad im Vermerk stand, sofern der Name passte. Ein an dessen Stelle gesetztes fremdes Verzeichnis oder ein veränderter Vermerk führte zum Löschen fremder Daten. | Der Vermerk hält Ort, Gerät und Inode fest. Entfernt wird nur über den geöffneten Ordner, ohne einem Link zu folgen, und nur das Verzeichnis mit diesem Gerät und Inode, das die Markierungsdatei des Vorgangs enthält. | Sechs Fälle (anderes Verzeichnis, Link, Vermerk zeigt woandershin, Vermerk nennt ein anderes Verzeichnis, Markierung fehlt, Vermerk beschädigt). Auf `b252d98` mit einem eigenen Lauf nachgestellt: das fremde Verzeichnis wurde gelöscht. |
+| **Bindung an die Autorität nach Gleichheit:** Ein Bescheid galt für jede Autorität mit gleichen Feldern. | Vergleich nach Identität: nur das Autoritätsobjekt, für das entschieden wurde. | Test mit einer feldgleichen, neu erzeugten Autorität. |
+| **Lokaler Endpunkt ohne jede technische Prüfung zugelassen:** `decide_model_request` ließ einen eingetragenen lokalen Endpunkt auch dann zu, wenn kein Prüfergebnis übergeben wurde. | Für die Klasse »lokal« verlangt die Entscheidung zu jeder Prüfung in `LOCAL_CHECKS` genau ein Ergebnis; ein fehlendes lehnt ab (unten). | Tests für fehlende, doppelte, fremde, gescheiterte und nicht durchgeführte Prüfungen. |
+| **Scanner übersah Alias-Importe und weitergereichte Funktionen.** | Namensauflösung je Modul, weitere Operationen, eigene Kategorien für Datenbanken und dynamischen Code. | 29 Fälle; vier weitere halten fest, was der Scan nicht sieht. |
+
+*Lücke zwischen Prüfung und Verschieben (geprüfte Bytes gleich freigegebene Bytes).* In `b252d98` wurden die
+Dateien des Aufrufers gehasht und dann als Verzeichnis verschoben. Zwischen dem zweiten Hashen und dem
+Umbenennen konnte jeder, der die Dateien noch offen hatte oder ihren Pfad kannte, sie ändern. Jetzt:
+
+1. **Versiegeln:** Der Schreiber liest jede bereitgestellte Datei über das geöffnete Verzeichnis und schreibt sie
+   in neue Dateien, die nur er angelegt hat, und hasht dabei. Verschoben werden diese Dateien, nicht die des
+   Aufrufers. Sie sind bis zum Platzieren schreibgeschützt; Gerät, Inode, Größe und Änderungszeiten sind
+   festgehalten.
+2. **Vergleich vor dem Verschieben:** Das versiegelte Verzeichnis wird neu gelistet und jede Datei mit dem
+   Festgehaltenen verglichen.
+3. **Vergleich nach dem Verschieben** über das offen gehaltene Verzeichnis; bei einer Abweichung wird die Ausgabe
+   wieder entfernt und die Freigabe scheitert.
+4. Über Dateisystemgrenzen wird aus den versiegelten Dateien kopiert und das Geschriebene gehasht.
+
+| Konstellation | Ergebnis |
+|---|---|
+| Der eigene Code des Aufrufers schreibt nach der Prüfung weiter (offen gebliebene Datei, später Schreibzugriff, hinzugefügte oder gelöschte Datei, zweiter Thread) | **ausgeschlossen:** Er trifft Dateien, die nicht verschoben werden (Test, 8 Fälle) |
+| Symbolischer Link, Hardlink oder etwas anderes als Datei und Verzeichnis in der Ausgabe | **ausgeschlossen** (Ablehnung) |
+| Ein anderer Prozess ändert eine versiegelte Datei, ersetzt sie (auch durch eine mit gleichem Inhalt), fügt eine hinzu, löscht eine, ändert Rechte oder Zeiten, zwischen Entscheidung und Verschieben | **erkannt, Ausgabe abgelehnt:** jede solche Änderung ändert Inode oder Änderungszeit (Test, 8 Fälle je Dateisystem) |
+| Dasselbe im Augenblick zwischen dem letzten Vergleich und dem Umbenennen | **erkannt, Ausgabe wieder entfernt** (Test). Der Inhalt lag dann für einen Augenblick im Ziel; das ist Erkennung, keine Verhinderung |
+| Ein Prozess desselben Benutzers oder root ändert in diesem Augenblick eine versiegelte Datei gezielt und stellt ihre Zeiten über eine verstellte Systemuhr wieder her | **nicht ausgeschlossen, außerhalb des Vertrauensmodells:** Ein solcher Prozess kann den Speicher lesen und das Ziel nachträglich ändern |
+| Fremder Code im selben Prozess | **außerhalb des Vertrauensmodells** (ADR-079, Abschnitt 9): Er kann jede Funktion ersetzen |
+
+*Vorhandene leere Zielverzeichnisse, verbindlich festgelegt:* Ein Zielverzeichnis, das existiert und leer ist,
+wird benutzt (wie die Befehle es beschreiben: »neuer oder leerer Ordner«); eine vorhandene Datei, ein Link
+oder ein Verzeichnis mit Einträgen wird abgelehnt. `rename` eines Verzeichnisses auf einen vorhandenen Namen
+gelingt unter Linux und macOS nur, wenn dort ein leeres Verzeichnis liegt. Der Schreiber sorgt deshalb erst für
+ein leeres Verzeichnis (selbst angelegt oder leer vorgefunden) und benennt dann darauf um. Legt jemand
+dazwischen etwas hinein oder ersetzt das Ziel durch eine Datei oder einen Link, scheitert das Umbenennen und
+nichts wird ersetzt. Ersetzt jemand das leere Verzeichnis durch ein anderes leeres, wird ein leeres Verzeichnis
+ersetzt und nichts geht verloren. Dateien werden mit einem Link platziert, der an einem vorhandenen Namen
+scheitert. **Ersetzt wird also nie etwas, das Inhalt trägt.** Tests für jeden dieser Fälle; sie laufen im
+macOS-Lauf mit.
+
+*Lokale Modellendpunkte.* Die Klasse »lokal« sagt: Der Endpunkt ist für den Bereich eingetragen, und die
+Verbindung ist an diesen Rechner adressiert. **Sie ist keine technische Prüfung des Modellprozesses.** Die
+Entscheidung verlangt vom Wächter des Adapters (Prüfpunkt 3) für jede Prüfung ein Ergebnis und trägt selbst
+keines ein:
+
+| Prüfung | fehlt | gescheitert | nicht durchführbar | bestanden |
+|---|---|---|---|---|
+| verbundene Adresse | Ablehnung | Ablehnung | **Ablehnung** (immer durchführbar) | weiter |
+| Prozess am Port | Ablehnung | Ablehnung | zugelassen mit Grund; Bescheid sagt »not verified« und nennt die Prüfung | weiter |
+| Modellidentität | Ablehnung | Ablehnung | wie Prozess am Port | weiter |
+
+Ein Bescheid für einen lokalen Endpunkt trägt »verified« nur, wenn alle drei bestanden sind. Eine nicht
+durchgeführte Prüfung wird nie als bestanden vermerkt. Die Frage, ob bei `keine_externe_ki` eine nicht
+durchführbare Prozessprüfung ablehnen soll, ist mit der zweiten Codeprüfung beantwortet (nächster Nachtrag).
+
+*Nicht bestätigte Vermutungen:*
+
+- Dass `os.rename` unter macOS ein nicht leeres Verzeichnis oder eine Datei ersetzen könnte: nicht bestätigt
+  (POSIX, und im macOS-Lauf getestet). Die Festlegung oben hängt davon nicht mehr ab.
+- Dass die Bindung des Bescheids an Ziel, Inhalt, Vorgang oder Bereich umgehbar wäre: nicht bestätigt; die
+  bestehenden Tests dazu sind unverändert grün.
+
+*Bewusst akzeptierte Restrisiken:*
+
+- Die zwei Konstellationen außerhalb des Vertrauensmodells in der Tabelle oben.
+- Nach einer erkannten Änderung im Augenblick des Umbenennens lag die Ausgabe kurz im Ziel, bevor sie entfernt
+  wurde.
+- Die Sperrdateien der Ziele bleiben im Speicher liegen (höchstens 64, leer).
+- Die Erkennung synchronisierter Ordner bleibt eine Heuristik nach Pfadmustern.
+- Der Scan ist statisch (oben).
+- Der Test mit einem zweiten Dateisystem läuft nur, wo `/dev/shm` beschreibbar ist, also nicht unter macOS; die
+  übrigen Mehrprozess- und Dateisystemtests laufen dort.
+
+**Nachtrag K1, zweite Korrektur von Prüfpunkt 1 nach der Codeprüfung (29.11.2026).** Geprüfter Stand `d54acd1`.
+
+*Bestätigte Fehler, behoben, je mit Regressionstest und Nachweis auf `d54acd1`:*
+
+| Fehler in `d54acd1` | Behebung | Nachweis auf `d54acd1` |
+|---|---|---|
+| **Unvollständiges Schreiben:** `_copy_tree` beachtete den Rückgabewert von `os.write` nicht. Schrieb das System nur einen Teil, ging eine abgeschnittene Datei hinaus, während Bescheid und Vermerk den Hash der vollständigen nannten. | Es wird geschrieben, bis alle Bytes angenommen sind; danach wird die neue Datei über denselben Deskriptor zurückgelesen und ihr Hash und ihre Größe mit dem Gelesenen verglichen. | Test mit Teilschreibvorgängen: abgeschnittene Datei im Ziel. Tests mit vollem Datenträger, Schreiben ohne Fortschritt, anderen Bytes und zu kurzer Datei auf der Platte: Freigabe scheiterte nicht (6 Fälle). |
+| **Aufräumen meldete Erfolg ohne Erfolg:** `_remove_tree` gab »entfernt« zurück, auch wenn das Löschen scheiterte (`ignore_errors=True`); der Vermerk wurde dann trotzdem gelöscht. | Eigene Ausnahme für »nicht entfernt« mit Grund. Als entfernt gilt nur, was fort ist. Vermerk und Sperrdatei eines Vorgangs **bleiben**, solange etwas von ihm nicht entfernt werden konnte oder an der vermerkten Stelle etwas steht, das nicht das eigene Verzeichnis ist; `sweep` meldet es in `left` mit Grund und versucht es beim nächsten Mal wieder. Ein Vermerk geht nur, wenn sein Verzeichnis entfernt ist oder dort nichts mehr steht. | Eigener Lauf: »removed: True«, Datei noch vorhanden. |
+| **Austausch beim Aufräumen:** Das Verzeichnis wurde geprüft, der Deskriptor geschlossen und dann über den Namen gelöscht. Wurde dazwischen ein anderes Verzeichnis an den Namen gesetzt, wurde dieses gelöscht. | Der Inhalt wird über den geöffneten, geprüften Deskriptor entfernt (keine Pfade, keine Links). Der Name wird zuletzt mit `rmdir` entfernt, das nur ein leeres Verzeichnis entfernt: Ein inzwischen dort stehendes fremdes Verzeichnis bleibt unberührt und wird gemeldet. | Eigener Lauf: fremde Datei nach dem Austausch gelöscht. |
+| **Über Dateisystemgrenzen schwächer geschützt:** Die Kopie neben dem Ziel war beschreibbar, ihre Dateien wurden nicht festgehalten und vor wie nach dem Platzieren nicht verglichen. | Derselbe Ablauf wie auf einem Dateisystem (`_place_checked`): neue Dateien, vollständig geschrieben und zurückgelesen, bis zum Platzieren schreibgeschützt, Identität festgehalten, Hash gegen den Bescheid, Vergleich vor und nach dem Platzieren, Zurücknehmen bei Abweichung. | Tests mit Änderung der Kopie vor dem Platzieren: Ausgabe ging hinaus (5 Fälle). |
+| **Zurücknehmen konnte abbrechen:** (in der Korrektur selbst gefunden) Wurde eine Datei im Augenblick des Verschiebens durch einen Link ersetzt, brach der Nachvergleich mit einer Ablehnung ab und die Ausgabe blieb im Ziel. | Alles, was den Nachvergleich verhindert, gilt als Abweichung; die Ausgabe wird zurückgenommen. | Test für beide Wege. |
+
+*Fehler nach dem Platzieren:* Scheitert das Zurücknehmen einer Ausgabe, sagt die Fehlermeldung ausdrücklich,
+dass sie **nicht** entfernt werden konnte und wo sie liegt. Scheitert nach einer gelungenen Ausgabe nur das
+Entfernen des verborgenen Verzeichnisses, gelingt die Ausgabe; Vermerk und Sperrdatei bleiben, und das nächste
+Aufräumen meldet oder entfernt den Rest.
+
+*Lokale Modellendpunkte, Präzisierung (Vorschlag des Eigentümers, ADR-079 Abschnitt 10, in der Entscheidung
+umgesetzt, Bestätigung mit der Freigabe von Prüfpunkt 3):*
+
+| Prüfung | `keine_externe_ki` | `standard` |
+|---|---|---|
+| verbundene Adresse fehlt, gescheitert oder nicht durchführbar | Ablehnung | Ablehnung |
+| Prozess am Port gescheitert | Ablehnung | Ablehnung |
+| Prozess am Port nicht durchführbar | **Ablehnung** | zugelassen; Bescheid und Laufvermerk sagen »not verified« |
+| Modellidentität widerspricht der Eintragung | Ablehnung | Ablehnung |
+| Modellprüfsumme fehlt (nicht gemeldet oder nicht eingetragen) | zugelassen; »not verified: model identity« | ebenso |
+
+Auch »verified« sagt nur, dass der eingetragene Prozess an einer lokalen Adresse mit dem eingetragenen Modell
+antwortet. Es sagt nicht, dass dieser Prozess nichts weitergibt; Netzisolation wird in K1 nicht technisch
+durchgesetzt.
+
+*Weg 19:* auf öffentliche Korpora begrenzt (oben beim Weg beschrieben).
+
+*Bewusst akzeptierte Restrisiken, zusätzlich zu den oben genannten:*
+
+- Ein Vermerk, dessen Verzeichnis jemand an eine andere Stelle verschoben hat, bleibt mit seiner Sperrdatei im
+  Speicher, bis die Bedienperson ihn entfernt; `sweep` meldet ihn bei jeder Ausgabe. Das ist gewollt: Der Vermerk
+  ist die einzige Spur zu Inhalt, der noch irgendwo liegen kann.
+- Das Zurücklesen prüft, was das Dateisystem dem Prozess zurückgibt, nicht, was auf dem Datenträger steht.
+- Die Begrenzung von Weg 19 beruht auf der Bereichskennung, die im Index selbst steht.
+
+**Nachtrag K1, dritte Korrektur von Prüfpunkt 1 nach der Codeprüfung (29.11.2026).** Geprüfter Stand `e52db57`.
+
+*Bestätigte Fehler, behoben, je mit Regressionstest und Nachweis auf `e52db57`:*
+
+| Fehler in `e52db57` | Behebung | Nachweis auf `e52db57` |
+|---|---|---|
+| **Einzeldatei nach dem Platzieren:** Scheiterte nach dem Link ins Ziel der Blick auf die Datei (`os.stat`, `os.open`, `os.fstat`), verließ ein nackter Fehler die Freigabe und die Datei blieb im Ziel. | Wie beim Verzeichnis: Alles, was den Nachvergleich verhindert, gilt als Abweichung; die Datei wird wieder entfernt, und zwar nur, wenn sie die platzierte ist. | Eigener Lauf: `OSError`, Datei im Ziel vorhanden. |
+| **Kein eindeutiger Ausgang:** Der Aufrufer konnte einem Fehler nicht entnehmen, ob die Ausgabe im Ziel liegt. Ein Fehler in einem letzten Schritt nach dem Platzieren (Zugriffsrechte, `fsync` des Ordners) sah aus wie ein gescheitertes Platzieren. | Jeder Fehler aus `release` trägt den Ausgang als `error.output`: `not placed` (nichts hat das Ziel erreicht), `taken back` (platziert, als verändert oder nicht prüfbar erkannt, wieder entfernt), `in target` (liegt im Ziel: vollständig, aber ein letzter Schritt scheiterte, oder verändert und nicht entfernbar; die Meldung sagt, welches). | Tests für jeden Ausgang, für Einzeldatei und Verzeichnis. |
+| **Markierung ging zuerst:** Beim Entfernen eines verborgenen Verzeichnisses konnte die Markierungsdatei vor dem Inhalt gelöscht werden. Scheiterte danach das Löschen einer Inhaltsdatei, erkannte das nächste Aufräumen das Verzeichnis nicht mehr als eigenes und ließ die Reste für immer liegen. | Die Markierung wird zuletzt entfernt, erst wenn alles andere fort ist. | Test mit der ungünstigsten Reihenfolge: Markierung nach dem ersten, gescheiterten Versuch fort. |
+| **Weg 19, `--expect`:** `verify` übernahm Werte aus der übergebenen Datei unmittelbar in das Ergebnis, auch beliebigen Text und verschachtelte Objekte. | Ob ein vermerkter Wert dem Gefundenen gleicht, wird weiter am Wert selbst entschieden. **Wiederholt** wird er nur, wenn er die erwartete Form hat (Prüfsumme, Formatkennung, Commit; bei den Vektoren die vier bekannten Felder); sonst steht ein fester Hinweis. | Test mit vertraulichem Wortlaut an elf Stellen einer manipulierten Datei: Wortlaut auf der Standardausgabe. |
+
+*Herkunft der übrigen Angaben eines Evaluationsergebnisses, geprüft:*
+
+| Angabe | Herkunft | Behandlung |
+|---|---|---|
+| Zählwerte, Sammelprüfsummen, Prüfergebnisse | in diesem Lauf berechnet | unverändert |
+| Bereichskennung, Anbieternamen | Indexdatei (nur öffentlich) | müssen die Form einer Kennung haben; sonst wird der Index nicht ausgewertet |
+| Modellname, Modellprüfsumme | Einbettungsprofil in der Indexdatei | wie oben |
+| Beschreibung des Einbettungsprofils | Indexdatei | nur ein flaches Objekt mit Kennungen als Schlüsseln und Zahlen oder kurzen Zeichenketten als Werten; sonst keine Auswertung. **Grenze:** Die Werte selbst (zum Beispiel Vorsätze für Anfragen) sind freier Text aus dem öffentlichen Index und werden wiederholt |
+| Dateiname des Index | Pfad, den die Bedienperson nennt | nur wenn er die Form eines einfachen Dateinamens hat, sonst »(index)« |
+| Commit, Modi | Kommandozeile | geprüfte Form |
+| Fragen- und Moduskennungen bei `compare-rankings` | zwei übergebene Ergebnisdateien | nur Kennungen; sonst Ablehnung |
+| Fehlermeldungen | – | Eine nicht lesbare oder falsch aufgebaute Eingabedatei wird nur mit der Art des Fehlers gemeldet, weil die Meldung selbst Inhalt wiederholen kann |
+
+*Teilweise gescheitertes Aufräumen, geprüft:* Die Markierung bleibt bis zuletzt (oben). Vermerk und Sperrdatei
+bleiben, bis das Verzeichnis entfernt ist; ein zweiter Versuch führt das Entfernen zu Ende (Test).
+
+*Verbindlicher Abnahmepunkt vor dem endgültigen Merge von K1:* **Der Weg über Dateisystemgrenzen ist unter
+macOS zu prüfen.** Die Tests dafür brauchen ein Verzeichnis auf einem anderen Dateisystem als dem temporären;
+unter Linux ist das `/dev/shm`, sonst nennt es die Umgebungsvariable `OI_TEST_OTHER_FS`. Ein Test verlangt, dass
+es wirklich ein anderes Dateisystem ist. Der macOS-Workflow legt dafür eine RAM-Disk an; ob das dort gelingt,
+steht im Kommentar des Laufs. Unabhängig davon gehört der Lauf auf dem MacBook des Eigentümers zur Abnahme:
+
+```bash
+DEVICE=$(hdiutil attach -nomount ram://262144 | tr -d '[:space:]') && diskutil erasevolume HFS+ oi-ram "$DEVICE"
+```
+
+```bash
+OI_TEST_OTHER_FS=/Volumes/oi-ram uv run --locked pytest -q tests/test_output_writer.py -rs
+```
+
+```bash
+diskutil eject /Volumes/oi-ram
+```
+
+Erwartet: kein Test mit dem Grund »needs a second file system« übersprungen, alle bestanden.
+
+*Bewusst akzeptierte Restrisiken, zusätzlich:* Nach einem Fehler mit dem Ausgang `in target` liegt die Ausgabe im
+Ziel; bei Ausgaben mit eigenem Vermerk in einer Datenbank (Exporte, Prüfpunkt 2) entscheidet der Aufrufer, was
+daraus folgt. Die Werte der Profilbeschreibung eines öffentlichen Index werden ungeprüft wiederholt (oben).
+
+**Nachtrag K1, Prüfpunkt 2: Anbindung der Dateiwege (29.11.2026).** Prüfpunkt 1 ist in der vierten
+Codeprüfung angenommen (`8b88937`), ebenso Abschnitt 10 von ADR-079. Dieser Nachtrag beschreibt den Stand nach
+der Anbindung aller Dateiwege. Die Modellwege 13 bis 15 folgen in Prüfpunkt 3.
+
+*Die Wege und wie sie jetzt entschieden werden:*
+
+| Nr. | Weg | Stelle im Code | Gegenstand (Auflöser) | Art | Besonderheit |
+|---|---|---|---|---|---|
+| 1 | Artikelexport | `knowledge/export.py:Exporter.export` | Artikelfassung mit Zweck (`Articles.output_subject`) | an Dritte | Entscheidung und Verschieben in der Transaktion, die den Export vermerkt |
+| 2 | Sammlungsexport | `knowledge/collections.py:Collections.export` | Sammlungsfassung (`Collections.output_subject`), je Teil die genannte Artikelfassung | an Dritte | wie 1 |
+| 3 | Fallpaket | `cases/package.py:build` | Fall (`CaseStore.output_subject`) | an Dritte | Entscheidung und Verschieben in der Transaktion, die die Freigabe vermerkt |
+| 4 | Vergleichsseiten (lokale Ansicht) | `comparison/pages.py:put_out` (`compare`, `case compare`) | Originale bzw. Fall | **interne Arbeitsausgabe** (Entscheidung des Eigentümers, Korrektur unten) | volle gespeicherte Texte, als »nicht zur Weitergabe« gekennzeichnet; Bereich nur aus der Kommandozeile |
+| 5 | Kopie eines Originals | `acquisition/originals_cli.py` | Originale, als Volltext gemeldet | persönliche Arbeitskopie: interne Arbeitsausgabe; mit `--for-third-parties`: an Dritte | Volltextregel bei der Weitergabe (Korrektur unten) |
+| 6 | FtM-Export | `graph/cli.py` | Originale: jede Quelle der ausgegebenen Begleitdatei | an Dritte | – |
+| 7 | Abdeckungsseite | `cases/coverage.py:put_out` | Fall | an Dritte | – |
+| 8 | Auftragsdatei | `cases/package.py:put_out_order` | Fall | an Dritte | – |
+| 9 | Vorschau, Arbeitsfassung (Kommandozeile) | `Exporter.preview`, `Articles.write_markdown` | Artikelfassung ohne Zweck | interne Arbeitsausgabe | – |
+| 10 | Vorschau, Arbeitsfassung (Redaktion) | `Exporter.preview_response`, `Articles.markdown_response` | wie 9 | interne Arbeitsausgabe | gebunden an die gesendeten Bytes (`output.respond`), nichts auf der Platte |
+| 16 | Berichtsexport (eingefroren) | `reports/cli.py`, `--out-dir` | Originale: jedes Original einer gesammelten Passage, auch nicht zitierter | an Dritte | nur Anbindung (E4) |
+
+`authorize` hat für Dateiausgaben keinen Aufrufer mehr; es bleibt bis Prüfpunkt 3 für die Modellwege. Ein Test
+verlangt, dass jedes Modul eines entschiedenen Dateiwegs `data/output` benutzt und kein Dateiweg mehr offen ist.
+
+*Die Auflöser (`knowledge/subjects.py`, `cases/subjects.py`):*
+
+| Gegenstand | Grundlagen, die er nennt | Stufe | Hindernisse, die er selbst meldet |
+|---|---|---|---|
+| Artikelfassung | von jeder zitierten Aussage jedes Original hinter den aktiven Belegen jeder Richtung (auch widersprechende und Kontextbelege, die der Export nicht zitiert) und jede Fassung, aus der ein Verlaufsbefund berechnet wurde; von den Quellenmarken das Dokument oder die Fassungen, an die die Freigabe sie gebunden hat | `Articles.protection`: strengste aus Bereich, zitierten Teilungen und Grundlagen zitierter Aussagen, auch beendeter | keine Freigabe für den Zweck; eine gezeigte Passage ist inzwischen gesperrt; Grundlage einer Aussage nicht verwendbar; keine Stufe |
+| Sammlungsfassung | die Vereinigung ihrer Teile, je für genau die genannte Artikelfassung (auch eine ältere, wenn der Artikel neuere hat) | strengste der Teile | Freigabe der Sammlung; Teil nicht mehr die aufgenommene Fassung; Hindernisse der Teile |
+| Aussagen | wie bei der Artikelfassung je Aussage | über die Grundlagen der Aussagen | Aussage gesperrt; Belegstand geändert; Grundlage nicht verwendbar |
+| Fall | jedes Mitglied, bestätigt oder vorgeschlagen (die Abdeckung nennt und vergleicht auch vorgeschlagene) | die des Bereichs | ein vollständig ausgegebenes Dokument ist kein Mitglied mehr; Fall gelöscht und neu angelegt |
+
+Die Auflöser lesen nur (kein Nachführen von Rücknahmen, kein Vermerk), weil ein freigegebener Export sie in
+seiner Schreibtransaktion fragt; ein Test stellt das fest. Eine Rücknahme, die noch nicht vermerkt ist, sieht
+der Auflöser deshalb nicht; die Entscheidung liest jede gespeicherte Kopie jedes genannten Originals selbst.
+
+**Was gezeigt wurde, wird geprüft.** Seite und Markdown entstehen aus dem, was der Gegenstand selbst als
+zeigbar herausgibt (`shown()`); er merkt sich, welche Passagen dabei gesperrt waren. Ist bei der Entscheidung
+eine Passage gesperrt, die gezeigt wurde, geht nichts hinaus. Ein Gegenstand, aus dem nichts erstellt wurde,
+wird abgelehnt.
+
+**Arbeitsausgaben.** Eine Artikelfassung ohne Zweck ist ein Gegenstand für Vorschau und Arbeitsfassung. Eine
+Vorschau prüft keine Quellenmarken, ihre Grundlagen sind also nicht vollständig bekannt. Die Entscheidung lässt
+einen solchen Gegenstand nur als interne Arbeitsausgabe hinaus (neues Feld `Facts.working`, Ablehnung für
+Ausgaben an Dritte und Modellanfragen).
+
+*Reihenfolge von Entscheidung, Verschieben und Vermerk in der Datenbank:*
+
+| Weg | Reihenfolge | Bei Ablehnung | Wenn der Commit nach dem Verschieben scheitert |
+|---|---|---|---|
+| 1, 2 | Schreibtransaktion beginnt, Zeile des Exports, letzte Prüfungen (`_final_check`), Entscheidung für die versiegelten Dateien, Verschieben, Commit | nichts im Ziel, kein Vermerk | Ordner wird entfernt, kein Vermerk (bestehender Test, unverändert) |
+| 3 | Schreibtransaktion der Falldatenbank beginnt, Zeile der Freigabe, Entscheidung, Verschieben, Commit | nichts im Ziel, kein Vermerk | Ordner wird entfernt, kein Vermerk (neuer Test) |
+| 4 bis 9, 16 | kein Vermerk in einer Datenbank: Entscheidung, Verschieben | nichts im Ziel | – |
+| 10 | Antwort wird erstellt, dann für ihre Bytes entschieden, dann gesendet | keine Antwort mit Inhalt | – |
+
+Bis K1 schrieb das Fallpaket zuerst ins Ziel und vermerkte danach; ein Abbruch dazwischen hinterließ ein Paket
+ohne Vermerk.
+
+*Gewollte Änderungen des Verhaltens:*
+
+| Änderung | Grund |
+|---|---|
+| Ohne Stufe oder mit unbekannter Stufe schreiben Fallpaket, Vergleichsseiten, Kopie, FtM-Export, Abdeckungsseite, Auftragsdatei, Vorschau, Arbeitsfassung und Berichtsexport nichts | ADR-071, ADR-079 |
+| Interne Uploads ohne öffentliche Herkunft gehen nicht mehr in Ausgaben an Dritte (Fallpaket, Abdeckungsseite, Auftragsdatei, Kopie zur Weitergabe, FtM- und Berichtsexport). Die lokale Vergleichsansicht und die persönliche Arbeitskopie bleiben möglich | Auftrag, Abschnitt 7; Entscheidungen des Eigentümers in der Prüfung von Prüfpunkt 2 |
+| Nichts wird überschrieben: `--replace` bei `compare` und `case compare` entfällt; eine zweite Vorschau, Arbeitsfassung, Abdeckungsseite oder Auftragsdatei braucht einen neuen Namen; der FtM-Export braucht einen neuen oder leeren Ordner | Präzisierung 4 |
+| Eine Auftragsdatei, die einen anderen Bereich nennt als die Kommandozeile (oder einen Bereich, wenn die Kommandozeile keinen nennt), wird abgelehnt | B-16, A10 |
+| Der FtM-Export eines leeren Graphen wird abgelehnt (keine Grundlage benannt) | vollständige Herkunft |
+| Ein Bereich mit `keine_externe_ki` schreibt nichts in einen synchronisierten Ordner | ADR-079, Abschnitt 7 |
+
+*B-16 (Teil):* `comparison.run`, `comparison.load` und das Fallpaket arbeiten mit dem Kontext, den der Adapter
+übergibt (`ctx`, `authority`; das Fallpaket mit dem Kontext seines Fallspeichers), statt ihn aus Speicherpfad
+und Bereichsnamen selbst zu bilden. Die frühere Form mit `store` und `workspace` bleibt für Aufrufer im
+Speicher (`knowledge.recompute_case`) und für bestehende Tests; der Rest von B-16 gehört zu Schritt E.
+
+*Änderung am Kommandozeilenvertrag (`tests/cli_contract.json`):* nur der Wegfall von `--replace` bei `compare`
+und `case compare`.
+
+*Geänderte bestehende Tests, einzeln:*
+
+| Test | Änderung | Grund |
+|---|---|---|
+| `test_export.py::test_a_preview_states_the_review_as_it_is_and_is_not_recorded` | die zweite Vorschau bekommt einen neuen Dateinamen; zusätzlich wird geprüft, dass die erste nicht überschrieben wird | nichts wird überschrieben |
+| `test_comparison.py::test_cli_writes_pages_and_refuses_to_overwrite_without_replace` (jetzt `…_and_overwrites_nothing`) | erwartet die Ablehnung statt des Überschreibens mit `--replace`; prüft, dass die Seiten unverändert bleiben und die Option nicht mehr angenommen wird | wie oben |
+| `test_cases.py::test_cli_from_import_to_pages` | nur der Kommentar an der letzten Zeile | `--replace` gibt es nicht mehr |
+| `test_massgaben.py::test_renamed_chains_keep_their_pages_and_statements`, `…::test_a_comparison_reads_each_version_once` | der Aufruf von `comparison.run` nennt den Bereich (`workspace="fall"`) | der Bereich kommt vom Aufrufer, nicht mehr aus dem Auftrag (Plan 2.7, B-16) |
+| `test_output_writer.py` (in diesem PR entstanden) | zwei Ersatzfunktionen nehmen das neue Argument für die Zugriffsrechte an | Schreiber, unten |
+
+Kein Test wurde entfernt, übersprungen oder in seiner Aussage abgeschwächt.
+
+*Restpunkte aus der vierten Codeprüfung, mit diesem Stand erledigt:*
+
+| Punkt | Behebung | Nachweis |
+|---|---|---|
+| Fehler beim Aufräumen nach dem Platzieren wurden als `not placed` gemeldet | Liegt die Ausgabe geprüft im Ziel, gelingt die Freigabe auch dann, wenn die Zwischenablage nicht entfernt werden kann (sie bleibt für `sweep`); jeder andere Fehler nach dem Platzieren trägt `in target` | Test für drei Stellen und beide Wege, rot auf `8b88937` |
+| Weg 19: Beschreibung des Einbettungsprofils konnte freien Text enthalten | Ausgegeben werden nur bekannte Felder in geprüfter Form; die Vorsätze für Anfragen und Dokumente als SHA-256 ihres Textes; alles andere wird gezählt, nicht gezeigt | Test mit vertraulichem Wortlaut im Profil |
+| Der macOS-Workflow blieb bei gescheiterter Suite grün | Der Schritt endet mit dem Ergebnis der Suite; die folgenden Schritte und die Zusammenfassung laufen trotzdem (`if: always()`) | – (am Lauf sichtbar) |
+
+Die Abnahme auf dem MacBook des Eigentümers bleibt verbindlich vor dem endgültigen Merge von K1.
+
+Am Schreiber selbst ist sonst nur eines geändert: Platzierte Dateien bekommen die Zugriffsrechte, mit denen der
+Aufrufer sie bereitgestellt hat (höchstens 0755, für den Besitzer immer lesbar und schreibbar), statt fest 0644.
+Der Berichtsexport schreibt seine Dateien nur für die Bedienperson (0600); ein bestehender Test verlangt das.
+
+*Bekannte Grenzen dieses Stands:*
+
+- Vor der Entscheidung legen die Befehle höchstens den übergeordneten Ordner des Ziels an (leer); nach einer
+  Ablehnung bleibt ein so angelegter leerer Ordner stehen.
+- Die Vorschau schreibt die KERN-Dateien (Schriften und Stilvorlage der Software, kein Inhalt eines Bereichs)
+  nach der Freigabe neben die Seite, wie bisher ohne den Schreiber.
+- Eine Rücknahme wegen geänderter Quellregeln, die der Wissensspeicher noch nicht vermerkt hat, sieht der
+  Auflöser nicht; sie wird von der Entscheidung an den gespeicherten Kopien erkannt.
+- Die Auflöser nennen bei einer Arbeitsausgabe nur Grundlagen der gezeigten Passagen; Quellenmarken werden
+  dabei nicht aufgelöst.
+
+*Die vier in diesem Nachtrag zunächst offen vorgelegten Fragen* (Vergleichsseiten und interne Uploads, Kopie
+und Volltextregel, Fallpaket mit `--full-text`, `--replace`) hat der Eigentümer in der Codeprüfung entschieden;
+die Entscheidungen und ihre Umsetzung stehen im folgenden Nachtrag.
+
+*Nicht Teil von Prüfpunkt 2:* die Modellwege und der Wächter (Prüfpunkt 3); das Chrome-Profil für den PDF-Druck
+und die Untersuchung von Chrome, Docling und den Fehlerpfaden (Arbeitspaket 7); die Tabelle »Geltungsstatus
+heute« (Arbeitspaket 8). Chrome druckt im Fallpaket jetzt aus der Zwischenablage im Speicher; sein Profil liegt
+weiter dort, wo `cases/report.py` es anlegt.
+
+**Nachtrag K1, Korrektur von Prüfpunkt 2 nach der Codeprüfung (29.11.2026).** Geprüfter Stand `9049c1e`. Die
+Anbindung der Fachmodule und die Architektur sind akzeptiert; Prüfpunkt 2 ist noch nicht freigegeben.
+
+*Fachliche Entscheidungen des Eigentümers, jetzt in ADR-079 (Abschnitt 11) und im Umsetzungsauftrag
+(Abschnitt 11):*
+
+| Entscheidung | Umsetzung |
+|---|---|
+| 1. Lokale Vergleichsansichten bleiben, auch für interne Uploads ohne öffentliche Herkunft. Interne Arbeitsausgabe und Ausgabe an Dritte werden ausdrücklich unterschieden; keine automatische Herabstufung | `compare` und `case compare` erzeugen die lokale Ansicht als interne Arbeitsausgabe (Stufe und Sperren), mit den vollen gespeicherten Texten wie vor K1. `index.html` trägt den Hinweis »Interne Arbeitsansicht – nicht zur Weitergabe«, `ergebnis.json` das Feld `output`. Die Weitergabe eines Vergleichs ist das Fallpaket. Kein Befehl schreibt nach einer Ablehnung an Dritte ersatzweise eine Arbeitsausgabe: Die Art steht mit dem Befehl fest |
+| 2. Die Kopie eines Originals wird als vollständiges Original gemeldet; Arbeitskopie und Weitergabe sind verschiedene Vorgänge; eine Volltextsperre wird bei der Weitergabe nicht umgangen | `originals export` meldet das Original in `Facts.full_text`. Ohne Option: persönliche Arbeitskopie (interne Arbeitsausgabe). Mit `--for-third-parties`: Ausgabe an Dritte mit der Volltextregel |
+| 3. Jedes vollständig ausgegebene Dokument eines Fallpakets steht in `Facts.full_text`, auch mit vermerkter Erlaubnis; die Erlaubnis wird als solche geprüft und dokumentiert; eine Sperre wird durch keinen eingegebenen Grund aufgehoben | Neues Feld `Facts.full_text_permitted` (SHA-256, Erlaubnis). Regel der Entscheidung unten. Der Bescheid führt `full_text` und `full_text_permissions` mit dem Vermerk »recorded by the operator« |
+| 4. `--replace` entfällt; keine neue Aktualisierungsfunktion in K1 | unverändert |
+
+*Volltextregel der Entscheidung bei Ausgaben an Dritte (für jedes Original in `Facts.full_text`):*
+
+| Lage | Ohne Erlaubnis | Mit vermerkter Erlaubnis |
+|---|---|---|
+| Quelle oder eine gespeicherte Kopie untersagt die vollständige Weitergabe | Ablehnung | **Ablehnung** (»a recorded permission does not lift this ban«) |
+| amtliche Quelle, kein Verbot | zugelassen | zugelassen |
+| nicht amtliche Quelle, kein Verbot | Ablehnung (»needs a recorded permission«) | zugelassen; die Erlaubnis steht im Bescheid als Angabe der Bedienperson |
+
+Eine Erlaubnis gehört zu genau einem vollständig ausgegebenen Original, ist eine Zeile von höchstens 500
+Zeichen und nicht leer. **Grenze:** Das System prüft nicht, ob die Erlaubnis tatsächlich erteilt wurde; es
+vermerkt, dass die Bedienperson sie angegeben hat. Bei internen Arbeitsausgaben gilt die Volltextregel nicht.
+
+*Sicherheitskorrekturen, je mit Regressionstest und Nachweis auf `9049c1e`:*
+
+| Befund | Behebung | Nachweis auf `9049c1e` |
+|---|---|---|
+| **B1: Der Fall-Gegenstand nannte die Mitglieder zum Zeitpunkt der Entscheidung**, nicht die Grundlagen der schon erzeugten Ausgabe. Ein zwischen Erstellung und Entscheidung entferntes oder ausgetauschtes Dokument wurde nicht mehr geprüft, sein Inhalt ging hinaus | Der Gegenstand wird **vor** dem Inhalt gebildet und hält die Mitglieder dieses Augenblicks fest. Der erzeugende Code meldet danach, woraus der Inhalt besteht (`made_from`: Originale, Volltexte, Erlaubnisse). Bei der Entscheidung müssen die Mitglieder dieselben sein; die Tatsachen nennen die verwendeten Originale **und** alle Mitglieder. Für alle vier Fallwege (Paket, lokale Ansicht, Abdeckungsseite, Auftragsdatei) | Test je Weg mit entferntem und mit ausgetauschtem Dokument: Ausgabe ging hinaus |
+| **B1, Artikel und Sammlungen:** Der Gegenstand las den Belegstand und die Freigabe zum Zeitpunkt der Entscheidung. Wurde ein Beleg nach dem Erstellen der Seite ersetzt, prüfte die Entscheidung das Original des neuen Belegs, die Seite zeigte den alten | Beim Erstellen (`shown()`) werden je gezeigter Aussage der Belegstand und die Originale dahinter sowie die Freigabe festgehalten. Bei der Entscheidung: anderer Belegstand oder andere Freigabe lehnt ab; die Originale von damals bleiben in den Tatsachen | Tests rot |
+| **B2: `moved = True` erst nach erfolgreicher Rückkehr des Schreibers.** Meldete der Schreiber nach dem Platzieren einen Fehler (`in target`), blieb der Ordner ohne Vermerk im Ziel. Die Umwandlung in `ExportError` verlor die Angabe zum Verbleib | Kein eigenes Merkmal mehr in den Fachmodulen: Der Schreiber weiß, ob er platziert hat. Scheitert der Vermerk aus welchem Grund auch immer, wird die Ausgabe über `output.undo` zurückgenommen. `ExportError` trägt den Verbleib (`.output`) weiter | Test für Artikel, Sammlung und Paket, je mit scheiterndem Commit und mit scheiterndem letztem Schritt: Ordner blieb liegen |
+| **B3: Rücknahme über `shutil.rmtree(..., ignore_errors=True)`** in drei Fachmodulen: löschte, was immer am Zielnamen stand, und verschwieg ein Scheitern | Entfernt. `Staging.take_back` entfernt nur die Datei oder den Ordner, den der Schreiber selbst platziert hat (Gerät und Inode, im selben Ordner, ohne einem Link zu folgen, Verzeichnisse über den geöffneten Deskriptor). Steht etwas anderes am Namen oder gelingt das Entfernen nicht, sagt der Fehler das und nennt den Ort (`in target`); die Ursache (zum Beispiel der gescheiterte Commit) hängt als Grund daran | Test: fremder Ordner am Zielnamen wurde gelöscht |
+| **B4: Zusätzliche Markdown-Berichte** eines Fallpakets wurden nur auf ihre Marken und Zitate geprüft. Die Arbeitsfassung eines Artikels (`article export`) erfüllt alle Pflichtangaben eines Berichts und gelangte so ohne Freigabe in ein Paket | Vor dem Bau geprüft (`knowledge.articles.foreign_text_obstacles`, vom Paket aufgerufen): Abgelehnt wird ein Bericht, der im Speicher liegt, sich selbst als interne Arbeitsfassung ausweist, Aussagen oder Teilungen zitiert (`[[A…]]`, `[[G:…]]`) oder den Wortlaut einer hier gesperrten Aussage, eines gesperrten Zitats oder einer geteilten Aussage wiederholt. Die Meldung nennt den Grund, nie den gefundenen Wortlaut | Tests rot |
+| **B4: weitere Zusatzdatei** `--keep-page-names` (Ergebnisdatei eines früheren Pakets): Die Kennungen der Vorschriften daraus wurden als Seitennamen und im Freigabevermerk übernommen | Übernommen wird nur, was die Form einer Kennung hat (`V1`, `A2`); sonst Ablehnung ohne Wiedergabe des Inhalts | Test rot |
+
+*Was bei B4 nicht erkannt wird:* was eine Person mit eigenen Worten über geschützten Inhalt schreibt. Ein Bericht
+ist der Text der Bedienperson; seine Marken und Zitate werden gegen die Dokumente des Falls geprüft, sein
+übriger Wortlaut nur gegen gesperrten und geteilten Wortlaut des Bereichs. Schutzstufen fremder Bereiche
+erreichen einen Bericht nur über geteilte Aussagen; deren Wortlaut wird abgelehnt.
+
+*Grenze zwischen Dateisystem und Datenbank (B3):* Entscheidung und Verschieben liegen in der Transaktion des
+Vermerks, vor dem Commit. Verschieben und Commit bleiben zwei Schritte. Scheitert der Commit, nimmt der
+Schreiber die Ausgabe zurück oder meldet, wo sie liegt. **Bricht der Prozess zwischen beiden ab (Absturz,
+`kill`, Stromausfall), liegt die Ausgabe ohne Vermerk im Ziel;** niemand nimmt sie zurück. Es gibt keine
+gemeinsame atomare Transaktion über Dateisystem und Datenbank, und das System sagt keine zu. Die Listen der
+Exporte und Freigaben nennen, was vermerkt wurde.
+
+*Geänderte bestehende Tests, Stand nach dieser Korrektur:* Die Hilfsfunktion `put` in `test_cases.py` ist wieder
+wie vor K1; die Tests der lokalen Vergleiche mit internen Uploads laufen unverändert. Es bleiben die Änderungen
+an `test_export.py` (Vorschau unter neuem Namen), `test_comparison.py` (kein `--replace`), `test_massgaben.py`
+(Bereich beim Aufruf) und ein Kommentar in `test_cases.py`. In `test_k1_regressions.py` (in diesem PR entstanden)
+erwartet das Szenario `interner-upload` die Ablehnung jetzt für das Fallpaket und die Kopie zur Weitergabe;
+für die lokale Ansicht und die Arbeitskopie verlangt ein neuer Test, dass sie möglich bleiben und
+gekennzeichnet sind.
+
+*Kommandozeilenvertrag:* zusätzlich zur ersten Fassung die neue Option `--for-third-parties` bei `originals`.
+
+*Sporadischer Fehlschlag in `test_gold_review.py`, offen dokumentiert:* Im ersten vollständigen Lauf ohne root
+auf `9049c1e` scheiterte
+`test_gold_review.py::test_refused_pushes_missing_permission_and_network_errors_fail_closed` einmal. Test und
+Modul (`review/`, eingefroren) sind in K1 unverändert. Der Test legt in einem Git-Archiv eine ausführbare
+Prüfdatei (`pre-receive`) an und ruft unmittelbar danach `git push` auf. Während jenes Laufs liefen auf
+derselben Maschine weitere Testläufe und Git-Vorgänge; die Fehlerausgabe wurde nicht gesichert. Danach bestand
+der Test einzeln, in 25 Wiederholungen unter paralleler Last, in jedem weiteren vollständigen Lauf, in der CI und
+unter macOS. **Die Ursache ist nicht geklärt.** Es wurde nichts am Test geändert und keine Wiederholung
+eingebaut. Die vollständigen Läufe ohne root schreiben seither die ganze Fehlerausgabe mit (`-rfE --tb=long`),
+damit sie bei einem erneuten Auftreten vorliegt.
+
+**Nachtrag K1, Restauflagen zu Prüfpunkt 2 und Prüfpunkt 3: Modelladapter (29.11.2026).** Prüfpunkt 2 ist mit
+Restauflagen angenommen (`aab3125`); die fachlichen Entscheidungen zu lokalen Vergleichsansichten, persönlichen
+Arbeitskopien, Volltextrechten und dem Wegfall von `--replace` sind bestätigt.
+
+*Restauflagen:*
+
+| Auflage | Umsetzung | Nachweis |
+|---|---|---|
+| 1. Zusätzliche Markdown-Berichte: ausdrückliche Bestätigung von Herkunft und Weitergabeberechtigung; Inhaltsprüfung unmittelbar vor der Entscheidung erneut; Grenzen dokumentieren; keine semantische Erkennung | `case package --report` verlangt `--confirm-report-origin`; die Erklärung der Bedienperson steht mit Namen im Freigabevermerk (`reports_confirmation`). Die Prüfung läuft vor dem Bau und nach dem Bau unmittelbar vor der Entscheidung, auf den eingebauten Bytes | Tests: ohne Bestätigung kein Paket; eine während des Baus gesperrte Aussage, deren Wortlaut der Bericht wiederholt, hält das Paket auf |
+| 2. `take_back()`: Nichtauffinden ist kein Beweis, dass nichts hinausging | Neuer Ausgang `whereabouts unknown`: Ist die platzierte Ausgabe oder ihr Ordner nicht mehr da, ein anderer Ordner an seiner Stelle, der Name leer oder anders belegt, meldet der Schreiber den unbekannten Verbleib mit dem Ort der Platzierung und entfernt nichts. `not placed` gibt es nur noch, wenn der Schreiber nie platziert oder selbst zurückgenommen hat | Test mit fünf Lagen, darunter das nach der Platzierung verschobene Zielverzeichnis; auf `aab3125` meldeten zwei davon `not placed` |
+| 3. MacBook-Abnahme | bleibt vor dem endgültigen Merge offen | – |
+
+*Was die Inhaltsprüfung eines Berichts erkennt und was nicht:*
+
+| Erkannt | Nicht erkannt |
+|---|---|
+| die eigene Angabe »interne Arbeitsfassung« (Kopf von `article export`) | derselbe Text ohne diesen Kopf, soweit er keine Marken auf Aussagen oder Teilungen enthält |
+| Marken auf Aussagen und Teilungen (`[[A…]]`, `[[G:…]]`) | – |
+| wörtlich wiederholter Wortlaut einer hier gesperrten Aussage oder eines gesperrten Zitats (ab der Mindestlänge für Wiederverwendung) | Umschreibung, Übersetzung, Zusammenfassung, einzelne Zahlen oder Namen daraus |
+| wörtlich wiederholter Wortlaut einer Aussage, die ein anderer Bereich **mit diesem geteilt** hat | Inhalt eines anderen Bereichs, der nichts geteilt hat: Dieser Bereich kann ihn nicht lesen und deshalb nicht vergleichen |
+| eine Datei, die im Speicher liegt | eine Kopie derselben Datei außerhalb des Speichers |
+
+Deshalb steht die Erklärung der Bedienperson am Anfang; die Prüfung ersetzt sie nicht.
+
+*Prüfpunkt 3, die Modellwege:*
+
+| Nr. | Weg | Stelle | Wie entschieden |
+|---|---|---|---|
+| 13 | Modellanfrage, Endpunkt nicht gelistet | `ai/model.py:ModelGuard.post` | vor jeder Anfrage: Klasse »extern«, Zustimmung der Bedienperson für den Lauf, `EXTERNAL_PROCESS` jeder gespeicherten Kopie jedes Originals, Sperren |
+| 14 | Modellanfrage, Endpunkt gelistet | wie 13 | Klasse »administrativ vertrauenswürdig«: keine Zustimmung je Lauf, aber `EXTERNAL_PROCESS` jedes Originals; bei `keine_externe_ki` abgelehnt. Eine Listung macht nie lokal |
+| – | Modellanfrage, lokale Laufzeit | wie 13 | Klasse »lokal«: eingetragen im Manifest und wörtliche Schleifenadresse; vor jeder Anfrage drei Prüfungen (unten) |
+| 15 | Modellvorschläge speichern | `knowledge/store.py:propose` | nur mit dem Laufnachweis, sobald der Lauf Originale nennt |
+
+*Der Wächter (`ModelGuard.post`), je einzelner Anfrage, auch bei einer Wiederholung:*
+
+1. Der Name wird aufgelöst; verbunden wird unmittelbar mit einer aufgelösten Adresse. Proxy-Angaben der Umgebung
+   werden nicht benutzt, einer Weiterleitung wird nicht gefolgt (die Antwort 3xx ist eine Antwort wie jede andere).
+2. Für eine lokale Laufzeit: verbundene Adresse, Prozess am Port, Modellidentität.
+3. `decide_model_request` für genau die Bytes des Anfragekörpers und den Endpunkt mit seinen Adressen.
+4. Die Adresse, mit der der Socket verbunden ist, muss eine des Bescheids sein. Der Bescheid wird eingelöst.
+5. Erst dann wird der Körper auf genau diesen Socket geschrieben.
+
+Ein Adapter ohne Wächter sendet nichts. Befehle, die ein Modell fragen (`analyze-original`, `report`), bilden je
+Lauf einen Wächter mit dem Gegenstand »alle Originale, die eine Anfrage enthalten kann« (bei Berichten jedes
+Original einer gesammelten Passage, zitiert oder nicht). Eine Ablehnung beginnt mit »not sent:« und nennt den
+Grund der Entscheidung, nie den Anfragekörper oder einen Schlüssel.
+
+*Die drei Prüfungen einer lokalen Laufzeit:*
+
+| Prüfung | Wie | »nicht geprüft«, wenn |
+|---|---|---|
+| verbundene Adresse | Adresse des Sockets ist eine Schleifenadresse und eine der aufgelösten | – (immer feststellbar) |
+| Prozess am Port | `lsof -nP -iTCP:<port> -sTCP:LISTEN` (macOS, Linux), sonst `ss -ltnp` (Linux): Name des lauschenden Prozesses gleich der eingetragenen Laufzeit | kein Werkzeug, Zeitüberschreitung, kein sichtbarer Prozess (fremder Benutzer, fehlende Berechtigung) |
+| Modellidentität | das angefragte Modell ist das eingetragene; die Laufzeit führt es unter `/models`; Prüfsumme gleich der eingetragenen | die Laufzeit nennt keine Liste oder keine Prüfsumme, oder es ist keine eingetragen |
+
+Das Ergebnis je Stufe steht im Nachtrag zur zweiten Korrektur von Prüfpunkt 1 (ADR-079, Abschnitt 10): Bei
+`keine_externe_ki` muss die Prozessprüfung bestanden sein. Nichts, was nicht geprüft wurde, wird als bestanden
+vermerkt. **Auch »verified« ist kein Nachweis von Netzisolation;** sie wird nicht technisch erzwungen, und jeder
+Laufnachweis, die Ausgabe der Eintragung und das README sagen das.
+
+Lokale Laufzeiten trägt `workspace register-model-runtime` ins Manifest ein (wörtliche Schleifenadresse mit
+Port, Prozessname, Modell, wahlweise Prüfsumme; wer und wann).
+
+*Sendeberechtigung und Laufnachweis:*
+
+| | Bescheid | Laufnachweis |
+|---|---|---|
+| Zweck | erlaubt eine Anfrage, einmal | sagt hinterher und dauerhaft, welche Anfragen eines Laufs entschieden und gesendet wurden |
+| Ort | nur in diesem Prozess (Register der Entscheidung) | Datei `modell-laeufe/<Lauf>.json` im Verzeichnis des Arbeitsbereichs |
+| Entsteht | durch `decide_model_request` | durch `record_run`, einmal je Lauf, nur aus Bescheiden, die in diesem Prozess ausgestellt und eingelöst wurden, für diesen Bereich und diese Autorität |
+| Inhalt | Bindung an Bytes, Endpunkt, Vorgang | Prüfsummen der Anfragen und Antworten, Klassen, Prüfergebnisse, Originale; kein Wortlaut |
+| Wiederverwendung | nein (einmalig) | nicht in einem anderen Bereich (Bereichskennung), nicht für einen anderen Lauf (Laufkennung), nicht für ein anderes Ergebnis (Prüfsumme der Antwort), nicht für einen zweiten gespeicherten Lauf |
+
+`KnowledgeStore.propose` speichert einen Lauf, der Originale nennt (als Eingaben oder als Beleg eines Vorschlags),
+nur mit diesem Nachweis. Ob der Lauf extern war, steht im Nachweis; die Angabe des Aufrufers zählt nicht. Die
+Stufe wird beim Speichern erneut an der einen Tabelle gefragt (B-08: die Literale in `knowledge/store.py`,
+`knowledge/articles.py` und `acquisition/imports.py` sind ersetzt). **Grenze des Vertrauensmodells:** Der Nachweis
+ist eine Datei im Speicher. Wer Dateien im Speicher von Hand anlegt, kann einen Nachweis fälschen; dagegen schützt
+K1 nicht (wie beim übrigen Speicher). Gegen Programmierfehler schützt es: Ohne ausgestellten und eingelösten
+Bescheid schreibt `record_run` nichts.
+
+*Korrektur nach der vorläufigen Codeprüfung von `000303c`, je mit Regressionstest:*
+
+| Befund | Behebung | Auf `000303c` |
+|---|---|---|
+| 1. Der Laufnachweis war nicht an die übernommenen Vorschläge gebunden: Ein gültiger Antwort-Hash deckte beliebige Vorschläge | `propose` verlangt die Antwort selbst (`run["result"]`). Ihre Prüfsumme muss die einer beantworteten Anfrage des Nachweises sein, und der Wortlaut jedes Vorschlags und jedes Zitats muss in ihr stehen (im Text oder in einer Zeichenkette des JSON darin). Die Antwort wird nicht gespeichert | Vorschläge, die in der Antwort nicht stehen, wurden gespeichert |
+| 2. Ein Lauf ohne benannte Originale wurde ohne Nachweis gespeichert | Keine Ausnahme mehr: Vorschläge eines Modells werden nur mit Nachweis gespeichert, ob sie Originale nennen oder nicht. Ohne Nachweis bleibt allein der Lauf ohne Vorschläge und ohne Eingaben (ein bloßer Vermerk) | gespeichert |
+| 3. Prozessprüfung nicht eindeutig: ein Prozess mit dem Namen unter mehreren genügte, auch mit verkürztem Namen und an anderer Adresse | Bestanden nur, wenn genau ein Prozess für die verbundene Adresse am Port lauscht (an ihr oder an allen Adressen) und sein voller Name genau der eingetragene ist. Mehrere mögliche, ähnlicher oder abgeschnittener Name, andere Adresse: gescheitert. Nichts feststellbar: nicht geprüft | bestanden |
+| 4. Fehlermeldungen des Anbieters gingen bis 300 Zeichen in den Fehler (und von dort in Analysevermerke und Berichte); der Schlüssel wurde erst nach dem Kürzen entfernt | Ein Fehler nennt Art und HTTP-Status. Der Text des Anbieters wird nur im Adapter nach dem Namen eines nicht angenommenen Parameters durchsucht | Wortlaut der Anfrage im Fehler |
+| 5. Der Nachweis enthielt nur Anfragen mit Antwort; eine gesendete Anfrage mit Zeitüberschreitung fehlte | Jede Anfrage wird eingetragen, bevor das erste Byte geschrieben wird, als »unknown«; mit der Antwort wird sie »answered«. Der Nachweis zählt die Anfragen unbekannten Verbleibs und sagt, dass sie den Endpunkt erreicht haben können | drei gesendete Anfragen, kein Nachweis |
+| 6. Der Ersatz für Tests war ein zweiter Weg neben dem Wächter, und sein Nachweis sah aus wie ein echter | Der Nachweis eines solchen Laufs ist als synthetisch gekennzeichnet (`transmission: substitute`, keine Prüfsumme einer Antwort der Gegenstelle) und lässt kein Ergebnis in die Wissensschicht. Keine Option, Umgebungsvariable oder Konfiguration wählt den Ersatz; als lokale Laufzeit wird er nie gefragt | wie ein echter Nachweis verwendbar |
+
+*Was der Lauf der neuen Tests gegen den Code von `000303c` zeigt und was nicht:* 19 sind dort rot. Am Verhalten
+belegt sind damit die Befunde 4 (Wortlaut der Anfrage im Fehler) und 5 (kein Nachweis für gesendete Anfragen ohne
+Antwort). Die Tests zu 3 und 6 scheitern dort schon daran, dass die geprüfte Funktion anders heißt oder die Angabe
+im Nachweis fehlt. **Die Tests zu 1 und 2 sind auf `000303c` nicht rot:** Der alte Code nahm eine Prüfsumme statt
+der Antwort entgegen und lehnt die neuen Aufrufe deshalb aus einem anderen Grund ab. Dass er die Befunde hatte,
+steht im geprüften Code (`_external_permitted`: Vergleich nur der Prüfsumme; Ausnahme für Läufe ohne Originale),
+nicht in einem roten Test.
+
+*Grenzen, die bleiben:*
+
+- »Der Wortlaut steht in der Antwort« bindet Vorschläge an die Antwort, beweist aber nicht, dass der Aufrufer
+  sie richtig zugeordnet hat (Art der Aussage, Fall, Richtung eines Belegs stammen vom Aufrufer).
+- Bricht der Prozess mitten in einem Lauf ab, gibt es keinen Nachweis; die Anfragen dieses Laufs sind dann
+  nirgends vermerkt außer in dem, was der Befehl bis dahin selbst geschrieben hat.
+- Ein Lauf ohne Vorschläge und ohne Eingaben wird weiter mit der Angabe des Aufrufers vermerkt; er übernimmt
+  keinen Inhalt eines Modells.
+
+*Geänderte bestehende Tests (Prüfpunkt 3 und Restauflagen), einzeln:*
+
+| Test | Änderung | Grund |
+|---|---|---|
+| `test_case_package.py`: vier Aufrufe mit `--report` | zusätzlich `--confirm-report-origin` | Restauflage 1 |
+| `test_knowledge.py::test_a_model_may_not_write_an_einordnung_…`, `test_topics_protection.py` (Fall »proposal« und `test_a_claim_made_while_its_case_is_deleted_is_not_stored`) | der Lauf bekommt den Laufnachweis und die Antwort (`tests/model_runs.py`) | Weg 15; was die Tests prüfen, ist unverändert |
+| `test_tls.py::test_model_adapter_uses_the_system_trust_store` | prüft den TLS-Kontext an der Verbindung des Wächters statt an der entfernten Funktion `_post` | der Adapter sendet nicht mehr über `urllib` |
+| `test_knowledge.py::test_an_external_model_run_is_stored_only_where_…`, `test_protection.py::test_an_external_model_run_is_refused_in_a_workspace_without_external_ai` | die Ablehnung wird dort erwartet, wo sie jetzt geschieht: Die Anfrage wird nicht entschieden (kein Nachweis), und ohne Nachweis wird nichts gespeichert | bis K1 wurde erst beim Speichern geprüft, nachdem der Lauf stattgefunden hatte (B-08) |
+| `test_protection_consolidated.py::test_external_ai_needs_every_copy_of_the_partition` | fragt die Entscheidung (`examine_model_request`) statt der privaten Methode des Wissensspeichers | dieselbe Regel, jetzt an der einen Stelle |
+| `test_reports.py::test_workspace_reports_use_own_and_public_documents_only` | die interne Datei wird mit der Erlaubnis zur externen Verarbeitung importiert | Entscheidung E2: Ein gelisteter Endpunkt bekommt nur Inhalt von Originalen mit dieser Erlaubnis |
+
+`test_review_effort.py::test_a_verbatim_claim_cannot_be_written_by_a_person_or_a_model` ist unverändert und
+besteht; sein Modelllauf nennt ein Original ohne Laufnachweis und scheitert jetzt schon daran, bevor die Regel
+»nie eine wörtliche Aussage« greift. Diese Regel prüft mit Laufnachweis ein neuer Test in
+`tests/test_k1_model_ways.py`.
+
+Kein Test wurde entfernt oder übersprungen. Die drei verbliebenen Markierungen »erwartet rot« sind mit der
+Anbindung der Modellwege entfallen; K1 hat keine mehr.
+
+*Kommandozeilenvertrag:* neue Aktion `workspace register-model-runtime` mit `--base-url`, `--runtime`, `--model`,
+`--model-digest`; neue Option `--confirm-report-origin` bei `case package`.
+
+*Bekannte Grenzen dieses Stands:*
+
+- `authorize` und `Way` standen zu diesem Zeitpunkt noch in `data/protection.py`; sie sind mit der Annahme von
+  Prüfpunkt 3 entfernt (Nachtrag »Annahme von Prüfpunkt 3 … Abschlussarbeiten«).
+- Der Wächter spricht HTTP über TCP; Laufzeiten an einem Unix-Socket kennt die Entscheidung, der Adapter
+  erreicht sie nicht.
+- Ein Ersatzmodell, das Tests anstelle des Adapters einsetzen, wird je Anfrage ebenso entschieden, hat aber
+  keine Verbindung; als lokale Laufzeit kann es deshalb nie gefragt werden.
+- Die Prüfsumme eines Modells nennen OpenAI-kompatible Laufzeiten in der Regel nicht; die Modellidentität bleibt
+  dann »nicht geprüft«.
+- Eine Anfrage, die schon gesendet ist, wird nicht zurückgeholt; eine strengere Stufe oder eine Sperre wirkt ab
+  der nächsten Anfrage.
+
+**Nachtrag K1, Korrektur von Prüfpunkt 3 nach der Codeprüfung (29.11.2026).** Geprüfter Stand `de689c0`.
+Prüfpunkt 3 ist nicht angenommen. Die fünf Punkte der Prüfung, je mit dem, was am Code von `de689c0` bestätigt
+oder widerlegt wurde. 17 neue Tests in `tests/test_k1_model_ways.py` (Abschnitt »review of `de689c0`«); sie
+wurden gegen den Code von `de689c0` ausgeführt, bevor etwas geändert war.
+
+| Punkt | Auf `de689c0` | Behebung |
+|---|---|---|
+| 1. Laufnachweis vor Ergebnis | **Bestätigt (Verhalten).** Konnte der Nachweis nicht geschrieben werden, gab `analyze-original` eine Zeile aus, speicherte den Lauf als analysiert und endete mit Erfolg; `report` schrieb den Bericht und exportierte ihn mit `--out-dir`, mit `run_proof: null`. `ModelGuard.finish()` vergaß außerdem die gesendeten Anfragen, bevor der Nachweis geschrieben war | Ohne Nachweis scheitert der Befehl. Die Analyse behält von diesem Lauf kein Ergebnis: seine Auszüge stehen als »no proof« (offen, werden beim nächsten Lauf erneut analysiert), seine Befunde entfallen, der Lauf trägt `state: "no proof"` und `requests_sent` (beantwortet, unbekannter Verbleib). Der Bericht wird weder geschrieben noch exportiert. Beide sagen, wie viele Anfragen den Endpunkt erreicht haben können. Der Wächter behält die gesendeten Anfragen, bis der Nachweis geschrieben ist |
+| 2. Antwort und übernommene Vorschläge | **Bestätigt (Verhalten)** für fünf Fälle: Wortlaut des einen Vorschlags mit dem Zitat eines anderen, andere Art, andere Richtung des Belegs, derselbe Vorschlag zweimal, Beleg weggelassen. Alle wurden gespeichert, weil jede Zeichenkette für sich in der Antwort gesucht wurde. **Gegenbeleg:** Ein Zitat, das die Antwort gar nicht enthält, wurde schon auf `de689c0` abgelehnt | Übernommen wird nur ein Vorschlagsobjekt der Antwort als Ganzes: Wortlaut, Art, Wiedergabe und Belege (Original, Zitat, Richtung, Fundstelle) zusammen müssen einem Objekt der Antwort gleichen. Jedes Objekt der Antwort deckt einen Vorschlag. Die Suche nach Zeichenketten ist entfernt. Der Fall, unter dem der Aufrufer einen Vorschlag ablegt, ist keine Angabe des Modells und nicht Teil des Vergleichs |
+| 3. Lokale Prozessidentität | **Bestätigt (Verhalten):** Die Prozessprüfung lief einmal vor der Anfrage; ein Wechsel des Prozesses während der Anfrage blieb unbemerkt, der Lauf galt als geprüft. Eine Eintragung, die zwischen den Prüfungen und der Entscheidung geändert wurde, blieb unbemerkt (die Prüfungen galten der alten, die Entscheidung der neuen). Mehrere Lauscher und ein Prozess mit nur ähnlichem Namen waren schon abgelehnt (Tests des vorigen Nachtrags, unverändert grün) | Die Prüfung läuft nach der Antwort noch einmal; ist es nicht mehr derselbe einzelne Prozess (Prozessnummer und Name), wird die Antwort verworfen, die Anfrage steht im Nachweis mit `after` und »not verified«. Die Entscheidung bekommt die Eintragung, gegen die geprüft wurde, und lehnt ab, wenn das Manifest inzwischen eine andere nennt. Kein neuer Mechanismus, dieselbe Prüfung zweimal |
+| 4. Endpunktklasse | **Bestätigt (Verhalten):** `report` leitete »extern« aus `OI_TRUSTED_MODEL_ENDPOINTS` ab, nicht aus der Klasse der Entscheidung. Eine eingetragene lokale Laufzeit galt in der Vorprüfung als extern (verlangte `--allow-external`), `pipeline.collect` schloss deshalb Passagen interner Dateien aus, und der Vermerk sagte »extern«. Davor scheiterte schon die Konfiguration: reines HTTP war nur für gelistete Endpunkte zugelassen, auch `analyze-original` erreichte eine eingetragene Laufzeit an `http://127.0.0.1` deshalb nicht | Beide Befehle fragen die Klasse an einer Stelle (`ai/model.py: endpoint_kind`, die Ableitung der Entscheidung) und verwenden sie für Vorprüfung, Sammlung, Vermerk (`endpoint_class`, `external_transmission`, `basis`) und Hinweis. Ein Wortlaut für alle (`ENDPOINT_TRUST`). Reines HTTP ist für eine wörtliche Loopback-Adresse zugelassen; ob sie lokal ist, entscheidet weiter allein die Eintragung |
+| 5. Einmaligkeit des Nachweises | **Teilweise widerlegt, teilweise bestätigt.** *Gegenbeleg:* Bei acht gleichzeitigen Übernahmen speicherte schon `de689c0` genau eine (die Prüfung stand in der Schreibtransaktion). *Bestätigt (Verhalten):* Die Textsuche `configuration LIKE` hielt einen Nachweis für verbraucht, sobald irgendein gespeicherter Lauf dessen Kennung in seiner Konfiguration nur erwähnte | Strukturelle Einmaligkeit ohne Schemaänderung: `protection.use_run` legt neben dem Nachweis eine Markierungsdatei exklusiv an (`O_EXCL`), innerhalb der speichernden Transaktion; von beliebig vielen Aufrufern gelingt das einem. Scheitert die Transaktion, wird die Markierung zurückgenommen. Beide `LIKE`-Abfragen sind entfernt |
+
+*Was der Lauf der 17 neuen Tests gegen `de689c0` zeigt und was nicht* (16 dort rot, einer grün):
+
+- Am **Verhalten** rot: Analyse und Bericht ohne Nachweis (2), die fünf genannten Kombinationen zu Punkt 2,
+  Prozesswechsel und geänderte Eintragung (2), Bericht mit lokaler Laufzeit in `standard` und
+  `keine_externe_ki` (2), Analyse mit lokaler Laufzeit (1), die bloße Erwähnung eines Nachweises (1).
+- Nur an der **Schnittstelle** rot, kein Verhaltensbeleg: `test_an_analysis_with_its_proof_says_so` (das Feld
+  `state` gab es nicht); der Fall »Zitat, das die Antwort nicht enthält« (schon abgelehnt, nur der Wortlaut der
+  Meldung ist neu); `test_of_many_at_once_one_stores_a_result_on_a_proof` (genau eine Übernahme gelang schon dort;
+  rot nur, weil es die Markierungsdatei nicht gab).
+- Dort grün: `test_proposals_exactly_as_the_answer_holds_them_are_taken_over`.
+
+*Lokale Prozessidentität: was technisch geprüft ist und was Annahme bleibt.*
+
+| | |
+|---|---|
+| Geprüft | Die Adresse, mit der der Socket verbunden ist, ist eine Loopback-Adresse und die des Bescheids. Vor der Anfrage und nach der Antwort lauscht genau ein Prozess für diese Adresse am Port; sein voller Name ist der eingetragene; es ist beide Male dieselbe Prozessnummer. Die Eintragung im Manifest ist bei der Entscheidung dieselbe wie bei den Prüfungen. Wo die Laufzeit es nennt: Modellname und Prüfsumme |
+| Nicht geprüft, Annahme | Dass der Prozess, der am Port lauscht, auch der ist, der **diese** Verbindung angenommen hat (das Betriebssystem ordnet einen verbundenen Socket der Gegenseite nicht über eine tragbare Schnittstelle einem Prozess zu). Dass zwischen den beiden Blicken nichts gewechselt und zurückgewechselt hat. Dass ein Prozess mit dem eingetragenen Namen das eingetragene Programm ist (der Name ist frei wählbar). Dass die Laufzeit nichts weiterleitet |
+| Nicht feststellbar | Ohne `lsof` oder `ss`, oder ohne Recht, fremde Prozesse zu sehen: »nicht geprüft«, nie »bestanden«; die Folge je Stufe steht in ADR-079, Abschnitt 10 |
+
+Weiter gilt: keine erzwungene Prozess- oder Netzisolation. Eine Zuordnung von Socket zu Prozess (etwa über
+Berechtigungsnachweise der Gegenseite an einem Unix-Socket) wäre ein neuer Mechanismus und ist nicht gebaut; sie
+bräuchte eine eigene Architekturentscheidung.
+
+*Geänderte bestehende Tests dieser Korrektur:*
+
+| Test | Änderung | Grund |
+|---|---|---|
+| `tests/test_k1_model_ways.py`: Konstante `SAID` (Antwort des Modells in den Tests aus Prüfpunkt 3) | die Antwort hat die Form von Vorschlagsobjekten (Wortlaut, Art, Belege), einmal zusätzlich als wörtliche Aussage | Punkt 2: Übernommen wird ein Objekt der Antwort. Der Test »nie eine wörtliche Aussage« prüft damit den strengeren Fall: Auch wenn das Modell selbst »wörtlich« sagt, wird es nicht so gespeichert |
+| `test_topics_protection.py`: Fall »proposal« und `test_a_claim_made_while_its_case_is_deleted_is_not_stored` | die Antwort des Laufs (Testhilfe `proven`) hat die Form von Vorschlagsobjekten statt einer freien Zeichenkette | Punkt 2; was die Tests prüfen (Löschung und Neuanlage eines Falls während des Speicherns), ist unverändert. Mit der alten Antwort scheiterte `propose` schon vor der geprüften Stelle; im ersten vollständigen Lauf auf `47ccdb0` waren beide deshalb rot |
+
+Kein Test wurde entfernt, übersprungen oder abgeschwächt. `authorize` und `Way` sind unverändert (eigener
+Bereinigungsschritt).
+
+*Grenzen, die nach dieser Korrektur bleiben:*
+
+- Die Bindung eines Vorschlags an die Antwort verlangt, dass die Antwort Vorschlagsobjekte in der genannten Form
+  enthält. Eine Antwort in freier Form deckt keinen Vorschlag; wer sie in Vorschläge umformt, bekommt sie nicht
+  als Modellvorschläge gespeichert.
+- Die Markierung »verwendet« ist eine Datei, der gespeicherte Lauf eine Zeile der Datenbank. Endet der Prozess
+  zwischen Markierung und Abschluss der Transaktion, bleibt der Nachweis verbraucht, ohne dass etwas gespeichert
+  wurde (geschlossen gescheitert; der Modelllauf müsste wiederholt werden). Wer Dateien im Speicher von Hand
+  löscht, kann die Markierung entfernen; dagegen schützt K1 nicht (wie beim Nachweis selbst).
+- Scheitert der Nachweis einer Analyse, sind die Anfragen dieses Laufs schon gesendet und in der Analysedatei
+  nur gezählt (`requests_sent`), nicht mit Prüfsummen belegt; die schrittweise gespeicherten Zwischenstände
+  dieses Laufs werden am Ende ersetzt. Bricht der Prozess vorher ab, bleiben sie stehen, ohne Nachweis und ohne
+  den Vermerk »no proof« (wie im vorigen Nachtrag: kein Nachweis bei Abbruch).
+- Die zweite Prozessprüfung findet einen Wechsel erst, nachdem die Anfrage gesendet ist.
+
+**Nachtrag K1, Restkorrekturen zu Prüfpunkt 3 nach der Codeprüfung (29.11.2026).** Geprüfter Stand `aed2ea9`.
+Die fünf Korrekturen des vorigen Nachtrags sind weitgehend angenommen. Entscheidungen des Eigentümers zu den
+dort vorgelegten Punkten: reines HTTP für wörtliche Loopback-Adressen angenommen (nicht eingetragene Endpunkte
+bleiben extern); Vorschlagsobjekte einschließlich `rendering` angenommen; die Markierungsdatei angenommen, sofern
+die Einmaligkeit auch bei unklarem Transaktionsausgang hält; **nicht nachgewiesene Analysezwischenstände nicht
+angenommen**; die dokumentierten Grenzen der lokalen Prozessidentität für K1 angenommen. Vier Restkorrekturen,
+15 neue Tests (`tests/test_k1_model_ways.py`, Abschnitt »review of `aed2ea9`«), vor den Änderungen gegen den Code
+von `aed2ea9` ausgeführt: 12 rot, 3 grün.
+
+| Rest | Auf `aed2ea9` | Behebung |
+|---|---|---|
+| R1 Dateisystemfehler beim Laufnachweis | **Bestätigt (Verhalten).** `record_run` ließ jeden Fehler des Dateisystems (`mkdir`, `open`, `write`, `flush`, `fsync`) als `OSError` durch; die Befehle fingen nur die Ablehnung der Entscheidung. `analyze-original` und `report` endeten mit einer unbehandelten Ausnahme; die Analysedatei behielt den Auszug als analysiert. Der Nachweis wurde unmittelbar unter seinem Namen geschrieben: Nach einem gescheiterten `fsync` stand dort eine vollständige, nach einem abgebrochenen Schreiben eine halbe Datei. **Gegenbeleg:** Eine halbe Nachweisdatei wurde schon auf `aed2ea9` nicht als Nachweis gelesen (`read_run` verlangt gültiges JSON mit allen Feldern) | Der Nachweis wird unter einem anderen Namen (`<Lauf>.unfertig`) geschrieben und synchronisiert und erst dann unter seinen Namen verlinkt (schlägt fehl, wenn es den Namen gibt). Scheitert ein Schritt, steht am Ort des Nachweises nichts, die unfertige Datei wird entfernt, und `record_run` gibt eine Ablehnung zurück, die beide Befehle wie jede andere behandeln: gescheitert, kein Ergebnis, Zahl der gesendeten Anfragen genannt. (Der Ersatzweg für Dateisysteme ohne harte Verweise, eine Umbenennung nach Existenzprüfung, ist mit der Annahme von Prüfpunkt 3 entfallen: nächster Nachtrag) |
+| R2 Bewertungen früherer Befunde | **Bestätigt (Verhalten).** Lauf 1 extrahiert einen Befund (nachgewiesen). Lauf 2 setzt fort und bewertet ihn; sein Nachweis scheitert. Die Bewertung aus Lauf 2 blieb im Befund aus Lauf 1 stehen (die Korrektur des vorigen Nachtrags verwarf nur Auszüge und Befunde des laufenden Laufs) | Zu Beginn eines Laufs wird der nachgewiesene Stand festgehalten. Scheitert der Nachweis, wird genau dieser Stand gespeichert, ergänzt um den Vermerk des Laufs (`state: "no proof"`, `requests_sent`) und die Auszüge des Laufs als »no proof«. Befunde, Bewertungen, Verbrauch und Angaben zur Übermittlung früherer Läufe bleiben unverändert (Test mit drei Läufen: nachgewiesen, ohne Nachweis, erneut mit Nachweis) |
+| R3 Abbruch und Wiederaufnahme | **Bestätigt (Verhalten).** Jede Zwischenspeicherung zeigte den Auszug als analysiert, ununterscheidbar von einem abgeschlossenen Lauf. Endete der Prozess nach der Antwort und vor dem Nachweis, blieb das so stehen; die Wiederaufnahme hielt den Auszug für erledigt und fragte nicht mehr. **Gegenbeleg:** Bewertungen eines abgebrochenen Laufs standen auch auf `aed2ea9` nicht in der Datei (sie wurden erst nach dem Nachweis gespeichert) | Solange ein Lauf keinen Nachweis hat, steht auf der obersten Ebene der Analysedatei nur, was frühere Läufe nachgewiesen haben; was der laufende Lauf bringt, steht ab der ersten Speicherung unter `provisional` mit dem Vermerk »provisional: not proven«. Mit dem Nachweis wird der Stand des Laufs zur Analyse. Die Wiederaufnahme verwirft `provisional`, vermerkt »ended without proof« und fragt die Auszüge erneut. Andere Leser der Analysedateien (`graph import`, Prüfoberfläche) lesen die oberste Ebene und sehen damit nur Nachgewiesenes |
+| R4 Einmaligkeit bei unklarem Ausgang | **Bestätigt (Verhalten):** Die Markierung wurde nach jedem Fehler zurückgenommen, auch nach einem Fehler **nach** erfolgreichem Commit; der Nachweis war dann wieder frei, obwohl ein Lauf auf ihm gespeichert war. Der Test »Fehler beim Commit« ist auf `aed2ea9` ebenfalls rot, belegt aber nur die geänderte Regel (dort wurde nach dem Zurückrollen freigegeben), keinen Fehler | Die Markierung wird **nie** zurückgenommen (`release_run` ist entfernt). Sie wird als letzter Schritt in der speichernden Transaktion gesetzt, wenn nur noch der Commit aussteht. Fehler davor: sicher zurückgerollt, keine Markierung. Ab diesem Schritt: gespeichert oder Ausgang ungewiss, die Markierung bleibt |
+
+*Was die 15 Tests auf `aed2ea9` zeigen:* am Verhalten rot sind R1 (fünf Schritte für die Analyse, zwei für den
+Bericht), R2, R3 (Abbruch) und R4 (Fehler nach dem Commit). Nur an der Schnittstelle oder an der geänderten Regel
+rot, kein Verhaltensbeleg: `test_what_a_run_saves_before_its_proof_is_marked_provisional` (das Feld gab es nicht)
+und R4 »Fehler beim Commit«. Grün schon dort: halber Nachweis ist kein Nachweis; Bewertungen eines abgebrochenen
+Laufs werden nicht übernommen; ein Fehler vor dem Commit verbraucht den Nachweis nicht.
+
+*Fehlerpfade der Markierung (R4), vollständig:*
+
+| Wo der Fehler auftritt | Transaktion | Markierung | Folge |
+|---|---|---|---|
+| Vor dem Setzen (Prüfung der Vorschläge, Fall gelöscht, »wörtlich«, Fehler beim Einfügen) | sicher zurückgerollt | nicht gesetzt | Nachweis bleibt verwendbar |
+| Beim Setzen: ein anderer hat sie schon gesetzt | zurückgerollt | die des anderen bleibt | abgelehnt (»used for a stored run already«) |
+| Beim Setzen: Dateisystemfehler beim Anlegen | zurückgerollt | nicht gesetzt | abgelehnt; Nachweis bleibt verwendbar |
+| Beim Commit | Ausgang für den Aufrufer ungewiss | bleibt | Nachweis verbraucht; der Vermerk des gescheiterten Versuchs sagt, dass der Ausgang ungewiss ist |
+| Nach erfolgreichem Commit (Freigabe der Sperre, Rückgabe) | gespeichert | bleibt | Nachweis verbraucht, Lauf gespeichert, kein zweiter |
+| Prozessende zwischen Setzen und Commit | nicht gespeichert | bleibt | Nachweis verbraucht ohne Ergebnis; der Modelllauf muss wiederholt werden |
+
+»Abrupter Prozessabbruch« ist in den Tests ein Ende des Befehls an der Stelle des Nachweises durch eine
+Ausnahme, die nichts abfängt; danach wird nichts mehr geschrieben, die Datei ist also die der letzten
+Zwischenspeicherung. Ein Abbruch mitten im Schreiben der Analysedatei ändert daran nichts: Sie wird unter einem
+anderen Namen geschrieben und ersetzt die alte in einem Schritt.
+
+*Grenzen, die bleiben:*
+
+- Ein Nachweis kann verbraucht sein, ohne dass ein Lauf gespeichert ist (Fehler beim Commit, Prozessende). Das
+  ist gewollt geschlossen gescheitert; es gibt keinen Befehl, der eine Markierung aufhebt.
+- Nach einem Fehler beim oder nach dem Commit wird der Versuch als gescheitert vermerkt, obwohl der Lauf
+  gespeichert sein kann; der Vermerk sagt das.
+- Scheitert der Nachweis oder endet der Prozess, sind die Anfragen des Laufs gesendet. Nach gescheitertem
+  Nachweis nennt die Analysedatei ihre Zahl; nach einem Prozessende steht dort nur, dass ein Lauf ohne Nachweis
+  endete, nicht wie viele Anfragen er gesendet hat.
+- Nach einem Prozessende kann eine Datei `<Lauf>.unfertig` am Ort der Nachweise zurückbleiben. Sie trägt keinen
+  Namen eines Nachweises und wird nie als einer gelesen.
+- Der Nachweis wird nach dem Verlinken nicht noch einmal mit dem Verzeichnis synchronisiert; ein Stromausfall
+  unmittelbar danach kann ihn kosten. Dann fehlt er, und ohne ihn wird nichts gespeichert.
+- Analysedateien aus der Zeit vor dieser Korrektur tragen keinen Vermerk; sie gelten wie bisher.
+
+**Nachtrag K1, Annahme von Prüfpunkt 3 mit Restauflagen und Abschlussarbeiten (29.11.2026).** Geprüfter Stand
+`ca733a9`. Prüfpunkt 3 ist mit zwei Restauflagen angenommen; R2 und R4 sind abgeschlossen. Freigegeben wurden
+außerdem: das Entfernen von `authorize` und `Way`, die Arbeitspakete 7 und 9 und die Vorbereitung der Abnahme auf
+dem MacBook. Dieser Nachtrag ersetzt die früheren Vermerke »noch offen« zu diesen Punkten.
+
+*Restauflage 1: Laufnachweis ohne nicht exklusiven Schritt.*
+
+| Auf `ca733a9` | Jetzt |
+|---|---|
+| Auf einem Dateisystem ohne harte Verweise wurde der Nachweis nach einer Existenzprüfung umbenannt; zwischen Prüfung und Umbenennen ist das nicht exklusiv und könnte eine vorhandene Datei ersetzen | Kein Ersatzweg mehr: Kann das Dateisystem nicht verlinken, wird abgelehnt, es entsteht kein Nachweis und damit kein Ergebnis (Test mit `EPERM` beim Verlinken; dort rot: der Nachweis wurde geschrieben) |
+| Die unfertige Datei hatte einen festen Namen je Lauf (`<Lauf>.unfertig`) und wurde vor dem Schreiben entfernt, auch wenn sie von einem anderen Versuch stammte | Jeder Schreibvorgang hat einen eigenen, zufälligen Namen (`<Lauf>.<Zufall>.unfertig`), exklusiv angelegt; nur diese eine Datei wird am Ende entfernt (Test; dort rot: die Datei des anderen Versuchs war weg) |
+| – | Was am Namen eines Nachweises steht, wird nie überschrieben, was immer es ist (Test; schon dort grün) |
+
+*Restauflage 2: tatsächlicher Abbruch eines Analyseprozesses.*
+`test_a_killed_analysis_process_leaves_no_result_and_its_transmissions_count_as_unknown` startet
+`analyze-original` als eigenen Prozess gegen einen Server auf der Schleifenadresse. Der Server beantwortet die
+erste Anfrage und tötet den Prozess mit `SIGKILL`, sobald die zweite eingegangen ist: Der erste Auszug ist
+beantwortet und zwischengespeichert, die zweite Anfrage ist gesendet, der Nachweis nicht geschrieben. Danach:
+keine Befunde und kein analysierter Auszug auf der obersten Ebene der Datei, der Zwischenstand unter
+`provisional`, kein Nachweis. Ein zweiter Prozess setzt fort (`--resume`), fragt beide Auszüge erneut, endet mit
+Nachweis; die Datei vermerkt den abgebrochenen Lauf als »ended without proof«.
+**Zahl der Übertragungen:** Sie ist für einen so beendeten Lauf nirgends vermerkt und aus dem Zwischenstand nicht
+ableitbar (im Test zeigt er einen beantworteten Auszug, gesendet waren zwei Anfragen). Deshalb steht dort
+ausdrücklich `requests_sent: "unknown"`, im Zwischenstand von der ersten Speicherung an und im Vermerk des Laufs
+nach der Wiederaufnahme; der Befehl sagt es beim Fortsetzen. Auf `ca733a9` fehlte diese Angabe (beide Tests dort
+rot an diesem Feld; das Verhalten bei Abbruch selbst war dort schon richtig).
+
+*Entfernte Schnittstellen.* `authorize`, `Way` und der Wrapper `GuardedModel` sind entfernt; kein Modul rief sie
+mehr auf. Ein Architekturtest hält fest, dass es sie nicht mehr gibt und kein Modul sie nennt. Umgestellte
+bestehende Tests, je mit derselben Prüfung an der zentralen Entscheidung:
+
+| Test | Bisher | Jetzt |
+|---|---|---|
+| `test_protection.py::test_without_a_level_nothing_leaves_the_workspace` | `authorize` für jeden `Way` | `require_level` für jede Ausgabeart, jede Endpunktklasse und die drei früheren weiteren Wege (Upload, Veröffentlichung, Inhalt über das Netz senden) |
+| `…::test_an_unknown_level_in_the_manifest_counts_as_none` | `authorize(…, Way.EXPORT)` | `require_level` für Ausgabe an Dritte und zusätzlich für einen externen Endpunkt |
+| `…::test_keine_externe_ki_refuses_external_processing_whatever_a_source_permits` | `authorize(…, Way.EXTERNAL_AI, originals)` | `examine_model_request` für das Original und einen externen Endpunkt, zusätzlich `require_level`; Gegenprobe im offenen Bereich unverändert |
+| `…::test_standard_still_needs_the_operator_and_every_original` | zwei Ablehnungen (ohne Zustimmung der Bedienperson; internes Original ohne Erlaubnis) | dieselben zwei; die fehlende Zustimmung wird an einem Original geprüft, das es erlaubt (die Entscheidung verlangt ein Original), mit dem Grund in der Meldung. Dazu: ein erlaubendes Original deckt kein anderes; Gegenprobe erlaubt |
+| `…::test_no_level_is_a_permission_for_upload_publication_or_sending_content` | `authorize` für drei `Way` | `require_level` mit denselben drei Wegen; die Entscheidung lehnt jede Art ab, die sie nicht kennt (dafür eine Zeile in `_workspace_level`) |
+| `…::test_the_level_is_read_at_every_decision_and_unreadable_counts_as_unknown` | `authorize` | `require_level` und `examine_model_request` für ein öffentliches Original, dieselben Schritte. (Dieser Test läuft als root nicht; die erste Umstellung fragte ohne Original und war in der CI auf `1552059` rot) |
+| `…::test_a_level_made_stricter_during_an_analysis_stops_the_next_request` | `GuardedModel` mit `authorize` | der Wächter des Modelladapters mit dem echten Adapter: erste Anfrage gesendet, zweite nach verschärfter Stufe nicht |
+| `test_shared_rules.py` (zwei Tests zur externen KI bei interner Datei mit öffentlicher Adresse) | `authorize(…, Way.EXTERNAL_AI, originals)` | `examine_model_request` für das Original und einen externen Endpunkt |
+
+Keine Prüfung ist entfallen; vier Tests prüfen mehr als zuvor. Das Nachstellungsskript des Audits (`scripts/audit/reproduce.py`, Szenario 1) fragt statt
+`authorize` jetzt `require_level` für eine Ausgabe an Dritte; die Tests, die es laden, sind unverändert.
+
+*Arbeitspaket 7: Chrome für den PDF-Druck.* Untersucht mit `strace` (Dateizugriffe und `connect`) an einem
+echten Headless-Druck, Chrome for Testing 158.0.8127.36 unter Linux, mit einer Probeseite, die ein Kennwort im
+Text, ein Bild an einer IP-Adresse und ein Stylesheet an einem Namen im Netz nennt.
+
+| Frage | Beobachtet mit den Einstellungen vor K1 | Jetzt |
+|---|---|---|
+| Legt Chrome Seiteninhalt im Profil ab? | Ja: das Kennwort der Probeseite stand in `History`, in zwei Sitzungsdateien und in einer Datenbank des Profils | Das Profil liegt in der Zwischenablage neben dem Inhalt (nicht im Paket) und wird mit ihr entfernt, auch bei Fehler und Abbruch |
+| Dateien außerhalb des Profils? | `~/.config/…/Crash Reports/` (angelegt, hier ohne Absturz leer); fünf Dateien `.org.chromium.Chromium.*` und ein Verzeichnis mit Socket im temporären Verzeichnis des Systems, bei Erfolg sofort wieder entfernt; nach einem `SIGKILL` blieben das Socket-Verzeichnis und einmal eine dieser Dateien zurück (das Kennwort stand nicht darin) | Absturzdaten, Cache, Chromes eigene Konfiguration und sein temporäres Verzeichnis liegen in der Zwischenablage. Im Nachlauf mit `strace`: keine Datei außerhalb, nichts zurückgelassen |
+| Netzverbindungen? | Ja: `connect` zur IP-Adresse des Bildes und zum Proxy der Umgebung für das Stylesheet. »Hintergrundnetz aus« betrifft nur Chromes eigene Dienste, nicht was die Seite nennt | Alle Anfragen der Seite gehen an einen Port dieses Rechners; beobachtet: nur `connect` dorthin. Das PDF entsteht trotzdem. (Zunächst der feste Port 9, auf die Annahme hin, dass dort nichts lauscht; seit der abschließenden Nachprüfung ein vom druckenden Prozess gehaltener Port, siehe dort) |
+| Fehlerpfade | – | Start unmöglich, Zeitüberschreitung, kein brauchbares PDF: je Test; die Ausgabe von Chrome wird verworfen, nicht protokolliert |
+
+Ein Befund der Untersuchung bestimmt die Umsetzung: Chrome legt in seinem temporären Verzeichnis einen Socket an.
+Liegt dieses Verzeichnis unmittelbar in der Zwischenablage, wird der Pfad zu lang und Chrome bricht ab
+(»Socket path too long«). Deshalb erreicht Chrome es über einen Verweis mit kurzem Namen (`/tmp/oi-<Zufall>`),
+der selbst nichts enthält und nach dem Druck entfernt wird.
+
+**Nicht untersucht und deshalb keine Zusage:** Chrome unter macOS (dort greifen `XDG_CONFIG_HOME` und
+`XDG_CACHE_HOME` nicht; ob Chrome dort außerhalb des Profils schreibt, zeigt erst die Abnahme auf dem MacBook);
+andere Chrome-Versionen; der Fall eines tatsächlichen Absturzes mit Speicherabbild; ob der kurze Verweis unter
+macOS genügt (dort ist die Grenze für Socket-Pfade niedriger). Die Umlenkung der Anfragen ist eine Einstellung
+des Browsers, keine erzwungene Netzisolation.
+
+*Arbeitspaket 7: Docling für Office-Formate.* Untersucht mit `strace` an Docling 2.154.0 unter Linux (optionale
+Gruppe `documents` in einer getrennten Umgebung), je DOCX, XLSX und PPTX: unbeschädigt, abgeschnitten und mit
+einem zerstörten XML-Teil, in dem das Kennwort als Elementname steht.
+
+| Frage | Beobachtet |
+|---|---|
+| Netzverbindungen | keine (`connect` kam nicht vor) |
+| Dateien außerhalb | keine mit Inhalt. Eine leere temporäre Datei beim Import des Pakets `dill`, sofort entfernt, bevor ein Dokument gelesen ist. Sonst nur Bytecode-Dateien der Pakete in der Python-Umgebung |
+| Fehlerpfade | abgeschnitten: als Format nicht erkannt, »unsupported«; zerstörtes XML: »failed« mit dem Namen des Docling-Moduls und der Prüfsumme des Dokuments. Kein Dokumentinhalt in den Warnungen oder in der Ausgabe von Docling |
+| Was Docling ausgibt | bei einem ungültigen Dokument eine Zeile mit dem **Dateinamen** auf stderr (»Input document vermerk.docx is not valid«). Der Name ist kein Inhalt, kann aber sprechend sein; er bleibt auf dem Terminal der Bedienperson (Verantwortungsgrenze) |
+
+Als Test festgehalten (`tests/test_documents_docling.py`, neun Fälle; läuft, wo Docling installiert ist, also im
+macOS-Workflow). **Nicht untersucht:** ältere Office-Formate, eingebettete Objekte und Bilder in Office-Dateien,
+OCR, andere Dokumentbibliotheken.
+
+*Arbeitspaket 7: temporäre Dateien und Fehlerpfade des Pakets.*
+
+- **Temporäres Verzeichnis des Systems:** Nach K1 benutzen es nur noch die zwei eingefrorenen Module des
+  Goldstandards (`review/gold.py`, `review/gitsync.py`, Weg 18); ein Architekturtest hält das fest.
+- **Protokolle:** Das Paket protokolliert an fünf Stellen, alle im Schreiber (`data/output.py`): Pfade und
+  Gründe nicht entfernter Reste, kein Inhalt. Es gibt keine Protokolldatei und keine Ausgabe von
+  Programmabläufen (kein `traceback`).
+- **Fehlermeldungen der Modellanbieter** verlassen den Adapter nicht (Prüfpunkt 3, Tests dort); Ablehnungen der
+  Entscheidung nennen Gründe, nie Anfragekörper oder Schlüssel (Tests dort).
+- **`.tmp`-Dateien der Analysen und Berichte** im Bereich: unverändert, B-25, K2 (so im Auftrag).
+- **Nicht untersucht:** jede einzelne Fehlermeldung des Pakets auf mittelbar enthaltene Dokumentinhalte (etwa
+  ein Titel in einer Meldung). Geprüft sind die genannten Stellen; eine Zusage für alle Meldungen gibt es nicht.
+
+*Arbeitspaket 9: Messwerte vor und nach K1.* Gemessen mit `scripts/audit/measure.py` (Anhang A), kleiner
+Datensatz, je ein frisch gebauter Speicher mit dem Code vor K1 (`6056165`) und nach K1, drei Wiederholungen, ein
+Messprozess ohne weitere Last, dieselbe virtuelle Maschine wie in Anhang A (nicht das Zielgerät). Von 48
+gemessenen Vorgängen haben 45 dieselbe Zahl von Anweisungen wie vorher. Geändert:
+
+| Vorgang | Zeit vor | Zeit nach | Anweisungen vor | Anweisungen nach | Schreibsperre vor | nach |
+|---|---:|---:|---:|---:|---:|---:|
+| Artikel: Export | 0,93 s | 1,17 s | 18.579 | 25.250 (+36 %) | 0,05 s | 0,17 s |
+| Sammlung: Export | 7,24 s | 7,73 s | 103.649 | 137.389 (+33 %) | 2,31 s | 2,67 s |
+| Seite `/quellen` | 0,49 s | 0,82 s | 2.263 | 2.443 (+8 %) | – | – |
+
+Der Zuwachs bei den Exporten ist die zweite Auflösung des Gegenstands durch die Entscheidung in der
+Schreibtransaktion (ADR-079: Der Aufrufer liefert die Grundlagen nicht mehr selbst). Die Vorprüfungen, Freigaben
+und alle lesenden Vorgänge sind in den Anweisungen unverändert; Zeitunterschiede unter 30 % liegen im Rauschen
+der Messung. Die vorhandene Last durch wiederholte Sperrabfragen (B-01 bis B-04) ist nicht Gegenstand von K1.
+
+| Weiterer berührter Vorgang | vor K1 | nach K1 |
+|---|---|---|
+| `originals export` eines Originals (ganzer Befehl, fünf Läufe) | 0,15 bis 0,20 s | 0,16 bis 0,20 s |
+| Entscheidung je Modellanfrage (Wächter mit Ersatzverbindung, 200 Anfragen) | keine Entscheidung je Anfrage | 0,6 ms bei einem, 3,3 ms bei zehn Originalen; lokaler Endpunkt 0,8 und 3,2 ms |
+| Prozessprüfung eines lokalen Endpunkts (`lsof`, je Anfrage zweimal) | – | rund 27 ms je Aufruf auf dieser Maschine |
+| Laufnachweis für 200 Anfragen schreiben | – | 9 bis 14 ms |
+
+**Nicht gemessen:** Fallpaket, Vergleichsseiten, Abdeckungsseite und FtM-Export (der synthetische Datensatz
+enthält keine Fälle); der mittlere und der große Datensatz; das Zielgerät.
+
+*Zahl der Tests* (von `pytest` gesammelt, einschließlich der je nach Umgebung übersprungenen): vor K1 (`6056165`) 2.058, mit diesem Stand 2.550. Die Ergebnisse der Läufe stehen in der PR-Beschreibung.
+
+*Abnahme auf dem MacBook: Befehle und erwartete Ergebnisse.* Vorbereitung; die Abnahme selbst führt der
+Eigentümer durch. Chrome und, für Schritt 5, eine lokale Modelllaufzeit (Ollama) werden vorausgesetzt.
+
+```bash
+# 1. Stand holen und Umgebung herstellen
+git fetch origin claude/awesome-heisenberg-r3kgb3 && git checkout FETCH_HEAD
+uv sync --locked
+
+# 2. Ein zweites Dateisystem für die Tests über Dateisystemgrenzen (RAM-Laufwerk, 128 MB)
+DEV=$(hdiutil attach -nomount ram://262144 | tr -d '[:space:]')
+diskutil erasevolume HFS+ oi-ram "$DEV"
+export OI_TEST_OTHER_FS=/Volumes/oi-ram
+
+# 3. Ganze Suite, mit Gründen für Übersprungenes
+uv run --locked pytest -q -rs
+
+# 4. Die Tests, auf die es auf diesem Gerät ankommt, einzeln
+uv run --locked pytest -q -rs tests/test_output_writer.py
+uv run --locked pytest -q -rs tests/test_case_package.py -k "chrome"
+uv run --locked pytest -q -rs tests/test_k1_model_ways.py -k "real_local_runtime or redirect or killed_analysis"
+
+# 5. Eine echte lokale Laufzeit (Bereich mit der strengen Stufe). Vor dem Ausführen ersetzen:
+#    MODELL durch ein vorhandenes Modell (ollama list), "Name" durch den eigenen Namen,
+#    KENNUNG durch die Kennung des Originals aus der Ausgabe von "originals list"
+uv run open-intelligence workspace create abnahme --protection keine_externe_ki --actor "Name"
+uv run open-intelligence workspace register-model-runtime abnahme --base-url http://127.0.0.1:11434/v1 \
+  --runtime ollama --model MODELL --actor "Name"
+uv run open-intelligence originals import notiz.txt --title "Notiz" --author "Name" --date 2026-11 \
+  --workspace abnahme --actor "Name"
+uv run open-intelligence originals list --workspace abnahme --actor "Name"
+OI_MODEL_BASE_URL=http://127.0.0.1:11434/v1 OI_MODEL=MODELL uv run open-intelligence analyze-original KENNUNG \
+  --max-chunks 1 --workspace abnahme --actor "Name" --json
+
+# 6. Aufräumen
+hdiutil detach /Volumes/oi-ram
+```
+
+| Schritt | Erwartet |
+|---|---|
+| 3 | kein Fehlschlag. Übersprungen nur: Tests, die Docling und lokale Modelle brauchen (ohne die Gruppe `documents`), Tests für Linux-Werkzeuge. **Nicht** übersprungen: »needs a second file system« |
+| 4, Schreiber | alle bestanden, keiner mit »needs a second file system« übersprungen (im macOS-Workflow auf dem Runner grün; hier auf dem eigenen Gerät und Dateisystem) |
+| 4, Chrome | `test_a_real_chrome_prints_…` **bestanden, nicht übersprungen**: Chrome druckt das PDF, obwohl die Seite ein Bild im Netz nennt; danach kein `oi-*` und kein `*org.chromium*` mehr unter `/tmp`. Scheitert er, ist das der Befund »kurzer Verweis genügt unter macOS nicht« oder »Chrome schreibt außerhalb«; dann bitte die Ausgabe zurückgeben |
+| 4, Modellwege | bestanden. Beim Test mit der echten Schleifenadresse ist die Prozessprüfung je nach Gerät »passed«, »not checked« oder »failed«, nie »passed« ohne Prüfung |
+| 5 | Ausgang 0 oder 3 (teilweise). In der Ausgabe: `disclosure.endpoint_class` = `local`, `external_transmission` = `false`; `runs[-1].state` = `proven`; `runs[-1].proof.local_verification` enthält die Prüfungen. Bei `keine_externe_ki` wird nur gesendet, wenn die Prozessprüfung bestanden ist: Lauscht Ollama unter einem anderen Prozessnamen als `ollama`, lehnt der Befehl mit dem gefundenen Namen ab; dann mit diesem Namen neu eintragen. Ohne `--allow-external` und ohne Eintrag in `OI_TRUSTED_MODEL_ENDPOINTS` |
+| 5, Gegenprobe | dieselbe Zeile mit `OI_MODEL_BASE_URL=http://127.0.0.1:11435/v1` (nicht eingetragen): Ablehnung »counts as an external service«, nichts gesendet |
+
+Die Abnahme prüft, was auf Linux und im Runner nicht geprüft werden kann: das Dateisystem des Geräts (APFS, ein
+zweites Laufwerk), Chrome unter macOS und eine echte lokale Laufzeit mit der Prozessprüfung des Geräts.
+
+*Verbleibende Grenzen von K1 nach diesen Arbeiten* (zusätzlich zu den in den früheren Nachträgen genannten, die
+weiter gelten):
+
+- Chrome unter macOS ist nicht untersucht; die Umlenkung der Seitenanfragen und die Ablage sind Einstellungen,
+  keine erzwungene Isolation.
+- Ein Dateisystem ohne harte Verweise erhält keinen Laufnachweis; Modellläufe sind dort nicht speicherbar.
+- Der Dateiname eines ungültigen Dokuments erscheint in der Ausgabe von Docling auf dem Terminal.
+- Die Messwerte stammen vom kleinen Datensatz auf einer virtuellen Maschine; Fallwege sind nicht gemessen.
+
+**Nachtrag K1, abschließende Nachprüfung (29.11.2026).** Geprüfter Stand `3cbdc84`. Fünf Punkte; die Architektur
+von K1 steht nicht erneut zur Diskussion. Acht neue Tests; die sieben zu den Punkten 1, 3 und 4 liefen vor den
+Änderungen gegen den Code von `3cbdc84` und waren dort alle am Verhalten rot. Punkt 2 ist mit einem echten Lauf
+nachgestellt.
+
+| Punkt | Auf `3cbdc84` | Jetzt |
+|---|---|---|
+| 1. Eigentümerschaft des Chrome-Verweises | **Bestätigt.** War der gezogene Name unter `/tmp` schon vergeben, scheiterte das Anlegen, und beim Aufräumen wurde der dort stehende, fremde Verweis entfernt. Ein Fehler beim Entfernen des Verweises ging als Ausnahme durch und überdeckte das Ergebnis | Nur ein selbst erfolgreich angelegter Verweis wird entfernt, und nur solange er noch dorthin zeigt, wohin dieser Aufruf ihn gesetzt hat. Bei vergebenem Namen wird ein anderer gezogen (drei Versuche, 16 Hex-Zeichen); ohne eigenen Verweis wird Chrome nicht gestartet. Ein Fehler beim Entfernen ändert das Ergebnis nicht; der Verweis bleibt dann stehen |
+| 2. Chrome-Proxy | **Bestätigt (nachgestellt).** Ein Prozess, der auf `127.0.0.1:9` lauscht, erhielt bei einem echten Druck drei Anfragen: `GET http://192.0.2.1/pixel.png?fall=…` mit vollständiger Adresse samt Abfrageteil, und für HTTPS `CONNECT` mit Rechnername und Port. Die Einstellung schützte also nur, solange dort zufällig nichts lauscht | Der Port ist einer, den der Aufruf selbst an der Schleifenadresse bindet und auf dem er nie lauscht, solange Chrome läuft: Eine Verbindung wird abgewiesen, und kein anderer Prozess kann dort währenddessen lauschen (Test). Nachlauf mit `strace`: drei `connect`, alle zu diesem Port, PDF erstellt |
+| 3. Dauerhaftigkeit des Laufnachweises | **Bestätigt.** Die Datei wurde synchronisiert, ihr Verzeichniseintrag nicht; nach einem Stromausfall konnte ein als geschrieben gemeldeter Nachweis fehlen | Nach dem Verlinken wird das Verzeichnis synchronisiert, und wenn es neu angelegt wurde, auch das darüber. Erst dann gilt der Lauf als nachgewiesen |
+| 4. Derselbe Bescheid in zwei Nachweisen | **Bestätigt.** Zwei gleichzeitige Aufrufe von `record_run` für zwei Läufe schrieben beide einen Nachweis mit demselben eingelösten Bescheid; auch zweimal im selben Aufruf genannt wurde er angenommen | Die Bescheide werden einzeln unter der Sperre des Registers herausgenommen, bevor etwas geschrieben wird. Von zwei gleichzeitigen Aufrufen bekommt einer den Bescheid, der andere wird abgelehnt; zweimal im selben Aufruf: abgelehnt. Scheitert der Aufruf, gehen die Bescheide zurück ins Register |
+| 5. macOS-Workflow | Aus der Zahl der übersprungenen Tests war nicht zu ersehen, ob der Test mit echtem Chrome lief | Ein eigener Schritt führt den Test aus und schreibt in die Zusammenfassung »Chrome test: RUN and passed, with <Pfad>« oder »SKIPPED (no Chrome on this runner)«; läuft er und besteht nicht, scheitert der Workflow |
+
+*Zu Punkt 1, Verhalten bei `SIGKILL` des übergeordneten Prozesses:* Niemand entfernt dann den Verweis. Er bleibt
+unter `/tmp` stehen, zeigt in die Zwischenablage (die `sweep` beim nächsten Lauf entfernt, weil ihr Prozess nicht
+mehr lebt; danach zeigt er ins Leere) und enthält selbst nichts. `sweep` kennt den Verweis nicht und entfernt ihn
+nicht. Chrome ist ein Kindprozess und wird nicht mit beendet; es schreibt weiter in das Arbeitsverzeichnis der
+Zwischenablage, bis es fertig ist oder `sweep` sie entfernt. Der gehaltene Port wird mit dem Ende des Prozesses
+frei; ein laufendes Chrome richtet seine Anfragen weiter an diesen Port, auf dem dann ein anderer Prozess lauschen
+könnte. Das ist nicht behoben.
+
+*Zu Punkt 2, welche Sicherheit die Einstellung tatsächlich bietet:*
+
+| | |
+|---|---|
+| Gegeben (beobachtet, Chrome for Testing 158 unter Linux) | Was die Seite im Netz nennt (HTTP, HTTPS, Name oder IP-Adresse), fragt Chrome über den eingestellten Proxy an. Dort wird die Verbindung abgewiesen; nichts verlässt den Rechner, und kein anderer Prozess kann die Anfragen entgegennehmen, solange der druckende Prozess lebt |
+| Nicht gegeben | Eine erzwungene Netzisolation. Die Einstellung wirkt nur, soweit Chrome sie beachtet. Nicht untersucht sind andere Protokolle und Wege (etwa WebRTC, DNS-Vorabauflösung, QUIC), andere Versionen, Chrome unter macOS, und was Chrome außerhalb des Seitenladens von sich aus sendet (dagegen stehen nur die Schalter »Hintergrundnetz aus« und »keine Komponentenaktualisierung«) |
+| Folge | Die verbindliche Netzisolation bleibt eine **offene Architekturanforderung** (ADR-079, Nicht-Entscheidungen; `docs/plan.md`). Kein Dokument und kein Vermerk behauptet sie |
+
+*Zu Punkt 3, Fehlerverhalten und Verbleib des Nachweises, eindeutig:*
+
+| Fehler | Was am Ort des Nachweises steht | Ergebnis von `record_run` | Bescheide |
+|---|---|---|---|
+| vor dem Verlinken (Verzeichnis, Öffnen, Schreiben, Leeren, Synchronisieren der Datei) | nichts | Ablehnung | zurück im Register |
+| beim Verlinken: Name vergeben | was dort stand, unverändert | Ablehnung »recorded already« | zurück im Register |
+| beim Verlinken: Dateisystem kann nicht verlinken | nichts | Ablehnung | zurück im Register |
+| beim Synchronisieren des Verzeichnisses | nichts: der eben angelegte Eintrag wird zurückgenommen | Ablehnung | zurück im Register |
+| beim Synchronisieren des Verzeichnisses, und das Zurücknehmen scheitert auch | eine vollständige Datei, deren Verbleib nach einem Stromausfall ungewiss ist | Ablehnung, die genau das sagt; der Befehl speichert kein Ergebnis dieses Laufs | zurück im Register |
+| keiner | der Nachweis, mit synchronisiertem Verzeichniseintrag | der Nachweis | aus dem Register entfernt |
+
+Im vorletzten Fall kann die stehengebliebene Datei später als Nachweis gelesen werden, wenn jemand ihre Kennung
+kennt; der Befehl, der sie schrieb, hat sie verworfen und nennt sie nirgends. Die Markierung »verwendet« wird
+ebenfalls mit ihrem Verzeichnis synchronisiert, bevor die Transaktion abgeschlossen wird, die sich auf sie
+stützt; scheitert das, wird nichts gespeichert und der Nachweis bleibt verbraucht.
+
+*Geänderte bestehende Tests:* der Test der Chrome-Einstellungen aus dem vorigen Nachtrag erwartet statt des festen
+Ports 9 einen Port über 1023 und einen Verweis mit bis zu 30 Zeichen (der Name ist jetzt länger). Im Wegeinventar:
+`cases/report.py` mit einem gebundenen, nie benutzten Socket; `data/protection.py` mit sieben Schreibstellen.
+
+**Nachtrag K1, Restarbeiten nach der abschließenden Nachprüfung (29.11.2026).** Geprüfter Stand `4a7a506`. Die
+Korrektur der fünf Befunde ist bestätigt; der gehaltene Proxy-Port und die Synchronisation der
+Verwendungsmarkierung vor dem Commit sind angenommen. Vier eng begrenzte Restarbeiten.
+
+*1. Laufnachweis bei unklarem Ausgang.* Fünf neue Tests, vor den Änderungen gegen `4a7a506` ausgeführt: vier rot
+am Verhalten, einer grün.
+
+| Fall | Auf `4a7a506` | Jetzt |
+|---|---|---|
+| Verlinkt, Verzeichnis nicht synchronisierbar, Entfernen scheitert auch | **Bestätigt.** Die zurückgebliebene Datei war als Nachweis lesbar, und die Bescheide gingen zurück ins Register: Dieselben Anfragen ließen sich für einen zweiten Lauf noch einmal nachweisen | Die Datei bleibt mit ihrer unfertigen Begleitdatei stehen und ist für keinen Leser ein Nachweis. Die Bescheide bleiben verbraucht |
+| Konkurrierender Leser zwischen Verlinken und Synchronisation | **Bestätigt.** `read_run` las den Nachweis in diesem Fenster, `use_run` markierte ihn sogar als verwendet | Die unfertige Datei, als die der Nachweis geschrieben wurde, bleibt bis nach der Synchronisation neben ihm stehen; `read_run` nimmt keinen Nachweis, der eine solche Begleitdatei hat. Erst mit ihrem Entfernen ist der Nachweis einer |
+| Prozessende zwischen Verlinken und Synchronisation | **Bestätigt.** Bei einer nicht behandelten Unterbrechung räumte der Code die unfertige Datei weg und gab die Bescheide zurück; der Nachweis war lesbar, sein Verbleib ungewiss. (Bei einem getöteten Prozess wäre er ebenso lesbar gewesen) | Ab dem Verlinken wird bei einer Unterbrechung nichts aufgeräumt und nichts zurückgegeben: Der Zustand ist der eines getöteten Prozesses. Die Datei mit Begleitdatei ist kein Nachweis, auch für spätere Prozesse nicht |
+| Erstes Anlegen des Nachweisverzeichnisses durch zwei Aufrufe zugleich | **Teils bestätigt.** Beide Nachweise entstanden schon dort (Gegenbeleg: Test grün). Aber nur der Aufruf, der das Verzeichnis selbst anlegte, synchronisierte das Verzeichnis darüber; der andere schrieb in ein Verzeichnis, dessen eigener Eintrag noch nicht gesichert sein musste | Das Verzeichnis darüber wird immer synchronisiert |
+
+Die Regel, die daraus folgt und in `record_run` umgesetzt ist: **Bescheide gehen nur zurück, wenn sicher
+feststeht, dass kein Nachweis steht.** Ab dem Verlinken ist das erst wieder sicher, wenn der Eintrag erfolgreich
+zurückgenommen wurde. Die Tabelle des vorigen Nachtrags gilt mit dieser Änderung der vorletzten Zeile: Die
+stehengebliebene Datei ist **kein** Nachweis und die Bescheide sind **nicht** zurück im Register.
+
+Folgen, die bleiben: Nach einem solchen Fehler oder einem Prozessende an dieser Stelle bleiben zwei Dateien im
+Nachweisverzeichnis stehen (`<Lauf>.json` und `<Lauf>.<Zufall>.unfertig`); niemand räumt sie auf, und sie sind
+für niemanden ein Nachweis. Endet der Prozess **nach** der Synchronisation und **vor** dem Entfernen der
+Begleitdatei, ist der Nachweis dauerhaft gespeichert und trotzdem keiner: Der Befehl hatte seinen Erfolg noch
+nicht gemeldet, der Lauf gilt als ohne Nachweis beendet. »Prozessabbruch« ist hier durch eine Unterbrechung im
+selben Prozess nachgestellt, nach der nachweislich nichts aufgeräumt wird; ein eigener getöteter Prozess wurde an
+dieser Stelle nicht gestartet.
+
+*2. macOS-Workflow.* Der Checkout ist an `github.event.pull_request.head.sha` gebunden statt an den Namen des
+Zweigs; die Zusammenfassung nennt den tatsächlich ausgecheckten Commit (`git rev-parse HEAD`) neben dem des Pull
+Requests beim Setzen des Etiketts. Der Docling-Workflow checkt weiter über den Zweignamen aus; das war nicht
+beauftragt und ist unverändert.
+
+*3. Sporadischer Git-Test.* Als eigener Punkt außerhalb von K1 angelegt, Priorität P2:
+[Issue 191](https://github.com/many4one/open-intelligence/issues/191), mit beiden bekannten Fällen, den Läufen und
+den Reproduktionsversuchen. Am eingefrorenen Modul und am Test ist nichts geändert, es gibt keine Wiederholung.
+
+*4. Offene Sicherheitsgrenzen, verbindlich dokumentiert:*
+
+- **Keine erzwungene Netzisolation.** Weder für als lokal eingetragene Modelllaufzeiten noch für Chrome beim
+  PDF-Druck noch für Dokumentbibliotheken. **Sie muss vor dem produktiven Einsatz mit vertraulichen Dokumenten
+  verbindlich umgesetzt und abgenommen werden** (ADR-079, Nicht-Entscheidungen; `docs/plan.md`; README).
+- **Chrome bei `SIGKILL` des übergeordneten Prozesses:** Chrome läuft weiter, der Verweis unter `/tmp` bleibt
+  stehen, und der Port, an den die Seitenanfragen gerichtet sind, wird nicht mehr gehalten. Nicht behoben.
+
+**Nachtrag K1, persönliche Abnahme auf dem MacBook: bestanden (30.11.2026).** Durchgeführt vom Eigentümer; hier
+nach seinen Angaben festgehalten, nicht von mir nachgeprüft.
+
+| | |
+|---|---|
+| Datum | 30.11.2026 |
+| Gerät | MacBook Pro M6, Apple Silicon, 32 GB Unified Memory |
+| Geprüfter Commit | `96fcbc58ada7d15d420f26910f6e0de1ab952e1d` (PR 190) |
+| Ganze Suite | 2535 bestanden, 28 erwartet übersprungen, 1 Deprecation-Warnung, kein Fehlschlag, 287,48 s |
+| Zweites Dateisystem | keine Überspringung deswegen |
+| Schreiber (`tests/test_output_writer.py`) | 127 bestanden, 2,69 s |
+| Chrome (`tests/test_case_package.py -k chrome`) | 7 bestanden, 34 abgewählt, 10,37 s |
+| Modellwege (echte Schleifenadresse, Weiterleitung, Prozessabbruch) | 3 bestanden, 101 abgewählt, 2,16 s |
+| Lokale Laufzeit | Ollama, Prozessname `ollama`, lauscht an `127.0.0.1:11434`, OpenAI-kompatible Schnittstelle erreichbar |
+| Echte lokale Verarbeitung | Modell `qwen3:8b`, Arbeitsbereich `abnahme`, Stufe `keine_externe_ki`: erfolgreich |
+| Gegenprobe | nicht eingetragener Endpunkt `http://127.0.0.1:11435/v1`: als externer Dienst erkannt, »Not sent« |
+
+Laufnachweis der echten lokalen Verarbeitung:
+
+| | |
+|---|---|
+| Lauf | `45d784ad04e748468946fc95737e90d1` |
+| SHA-256 des Nachweises | `d2f68d452032fa77ddff17219734b51df235d12a002123887c45b7c91f001e51` |
+| Zustand / Abschluss | `proven` / `completed` |
+| Anfragen | 1 |
+| Endpunktklasse | `local`; `external`: false |
+| Übertragungen unbekannten Verbleibs | 0 |
+| Synthetisch | false |
+| Lokale Prüfung | `not verified: model identity` |
+
+Die Modellidentität ist nicht bestätigt: Die Laufzeit nennt über die OpenAI-kompatible Schnittstelle keine
+Prüfsumme des Modells. Das entspricht der dokumentierten Einschränkung (ADR-079, Abschnitt 10); bei
+`keine_externe_ki` entscheidet die Prozessprüfung, und die war hier bestanden, sonst wäre nicht gesendet worden.
+
+Die anfänglichen Bedienfehler (Platzhalter `MODELL`, `KENNUNG` und `"Name"` in den Befehlen dieses Anhangs nicht
+ersetzt) hat der Eigentümer korrigiert; am Produktivcode war keine Änderung nötig. Die Befehle oben nennen die
+Platzhalter jetzt ausdrücklich als zu ersetzen.
+
+Damit ist auf dem eigenen Gerät geprüft, was im Runner nicht zu prüfen war: das Dateisystem des Geräts mit einem
+zweiten Laufwerk, Chrome unter macOS im PDF-Druck und eine echte lokale Laufzeit mit der Prozessprüfung des
+Geräts. **Nicht dadurch belegt:** dass Chrome unter macOS nichts außerhalb seines Arbeitsverzeichnisses schreibt
+(der Test prüft das PDF und die Reste unter `/tmp`, kein `strace`); die Netzisolation.
+
+**Die bekannten Sicherheitsgrenzen bleiben verbindlich:** keine erzwungene Netzisolation (sie muss vor dem
+produktiven Einsatz mit vertraulichen Dokumenten verbindlich umgesetzt und abgenommen werden) und das Verhalten
+von Chrome bei `SIGKILL` des übergeordneten Prozesses.
+
+**Nachtrag K1, Restkorrektur nach der unabhängigen Codeprüfung (30.11.2026).** Geprüfter Produktivcode
+`96fcbc5` (der Folgecommit `af610fb` enthält nur Dokumentation). Angenommen sind der macOS-Workflow, die
+Auslagerung des sporadischen Git-Tests (Issue 191) und die Dokumentation der Sicherheitsgrenzen. Vier Befunde in
+`data/protection.py`, jeder zuerst am unveränderten Code geprüft. Acht neue Testfunktionen; gegen `96fcbc5` waren
+sechs am Verhalten rot, zwei grün. (Eine frühere Fassung dieses Nachtrags nannte neun Tests und drei grüne; das
+war falsch gezählt.)
+
+| Befund | Am unveränderten Code | Korrektur |
+|---|---|---|
+| R1 (P1) Lesen des Nachweisverzeichnisses | **Bestätigt** (zunächst mit einem **simulierten** Verzeichnislesefehler, dann mit echten Rechten, siehe unten)**.** `Path.glob` gibt für ein nicht auflistbares Verzeichnis nichts zurück, ohne Fehler. Ein nie bestätigter Nachweis (Begleitdatei daneben) wurde gelesen und als verwendet markiert, sobald das Verzeichnis nicht auflistbar war | Das Verzeichnis wird ausdrücklich gelesen (`os.listdir`); ein Fehler dabei heißt: kein Nachweis. Das gilt auch für einen bestätigten Nachweis, solange das Verzeichnis nicht auflistbar ist (geschlossen gescheitert) |
+| R2 (P2) Bindung der Leseprüfung an den Nachweis | **Bestätigt, deterministisch nachgestellt.** Erster Schreibversuch verlinkt, Leser sieht die Datei; Versuch scheitert und wird zurückgenommen; Leser sucht die Begleitdatei und findet keine; zweiter Versuch derselben Laufkennung verlinkt seinen unbestätigten Nachweis; Leser liest ihn. Drei Blicke auf den Namen statt einer auf die Datei | Die Datei wird einmal geöffnet und alles an der geöffneten Datei geprüft. Die Begleitdatei ist ein zweiter Name derselben Datei: Ein bestätigter Nachweis hat genau einen Namen (`st_nlink == 1`), geprüft vor und nach dem Lesen an der geöffneten Datei. Ein unbestätigter zweiter Versuch ist eine andere Datei mit zwei Namen und wird abgelehnt, was immer mit den Namen inzwischen geschieht |
+| R3 (P2) Dauerhaftigkeit der Rücknahme | **Bestätigt.** Nach gescheiterter Synchronisation wurde der Eintrag entfernt und die Bescheide sofort zurückgegeben; das Entfernen selbst war nicht gesichert. Nach einem Stromausfall konnte der Nachweis wieder stehen, während seine Anfragen anderswo erneut nachgewiesen waren | Die Rücknahme wird ebenfalls synchronisiert. Nur wenn Entfernen und Synchronisation gelingen, steht sicher kein Nachweis, und die Bescheide gehen zurück. Sonst bleibt die Begleitdatei stehen (was daneben steht oder wieder stehen könnte, ist kein Nachweis), und die Bescheide bleiben verbraucht |
+| R4 (P2) Eigentümerschaft der unfertigen Datei | **Bestätigt.** War der gezogene Name vergeben, scheiterte das exklusive Anlegen, und die Aufräumlogik entfernte die dort stehende fremde Datei. Auch nach einem anderen Fehler beim Anlegen wurde ein Entfernen des Namens versucht | Entfernt wird nur eine Datei, die dieser Aufruf selbst erfolgreich angelegt hat |
+
+*Was die acht Tests auf `96fcbc5` zeigen:* rot am Verhalten sind R1 (zwei Tests), R2, R3 (Rücknahme nicht
+gesichert) und R4 (zwei Tests). Grün schon dort, als Gegenbelege: Gelingt die Synchronisation der Rücknahme,
+gehen die Bescheide zurück und nichts bleibt stehen; und **ein echter zweiter Prozess, mit `SIGKILL` beendet,
+nachdem der Nachweis verlinkt und bevor sein Verzeichnis synchronisiert ist**, hinterlässt die vollständige
+Nachweisdatei mit ihrer Begleitdatei, und das ist für keinen Leser ein Nachweis
+(`test_a_process_killed_while_it_records_the_proof_leaves_no_proof`). Damit ist der Prozessabbruch an dieser Stelle
+nicht mehr nur im selben Prozess nachgestellt.
+
+*R1: simuliert und mit echten Dateisystemrechten.* Die zwei Tests zu R1 aus der Korrektur **simulieren** den
+Verzeichnislesefehler: Sie lassen `os.scandir` und `os.listdir` für das Nachweisverzeichnis einen
+`PermissionError` auslösen, damit der Test auch als root wirkt. Nach der Codeprüfung von `5e0391e` ist eine
+neunte Testfunktion mit **tatsächlichen** Rechten ergänzt
+(`test_a_proof_in_a_directory_without_the_permission_to_list_it_is_not_taken`, zwei Fälle: unbestätigter und
+bestätigter Nachweis): Das Verzeichnis hat den Modus 0300 (durchsuchbar, nicht lesbar), die Nachweisdatei lässt
+sich über ihren Namen öffnen, das Verzeichnis nicht auflisten. Der Test wird als root übersprungen, weil
+Verzeichnisrechte root nicht binden; er läuft im vollständigen Lauf ohne root, in der CI und im macOS-Workflow.
+Als Benutzer ohne root gegen den Code von `96fcbc5` ausgeführt: beide Fälle rot (der Nachweis wurde gelesen);
+gegen den korrigierten Code: beide grün.
+
+*Geänderte Tests der vorigen Runde, mit Grund:*
+
+| Test | Änderung | Grund |
+|---|---|---|
+| `test_the_directory_of_the_proof_is_synchronized_and_a_failure_there_leaves_no_proof` | nur die erste Synchronisation scheitert, die der Rücknahme gelingt | Scheitert auch die, ist der Ausgang nach R3 ungewiss und die Bescheide bleiben verbraucht; das prüft ein eigener neuer Test |
+| `test_a_proof_is_no_proof_for_a_reader_before_its_directory_is_synchronized` | der Leser wird bei den ersten zwei Synchronisationen gefragt (vier Versuche, alle abgelehnt), nicht bei der dritten | Die dritte sichert das Entfernen der Begleitdatei; da ist der Nachweis bestätigt und darf gelesen werden |
+
+Im Wegeinventar: `data/protection.py` mit acht Schreibstellen.
+
+*Grenzen dieser Korrektur:*
+
+- **Ein Nachweis mit einem zweiten Namen ist keiner.** Legt ein Werkzeug harte Verweise auf Dateien des Speichers
+  an (manche Sicherungsprogramme tun das), liest das System den Nachweis nicht mehr, bis der zweite Name
+  entfernt ist. Das ist geschlossen gescheitert, kann aber einen gültigen Lauf unbrauchbar machen.
+- **Restrisiko, zur Entscheidung des Eigentümers: Das Entfernen der Begleitdatei ist nicht garantiert
+  dauerhaft.** Der Nachweis selbst ist nach den zwei Synchronisationen gesichert; erst danach wird die
+  Begleitdatei entfernt, und die Synchronisation dieses Entfernens ist ein Versuch, dessen Scheitern den Lauf
+  nicht scheitern lässt. Geht das Entfernen bei einem Stromausfall verloren, steht die Begleitdatei danach
+  wieder da, und der Nachweis gilt als unbestätigt, obwohl der Befehl Erfolg gemeldet hat. Folgen: Ein Ergebnis,
+  das vor dem Ausfall auf diesem Nachweis gespeichert wurde, bleibt gespeichert; ein späteres Speichern auf
+  diesem Nachweis scheitert; der Modelllauf müsste wiederholt werden. Die Richtung ist geschlossen gescheitert
+  (nie ein unbestätigter Nachweis als gültig), der Preis ist ein möglicherweise verlorener gültiger Lauf.
+  Zur Entscheidung stehen: (a) so belassen; (b) das Scheitern dieser letzten Synchronisation als Scheitern des
+  Laufs behandeln (dann gibt es keinen gemeldeten Erfolg mit ungesicherter Bestätigung, aber mehr abgelehnte
+  Läufe bei Dateisystemfehlern); (c) ein Verfahren, das unbestätigte Nachweise nach einem Ausfall prüft und
+  bestätigt. Dasselbe gilt sinngemäß für **Sicherung und Wiederherstellung**: Ein Sicherungsprogramm, das harte
+  Verweise anlegt oder Begleitdateien und Markierungen (`.unfertig`, `.verwendet`) nicht mit sichert oder alte
+  wieder einspielt, ändert, welche Nachweise gelten und welche als verwendet gelten. Das ist im Sicherungs- und
+  Wiederherstellungskonzept (Schritt D) zu berücksichtigen; in K1 ist es nicht gelöst.
+- Ist das Nachweisverzeichnis nicht auflistbar, gilt kein Nachweis darin, auch kein bestätigter.
+- Nach ungewissem Ausgang bleiben Dateien im Nachweisverzeichnis stehen, die niemand aufräumt.
+- Trifft der gezogene Name der unfertigen Datei auf eine vorhandene (16 zufällige Hex-Zeichen), wird der Lauf
+  abgelehnt und kann erneut nachgewiesen werden; es wird kein zweiter Name gezogen.
+
+**Zur MacBook-Abnahme:** Sie ist auf `96fcbc5` bestanden und bleibt so dokumentiert. Diese Korrektur ändert
+Produktivcode (`data/protection.py`: Schreiben und Lesen des Laufnachweises). Auf dem endgültigen Commit sind
+deshalb die betroffenen Prüfungen erneut lokal durchzuführen: Schritt 4 »Modellwege« und Schritt 5 (echte lokale
+Verarbeitung mit Laufnachweis und Gegenprobe) der Befehle oben, dazu die ganze Suite. Die Wiederholung führt der
+Eigentümer durch; sie ist hier erst als bestanden vermerkt, wenn er sie gemeldet hat. Der endgültige Commit steht
+in der PR-Beschreibung. Betroffen sind:
+
+```bash
+git fetch origin claude/awesome-heisenberg-r3kgb3 && git checkout FETCH_HEAD && git rev-parse HEAD
+uv sync --locked
+uv run --locked pytest -q -rs
+uv run --locked pytest -q -rs tests/test_k1_model_ways.py -k "real_local_runtime or redirect or killed or without_the_permission"
+OI_MODEL_BASE_URL=http://127.0.0.1:11434/v1 OI_MODEL=qwen3:8b uv run open-intelligence analyze-original KENNUNG \
+  --max-chunks 1 --workspace abnahme --actor "Name" --json
+OI_MODEL_BASE_URL=http://127.0.0.1:11435/v1 OI_MODEL=qwen3:8b uv run open-intelligence analyze-original KENNUNG \
+  --max-chunks 1 --workspace abnahme --actor "Name" --json
+```
+
+Erwartet: kein Fehlschlag in der Suite; die gezielten Tests bestanden, darunter die zwei Fälle mit echten
+Verzeichnisrechten **nicht** übersprungen; die Analyse mit `runs[-1].state` = `proven` und einem neuen
+Laufnachweis (Klasse `local`, `external` false); die Gegenprobe »Not sent«. `KENNUNG` und `"Name"` wie bei der
+ersten Abnahme ersetzen. Schreiber und Chrome sind von dieser Korrektur nicht berührt.
+
+**Nachtrag K1, letzte Auflage vor dem Merge (30.11.2026).** Ausgangscommit `125160c`. Entscheidung des
+Eigentümers zum Restrisiko des vorigen Nachtrags: Ein Fehler der letzten Synchronisation, nach dem Entfernen der
+Begleitdatei, darf nicht als erfolgreicher Lauf gemeldet werden. Geändert ist ausschließlich die Fehlerbehandlung
+an dieser Stelle in `record_run`.
+
+| | Auf `125160c` | Jetzt |
+|---|---|---|
+| Letzte Synchronisation scheitert | Der Fehler wurde übergangen und der Lauf als nachgewiesen gemeldet | Der Lauf ist **nicht** nachgewiesen: Der Eintrag des Nachweises wird zurückgenommen (und das Zurücknehmen nach Möglichkeit synchronisiert), `record_run` lehnt ab, die Bescheide bleiben verbraucht. Lässt sich der Eintrag nicht entfernen, bekommt die Datei wieder einen zweiten Namen und gilt damit für jeden Leser als unbestätigt |
+| Erfolg der Synchronisation | ohne Nachprüfung als Erfolg gemeldet | Vor der Erfolgsmeldung wird der Nachweis so gelesen, wie jeder Leser ihn liest (`read_run`: ein Name, keine Begleitdatei, gültiger Inhalt), und seine Prüfsumme mit den geschriebenen Bytes verglichen. Stimmt das nicht, gilt dasselbe wie beim Fehler |
+
+Sechs neue Testfälle (vier Testfunktionen), vor der Änderung gegen `125160c` ausgeführt: drei rot am Verhalten
+(letzte Synchronisation scheitert, zweimal; Nachweis liest sich danach nicht als bestätigt), drei grün (ein Fehler
+der ersten oder zweiten Synchronisation hinterließ schon dort nichts Lesbares; ein erfolgreicher Lauf hinterließ
+schon dort eine Datei mit einem Namen, ohne Begleitdatei, mit der gemeldeten Prüfsumme).
+
+*Was geprüft ist (Punkt 2 der Auflage):*
+
+- **Erfolg hinterlässt einen bestätigten Nachweis:** Nach der Rückkehr von `record_run` steht genau eine Datei
+  im Nachweisverzeichnis, mit einem Namen, deren Bytes die gemeldete Prüfsumme haben, und `read_run` liest sie
+  (Test). `record_run` prüft das selbst, bevor es Erfolg meldet.
+- **Ein Fehler gibt nie einen unbestätigten Nachweis frei:** Für jede der drei Synchronisationen einzeln zum
+  Scheitern gebracht: Ablehnung, und danach liest sich nichts als Nachweis (Test mit drei Fällen). Die Bescheide
+  gehen nur im ersten Fall zurück, wenn die Rücknahme gesichert ist; sonst bleiben sie verbraucht.
+
+*Verbleibende Grenzen bei Stromausfällen und Wiederherstellungen.* Die Zusicherungen von K1 gelten für den
+laufenden Betrieb und für Fehler, die das Programm sieht. Für einen Stromausfall oder eine Wiederherstellung
+gilt Folgendes, und es ist nicht behoben:
+
+| Lage | Was danach gelten kann | Einordnung |
+|---|---|---|
+| Stromausfall, nachdem `record_run` Erfolg gemeldet hat | Der Nachweis steht, bestätigt. Alle Schritte bis dahin sind synchronisiert | zugesichert, soweit das Dateisystem und das Laufwerk `fsync` ehrlich ausführen (ein Laufwerk, das Schreibpuffer trotz `fsync` hält, kann sie verlieren; unter macOS erzwingt erst `F_FULLFSYNC` das Schreiben auf das Medium, das K1 nicht verwendet) |
+| Stromausfall zwischen Verlinken und Bestätigung | Nachweis mit Begleitdatei oder gar nichts: kein Nachweis | geschlossen gescheitert |
+| Letzte Synchronisation gescheitert, Lauf abgelehnt, danach Stromausfall | Das Zurücknehmen des Eintrags ist dann selbst nicht gesichert. Nach dem Ausfall kann die Nachweisdatei wieder dastehen, mit oder ohne Begleitdatei; ohne sie liest sie sich als bestätigter Nachweis, obwohl der Befehl den Lauf abgelehnt und kein Ergebnis gespeichert hat. Ihr Inhalt ist wahr (die Anfragen wurden so entschieden und gesendet); wer ihre Kennung kennt, könnte ein Ergebnis darauf speichern | **Grenze.** Nach einem gescheiterten `fsync` ist kein weiterer Schritt verlässlich dauerhaft |
+| Das Register eingelöster Bescheide | lebt nur im Prozess. Nach Prozessende oder Stromausfall gibt es es nicht mehr; »verbraucht« heißt dann nur noch: kein Prozess kann diese Anfragen erneut nachweisen | so gewollt (keine dauerhaften Berechtigungscaches) |
+| Die Markierung »verwendet« | wird vor dem Datenbank-Commit mit ihrem Verzeichnis synchronisiert. Ein Ausfall zwischen Markierung und Commit hinterlässt einen verbrauchten Nachweis ohne gespeicherten Lauf | geschlossen gescheitert |
+| Wiederherstellung aus einer Sicherung | Stellt eine Sicherung einen älteren Stand her, in dem ein Nachweis noch nicht als verwendet markiert war, die Datenbank aber den gespeicherten Lauf schon enthält (oder umgekehrt), stimmen Markierung und Datenbank nicht überein: Ein Nachweis kann ein zweites Mal verwendbar oder grundlos verbraucht sein. Fehlen Begleitdateien in der Sicherung, liest sich ein unbestätigter Nachweis als bestätigt; legt die Sicherung harte Verweise an, liest sich ein bestätigter als unbestätigt | **Grenze.** K1 kennt keine Sicherung und keine Prüfung nach einer Wiederherstellung; Sicherungs- und Wiederherstellungskonzept, Schritt D (`docs/plan.md`) |
+| Kopie oder Umzug des Speichers auf ein anderes Dateisystem | Eine Kopie, die harte Verweise auflöst, macht aus Nachweis und Begleitdatei zwei Dateien mit je einem Namen; die Begleitdatei steht dann weiter daneben, und das ausdrückliche Lesen des Verzeichnisses hält den Nachweis für unbestätigt | geschlossen gescheitert, solange die Begleitdatei mitkopiert wird |
+
+Damit ist das im vorigen Nachtrag zur Entscheidung gestellte Restrisiko in der Richtung entschieden, die keinen
+Erfolg mit ungesicherter Bestätigung meldet. Die dort beschriebene Folge (ein gemeldeter Erfolg, dessen
+Bestätigung nach einem Ausfall fehlt) besteht nur noch, soweit ein erfolgreich gemeldetes `fsync` nicht hält.
+
+Im Wegeinventar: `data/protection.py` mit neun Schreibstellen.
+
+**Zur MacBook-Abnahme:** Auch diese Änderung betrifft das Schreiben des Laufnachweises. Die Wiederholung der
+betroffenen Prüfungen (Befehle im vorigen Nachtrag) gilt für den endgültigen Commit dieser Auflage.
+
+**Nachtrag K1, wiederholte persönliche Abnahme auf dem MacBook: bestanden (30.11.2026).** Durchgeführt vom
+Eigentümer auf dem endgültigen Produktivcode; nach seinen Angaben festgehalten, nicht von mir nachgeprüft.
+
+| | |
+|---|---|
+| Geprüfter Commit | `03957db` |
+| Ganze Suite | 2507 bestanden, 72 übersprungen, kein Fehler |
+| Schreiber mit `OI_TEST_OTHER_FS=/Volumes/oi-ram` | 127 bestanden, keiner übersprungen |
+| Zusammengeführt | 2551 bestanden, 28 erwartet übersprungen, kein Fehler |
+| Gezielte Modellwege | 6 bestanden, 114 abgewählt |
+| Echte lokale Verarbeitung | Ollama, `qwen3:8b`: erfolgreich; Laufstatus `proven` |
+| Laufnachweis | Lauf `6a7aafca5a344d3eba7eaa57d7fe0589`, SHA-256 `30c1934009e65413caf0353eff01836a6f41dfaec62a1edd8bd6307efa5fe903`; eine Anfrage, Klasse `local`, `external` false, keine unbekannten Übertragungen, nicht synthetisch |
+| Gegenprobe | Port 11435: mit »Not sent« verweigert |
+
+Die ganze Suite lief dabei ohne das zweite Dateisystem (daher 72 Übersprungene); die Schreiberprüfungen über
+Dateisystemgrenzen liefen getrennt mit dem RAM-Laufwerk. Zusammen ergibt das dieselben Zahlen wie der Lauf ohne
+root auf `03957db` (2551 bestanden, 28 übersprungen). Die Abnahme vom selben Tag auf `96fcbc5` bleibt oben
+dokumentiert; maßgeblich für den endgültigen Produktivcode ist diese.
+
+**Nachtrag K1, Mehrfachfehler beim Bestätigen des Laufnachweises (30.11.2026).** Offener Punkt der unabhängigen
+Codeprüfung von `03957db`: Die letzte Synchronisation scheitert, das Entfernen der Nachweisdatei scheitert, und
+das Wiederherstellen der Begleitdatei scheitert auch. Geprüft am Code und mit einem Test; **am Produktivcode ist
+nichts geändert.**
+
+*Was dann geschieht* (`record_run`, Fehlerzweig nach der letzten Synchronisation): Die Nachweisdatei ist zu
+diesem Zeitpunkt verlinkt, ihr Eintrag und das Verzeichnis darüber sind synchronisiert, die Begleitdatei ist
+entfernt. Scheitern nun alle drei Schritte, kann das Programm an der Datei nichts mehr ändern.
+
+| | Ergebnis | Belegt durch |
+|---|---|---|
+| `record_run` | lehnt ab; der Befehl speichert kein Ergebnis dieses Laufs (Analyse: »no proof«, Bericht: nichts geschrieben) | Test |
+| Bescheide | bleiben verbraucht: Die Anfragen lassen sich weder für einen anderen Lauf noch erneut für diesen nachweisen | Test |
+| Die Datei | bleibt am Namen des Nachweises stehen, mit einem Namen, ohne Begleitdatei | Test |
+| Leser | **`read_run` liest sie als Nachweis**, obwohl der Lauf abgelehnt wurde | Test (so festgehalten, nicht verhindert) |
+| Inhalt | die Bytes, die dieser Aufruf geschrieben hat: wahre Angaben über entschiedene und gesendete Anfragen | Test (Prüfsumme, Anfrage) |
+| Einmaligkeit | die Datei kann weiter nur für einen gespeicherten Lauf verwendet werden | Test |
+
+`test_when_the_last_synchronization_the_withdrawal_and_the_new_companion_all_fail` hält genau das fest. Er ist
+auf `03957db` grün: Er belegt keinen behobenen Fehler, sondern den Stand, einschließlich der Lücke.
+
+*Einordnung des verbleibenden Risikos.*
+
+- **Was nicht eintritt:** Es verlässt kein Inhalt den Arbeitsbereich; es entsteht kein Nachweis für Anfragen,
+  die nicht entschieden und gesendet wurden; kein Nachweis wird zweimal verwendet; dieselben Anfragen stehen
+  nicht in zwei Nachweisen.
+- **Was eintritt:** Ein Lauf, den der Befehl als gescheitert gemeldet hat, hinterlässt eine Datei, die als
+  bestätigter Nachweis gelesen wird. Wer ihre Kennung und die Antwort des Modells hat, kann darauf Vorschläge in
+  der Wissensschicht speichern (`propose`), die dann als mit Nachweis gespeichert gelten. Die Kennung steht im
+  Analysevermerk des abgelehnten Laufs nicht (dort steht `proof: null`); bekannt ist sie dem Prozess, der sie
+  gezogen hat. Die Aussage »kein Ergebnis ohne vollständigen Laufnachweis« ist dadurch nicht verletzt: Der
+  Nachweis ist vollständig und wahr. Verletzt ist »was `record_run` ablehnt, ist kein Nachweis«.
+- **Dauerhaftigkeit:** Der Eintrag der Datei war vor dem Fehler synchronisiert, sie übersteht also einen
+  Stromausfall. Ob die Begleitdatei danach wieder dasteht (dann wäre sie unbestätigt), ist offen, weil gerade
+  die Synchronisation ihres Entfernens gescheitert ist.
+- **Voraussetzung:** drei Dateisystemfehler hintereinander im selben Verzeichnis (Synchronisieren, Entfernen,
+  Verlinken), während Lesen weiter gelingt. Das ist kein gewöhnlicher Betriebszustand, sondern ein defektes oder
+  nur noch lesbares Dateisystem. In diesem Zustand scheitert in der Regel auch das Speichern selbst (die
+  Datenbank liegt im selben Bereich, die Markierung »verwendet« im selben Verzeichnis).
+- **Schwere:** niedrig. Keine Vertraulichkeit, keine Einmaligkeit und keine Herkunft ist betroffen; betroffen ist
+  die Übereinstimmung zwischen gemeldetem Ergebnis und dem, was im Speicher steht.
+
+*Entscheidung des Eigentümers nach der Nachprüfung von `98c7164` (30.11.2026):*
+
+1. **Die Fehlermeldung ist berichtigt.** Im Mehrfachfehler sagte die Ablehnung »what was written is no proof«,
+   und das stimmte nicht. Jetzt sagt sie für genau diesen Fall, dass der Lauf abgelehnt ist, dass die Datei weder
+   entfernt noch als unbestätigt markiert werden konnte, dass sie am Ort des Nachweises stehen geblieben ist und
+   sich weiter als Nachweis lesen kann, obwohl der Lauf abgelehnt wurde, und dass die Anfragen des Laufs nicht
+   erneut nachgewiesen werden. In den anderen Fällen (Nachweis zurückgenommen oder wieder als unbestätigt
+   markiert) bleibt die bisherige Meldung, und dort stimmt sie. Geändert ist nur der Wortlaut dieser einen
+   Ablehnung; am Verhalten ist nichts geändert.
+2. **Die Lücke ist nicht behoben.** Der Test prüft jetzt zusätzlich den Wortlaut der Meldung (gegen den vorigen
+   Code rot: dort stand die falsche Aussage) und hält weiter fest, dass die Datei als Nachweis gelesen wird.
+3. **Das Restrisiko ist für den gegenwärtigen Entwicklungsbetrieb akzeptiert.** Seine Behandlung ist verbindlich
+   in Schritt D aufzunehmen (Sicherungs-, Wiederherstellungs- und Konsistenzkonzept, `docs/plan.md`), zusammen mit
+   den Grenzen bei Stromausfällen und Wiederherstellungen aus dem Nachtrag »letzte Auflage vor dem Merge«.
+4. **Die persönliche MacBook-Abnahme auf `03957db` bleibt gültig:** Es ist keine funktionale Änderung erfolgt.
+5. **Unverändert Voraussetzung:** die verbindliche Netzisolation vor dem produktiven Einsatz mit vertraulichen
+   Dokumenten.
+
+*Vor dem Merge von K1 offen:* die kurze unabhängige Prüfung des Diffs dieses letzten Commits und die Freigabe des
+Eigentümers. Bis dahin kein Merge und kein Beginn von
+K2, K3 oder C2.4.
 
 ## Anhang E: Bekannte Schwachstellen der Abhängigkeiten (Abfrage vom 28.11.2026)
 

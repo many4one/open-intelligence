@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import sqlite3
 import sys
 
 from open_intelligence.evaluation import comparable
@@ -69,8 +70,10 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "snapshot":
+            comparable.require_public(args.index)
             result, ok = comparable.snapshot(args.index), True
         elif args.command == "coverage":
+            comparable.require_public(args.index)
             result = comparable.coverage(args.index, dimensions=args.dimensions)
             ok = result["complete"]
         elif args.command in ("record-baseline", "verify-comparable"):
@@ -109,9 +112,19 @@ def main(argv: list[str]) -> int:
     except comparable.ComparabilityError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, sqlite3.Error) as error:
+        # an input file that is missing, no JSON or not built as expected: named by its kind only, since the
+        # message of such an error can repeat what the file holds
+        print(f"error: an input file could not be read as expected ({type(error).__name__})", file=sys.stderr)
+        return 2
     text = json.dumps(result, indent=1, ensure_ascii=False)
     if getattr(args, "out", None):
-        Path(args.out).write_text(text + "\n", encoding="utf-8")
+        try:   # a new file only: nothing that exists is overwritten, and no link is followed
+            with open(args.out, "x", encoding="utf-8") as handle:
+                handle.write(text + "\n")
+        except OSError as error:
+            print(f"error: --out {args.out}: {error.strerror}", file=sys.stderr)
+            return 2
     print(text)
     return 0 if ok else 1
 

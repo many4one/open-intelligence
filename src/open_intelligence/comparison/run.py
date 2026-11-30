@@ -198,9 +198,12 @@ class Result:
         return Result(self.record, self.documents, self.history.renamed(ids), self.references.renamed(ids))
 
 
-def run(order: dict, *, store: str, actor: str, workspace: str | None = None) -> Result:
-    """Resolve the order's documents and compare them."""
-    ctx, documents = load(order, store=store, actor=actor, workspace=workspace)
+def run(order: dict, *, store: str | None = None, actor: str, workspace: str | None = None, ctx=None,
+        authority=None) -> Result:
+    """Resolve the order's documents and compare them. An adapter hands in the context and the authority it
+    works with (``ctx``, ``authority``; B-16); without them they are made from ``store``, ``workspace`` and
+    ``actor`` as before."""
+    ctx, documents = load(order, store=store, actor=actor, workspace=workspace, ctx=ctx, authority=authority)
     min_tokens = int((order.get("settings") or {}).get("min_tokens", reuse.MIN_TOKENS))
     record = {"format": RESULT_FORMAT, "title": order["title"].strip(), "description": (order.get("description") or "").strip(),
               "order_sha256": order["_sha256"], "case": order.get("case"), "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -226,12 +229,26 @@ def versions_of(documents: list[dict]) -> list[history.Version]:
             for d in documents if d["role"] == "target" and d["kind"] in FASSUNG_KINDS]
 
 
-def load(order: dict, *, store: str, actor: str, workspace: str | None = None,
-         roles: tuple[str, ...] = ("source", "target")) -> tuple:
+def load(order: dict, *, store: str | None = None, actor: str, workspace: str | None = None,
+         roles: tuple[str, ...] = ("source", "target"), ctx=None, authority=None) -> tuple:
     """(context, documents with text and, for targets with a kind, their structure)."""
     from open_intelligence.core.foundation import Operation
-    authority = cli_common.operator_authority(actor, {Operation.READ, Operation.PROCESS})
-    ctx = cli_common.context(store, workspace if workspace is not None else order.get("workspace"))
+    if authority is None:
+        authority = cli_common.operator_authority(actor, {Operation.READ, Operation.PROCESS})
+    if ctx is None:
+        ctx = cli_common.context(store, workspace)
+    # The workspace is the caller's, never one an order file names (B-16): an order that names another one than
+    # the caller works in is refused, so no file decides which workspace is read.
+    named = order.get("workspace")
+    if named is not None:
+        from open_intelligence.data.scope import ScopeError
+        try:
+            same = cli_common.context(ctx.root, named).scope == ctx.scope
+        except ScopeError:
+            same = False
+        if not same:
+            raise OrderError(f"the order names the workspace {named!r}, the command works in {ctx.label}; "
+                             "nothing is read")
     documents = []
     for role, prefix in (("source", "S"), ("target", "T")):
         if role not in roles:

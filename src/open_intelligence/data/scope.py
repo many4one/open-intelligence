@@ -80,6 +80,23 @@ def read_protection(directory: Path) -> str | None:
         return None
 
 
+LOCAL_RUNTIMES = "local_model_runtimes"   # manifest key: model runtimes the operator registered as local (ADR-079)
+
+
+def read_local_runtimes(directory: Path) -> tuple[dict, ...]:
+    """The local model runtimes the workspace's manifest registers *now*: runtime, model, checksum of the model
+    file, base URL or Unix socket, who and when. () if none, or if the manifest cannot be read or does not
+    match its directory: then nothing counts as local (fail closed). Read anew at every call."""
+    try:
+        WorkspaceRegistry._load(Path(directory))
+        entries = json.loads((Path(directory) / MANIFEST).read_text()).get(LOCAL_RUNTIMES, [])
+    except (ScopeError, OSError, ValueError):
+        return ()
+    if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
+        return ()
+    return tuple(entries)
+
+
 class ScopeError(Exception):
     """Invalid, unknown or mismatching scope (safe message, no paths)."""
 
@@ -175,6 +192,47 @@ class WorkspaceRegistry:
         if len(matches) > 1:
             raise ScopeError("workspace reference is ambiguous")
         return matches[0]
+
+    def register_local_runtime(self, reference: str, *, base_url: str, runtime: str, model: str, actor: str,
+                               model_digest: str = "") -> dict:
+        """Register a model runtime on this machine for a workspace (ADR-079, sections 5 and 10): the address
+        it listens on (a literal loopback address), the name of its process as the system shows it
+        (``ollama``, ``llama-server``), the model it serves and, where known, the checksum of the model file.
+        Recorded in the manifest with who and when; an entry for the same address replaces the earlier one.
+
+        This is the operator's statement. It makes an endpoint a candidate for the class "local"; before every
+        request the guard of the model adapter still checks the connected address, the process at the port
+        and the model. It is no proof that the runtime sends nothing on."""
+        from urllib.parse import urlsplit
+        import ipaddress
+        parts = urlsplit((base_url or "").strip())
+        try:
+            literal = ipaddress.ip_address((parts.hostname or "").strip("[]")).is_loopback
+            port = parts.port
+        except ValueError:
+            literal, port = False, None
+        if parts.scheme not in ("http", "https") or not literal or not port or parts.username or parts.query \
+                or parts.fragment:
+            raise ScopeError("a local model runtime is registered with its literal loopback address and port, "
+                             "e.g. http://127.0.0.1:11434/v1 (a host name, also localhost, is not enough)")
+        for name, value, limit in (("runtime", runtime, 80), ("model", model, 200), ("actor", actor, 200)):
+            if not (value or "").strip() or len(value) > limit or any(ord(c) < 32 for c in value):
+                raise ScopeError(f"{name} is required (one line of at most {limit} characters)")
+        digest = (model_digest or "").strip().lower().removeprefix("sha256:")
+        if digest and (len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest)):
+            raise ScopeError("the checksum of the model file is a SHA-256 (64 hexadecimal characters)")
+        entry = {"base_url": base_url.strip().rstrip("/"), "runtime": runtime.strip(), "model": model.strip(),
+                 "model_digest": digest, "registered_by": actor.strip(),
+                 "registered_at": datetime.now(timezone.utc).isoformat()}
+        directory = self.path(self.resolve(reference).workspace_id)
+        with _locked(directory / LOCK):
+            self._load(directory)
+            data = json.loads((directory / MANIFEST).read_text())
+            kept = [e for e in data.get(LOCAL_RUNTIMES, []) if isinstance(e, dict)
+                    and e.get("base_url") != entry["base_url"]]
+            data[LOCAL_RUNTIMES] = kept + [entry]
+            self._write_manifest(directory, data)
+        return entry
 
     def set_protection(self, reference: str, level: str, *, actor: str) -> Workspace:
         """Set the protection level of a workspace: the operator's explicit decision, recorded with who and
@@ -312,7 +370,7 @@ class ScopeContext:
 
     def claim_index(self):
         """The claim index (derived search data over usable claims, C1.4) of this context's own partition."""
-        from open_intelligence.knowledge.claim_index import ClaimIndex
+        from open_intelligence.data.claim_index import ClaimIndex
         return ClaimIndex(self.directory, scope=self.scope)
 
     def readable_document_indexes(self) -> list:

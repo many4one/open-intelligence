@@ -49,7 +49,7 @@ from open_intelligence.core.foundation import Operation, digest
 from open_intelligence.data import sqlite_schema
 from open_intelligence.data import blocks
 from open_intelligence.data.original_store import StoreError
-from open_intelligence.data.protection import Way, authorize
+from open_intelligence.data import protection
 from open_intelligence.data import scope as scopes
 from open_intelligence.data.scope import deletion_lock
 from open_intelligence.documents import source_text
@@ -623,6 +623,54 @@ def recompute_case(ctx, case: str, actor: str) -> dict:
     return comparison.run(order, store=str(ctx.root), actor=actor, workspace=workspace).record
 
 
+def _answer_proposals(result: str) -> list[dict]:
+    """The proposal objects an answer of a model holds: every JSON object with a ``text``, wherever it stands
+    in the answer (the answer itself, a fenced block, JSON inside a string of it). The form a model is asked
+    for when its proposals are to be stored (ADR-079, way 15)::
+
+        {"proposals": [{"text": …, "kind": …, "rendering": …,
+                        "evidence": [{"sha256": …, "quote": …, "direction": …, "pointer": …}]}]}
+    """
+    found, texts, seen = [], [result], 0
+    while texts and seen < 2000:
+        seen += 1
+        candidate = texts.pop().strip()
+        if candidate.startswith("```"):
+            candidate = candidate.strip("`").split("\n", 1)[-1] if "\n" in candidate else ""
+        if candidate[:1] not in ("{", "["):
+            continue
+        try:
+            pending = [json.loads(candidate)]
+        except ValueError:
+            continue
+        while pending:
+            value = pending.pop()
+            if isinstance(value, str):
+                texts.append(value)
+            elif isinstance(value, list):
+                pending.extend(value)
+            elif isinstance(value, dict):
+                if isinstance(value.get("text"), str):
+                    found.append(value)
+                pending.extend(value.values())
+    return found
+
+
+def _proposal_key(proposal) -> tuple | None:
+    """What binds a proposal to the answer it came from: wording, kind, rendering and the evidence as a whole.
+    None if it is no proposal object. What the caller adds on its own (the case it files a proposal under) is
+    no part of it."""
+    if not isinstance(proposal, dict) or not isinstance(proposal.get("text"), str):
+        return None
+    evidence = proposal.get("evidence") or []
+    if not isinstance(evidence, list) or any(not isinstance(item, dict) for item in evidence):
+        return None
+    return (" ".join(proposal["text"].split()), str(proposal.get("kind") or ""), str(proposal.get("rendering") or ""),
+            tuple(sorted((str(item.get("sha256") or ""), " ".join(str(item.get("quote") or "").split()),
+                          str(item.get("direction") or "supports"), str(item.get("pointer") or ""))
+                         for item in evidence)))
+
+
 class KnowledgeStore:
     """Knowledge of one scope context, read and written with one operator's authority. Every method
     opens the database for one operation; changes that belong together are one transaction.
@@ -820,6 +868,36 @@ class KnowledgeStore:
         """Whether a piece of evidence rests on one of these originals: the original of a quote's text
         version, or any Fassung a Verlauf finding was computed from (``_sources``)."""
         return bool(originals) and any(sha in originals for sha in self._sources(db, row))
+
+    def rests_on(self, claims) -> dict[int, dict]:
+        """Per claim what it rests on **now**, for the protection decision (ADR-079): ``uid``, ``state_uid``,
+        ``originals`` (the SHA-256 of every original behind its active evidence of every direction, also what
+        only contradicts or gives context, and every Fassung a Verlauf finding was computed from) and
+        ``hidden`` (why its wording or evidence must not be shown, or None).
+
+        Reads only: nothing is swept, recorded or changed, so it may be asked inside a write transaction of
+        this database. A permission that changed without having been recorded yet is not seen here; the
+        decision reads every stored copy of every original itself."""
+        found = {}
+        with self._db() as db:
+            for claim in sorted({int(c) for c in claims}):
+                row = db.execute("SELECT * FROM claims WHERE id = ?", (claim,)).fetchone()
+                if row is None:
+                    found[claim] = {"uid": None, "state_uid": None, "originals": [], "hidden": "does not exist"}
+                    continue
+                active = set(self._active(db, claim))
+                rows = [dict(r) for r in db.execute("SELECT * FROM evidence WHERE claim = ? ORDER BY id", (claim,))
+                        if r["id"] in active]
+                hidden = self._block(db, "claim", claim) or self._derived_hidden(db, claim)   # as ``claim()``
+                found[claim] = {"uid": row["uid"], "state_uid": self._current_state(db, claim)["uid"],
+                                "originals": sorted({sha for r in rows for sha in self._sources(db, r)}),
+                                "hidden": hidden}
+        return found
+
+    def output_subject(self, claims):
+        """The subject for claims that are to leave this scope (ADR-079): made here, asked by the decision."""
+        from open_intelligence.knowledge import subjects
+        return subjects.claims(self, claims)
 
     def _sweep(self, claims: list[int], cache: dict | None = None) -> None:
         """Withdraw the evidence of these claims whose originals are gone or no longer permitted:
@@ -1207,10 +1285,11 @@ class KnowledgeStore:
         claims of origin ``model`` with their quote evidence. Proposals are never confirmed. If the
         run failed, or storing any proposal fails, no proposal is stored and the run is recorded as
         failed; existing knowledge is never touched. Returns {run, claims, outcome}."""
+        marked: list = []
         if run.get("outcome", "ok") == "ok":
             try:
                 seen = self._seen(*{p.get("case", "") for p in proposals})
-                self._external_permitted(run, proposals)
+                run = self._external_permitted(run, proposals)
                 prepared = [(p, [self._prepare_quote(e, actor=actor) for e in p.get("evidence") or []])
                             for p in proposals]
                 for proposal, evidence in prepared:
@@ -1233,35 +1312,91 @@ class KnowledgeStore:
                             self._insert_quote(db, claim, version, check, item.get("direction", "supports"),
                                                actor, None)
                         claims.append(claim)
+                    # Last step, with everything written and only the commit left: the proof of the run is
+                    # marked as used, once and for good (``protection.use_run``). An error before this point
+                    # rolls back and sets no mark; from here on the proof stays used whatever happens.
+                    used = ((run.get("configuration") or {}).get("run_proof") or {}).get("run")
+                    if used:
+                        protection.use_run(self.ctx, used, self.authority.actor)
+                        marked.append(used)
                 return {"run": run_id, "claims": claims, "outcome": "ok"}
             except (KnowledgeError, StoreError, source_text.OriginalError, sqlite3.DatabaseError) as error:
-                run = {**run, "outcome": "failed", "detail": f"not stored: {error}"}
+                detail = f"not stored: {error}"
+                if marked:   # the error came at or after the commit
+                    detail = (f"error while the run was stored: {error}. Whether it was stored is not certain; "
+                              "the proof of the run stays used and stores no further result")
+                run = {**run, "outcome": "failed", "detail": detail}
         with self._transaction() as db:
             run_id = self._insert_run(db, {**run, "outcome": "failed"}, actor)
         return {"run": run_id, "claims": [], "outcome": "failed"}
 
-    def _external_permitted(self, run: dict, proposals: list[dict]) -> None:
-        """A run must state whether its content left this machine. An external run is stored only if
-        the operator opted in (EXTERNAL_PROCESS in the authority) and every original it used or cites
-        permits external processing under its stored and current restrictions (ADR-039), and the
-        workspace's protection level allows it (C1.0c)."""
-        if not isinstance(run.get("external"), bool):
-            raise KnowledgeError("a model run must state whether it was external (external: true or false)")
-        if not run["external"]:
-            return
-        originals = set(run.get("inputs") or []) | {e.get("sha256", "") for p in proposals
-                                                     for e in p.get("evidence") or []}
-        pairs = []
-        for sha in sorted(originals):
-            try:  # every copy of the bytes in the partition that is read must permit it (ADR-036)
-                pairs += self.ctx.permitted_copies(sha, (Operation.EXTERNAL_PROCESS,), authority=self.authority)
-            except StoreError as error:
-                raise KnowledgeError(f"external processing not permitted for {sha[:12]}: "
-                                     f"{error.detail or error}") from None
-        try:  # one decision for level, operator and every original (data/protection.py)
-            authorize(self.ctx, self.authority, Way.EXTERNAL_AI, originals=pairs)
-        except StoreError as error:
-            raise KnowledgeError(f"external processing not permitted: {error.detail or error}") from None
+    def _external_permitted(self, run: dict, proposals: list[dict]) -> dict:
+        """What a model run must bring before anything of it is stored (ADR-079, way 15), and the run as it is
+        stored.
+
+        **A run that brings proposals, or names originals, needs the proof of the run** (``run["proof"]``: the
+        id under which the guard of the model adapter recorded it, ``data/protection.record_run``) **and the
+        answer the proposals were read from** (``run["result"]``, the text the model answered). That a run
+        names no original does not show that it processed none, so there is no exception for it.
+
+        - The proof is read from this workspace. A caller's statement, a proof of another workspace or of
+          another run, and the proof of a run with a stand-in for the adapter (synthetic) are refused. A proof
+          is used once: ``propose`` marks it as used as the last step before the commit (``protection.use_run``).
+        - The answer is one the run received: its SHA-256 is that of an answered request of the proof.
+        - **Each proposal is one the answer holds, whole:** a proposal object of the answer with the same
+          wording, kind, rendering and evidence (original, quote, direction). Strings that stand somewhere in
+          the answer on their own cover nothing, and one object of the answer covers one proposal.
+        - Every original the run names or a proposal cites is among the originals its requests were decided
+          for.
+        - Whether the run was external is taken from the proof (the classes of the endpoints), never from the
+          caller. The level is asked of the one table again now.
+
+        Only a run without proposals and without inputs stores no content of a model; it is a bare record,
+        states ``external`` as before and is recorded as stated."""
+        named = set(run.get("inputs") or []) | {e.get("sha256", "") for p in proposals
+                                                 for e in p.get("evidence") or []}
+        if not named and not proposals and "proof" not in run:
+            if not isinstance(run.get("external"), bool):
+                raise KnowledgeError("a model run must state whether it was external (external: true or false)")
+            return run
+        try:
+            proof = protection.read_run(self.ctx, run.get("proof"))
+            for kind in proof["endpoint_classes"]:
+                protection.require_level(self.ctx, protection.Endpoint(kind))
+        except (StoreError, ValueError) as error:
+            raise KnowledgeError("a model run is stored only with the proof of the run: "
+                                 f"{getattr(error, 'detail', '') or error}") from None
+        if proof["synthetic"]:
+            raise KnowledgeError("the proof of this run is that of a stand-in for the model adapter; it proves no "
+                                 "request that was sent")
+        result = run.get("result")
+        if not isinstance(result, str) or not result.strip():
+            raise KnowledgeError("a model run is stored with the answer its proposals were read from (result)")
+        answer = hashlib.sha256(result.encode("utf-8")).hexdigest()
+        if answer not in {r.get("answer_sha256") for r in proof["requests"]
+                          if r["transmission"] == protection.ANSWERED}:
+            raise KnowledgeError("the result is no answer of the run this proof was recorded for")
+        # Every proposal that is taken over is one proposal object of the answer, whole: its wording, its kind,
+        # its rendering and its evidence (which original, which quote, which direction) together. Each object
+        # of the answer covers one proposal, so the same proposal twice needs the answer to hold it twice.
+        offered = [_proposal_key(candidate) for candidate in _answer_proposals(result)]
+        for position, proposal in enumerate(proposals, 1):
+            key = _proposal_key(proposal)
+            if key is None or key not in offered:
+                raise KnowledgeError(f"proposal {position} is not taken over as the answer of the run holds it "
+                                     "(its wording, kind and evidence together)")
+            offered.remove(key)
+        beyond = sorted(named - set(proof["originals"]))
+        if beyond:
+            raise KnowledgeError(f"original {beyond[0][:12]} was not among those the requests of this run were "
+                                 "decided for")
+        stored = {key: value for key, value in run.items() if key != "result"}     # the answer itself is not kept
+        return {**stored, "external": proof["external"],
+                "configuration": {**(run.get("configuration") or {}), "run_proof": {
+                    "run": proof["run"], "proof_sha256": proof["proof_sha256"],
+                    "endpoint_classes": proof["endpoint_classes"], "answer_sha256": answer,
+                    "unknown_transmissions": proof["unknown_transmissions"],
+                    "local_verification": proof["local_verification"]}}}
 
     def _claim_row(self, db, claim_id: int, present=None) -> dict:
         """A claim as every reader and every rule sees it. ``case_name`` is its case only while that is the

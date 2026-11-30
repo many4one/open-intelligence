@@ -320,36 +320,40 @@ def test_the_text_of_an_original_has_one_module_and_order_errors_stay_their_own(
 # -- a stated public address never permits external processing by itself (ADR-072) ------------------
 
 def test_an_internal_document_with_any_public_address_is_not_released_for_external_ai(root):
-    from open_intelligence.data.protection import Way, authorize
+    from open_intelligence.data import protection
     from open_intelligence.data.original_store import StoreError
     ctx = context(root, "fall")
+
+    def external_ai(sha256):          # the one decision (ADR-079), asked for an external model endpoint
+        return protection.examine_model_request(ctx, EXTERNAL_AUTHORITY, protection.originals_subject([sha256]),
+                                                protection.ModelEndpoint("https://models.example.net/v1"), env={})
     internal = b"Vertraulicher Vermerk: interne Verhandlungsposition."
     done = import_original(ctx, AUTHORITY, content=internal, name="vermerk.txt",
                            public_url="https://www.bundesregierung.de/irgendein-dokument.pdf")
     assert not done.external_permitted and done.metadata["external_ai"]["website_permits"]
-    pair = source_text.find_by_sha(ctx, EXTERNAL_AUTHORITY, done.retrieval.sha256)
+    assert source_text.find_by_sha(ctx, EXTERNAL_AUTHORITY, done.retrieval.sha256)
     with pytest.raises(StoreError):  # neither the stored rule nor the current rule lets it out
-        authorize(ctx, EXTERNAL_AUTHORITY, Way.EXTERNAL_AI, originals=[pair])
+        external_ai(done.retrieval.sha256)
     released = import_original(ctx, AUTHORITY, content=internal + b" (freigegeben)", name="vermerk-frei.txt",
                                public_url="https://www.bundesregierung.de/irgendein-dokument.pdf",
                                allow_external=True)
     assert released.external_permitted
-    authorize(ctx, EXTERNAL_AUTHORITY, Way.EXTERNAL_AI,
-              originals=[source_text.find_by_sha(ctx, EXTERNAL_AUTHORITY, released.retrieval.sha256)])
+    assert external_ai(released.retrieval.sha256) == "external"
 
 
 def test_an_import_from_before_the_rule_loses_its_permission_without_an_opt_in(root):
     """Imported earlier with an address alone (stored with EXTERNAL_PROCESS, no opt-in recorded): the
     current rule withdraws it, so it no longer goes to an external model (fail closed)."""
     from open_intelligence.acquisition.common import LOCAL_FILE, web_source_restrictions
+    from open_intelligence.data import protection
     from open_intelligence.data.original_store import OriginalRecord, StoreError
-    from open_intelligence.data.protection import Way, authorize
     ctx = context(root, "fall")
     url = "https://ec.europa.eu/info/law/consultation.pdf"
     record = OriginalRecord(b"Interner Text mit alter Freigabe", LOCAL_FILE, "file", "alt.txt", url, url,
                             "2026-11-24T10:00:00+00:00", "text/plain", None,
                             {"public_url": url, "external_ai": {"permitted": True, "rule": "ADR-067"}})
     old = ctx.originals().put(record, restrictions=web_source_restrictions(True), authority=AUTHORITY).retrieval
+    assert source_text.find_by_sha(ctx, EXTERNAL_AUTHORITY, old.sha256)
     with pytest.raises(StoreError):
-        authorize(ctx, EXTERNAL_AUTHORITY, Way.EXTERNAL_AI,
-                  originals=[source_text.find_by_sha(ctx, EXTERNAL_AUTHORITY, old.sha256)])
+        protection.examine_model_request(ctx, EXTERNAL_AUTHORITY, protection.originals_subject([old.sha256]),
+                                         protection.ModelEndpoint("https://models.example.net/v1"), env={})
