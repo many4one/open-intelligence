@@ -148,3 +148,42 @@ WAL, deleted content stays in the `-wal` file until a checkpoint; that decision 
 - Deleting the paraphrased content of claims written in a person's own words (`docs/plan.md`, security strand).
 - Physical deletion beyond the database file, backups and the backup format (D).
 - Recalling exported folders, case packages or content sent to model providers.
+
+## Amendment K2 (accepted by the owner on 30 November 2026)
+
+Decided with correction step K2 (implementation order #192, version 4 with supplement A; amendments E-2, E-3 and
+E-4). Sections 1 to 6 stand.
+
+**E-2: erasure records beyond the database, enforced by triggers.**
+1. Erasure records also cover fields outside the database (`model-run-proof`, `model-run-proof-v1`), but are kept
+   **in** `wissen.sqlite3` with the same triggers. Every change of such a file is bound beforehand to an **erasure
+   order** (`erasure_orders`) stored and committed before the file changes: cause (a block with mode `deleted`),
+   run, core digest, fields with their commitments, SHA-256 of the old and of the new file, predecessor order,
+   name of the intermediate file. The intermediate file and its directory are synchronised before that commit.
+   States: `planned → done` (by inserting its records) or `planned → abandoned` (only while the file is unchanged);
+   never deleted or replaced. Without an order there is never a record.
+2. The orders of one run form one chain (each order's old digest is its predecessor's new digest); a later erasure
+   never invalidates an earlier one. A missing intermediate file is derived again deterministically from the
+   unchanged file and the deletion; a file that matches neither the old nor the new digest of its order is damaged or
+   manipulated and never becomes a valid erasure.
+3. Proofs of format v1 hold free text in their core. Before the core is overwritten, the order stores its old
+   digest and identity (device, inode, number of names, size, time of change), also for proofs no stored run uses.
+   The core is overwritten **in place** (same inode, all names kept), so an unconfirmed core stays unconfirmed; the
+   overwritten core has the format `…/v1-bereinigt` and is never a proof again. An intermediate file without a stored
+   order is never adopted: the erased bytes are derived again from the unchanged core and the authorised deletion.
+4. Triggers enforce the rules for direct SQL as well: a BEFORE UPDATE trigger on each protected table admits a
+   change only for an open record of exactly that table, row, column and new value; records are inserted only
+   `open` with a deletion as cause, change only `open → applied` with every other field equal and the target cell
+   already holding the fixed value, and are never deleted; a deferred foreign key makes a commit with an open record
+   fail; every protected table and both record tables have a BEFORE INSERT trigger against replacement (SQLite fires
+   no DELETE trigger when `REPLACE` resolves a conflict without `recursive_triggers`); the assignment of a uid by
+   `*_uid_given` stays possible. Every connection sets `foreign_keys=ON`; `knowledge verify` checks that the
+   triggers are present and unchanged and that no record is open. Against someone who edits the file with the
+   operator's rights this protects nothing (trust model, ADR-079 section 9).
+
+**E-3** (deletion identifier, order of outputs, removal of stagings) is recorded in ADR-079, amendment K2; for this
+ADR it means that the staging of outputs and the deletion identifier are part of the content contract (section 4).
+
+**E-4: the operator's name is wording.** Section 4 classified "names of the operator" as without content.
+`--actor` has no format limit, so wording can technically stand there. `actor` is therefore classified as
+**wording** in every table and file and erased with a record; `--actor` keeps no format limit.
