@@ -170,3 +170,79 @@ def test_every_other_store_erases_every_column_the_contract_classifies_as_wordin
     wanted = {(db, t, c) for db in contract.COLUMNS if db != "wissen.sqlite3"
               for t, c in contract.wording_columns(db)}
     assert sorted(wanted - erased) == []
+
+
+# -- the exceptions and the columns without content, checked against what can technically stand in them -------
+
+def test_the_wording_recognition_never_matches_a_key():
+    """The exceptions (slugs of articles and collections, names of cases) hold only ``[a-z0-9-]``. The recognition
+    of deleted wording (``source_text.quote_pattern``, as ``_erase_wording`` uses it) needs white space between the
+    words, so a key never matches, however it was chosen; erasing keys would do nothing."""
+    import re
+    from open_intelligence.cases.store import _NAME
+    from open_intelligence.documents import source_text
+    from open_intelligence.knowledge.articles import _SLUG
+    wording = "Der Verband fordert einen Kostendeckel von zwölf Promille"
+    pattern = re.compile(source_text.quote_pattern(wording).pattern, re.IGNORECASE)
+    for key in ("der-verband-fordert-einen-kostendeckel-von-zwoelf-promille",
+                "der-verband-fordert-einen-kostendeckel-von-zw-lf-promille", "derverbandfordert"):
+        assert _NAME.fullmatch(key) and _SLUG.fullmatch(key)
+        assert not pattern.search(key)
+    for refused in (wording, wording.lower(), "der verband fordert"):
+        assert not _NAME.fullmatch(refused) and not _SLUG.fullmatch(refused)
+
+
+CANARY = "Kanariensatz vertraulicher Wortlaut zwölf"
+
+
+def _normal(text: str) -> str:
+    from urllib.parse import unquote
+    return " ".join(unquote(str(text)).lower().replace("-", " ").replace("_", " ").replace("+", " ").split())
+
+
+def test_no_input_of_the_operator_reaches_a_column_classified_without_content(tmp_path):
+    """A sentence typed by the operator into every input the domain modules take here (file name and address of
+    an import, claim, quote, assessment note, relationship note, article title, body, purpose and notes of an
+    approval, case title, question, anchor, member label, note and link, search query and note, the operator's
+    name) never stands in a column the contract classifies as without content. This covers the inputs listed;
+    every other column without content is set by the code alone (see the report of check point 1)."""
+    from open_intelligence.knowledge.articles import Articles
+    from open_intelligence.cases.store import FoundBy
+    root = tmp_path / "store"
+    ctx = every_store(root)
+    actor = f"Bedienperson {CANARY}"
+    made = import_original(ctx, AUTH, content=f"Stellungnahme. {CANARY} steht im Original. Ende.".encode(),
+                           name=f"{CANARY}.txt", public_url=f"https://www.bundestag.de/{CANARY.replace(' ', '-')}"
+                           ).retrieval
+    knowledge = KnowledgeStore(ctx, AUTH)
+    claim = knowledge.add_verbatim_claim(sha256=made.sha256, quote=f"{CANARY} steht im Original", actor=actor)["claim"]
+    knowledge.assess(claim, decision="confirmed", note=f"Notiz {CANARY}", actor=actor,
+                     state=2)
+    cases = CaseStore(ctx)
+    cases.create("fall", title=f"Titel {CANARY}", question=f"Frage {CANARY}", anchor=f"Anker {CANARY}", actor=actor)
+    cases.add("fall", made.sha256, role="source", label=f"Label {CANARY}", note=f"Notiz {CANARY}",
+              link=f"https://example.test/{CANARY.replace(' ', '%20')}", authority=AUTH, actor=actor,
+              found_by=FoundBy.of("manual"))
+    cases.record_search("fall", source="dip", query=f"Suche {CANARY}", found=1, taken=1, actor=actor,
+                        note=f"Notiz {CANARY}")
+    articles = Articles(knowledge)
+    articles.create("bericht", title=f"Titel {CANARY}", actor=actor)
+    articles.save("bericht", f"# Titel {CANARY}\n\nEine Einordnung {CANARY}. {{: .einordnung}}\n", actor=actor)
+    needle = _normal(CANARY)
+    found = []
+    for name, path in databases_of(ctx).items():
+        with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as db:
+            for table, columns in contract.COLUMNS[name].items():
+                for column, cls in columns.items():
+                    if cls != contract.NONE or table.endswith(("_fts", "_data", "_idx", "_docsize", "_config")):
+                        continue
+                    try:
+                        values = [r[0] for r in db.execute(f'SELECT "{column}" FROM "{table}"')]
+                    except sqlite3.OperationalError:
+                        continue
+                    if any(needle in _normal(v) for v in values if isinstance(v, str)):
+                        found.append(f"{name}: {table}.{column}")
+    assert found == []
+    planted = sum(needle in _normal(p.read_bytes().decode("utf-8", "replace"))
+                  for p in ctx.directory.glob("*.sqlite3"))
+    assert planted >= 3, "the canary did not reach the stores; the test would prove nothing"

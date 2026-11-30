@@ -75,7 +75,7 @@ COLUMNS: dict[str, dict[str, dict[str, str]]] = {
                   "created_by w, revoked_at o, revoked_by w, revoked_reason w",
         "text_proposals": "id o, version o, position o, text w, origin o, model_run o, at o, actor w, uid o",
         "text_releases": "id o, claim o, evidence o, at o, actor w, uid o, note w",
-        "text_versions": "id o, sha256 o, original_sha256 o, retrieval_id o, pointer o, representation o, tool o, "
+        "text_versions": "id o, sha256 o, original_sha256 o, retrieval_id o, pointer i, representation o, tool o, "
                          "tool_version o, chars o, pages o, created_at o, created_by w, uid o",
         "verifications": "id o, evidence o, method o, result o, detail w, at o, actor w, uid o",
     }.items()},
@@ -84,17 +84,17 @@ COLUMNS: dict[str, dict[str, dict[str, str]]] = {
                        "decided_at o, decided_by w",
         "case_deletions": "id o, name a, deleted_at o, deleted_by w, last_claim o, last_link o, finished o",
         "cases": "name a, title w, question w, anchor w, min_tokens o, created_at o, created_by w",
-        "member_removals": "id o, case_name a, member_id o, sha256 o, retrieval_id o, pointer o, role o, method o, "
+        "member_removals": "id o, case_name a, member_id o, sha256 o, retrieval_id o, pointer i, role o, method o, "
                            "reason w, removed_at o, removed_by w",
         "members": "id o, case_name a, sha256 o, retrieval_id o, role o, label w, note w, link w, found_by w, status o, "
-                   "added_at o, added_by w, pointer o",
+                   "added_at o, added_by w, pointer i",
         "releases": "id o, case_name a, created_at o, actor w, recipient w, purpose w, manifest_sha256 o, note w",
         "reviews": "id o, case_name a, member_id o, decision o, project w, note w, decided_at o, decided_by w",
         "searches": "id o, case_name a, at o, source o, query w, found o, taken o, note w, actor w",
         "sqlite_sequence": "name o, seq o",
     }.items()},
     "documents.sqlite3": {t: _table(s) for t, s in {
-        "captures": "sha256 o, retrieval_id o, provider o, record_kind o, record_id o",
+        "captures": "sha256 o, retrieval_id o, provider o, record_kind o, record_id w",
         "chunks": "id o, chunk_id o, sha256 o, sequence o, text i, headings i, heading_path i, pages o, kinds o, "
                   "text_start o, text_end o, byte_start o, byte_end o",
         "chunks_fts": "text i, heading_path i, chunks_fts i, rank o",
@@ -115,14 +115,14 @@ COLUMNS: dict[str, dict[str, dict[str, str]]] = {
         "partition": "singleton o, scope o",
         "relationships": "rel_id o, schema o, source_entity o, target_entity o, role_key o",
         "source_captures": "sha256 o, retrieval_id o, restrictions o",
-        "sources": "sha256 o, retrieval_id o, provider o, record_kind o, record_id o, source_url a, retrieved_at o, "
+        "sources": "sha256 o, retrieval_id o, provider o, record_kind o, record_id w, source_url w, retrieved_at o, "
                    "content_type o, restrictions o",
         "statements": "entity_id o, prop o, value i, assertion_id o",
     }.items()},
     "index.sqlite3": {t: _table(s) for t, s in {
         "objects": "sha256 o, byte_length o, first_stored_at o",
         "partition": "singleton o, scope o, created_at o, upgraded_from o",
-        "retrievals": "retrieval_id o, sha256 o, provider o, record_kind o, record_id o, source_url a, final_url a, "
+        "retrievals": "retrieval_id o, sha256 o, provider o, record_kind o, record_id w, source_url w, final_url w, "
                       "retrieved_at o, stored_at o, content_type o, http_status o, restrictions o, metadata i, actor w, "
                       "purpose w, scope o",
         "scope_events": "event_id o, retrieval_id o, from_scope o, to_scope o, actor w, purpose w, basis w, at o",
@@ -140,23 +140,28 @@ COLUMNS: dict[str, dict[str, dict[str, str]]] = {
 
 # Free text that is kept, with its reason. Each one is presented for the owner's decision at check point 1 of K2.
 EXCEPTIONS: dict[tuple[str, str, str], str] = {
-    ("wissen.sqlite3", "articles", "slug"): "Kennung aus [a-z0-9-], Schlüssel in Verweisen, Adressen und Exporten; "
-        "Wortlaut kann nur in Bindestrich-Form stehen, die die Wortlaut-Erkennung nicht trifft; Umbenennen bräche Verweise",
-    ("wissen.sqlite3", "collections", "slug"): "wie articles.slug",
-    ("wissen.sqlite3", "claims", "case_name"): "Fallname als Schlüssel (cases.name); wie cases.name",
-    ("cases.sqlite3", "cases", "name"): "Fallname als Schlüssel in allen Falltabellen, Laufnachweisen und Gegenständen; "
-        "von der Bedienperson vergeben; Umbenennen bräche Inkarnationsprüfung und Verweise",
-    ("cases.sqlite3", "assignments", "case_name"): "wie cases.name",
-    ("cases.sqlite3", "case_deletions", "name"): "wie cases.name",
-    ("cases.sqlite3", "member_removals", "case_name"): "wie cases.name",
-    ("cases.sqlite3", "members", "case_name"): "wie cases.name",
-    ("cases.sqlite3", "releases", "case_name"): "wie cases.name",
-    ("cases.sqlite3", "reviews", "case_name"): "wie cases.name",
-    ("cases.sqlite3", "searches", "case_name"): "wie cases.name",
-    ("graph.sqlite3", "sources", "source_url"): "öffentliche Adresse der Quelle (Herkunft, ADR-061); von der Quelle "
-        "gemeldet, nicht von der Bedienperson",
-    ("index.sqlite3", "retrievals", "source_url"): "Herkunft im Grabstein (ADR-061): wo das Original abgerufen wurde",
-    ("index.sqlite3", "retrievals", "final_url"): "wie source_url",
+    ("wissen.sqlite3", "articles", "slug"): (
+        "Kennung des Artikels, von der Bedienperson gewählt, nur aus [a-z0-9-] (articles._SLUG, höchstens 64 "
+        "Zeichen); Schlüssel in Verweisen, Adressen der Redaktion und Exporten. Wortlaut einer Quelle kann darin "
+        "nur ohne Leerzeichen und Satzzeichen stehen; die Erkennung gelöschten Wortlauts (quote_pattern) verlangt "
+        "Leerraum zwischen Wörtern und trifft eine Kennung nie, eine Bereinigung wäre also wirkungslos. Ein "
+        "vertraulicher Inhalt der Kennung selbst (z. B. Name eines Vorhabens) ist Sache der Bedienperson, nicht "
+        "Wortlaut eines gelöschten Originals."),
+    ("wissen.sqlite3", "collections", "slug"): "wie articles.slug (collections._SLUG aus articles)",
+    ("wissen.sqlite3", "claims", "case_name"): "Verweis auf cases.name (dieselbe Begründung)",
+    ("cases.sqlite3", "cases", "name"): (
+        "Name des Falls, von der Bedienperson gewählt, nur aus [a-z0-9-] (cases.store._NAME, höchstens 64 "
+        "Zeichen); Schlüssel aller Falltabellen (ON DELETE CASCADE), der Inkarnationsprüfung (case_deletions) "
+        "und der Gegenstände von Ausgaben (CaseSubject.reference). Wie bei Kennungen trifft die Erkennung "
+        "gelöschten Wortlauts ihn nie. Ein Umbenennen bräche Inkarnationsprüfung und Verweise. Löscht die "
+        "Bedienperson den Fall, gehen alle Zeilen des Falls; der Name bleibt nur in case_deletions."),
+    ("cases.sqlite3", "assignments", "case_name"): "Verweis auf cases.name (dieselbe Begründung)",
+    ("cases.sqlite3", "case_deletions", "name"): "Name eines gelöschten Falls für die Inkarnationsprüfung (wie cases.name)",
+    ("cases.sqlite3", "member_removals", "case_name"): "Verweis auf cases.name (dieselbe Begründung)",
+    ("cases.sqlite3", "members", "case_name"): "Verweis auf cases.name (dieselbe Begründung)",
+    ("cases.sqlite3", "releases", "case_name"): "Verweis auf cases.name (dieselbe Begründung)",
+    ("cases.sqlite3", "reviews", "case_name"): "Verweis auf cases.name (dieselbe Begründung)",
+    ("cases.sqlite3", "searches", "case_name"): "Verweis auf cases.name (dieselbe Begründung)",
 }
 
 # Kinds of file, as patterns relative to the store root: ``*`` within one path element, ``**`` any number of
