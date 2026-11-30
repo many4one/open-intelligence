@@ -178,6 +178,7 @@ def _analyses(ctx: ScopeContext, sha256: str) -> list[str]:
         if isinstance(source, dict) and source.get("sha256") == sha256:
             path.unlink()
             removed.append(path.name)
+    fsync_directory(base)          # always: the removals of this and of an earlier run are durable (R3)
     if unreadable:
         raise ValueError(f"analysis files not checked: {', '.join(unreadable)}")
     return removed
@@ -201,9 +202,8 @@ def _temporaries(scope_ctx: ScopeContext) -> list[str]:
         for path in sorted(folder.glob(pattern)):
             path.unlink()
             gone.append(path.name)
-        if gone:
-            fsync_directory(folder)
-            removed += [f"{folder.name}/{name}" for name in gone]
+        fsync_directory(folder)    # always: also what an earlier run removed without a durable entry (R3)
+        removed += [f"{folder.name}/{name}" for name in gone]
     return removed
 
 
@@ -234,8 +234,10 @@ def _knowledge(scope_ctx: ScopeContext, authority, actor: str, sha256: str) -> l
 
 
 def _claim_index(scope_ctx: ScopeContext) -> None:
+    """Every run: also when the index is gone already, ``clear`` synchronises its directory, so a removal of an
+    earlier run whose synchronisation failed is durable before the step counts (R3)."""
     index = scope_ctx.claim_index()
-    if index.path.exists() or index.path.is_symlink():
+    if index.path.parent.is_dir():
         index.clear()
 
 
@@ -250,6 +252,9 @@ def _graph(scope_ctx: ScopeContext, sha256: str, retrieval_id: str, backed: bool
 def _reports(scope_ctx: ScopeContext, cleanup: ScopeCleanup, actor: str, sha256: str, retrieval_id: str) -> list[str]:
     from open_intelligence.reports import store as reports
     part = reports.prune(scope_ctx, actor, sha256=sha256, deleted=retrieval_id)
+    base = reports.directory(scope_ctx)
+    if base.is_dir() and not base.is_symlink():
+        fsync_directory(base)      # a report folder removed now or by an earlier run stays removed (R3)
     for name, reason in part["skipped"]:
         cleanup.errors.append(f"report {name} not checked: {reason}")
     return [name for name, _ in part["removed"]]
@@ -355,8 +360,9 @@ def purge_derived(ctx: ScopeContext, authority, *, retrieval_id: str, actor: str
     for operation in PURGE_OPERATIONS:  # the caller's authority decides; it is never widened here
         authority.require(operation)
     with deletion_lock(ctx.root, exclusive=True):
-        if any("unreadable" not in e for e in pending(ctx.root)):
-            renew_deletion_identity(ctx.root)   # continuing a deletion: a new identifier, never the journal's (E-3)
+        entry = next((e for e in pending(ctx.root) if e.get("retrieval_id") == retrieval_id), None)
+        if entry is not None:
+            _renew(ctx.root, [entry])           # continuing this deletion: a new identifier, in its entry first
         return _purge_one(ctx, authority, retrieval_id=retrieval_id, actor=actor, sha256=sha256)
 
 
@@ -418,6 +424,22 @@ def _write_entry(directory: Path, entry: dict) -> None:
     _fsync_dir(directory)
 
 
+def _renew(root, entries: list[dict]) -> str:
+    """A new deletion identifier for deletions that are continued (E-3, L32b of #192): written into each of their
+    journal entries first, then into the identifier's file, as a deletion does when it begins. So the entry of an
+    open deletion always names the identifier the run that continues it wrote; a run stopped in between leaves
+    entries naming an identifier that was never written, and the next run writes yet another new one into all
+    of them. Only under the exclusive deletion lock."""
+    import secrets
+    identifier = secrets.token_hex(16)
+    directory = _journal(root)
+    for entry in entries:
+        current = _valid(directory / f"{entry['retrieval_id']}.json")
+        _write_entry(directory, {**current, "identifier": identifier})
+    renew_deletion_identity(root, identifier)
+    return identifier
+
+
 def _mark(root, retrieval_id: str, step: str) -> None:
     """Record in the journal entry that ``step`` ran and proved its result (ADR-080 section 1). Only steps whose
     files are removed and synchronised, or whose transaction has committed, are marked. A later run still checks
@@ -434,9 +456,21 @@ def _settle(root, retrieval_id: str) -> None:
     path = _journal(root) / f"{retrieval_id}.json"
     if path.is_symlink():
         raise StoreError("journal", f"journal entry {path.name} is a symbolic link; not removed")
-    if path.is_file():
-        path.unlink()
+    if not path.is_file():
+        if path.parent.is_dir():
+            _fsync_dir(path.parent)
+        return
+    kept = path.read_bytes()
+    path.unlink()
+    try:
         _fsync_dir(path.parent)
+    except OSError:
+        # The removal of the entry is not known to be durable: the deletion is not complete. The entry is put
+        # back, so the deletion stays pending and a later run checks every step again and settles it (R3).
+        temp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+        temp.write_bytes(kept)
+        os.replace(temp, path)
+        raise
 
 
 def pending(root) -> list[dict]:
@@ -490,8 +524,9 @@ def purge_pending(ctx: ScopeContext, authority, *, actor: str) -> list[Deletion]
     for operation in PURGE_OPERATIONS:
         authority.require(operation)
     with deletion_lock(ctx.root, exclusive=True):
-        if any("unreadable" not in e for e in pending(ctx.root)):
-            renew_deletion_identity(ctx.root)   # continuing a deletion: a new identifier, never the journal's (E-3)
+        entries = [e for e in pending(ctx.root) if "unreadable" not in e]
+        if entries:
+            _renew(ctx.root, entries)           # continuing deletions: a new identifier, in their entries first
         return _purge_all(ctx, authority, actor)
 
 

@@ -370,11 +370,22 @@ def test_l20_an_external_directory_that_is_not_the_stagings_own_is_left_and_keep
 
 # -- L26: the order in which a staging is removed ---------------------------------------------------------
 
-STEPS = ["hidden directory", "staging directory", "record", "identity", "lock"]
+PARTS = ["hidden directory", "record (.ziel)", "staging directory", "identity (.epoche)", "lock"]
+# After an interruption at the synchronisation following each part: which parts are still there. Two chains
+# (#192 5.5, as precised at check point 2): outside the store the hidden directory, then its record; inside the
+# store the staging directory, then its identity; the lock only when both are done. The part whose
+# synchronisation failed is unlinked already, but not proven, so its chain stops there and the lock stays.
+AFTER_STOP = {
+    0: [False, True, False, False, True],     # hidden directory not proven: its record stays, the inside goes on
+    1: [False, False, False, False, True],    # record not proven: the lock stays, the next run proves it
+    2: [False, False, False, True, True],     # staging directory not proven: its identity stays
+    3: [False, False, False, False, True],    # identity not proven: the lock stays
+    4: [False, False, False, False, False],   # lock removed, its synchronisation not proven: reported
+}
 
 
-@pytest.mark.parametrize("stop", range(len(STEPS)))
-def test_l26_an_interruption_after_any_part_leaves_every_later_part_and_the_next_run_removes_the_rest(
+@pytest.mark.parametrize("stop", sorted(AFTER_STOP))
+def test_l26_an_interruption_after_any_part_leaves_what_its_chain_still_needs_and_the_next_run_removes_the_rest(
         tmp_path, monkeypatch, stop):
     store = workspace(tmp_path)
     ctx, _, _, _ = a_case(store, "offen", tmp_path)
@@ -388,19 +399,19 @@ def test_l26_an_interruption_after_any_part_leaves_every_later_part_and_the_next
     root = store / output.STAGING
     (root / f"{stage.uid}.ziel").write_text(json.dumps(
         {"parent": str(beside), "name": hidden.name, "device": info.st_dev, "inode": info.st_ino}))
-    parts = [hidden, root / stage.uid, root / f"{stage.uid}.ziel", root / f"{stage.uid}.{output.EPOCH}",
+    parts = [hidden, root / f"{stage.uid}.ziel", root / stage.uid, root / f"{stage.uid}.{output.EPOCH}",
              root / f"{stage.uid}.lock"]
-    order, real_sync = [], output._sync
+    count, real_sync = [], output._sync
 
     def sync(directory):                      # the synchronisation after each part; the interruption comes there
-        order.append([p.exists() for p in parts])
-        if len(order) == stop + 1:
+        count.append(directory)
+        if len(count) == stop + 1:
             raise OSError(5, "simulated interruption")
         real_sync(directory)
     monkeypatch.setattr(output, "_sync", sync)
     real_remove_recorded = output._remove_recorded
 
-    def remove_recorded(record, uid):         # the hidden directory's own synchronisation is the first
+    def remove_recorded(record, uid):         # the hidden directory's synchronisation counts as the first
         removed = real_remove_recorded(record, uid)
         sync(beside)
         return removed
@@ -408,8 +419,7 @@ def test_l26_an_interruption_after_any_part_leaves_every_later_part_and_the_next
     swept = output.sweep(ctx)
     monkeypatch.undo()
     assert swept.left, "the interruption was not reported"
-    present = [p.exists() for p in parts]
-    assert present == [False] * (stop + 1) + [True] * (len(parts) - stop - 1), (STEPS[stop], present)
+    assert [p.exists() for p in parts] == AFTER_STOP[stop], PARTS[stop]
     swept = output.sweep(ctx)
     assert swept.left == [] and not any(p.exists() for p in parts)
 
@@ -451,3 +461,83 @@ def test_n21_source_marks_bound_at_approval_do_not_hold_for_a_case_made_again_un
                   found_by=FoundBy.of("manual", **details))
     obstacles = s["exporter"].preflight("bericht", purpose=PURPOSE, case="f")["obstacles"]
     assert any("deleted and made again" in o for o in obstacles), obstacles
+
+
+# -- R2, R5: no way out without the deletion identity taken before ---------------------------------------------
+
+def test_r2_a_response_without_the_identity_taken_before_is_refused(tmp_path):
+    store = workspace(tmp_path)
+    ctx, letter, _, _ = a_case(store, "offen", tmp_path)
+    subject = originals_subject([letter.sha256])
+    with pytest.raises(TypeError):
+        output.respond(ctx, rep.AUTH, subject, Output.INTERNAL, "Ansicht", b"x")          # since is required
+    for since in (None, (), ("a" * 32,), "x"):
+        with pytest.raises(StoreError, match="taken before"):
+            output.respond(ctx, rep.AUTH, subject, Output.INTERNAL, "Ansicht", b"x", since=since)
+    assert protection.outstanding() == 0
+
+
+def test_r5_compare_pages_are_put_out_only_from_the_staging_made_before_the_comparison(tmp_path):
+    from open_intelligence.comparison import pages, run as comparison_run
+    store = workspace(tmp_path)
+    ctx, letter, law, order = a_case(store, "offen", tmp_path)
+    result = comparison_run.run(comparison_run.load_order(order), actor=rep.ACTOR, ctx=ctx, authority=rep.AUTH)
+    out = tmp_path / "aus"
+    with pytest.raises(TypeError):
+        pages.put_out(ctx, rep.AUTH, result, out, purpose="Ansicht")                       # stage is required
+    with pytest.raises(StoreError, match="staging made before"):
+        pages.put_out(ctx, rep.AUTH, result, out, purpose="Ansicht", stage=None)
+    assert not out.exists()
+
+
+def test_r5_no_way_out_offers_an_optional_staging_or_identity():
+    """Static: no function of the package that puts content out takes a staging or an identity that may be left
+    out (a default of None), so no caller can let it be made after the content."""
+    import ast
+    package = Path(output.__file__).resolve().parents[1]
+    found = []
+    for path in sorted(package.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for function in [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]:
+            args = function.args
+            named = args.args[len(args.args) - len(args.defaults):] if args.defaults else []
+            pairs = list(zip(named, args.defaults)) + [(a, d) for a, d in zip(args.kwonlyargs, args.kw_defaults)
+                                                        if d is not None]
+            for arg, default in pairs:
+                if arg.arg in ("stage", "since") and isinstance(default, ast.Constant) and default.value is None:
+                    found.append(f"{path.relative_to(package)}:{function.name}({arg.arg}=None)")
+    assert found == []
+
+
+def test_r3_a_hidden_directory_whose_removal_was_not_proven_is_proven_by_the_next_run(tmp_path, monkeypatch):
+    """The hidden directory outside the store is gone, its folder's synchronisation failed: the record stays, and
+    the next run synchronises that folder (although nothing is left to remove) before the record goes."""
+    store = workspace(tmp_path)
+    ctx, _, _, _ = a_case(store, "offen", tmp_path)
+    stage = ended(ctx, "<p>verwaist</p>")
+    beside = tmp_path / "ziele"
+    beside.mkdir()
+    hidden = beside / f".bericht.unfertig-{stage.uid}"
+    hidden.mkdir()
+    (hidden / f".oi-ausgabe-{stage.uid}").write_text("")
+    info = os.stat(hidden)
+    record = store / output.STAGING / f"{stage.uid}.ziel"
+    record.write_text(json.dumps({"parent": str(beside), "name": hidden.name, "device": info.st_dev,
+                                  "inode": info.st_ino}))
+    folder = os.stat(beside)
+    real, synced = os.fsync, []
+
+    def fsync(fd, fail=True):
+        stat = os.fstat(fd)
+        if (stat.st_dev, stat.st_ino) == (folder.st_dev, folder.st_ino):
+            synced.append(True)
+            if fail and len(synced) == 1:
+                raise OSError(5, "simulated: removed, not synchronised")
+        return real(fd)
+    monkeypatch.setattr(output.os, "fsync", fsync)
+    first = output.sweep(ctx)
+    assert not hidden.exists() and record.exists() and first.left
+    swept = output.sweep(ctx)
+    monkeypatch.undo()
+    assert len(synced) >= 2, "the next run did not synchronise the folder the hidden directory was in"
+    assert swept.left == [] and not record.exists()

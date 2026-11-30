@@ -3241,8 +3241,9 @@ class KnowledgeStore:
                 if (stale_text or stale_temp) and (path.is_file() or path.is_symlink()):
                     path.unlink()
                     removed.append(path.name)
-        if removed:
-            _fsync_directory(self.texts)
+        # Always, also when nothing was left to remove: a removal of an earlier run whose synchronisation failed
+        # is made durable now, before this step counts (R3 of check point 2).
+        _fsync_directory(self.texts)
         return removed
 
     def _text_users(self, sha: str, except_id: int) -> list[int]:

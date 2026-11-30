@@ -229,8 +229,11 @@ class OriginalStore:
         if not self.index.exists() and not create:
             raise StoreError("missing_store", "no store at this location")
         if create:
+            new_store = self.scope == scopes.PUBLIC and not self.directory.exists()
             self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
             self.objects.mkdir(mode=0o700, exist_ok=True)
+            if new_store:              # the store's root is created now: its first deletion identifier (E-3)
+                scopes.initialize_deletion_identity(self.directory)
 
     @contextmanager
     def _db(self, *, create=False):
@@ -555,6 +558,8 @@ class OriginalStore:
                     raise StoreError("integrity_failed", "the object file is a symbolic link; not removed")
                 if path.is_file():
                     path.unlink()
+                if path.parent.is_dir():
+                    # always: also a removal of an earlier run whose synchronisation failed is durable now (R3)
                     self._fsync_dir(path.parent)
                 db.execute("COMMIT")
             except BaseException:

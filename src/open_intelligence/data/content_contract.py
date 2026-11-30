@@ -185,8 +185,8 @@ STORE_FILES: tuple[tuple[str, str, str], ...] = (
     ("research_releases/.releases.lock", NONE, "Sperrdatei der Recherchefreigaben (data/releases.py)"),
     ("workspaces/<id>/.workspace.lock", NONE, "Sperrdatei des Manifests (data/scope.py)"),
     # random values without content
-    ("deletions/kennung", NONE, "Löschkennung (E-3): 128 Bit Zufall"),
-    ("deletions/.kennung.<id>.neu", NONE, "Löschkennung beim Schreiben (data/scope.py)"),
+    ("deletion_identifier/kennung", NONE, "Löschkennung (E-3): 128 Bit Zufall"),
+    ("deletion_identifier/.kennung.<id>.neu", NONE, "Löschkennung beim Schreiben (data/scope.py)"),
     ("ausgaben/<id>.epoche", NONE, "Identität der Löschkennung (E-3)"),
     ("ausgaben/.<id>.epoche.<id>.neu", NONE, "Identität der Löschkennung beim Schreiben (data/output.py)"),
     # files with content, and their intermediate states with the same content
@@ -228,7 +228,7 @@ INTERMEDIATE_FILES: dict[str, str] = {
     "acquisition/deletion.py": "deletions/.<retrieval_id>.<pid>.tmp: the journal entry (WORDING)",
     "data/releases.py": "research_releases/.<name>.<hex>.tmp: the release (WORDING)",
     "data/scope.py": "workspaces/<id>/.workspace.json.<hex>.tmp: the manifest (WORDING); "
-                     "deletions/.kennung.<hex>.neu: a random identifier (NONE)",
+                     "deletion_identifier/.kennung.<hex>.neu: a random identifier (NONE)",
     "data/original_store.py": "objects/../.tmp-<hex>: the original (CONTENT)",
     "knowledge/store.py": "wissen/texte/.tmp-<hex>: the text version (CONTENT)",
     "ai/cli.py": "analyses/.<name>.<hex>.tmp: the analysis (CONTENT)",

@@ -586,12 +586,10 @@ class Staging:
         """Remove the staging (also after a release, when only the caller's own files are left in it). The
         lock file stays if anything of this output could not be removed, so that ``sweep`` finds it again."""
         root = _root(self.ctx)
-        clean = True
-        try:
-            _remove_parts(root, self.uid)
-        except (NotRemoved, OSError) as left:   # left for ``sweep``; never an error of the output itself
-            clean = False
-            _LOG.warning("staging %s not removed: %s", self.uid, left)
+        _, left = _remove_parts(root, self.uid)
+        clean = not left
+        for path, reason in left:               # left for ``sweep``; never an error of the output itself
+            _LOG.warning("staging %s not removed: %s (%s)", self.uid, path, reason)
         if self._lock is not None:
             try:
                 if clean:
@@ -852,12 +850,14 @@ def _sweep(root: Path) -> Swept:
                 except OSError:
                     result.running.append(uid)    # held: a running output; not touched
                     continue
-            try:
-                result.removed += _remove_parts(root, uid)
-                if os.path.lexists(lock):
-                    _unlink_synced(root, f"{uid}.lock")
-            except (NotRemoved, OSError) as left:
-                result.left.append((str(root / uid), str(left)))
+            removed, left = _remove_parts(root, uid)
+            result.removed += removed
+            result.left += left
+            if not left and os.path.lexists(lock):
+                try:
+                    _unlink_synced(root, f"{uid}.lock")                                 # last: the lock
+                except OSError as error:
+                    result.left.append((str(lock), f"could not be removed ({error.strerror})"))
         finally:
             if fd is not None:
                 os.close(fd)
@@ -866,30 +866,41 @@ def _sweep(root: Path) -> Swept:
     return result
 
 
-def _remove_parts(root: Path, uid: str) -> list[str]:
-    """Remove the parts of one staging but its lock, in the order of #192 (5.5), each synchronised; raises
-    ``NotRemoved`` (or ``OSError``) at the first part that cannot be removed, leaving it and every later one."""
-    removed = []
+def _remove_parts(root: Path, uid: str) -> tuple[list[str], list[tuple[str, str]]]:
+    """Remove the parts of one staging but its lock, in two chains of #192 5.5, each part followed by a
+    synchronisation of its directory. Outside the store: the hidden directory of an interrupted copy, then its
+    record ``<uid>.ziel``. Inside the store: the staging directory, then the deletion identity ``<uid>.epoche``.
+    A part that cannot be removed or synchronised stops its chain and leaves the later part of it (the record
+    stays while the directory it names may hold content; the identity stays while the staging may). Returns
+    (removed, left with reasons); the caller removes the lock only if nothing is left."""
+    removed, left = [], []
     record = root / f"{uid}.ziel"
-    hidden = _remove_recorded(record, uid) if os.path.lexists(record) else None     # 1. hidden directory
-    if hidden:
-        removed.append(hidden)
-    root_fd = os.open(root, _READ_DIR)
-    try:
-        gone = _remove_tree(root_fd, uid)                                           # 2. the staging directory
-    finally:
-        os.close(root_fd)
-    if gone:
+    try:                                                   # outside: 1. hidden directory, 3. its record
+        if os.path.lexists(record):
+            hidden = _remove_recorded(record, uid)
+            if hidden:
+                removed.append(hidden)
+            _unlink_synced(root, record.name)
+    except (NotRemoved, OSError) as error:
+        left.append((str(record), str(error)))
+    try:                                                   # inside: 2. staging directory, 4. its identity
+        root_fd = os.open(root, _READ_DIR)
+        try:
+            gone = _remove_tree(root_fd, uid)
+        finally:
+            os.close(root_fd)
         _sync(root)
-        removed.append(str(root / uid))
-    for part in (f"{uid}.ziel", f"{uid}.{EPOCH}"):                                   # 3. record, 4. identity
-        if os.path.lexists(root / part):
-            _unlink_synced(root, part)
-    for name in os.listdir(root):        # unfinished records of the writer (no content; never a running one's)
-        match = _RECORD_TEMP.fullmatch(name)
-        if match and match.group(1) == uid:
-            _unlink_synced(root, name)
-    return removed
+        if gone:
+            removed.append(str(root / uid))
+        if os.path.lexists(root / f"{uid}.{EPOCH}"):
+            _unlink_synced(root, f"{uid}.{EPOCH}")
+        for name in os.listdir(root):    # unfinished records of the writer (no content; never a running one's)
+            match = _RECORD_TEMP.fullmatch(name)
+            if match and match.group(1) == uid and not (name.startswith(f".{uid}.ziel.") and left):
+                _unlink_synced(root, name)
+    except (NotRemoved, OSError) as error:
+        left.append((str(root / uid), str(error)))
+    return removed, left
 
 
 def _write_synced(path: Path, text: str) -> None:
@@ -945,6 +956,9 @@ def _remove_recorded(record: Path, uid: str) -> str | None:
         try:
             os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
         except FileNotFoundError:
+            # gone, perhaps by an earlier run whose synchronisation failed: made durable now, before the record
+            # that names it may go (R3)
+            os.fsync(parent_fd)
             return None
         try:
             os.stat(f"{name}/.oi-ausgabe-{uid}", dir_fd=parent_fd, follow_symlinks=False)
@@ -968,16 +982,16 @@ def begin(ctx) -> tuple:
         return deletion_identity(ctx.root)
 
 
-def respond(ctx, authority, subject, way: Output, purpose: str, body: bytes, *,
-            since: tuple | None = None) -> tuple[bytes, dict]:
+def respond(ctx, authority, subject, way: Output, purpose: str, body: bytes, *, since) -> tuple[bytes, dict]:
     """Decide a response to the operator's browser (a download): the permit is bound to exactly these bytes,
-    and the bytes returned are the ones that were decided. Nothing is written to disk. ``since``: what ``begin``
-    returned before the body was made; if an original was deleted since, nothing is decided (E-3). Every caller
-    in the package passes it (tests/test_k2_outputs.py holds that); without it, only an open deletion refuses."""
+    and the bytes returned are the ones that were decided. Nothing is written to disk. ``since`` (required): what
+    ``begin`` returned before the body was made; if an original was deleted since, nothing is decided (E-3)."""
     if not isinstance(body, bytes):
         raise refused("a response is decided for its exact bytes")
+    if not (isinstance(since, tuple) and len(since) == 3):
+        raise refused("a response is decided only with the deletion identity taken before it was made (begin)")
     with deletion_lock(ctx.root, exclusive=False):
-        if deletions_open(ctx.root) or (since is not None and deletion_identity(ctx.root) != tuple(since)):
+        if deletions_open(ctx.root) or deletion_identity(ctx.root) != since:
             raise refused("an original of this store was deleted while this response was being made; make it again")
         return _respond(ctx, authority, subject, way, purpose, body)
 

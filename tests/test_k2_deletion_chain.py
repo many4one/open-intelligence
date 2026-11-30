@@ -224,26 +224,46 @@ def test_identifiers_never_come_back(ctx):
         seen.add(identifier)
 
 
-def test_a_lost_identifier_is_replaced_by_a_new_one_and_an_invalid_one_stops_everything(ctx, capsys):
-    first = deletion_identity(ctx.root)
-    path = ctx.root / "deletions" / scopes.IDENTIFIER
+def test_r1_a_lost_or_invalid_identifier_stops_everything_until_it_is_repaired(ctx, capsys):
+    """#192 5.1 (review of check point 2, R1): a missing identifier is never made under a shared lock; only the
+    first creation of a store and ``--repair`` (or a deletion, purge-derived) write one, under the exclusive lock."""
+    from open_intelligence.data import output
+    first = deletion_identity(ctx.root)                       # written when the store was created
+    path = ctx.root / scopes.IDENTIFIER_DIRECTORY / scopes.IDENTIFIER
     path.unlink()
-    second = deletion_identity(ctx.root)
-    assert second[0] != first[0]
+    for attempt in (lambda: deletion_identity(ctx.root), lambda: output.begin(ctx),
+                    lambda: output.staging(ctx).__enter__()):
+        with pytest.raises((scopes.ScopeError, StoreError), match="no deletion identifier"):
+            attempt()
+    assert not path.exists(), "a reader made an identifier"
     path.write_text("kein gültiger Wert\n")
     with pytest.raises(scopes.ScopeError, match="not valid"):
         deletion_identity(ctx.root)
     assert acquisition_cli.main(["originals", "verify", "--repair", "--actor", ACTOR, "--store", str(ctx.root),
                                  "--workspace", "alpha"]) in (acquisition_cli.OK, acquisition_cli.NOTHING)
-    third = deletion_identity(ctx.root)
-    assert third[0] not in (first[0], second[0])
+    assert deletion_identity(ctx.root)[0] != first[0]
+
+
+def test_r1_only_a_store_created_now_gets_its_first_identifier(tmp_path):
+    """First creation and recovery are kept apart: creating a store writes the first identifier; a store that
+    exists without one (made before K2, or after a loss) gets none by any other way than ``--repair``."""
+    fresh = tmp_path / "neu"
+    WorkspaceRegistry(fresh).create("alpha", actor=ACTOR, purpose="K2", protection="standard")
+    assert deletion_identity(fresh)
+    old = tmp_path / "alt"
+    WorkspaceRegistry(old).create("alpha", actor=ACTOR, purpose="K2", protection="standard")
+    (old / scopes.IDENTIFIER_DIRECTORY / scopes.IDENTIFIER).unlink()          # as before K2
+    WorkspaceRegistry(old).create("beta", actor=ACTOR, purpose="K2", protection="standard")
+    statement(cli_common.context(str(old), "beta"))
+    with pytest.raises(scopes.ScopeError, match="no deletion identifier"):
+        deletion_identity(old)
 
 
 def test_a_restored_copy_of_an_old_identifier_file_is_a_new_identity(ctx):
     """A file put back from a backup may hold an identifier seen before; the identity (with device and inode)
     of an operation that began before is still not met. The procedure after every restore is ``--repair`` (A6)."""
     old = deletion_identity(ctx.root)
-    path = ctx.root / "deletions" / scopes.IDENTIFIER
+    path = ctx.root / scopes.IDENTIFIER_DIRECTORY / scopes.IDENTIFIER
     saved = path.read_bytes()
     made = statement(ctx)
     delete_original(ctx, AUTH, made.retrieval_id, actor=ACTOR)
@@ -393,3 +413,136 @@ def test_l18_a_public_original_stopped_between_two_workspaces_is_finished_in_bot
     assert any(step.startswith("scope ") for step in entry["steps"])            # the first scope was recorded
     assert [r.complete for r in purge_pending(public, AUTH, actor=ACTOR)] == [True]
     assert holding(root, MARKER) == []
+
+
+# -- R4: the renewal of a continued deletion is bound to its journal entry --------------------------------------
+
+def _stopped(ctx, text, monkeypatch):
+    made = statement(ctx, text=text, name=f"{uuid.uuid4().hex}.txt")
+    monkeypatch.setattr(deletion, "_temporaries", lambda c: (_ for _ in ()).throw(OSError("simulated")))
+    assert not delete_original(ctx, AUTH, made.retrieval_id, actor=ACTOR).complete
+    monkeypatch.undo()
+    return made
+
+
+def test_r4_continuing_deletions_writes_the_new_identifier_into_every_entry_first(ctx, monkeypatch):
+    for n in range(2):                                         # two deletions open at once
+        _stopped(ctx, f"{MARKER} {n}", monkeypatch)
+    seen = {e["identifier"] for e in pending(ctx.root)}
+    real = scopes.renew_deletion_identity
+    order = []
+
+    def renew(root, identifier=None):
+        order.append(("file", identifier, sorted(e["identifier"] for e in pending(root))))
+        return real(root, identifier)
+    monkeypatch.setattr(deletion, "renew_deletion_identity", renew)
+    monkeypatch.setattr(deletion, "_temporaries", lambda c: (_ for _ in ()).throw(OSError("still failing")))
+    purge_pending(ctx, AUTH, actor=ACTOR)                      # both continued, both still open
+    monkeypatch.undo()
+    [(_, written, in_entries)] = order
+    assert in_entries == [written, written], "the entries did not name the identifier before the file did"
+    assert written not in seen and deletion_identity(ctx.root)[0] == written
+    assert {e["identifier"] for e in pending(ctx.root)} == {written}
+
+
+def test_r4_a_run_stopped_between_the_entries_and_the_file_never_brings_back_an_identifier(ctx, monkeypatch):
+    _stopped(ctx, MARKER, monkeypatch)
+    history = {deletion_identity(ctx.root)[0], *(e["identifier"] for e in pending(ctx.root))}
+    real = scopes.renew_deletion_identity
+    stops = []
+
+    def stop(root, identifier=None):
+        stops.append(identifier)
+        raise KeyboardInterrupt("the process ends after the entries, before the file")
+    for _ in range(3):                                         # repeated stops
+        monkeypatch.setattr(deletion, "renew_deletion_identity", stop)
+        with pytest.raises(KeyboardInterrupt):
+            purge_pending(ctx, AUTH, actor=ACTOR)
+        monkeypatch.undo()
+        [entry] = pending(ctx.root)
+        assert entry["identifier"] == stops[-1] and stops[-1] not in history
+        history.add(stops[-1])
+    assert [r.complete for r in purge_pending(ctx, AUTH, actor=ACTOR)] == [True]
+    assert deletion_identity(ctx.root)[0] not in history
+
+
+def test_r4_purge_derived_of_one_deletion_binds_only_its_own_entry(ctx, monkeypatch):
+    first = _stopped(ctx, f"{MARKER} 1", monkeypatch)
+    _stopped(ctx, f"{MARKER} 2", monkeypatch)
+    before = {e["retrieval_id"]: e["identifier"] for e in pending(ctx.root)}
+    deletion.purge_derived(ctx, AUTH, retrieval_id=first.retrieval_id, actor=ACTOR)
+    after = {e["retrieval_id"]: e["identifier"] for e in pending(ctx.root)}
+    assert first.retrieval_id not in after                     # finished
+    [(other, identifier)] = after.items()
+    assert identifier == before[other]                         # the other entry is untouched
+    assert deletion_identity(ctx.root)[0] not in before.values()
+
+
+# -- R3: a removal whose synchronisation failed is made durable by the next run ---------------------------------
+
+def _r3_store(ctx):
+    made = statement(ctx)
+    KnowledgeStore(ctx, AUTH).add_verbatim_claim(sha256=made.sha256, quote=MARKER, actor=ACTOR)
+    KnowledgeStore(ctx, AUTH).rebuild_claim_index()
+    ctx.analyses_dir.mkdir(parents=True, exist_ok=True)
+    (ctx.analyses_dir / f".x.json.{uuid.uuid4().hex}.tmp").write_text(MARKER)
+    (ctx.analyses_dir / "analyse.json").write_text(json.dumps({"source": {"sha256": made.sha256}, "t": MARKER}))
+    report = ctx.directory / "reports" / "20261130T120000Z-frage"
+    report.mkdir(parents=True)
+    (report / "report.json").write_text(json.dumps({"passages": [{"sha256": made.sha256}]}))
+    return made
+
+
+def _directories(ctx, made):
+    return {"text versions": ("knowledge", ctx.directory / "wissen" / "texte"),
+            "analyses": ("scope", ctx.analyses_dir),
+            "reports": ("scope", ctx.directory / "reports"),
+            "objects": ("objects", ctx.originals()._object_path(made.sha256).parent),
+            "claim index": ("scope", ctx.claim_index().path.parent),
+            "journal": ("journal", ctx.root / "deletions")}
+
+
+@pytest.mark.parametrize("place", ["text versions", "analyses", "reports", "objects", "claim index", "journal"])
+def test_r3_a_removal_whose_fsync_failed_is_synchronised_again_when_the_deletion_is_continued(ctx, monkeypatch,
+                                                                                               place):
+    from open_intelligence.data import claim_index, original_store
+    made = _r3_store(ctx)
+    kind, directory = _directories(ctx, made)[place]
+    targets = {"knowledge": [(knowledge_store, "_fsync_directory")],
+               "scope": [(deletion, "fsync_directory"), (claim_index.scopes, "fsync_directory")],
+               "objects": [(original_store.OriginalStore, "_fsync_dir")],
+               "journal": [(deletion, "_fsync_dir")]}[kind]
+    synced, failed = [], []
+    journal = ctx.root / "deletions"
+
+    def removed_already(path):        # the journal is synchronised after writing too; fail the one after removal
+        return place != "journal" or not any(journal.glob("*.json"))
+
+    def spy(real, fail):
+        def call(path):
+            path = Path(path)
+            synced.append(path)
+            if fail and path == directory and not failed and removed_already(path):
+                failed.append(path)
+                raise OSError(5, "simulated: the removal is done, its synchronisation fails")
+            return real(path)
+        return staticmethod(call) if kind == "objects" else call
+    for owner, name in targets:
+        monkeypatch.setattr(owner, name, spy(getattr(owner, name), fail=True))
+    result = delete_original(ctx, AUTH, made.retrieval_id, actor=ACTOR)
+    assert failed == [directory], f"{place}: no synchronisation of {directory} was attempted"
+    after_failure = synced[synced.index(directory) + 1:]
+    if result.complete:
+        # the same run synchronised the directory again in a later step (the original's file: the deletion and
+        # its cleanup both do it); it is complete only because that later synchronisation succeeded
+        assert directory in after_failure, f"{place}: reported complete without a durable removal"
+    else:
+        assert len(pending(ctx.root)) == 1
+        monkeypatch.undo()
+        synced.clear()
+        for owner, name in targets:
+            monkeypatch.setattr(owner, name, spy(getattr(owner, name), fail=False))
+        assert [r.complete for r in purge_pending(ctx, AUTH, actor=ACTOR)] == [True]
+        assert directory in synced, f"{place}: the continued deletion did not synchronise {directory} again"
+    monkeypatch.undo()
+    assert pending(ctx.root) == [] and holding(ctx.root, MARKER) == []

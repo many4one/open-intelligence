@@ -81,7 +81,8 @@ def deletion_lock(root, *, exclusive: bool):
         yield
 
 
-IDENTIFIER = "kennung"   # <store>/deletions/kennung: the deletion identifier (ADR-079 amendment K2, E-3)
+IDENTIFIER = "kennung"   # <store>/deletion_identifier/kennung: the deletion identifier (ADR-079 amendment K2, E-3)
+IDENTIFIER_DIRECTORY = "deletion_identifier"   # its own folder, beside the journal (deletions/), never in it
 _IDENTIFIER = re.compile(r"[0-9a-f]{32}")
 
 
@@ -91,32 +92,43 @@ def deletion_identity(root) -> tuple[str, int, int]:
     compares the whole identity later: every deletion writes a new random identifier through a new file, so any
     deletion meanwhile changes it. The identifier is never computed from anything, so none ever comes back.
 
-    A store in which no identifier exists yet (nothing was ever deleted since K2, or the file is gone) gets a new
-    random one here, created exclusively; that is equivalent to a renewal, because a new random identifier makes
-    every older operation fail its comparison. A file that exists but holds no valid identifier stops every
-    operation (``ScopeError``) until ``renew_deletion_identity`` writes a new one under the exclusive lock
-    (every deletion, every ``purge-derived``, ``originals verify --repair``)."""
-    directory = Path(root) / "deletions"
-    path = directory / IDENTIFIER
-    for _ in range(2):
-        try:
-            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
-        except FileNotFoundError:
-            _create_identifier(directory)
-            continue
-        except OSError as error:
-            raise ScopeError(f"the deletion identifier cannot be read ({error.strerror}); run "
-                             "'originals verify --repair'") from None
-        try:
-            info = os.fstat(fd)
-            value = os.read(fd, 64).decode("ascii", "replace").strip()
-        finally:
-            os.close(fd)
-        if not stat.S_ISREG(info.st_mode) or not _IDENTIFIER.fullmatch(value):
-            raise ScopeError("the deletion identifier is not valid; nothing is put out and no model run is recorded "
-                             "until 'originals verify --repair' or 'originals purge-derived' writes a new one")
-        return value, info.st_dev, info.st_ino
-    raise ScopeError("the deletion identifier could not be created")
+    A missing or invalid identifier stops every operation (``ScopeError``, #192 5.1): it is never made here,
+    under a shared lock. A new one is written only under the exclusive lock: when the store is first created
+    (``initialize_deletion_identity``), by every deletion and every ``purge-derived`` that continues one, and by
+    ``originals verify --repair`` (after a restore, after a loss, and once for a store made before K2)."""
+    path = Path(root) / IDENTIFIER_DIRECTORY / IDENTIFIER
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        raise ScopeError("this store has no deletion identifier; nothing is put out and no model run is recorded "
+                         "until 'originals verify --repair' writes one") from None
+    except OSError as error:
+        raise ScopeError(f"the deletion identifier cannot be read ({error.strerror}); run "
+                         "'originals verify --repair'") from None
+    try:
+        info = os.fstat(fd)
+        value = os.read(fd, 64).decode("ascii", "replace").strip()
+    finally:
+        os.close(fd)
+    if not stat.S_ISREG(info.st_mode) or not _IDENTIFIER.fullmatch(value):
+        raise ScopeError("the deletion identifier is not valid; nothing is put out and no model run is recorded "
+                         "until 'originals verify --repair' or 'originals purge-derived' writes a new one")
+    return value, info.st_dev, info.st_ino
+
+
+def initialize_deletion_identity(root) -> bool:
+    """The first identifier of a store that is being created (its root did not exist before): written under the
+    exclusive deletion lock, and only if none stands there (it never replaces one). Returns whether it wrote one.
+    A store that exists without an identifier is not initialised here; that is a loss or a store made before
+    K2, and only ``originals verify --repair`` writes one then."""
+    directory = Path(root) / IDENTIFIER_DIRECTORY
+    if (directory / IDENTIFIER).exists():
+        return False
+    with deletion_lock(root, exclusive=True):
+        if (directory / IDENTIFIER).exists():
+            return False
+        _create_identifier(directory)
+        return True
 
 
 def deletions_open(root) -> bool:
@@ -135,7 +147,7 @@ def _create_identifier(directory: Path) -> None:
     create one at the same moment; then that one counts)."""
     import secrets
     if directory.is_symlink():
-        raise ScopeError("the deletions journal must not be a symbolic link")
+        raise ScopeError("the folder of the deletion identifier must not be a symbolic link")
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     temp = directory / f".{IDENTIFIER}.{secrets.token_hex(16)}.neu"
     fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
@@ -160,9 +172,9 @@ def renew_deletion_identity(root, identifier: str | None = None) -> str:
     identifier = identifier or secrets.token_hex(16)
     if not _IDENTIFIER.fullmatch(identifier):
         raise ScopeError("a deletion identifier is 32 hexadecimal characters")
-    directory = Path(root) / "deletions"
+    directory = Path(root) / IDENTIFIER_DIRECTORY
     if directory.is_symlink():
-        raise ScopeError("the deletions journal must not be a symbolic link")
+        raise ScopeError("the folder of the deletion identifier must not be a symbolic link")
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     temp = directory / f".{IDENTIFIER}.{secrets.token_hex(16)}.neu"
     fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
@@ -394,7 +406,10 @@ class WorkspaceRegistry:
             raise ScopeError(f"protection level must be one of {', '.join(PROTECTION_LEVELS)}")
         workspace = Workspace(uuid.uuid4().hex, label, actor.strip(),
                               datetime.now(timezone.utc).isoformat(), purpose, protection)
+        new_store = not self.root.exists()
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if new_store:                  # the store is created now: its first deletion identifier (E-3, #192 5.1)
+            initialize_deletion_identity(self.root)
         directory = self.path(workspace.workspace_id)
         directory.mkdir(mode=0o700)
         manifest = {"format": MANIFEST_FORMAT, "workspace_id": workspace.workspace_id,

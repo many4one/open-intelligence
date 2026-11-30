@@ -441,7 +441,8 @@ The commit of the core, its confirmation and the residual risk of the multiple f
 decision of 30 November 2026) are unchanged; the residual risk stays with step D.
 
 **E-3: outputs and the deletion identifier.**
-1. `<store>/deletions/kennung` holds a **random identifier of 128 bits**. Every deletion writes a new one before its
+1. `<store>/deletion_identifier/kennung` holds a **random identifier of 128 bits** (in a folder of its own beside
+   the journal `deletions/`; implementation detail fixed at check point 2 of K2). Every deletion writes a new one before its
    first deleting step (journal entry first, then a new file, `fsync`, `os.replace`, `fsync` of the directory). An
    operation keeps the identity (identifier, device, inode) read under the shared deletion lock and compares the
    whole identity later. The identifier is never recomputed; the inode is only an additional mark. A missing or

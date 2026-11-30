@@ -538,26 +538,31 @@ def test_the_staging_lies_in_the_store_and_not_in_the_systems_temporary_director
 def test_a_response_is_decided_for_its_exact_bytes(root):
     sha = original(root, "offen", TEXT, provider=LOCAL_FILE).sha256
     ctx, body = context(root, "offen"), "# Arbeitsfassung".encode()
-    sent, record = output.respond(ctx, AUTHORITY, originals_subject([sha]), Output.INTERNAL, PURPOSE, body)
+    since = output.begin(ctx)        # K2 (E-3): the deletion identity is taken before the body is made
+    sent, record = output.respond(ctx, AUTHORITY, originals_subject([sha]), Output.INTERNAL, PURPOSE, body,
+                                  since=since)
     assert sent is body and record["target"] is None and record["level"] == "standard"
     assert record["content_sha256"] == protection.content_digest((("response", sha256(body).hexdigest(), len(body)),))
     assert "exact bytes" in refusal(lambda: output.respond(ctx, AUTHORITY, originals_subject([sha]), Output.INTERNAL,
-                                                           PURPOSE, "ein Text"))
+                                                           PURPOSE, "ein Text", since=since))
 
 
 @pytest.mark.parametrize("workspace", ["ohne", "unbekannt"])
 def test_a_response_is_refused_without_a_level_and_for_a_blocked_original(root, workspace):
     sha = original(root, workspace, TEXT).sha256
-    refusal(lambda: output.respond(context(root, workspace), AUTHORITY, originals_subject([sha]), Output.INTERNAL,
-                                   PURPOSE, b"x"))
+    ctx = context(root, workspace)
+    refusal(lambda: output.respond(ctx, AUTHORITY, originals_subject([sha]), Output.INTERNAL, PURPOSE, b"x",
+                                   since=output.begin(ctx)))
 
 
 def test_a_level_removed_between_building_a_response_and_sending_it_stops_it(root):
     sha = original(root, "offen", TEXT).sha256
-    ctx, body = context(root, "offen"), b"# fertig gebaute Antwort"            # built while the level still held
+    ctx = context(root, "offen")
+    since = output.begin(ctx)                                                  # K2: taken before it was built
+    body = b"# fertig gebaute Antwort"                                         # built while the level still held
     set_manifest(root, workspace_id(root, "offen"), protection=None)
     assert "not set or unknown" in refusal(lambda: output.respond(ctx, AUTHORITY, originals_subject([sha]),
-                                                                  Output.INTERNAL, PURPOSE, body))
+                                                                  Output.INTERNAL, PURPOSE, body, since=since))
 
 
 # -- the lock of a target ------------------------------------------------------------------------------
