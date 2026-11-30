@@ -1,0 +1,269 @@
+"""K2, work package 2 (#192, sections 4.1, 4.7, 5.1; ADR-080 section 1, amendment E-3): the deletion chain.
+
+- L2: running the same deletion again changes nothing and reports it complete.
+- L3: a text file several text versions share stays while one of them is not deleted and goes with the last.
+- L10: temporary files of analyses, reports and text versions go with a deletion; an object file without a
+  retrieval is removed when its write fails and reported by ``originals verify``.
+- L17: a failure while removing or synchronising leaves the deletion pending, never reported complete; once the
+  failure is gone, ``purge-derived`` finishes it.
+- The journal records the deletion identifier and every step proven so far; every deletion and every
+  ``purge-derived`` that continues one writes a new identifier, never one seen before.
+"""
+
+import json
+import os
+from pathlib import Path
+import sqlite3
+import uuid
+
+import pytest
+
+from open_intelligence import cli_common
+from open_intelligence.acquisition import cli as acquisition_cli, deletion
+from open_intelligence.acquisition.deletion import delete_original, pending, purge_pending
+from open_intelligence.acquisition.imports import import_original
+from open_intelligence.core.foundation import Operation
+from open_intelligence.data import scope as scopes
+from open_intelligence.data.original_store import OriginalRecord, StoreError
+from open_intelligence.data.scope import WorkspaceRegistry, deletion_identity
+from open_intelligence.knowledge import store as knowledge_store
+from open_intelligence.knowledge.store import KnowledgeStore
+
+ACTOR = "tester"
+AUTH = cli_common.operator_authority(ACTOR, {Operation.READ, Operation.PROCESS, Operation.PERSIST,
+                                             Operation.REFERENCE, Operation.DELETE})
+MARKER = "Der Verband fordert einen Kostendeckel von zwölf Promille"
+
+
+@pytest.fixture
+def ctx(tmp_path):
+    root = tmp_path / "store"
+    WorkspaceRegistry(root).create("alpha", actor=ACTOR, purpose="K2", protection="standard")
+    return cli_common.context(str(root), "alpha")
+
+
+def statement(ctx, text=MARKER, name="quelle.txt"):
+    return import_original(ctx, AUTH, content=f"Stellungnahme. {text}. Ende.".encode(), name=name,
+                           public_url=f"https://www.bundestag.de/{name}").retrieval
+
+
+def files(root: Path) -> dict[str, bytes]:
+    return {str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+def holding(root: Path, needle: str) -> list[str]:
+    return [name for name, data in files(root).items() if needle.encode() in data]
+
+
+# -- L2: again and again ---------------------------------------------------------------------------
+
+def test_l2_running_a_finished_deletion_again_changes_no_byte(ctx):
+    made = statement(ctx)
+    KnowledgeStore(ctx, AUTH).add_verbatim_claim(sha256=made.sha256, quote=MARKER, actor=ACTOR)
+    assert delete_original(ctx, AUTH, made.retrieval_id, actor=ACTOR).complete
+    before = files(ctx.root)
+    for _ in range(2):
+        assert purge_pending(ctx, AUTH, actor=ACTOR) == []
+        assert files(ctx.root) == before
+    assert holding(ctx.root, MARKER) == []
+
+
+def test_l2_a_pending_deletion_run_twice_more_is_complete_and_then_stable(ctx, monkeypatch):
+    made = statement(ctx)
+    KnowledgeStore(ctx, AUTH).add_verbatim_claim(sha256=made.sha256, quote=MARKER, actor=ACTOR)
+    monkeypatch.setattr(deletion, "_temporaries", lambda scope_ctx: (_ for _ in ()).throw(OSError("simulated")))
+    assert not delete_original(ctx, AUTH, made.retrieval_id, actor=ACTOR).complete
+    monkeypatch.undo()
+    assert [r.complete for r in purge_pending(ctx, AUTH, actor=ACTOR)] == [True]
+    settled = files(ctx.root)
+    assert purge_pending(ctx, AUTH, actor=ACTOR) == [] and files(ctx.root) == settled
+
+
+# -- L3: a text file several text versions share -------------------------------------------------------
+
+def test_l3_a_shared_text_file_stays_while_a_version_needs_it_and_goes_with_the_last(ctx):
+    made = statement(ctx)
+    knowledge = KnowledgeStore(ctx, AUTH)
+    knowledge.add_verbatim_claim(sha256=made.sha256, quote=MARKER, actor=ACTOR)
+    with knowledge._transaction() as db:
+        first = db.execute("SELECT * FROM text_versions").fetchone()
+        db.execute("INSERT INTO text_versions (sha256, original_sha256, retrieval_id, pointer, representation, tool, "
+                   "tool_version, chars, pages, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                   (first["sha256"], "f" * 64, "e" * 32, "", first["representation"], first["tool"],
+                    first["tool_version"], first["chars"], first["pages"], first["created_at"], ACTOR))
+        second = db.execute("SELECT id FROM text_versions WHERE original_sha256 = ?", ("f" * 64,)).fetchone()["id"]
+    path = knowledge._text_path(first["sha256"])
+    assert path.is_file()
+    knowledge.block("text_version", first["id"], reason="other", actor=ACTOR, delete=True)
+    knowledge._remove_unneeded_texts()
+    assert path.is_file(), "the file goes although another text version that is not deleted names it"
+    knowledge.block("text_version", second, reason="other", actor=ACTOR, delete=True)
+    knowledge._remove_unneeded_texts()
+    assert not path.exists()
+
+
+def test_l3_a_text_file_only_deleted_versions_name_goes_on_the_next_run(ctx):
+    """B-02 at the level of the rule: a file is kept by a row only if that row is not deleted."""
+    made = statement(ctx)
+    knowledge = KnowledgeStore(ctx, AUTH)
+    knowledge.add_verbatim_claim(sha256=made.sha256, quote=MARKER, actor=ACTOR)
+    with knowledge._db() as db:
+        version = db.execute("SELECT id, sha256 FROM text_versions").fetchone()
+    path = knowledge._text_path(version["sha256"])
+    with knowledge._transaction() as db:      # the block as committed, the file not yet removed (B-02)
+        db.execute("INSERT INTO blocks (target_kind, target_id, mode, reason, at, actor) VALUES "
+                   "('text_version', ?, 'deleted', 'other', 'jetzt', ?)", (version["id"], ACTOR))
+    assert path.is_file()
+    assert knowledge._remove_unneeded_texts() == [path.name]
+    assert not path.exists()
+
+
+# -- L10: temporary files and object files without a retrieval ------------------------------------------
+
+def test_l10_temporary_files_of_analyses_reports_and_text_versions_go_with_a_deletion(ctx):
+    made = statement(ctx)
+    KnowledgeStore(ctx, AUTH).add_verbatim_claim(sha256=made.sha256, quote=MARKER, actor=ACTOR)
+    leftovers = [ctx.analyses_dir / f".analyse.json.{uuid.uuid4().hex}.tmp",
+                 ctx.directory / "reports" / "20261130T120000Z-frage" / f".report.json.{os.getpid()}.tmp",
+                 ctx.directory / "wissen" / "texte" / f".tmp-{uuid.uuid4().hex}"]
+    for path in leftovers:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"halb geschrieben: {MARKER}")
+    (leftovers[1].parent / "report.json").write_text(json.dumps({"passages": []}))   # a stored report of another original
+    result = delete_original(ctx, AUTH, made.retrieval_id, actor=ACTOR)
+    assert result.complete, result.as_dict()
+    assert [p for p in leftovers if p.exists()] == []
+    assert holding(ctx.root, MARKER) == []
+
+
+def test_l10_an_object_file_is_removed_when_its_retrieval_cannot_be_written(ctx, monkeypatch):
+    from open_intelligence.acquisition.common import public_restrictions
+    from open_intelligence.data import original_store
+    store = ctx.originals()
+    record = OriginalRecord(b"Neue Bytes ohne Zeile.", "sec", "document", "x.txt", "https://example.test/x",
+                            "https://example.test/x", "2026-11-30T10:00:00+00:00", "text/plain", 200, {})
+
+    def failing(restrictions):          # evaluated for the INSERT of the retrieval, after the bytes are durable
+        raise sqlite3.OperationalError("simulated failure of the insert")
+    monkeypatch.setattr(original_store, "_restrictions_json", failing)
+    with pytest.raises(StoreError, match="store_unavailable"):   # the store reports a database error so
+        store.put(record, restrictions=public_restrictions(), authority=AUTH)
+    monkeypatch.undo()
+    assert store.orphans() == []
+    assert not any(p.is_file() for p in store.objects.rglob("*")) if store.objects.exists() else True
+
+
+def test_l10_originals_verify_reports_object_files_without_a_retrieval(ctx, capsys):
+    made = statement(ctx)
+    stray = ctx.originals().objects / "ab" / "cd" / ("a" * 64)
+    stray.parent.mkdir(parents=True, exist_ok=True)
+    stray.write_bytes(b"niemand verweist darauf")
+    code = acquisition_cli.main(["originals", "verify", "--actor", ACTOR, "--store", str(ctx.root),
+                                 "--workspace", "alpha"])
+    out = capsys.readouterr().out
+    assert code == acquisition_cli.INTEGRITY
+    assert "ORPHAN  objects/ab/cd/" in out and made.retrieval_id[:12] in out
+
+
+# -- L17: failures while removing and synchronising ------------------------------------------------------
+
+@pytest.mark.parametrize("fault", ["unlink", "fsync"])
+def test_l17_a_failure_while_removing_a_file_is_no_complete_deletion(ctx, monkeypatch, fault):
+    made = statement(ctx)
+    KnowledgeStore(ctx, AUTH).add_verbatim_claim(sha256=made.sha256, quote=MARKER, actor=ACTOR)
+    texts = ctx.directory / "wissen" / "texte"
+    if fault == "unlink":
+        real = Path.unlink
+        monkeypatch.setattr(Path, "unlink", lambda self, *a, **k: (_ for _ in ()).throw(OSError(5, "simulated"))
+                            if self.parent == texts else real(self, *a, **k))
+    else:
+        monkeypatch.setattr(knowledge_store, "_fsync_directory",
+                            lambda d: (_ for _ in ()).throw(OSError(5, "simulated fsync")))
+    result = delete_original(ctx, AUTH, made.retrieval_id, actor=ACTOR)
+    assert not result.complete
+    assert len(pending(ctx.root)) == 1
+    monkeypatch.undo()
+    assert [r.complete for r in purge_pending(ctx, AUTH, actor=ACTOR)] == [True]
+    assert pending(ctx.root) == [] and holding(ctx.root, MARKER) == []
+
+
+def test_l17_a_failure_while_writing_the_journal_step_keeps_the_deletion_pending(ctx, monkeypatch):
+    made = statement(ctx)
+    monkeypatch.setattr(deletion, "_mark", lambda *a: (_ for _ in ()).throw(OSError(28, "simulated: disk full")))
+    result = delete_original(ctx, AUTH, made.retrieval_id, actor=ACTOR)
+    assert not result.complete and len(pending(ctx.root)) == 1
+    monkeypatch.undo()
+    assert [r.complete for r in purge_pending(ctx, AUTH, actor=ACTOR)] == [True]
+
+
+# -- the journal and the deletion identifier -----------------------------------------------------------
+
+def test_the_journal_names_the_new_identifier_and_the_proven_steps(ctx, monkeypatch):
+    made = statement(ctx)
+    before = deletion_identity(ctx.root)
+    monkeypatch.setattr(deletion, "_temporaries", lambda scope_ctx: (_ for _ in ()).throw(OSError("simulated")))
+    delete_original(ctx, AUTH, made.retrieval_id, actor=ACTOR)
+    monkeypatch.undo()
+    [entry] = pending(ctx.root)
+    now = deletion_identity(ctx.root)
+    assert entry["identifier"] == now[0] != before[0]
+    assert "original store file" in entry["steps"] and not any(s.startswith("scope ") for s in entry["steps"])
+    purge_pending(ctx, AUTH, actor=ACTOR)
+    after = deletion_identity(ctx.root)
+    assert pending(ctx.root) == []
+    assert after[0] not in (before[0], now[0], entry["identifier"]), "purge-derived writes a new identifier"
+
+
+def test_identifiers_never_come_back(ctx):
+    seen = {deletion_identity(ctx.root)[0]}
+    for _ in range(5):
+        made = statement(ctx, text=f"{MARKER} {uuid.uuid4().hex}", name=f"{uuid.uuid4().hex}.txt")
+        delete_original(ctx, AUTH, made.retrieval_id, actor=ACTOR)
+        identifier = deletion_identity(ctx.root)[0]
+        assert identifier not in seen
+        seen.add(identifier)
+
+
+def test_a_lost_identifier_is_replaced_by_a_new_one_and_an_invalid_one_stops_everything(ctx, capsys):
+    first = deletion_identity(ctx.root)
+    path = ctx.root / "deletions" / scopes.IDENTIFIER
+    path.unlink()
+    second = deletion_identity(ctx.root)
+    assert second[0] != first[0]
+    path.write_text("kein gültiger Wert\n")
+    with pytest.raises(scopes.ScopeError, match="not valid"):
+        deletion_identity(ctx.root)
+    assert acquisition_cli.main(["originals", "verify", "--repair", "--actor", ACTOR, "--store", str(ctx.root),
+                                 "--workspace", "alpha"]) in (acquisition_cli.OK, acquisition_cli.NOTHING)
+    third = deletion_identity(ctx.root)
+    assert third[0] not in (first[0], second[0])
+
+
+def test_a_restored_copy_of_an_old_identifier_file_is_a_new_identity(ctx):
+    """A file put back from a backup may hold an identifier seen before; the identity (with device and inode)
+    of an operation that began before is still not met. The procedure after every restore is ``--repair`` (A6)."""
+    old = deletion_identity(ctx.root)
+    path = ctx.root / "deletions" / scopes.IDENTIFIER
+    saved = path.read_bytes()
+    made = statement(ctx)
+    delete_original(ctx, AUTH, made.retrieval_id, actor=ACTOR)
+    path.unlink()
+    path.write_bytes(saved)                                         # "restored"
+    restored = deletion_identity(ctx.root)
+    assert restored[0] == old[0]
+    if restored[1:] == old[1:]:
+        pytest.skip("this file system gave the restored file the old inode; the procedure (--repair) is what holds")
+    assert restored != old
+
+
+# -- writes that end with a rename are synchronised --------------------------------------------------------
+
+def test_a_manifest_and_a_text_version_survive_a_power_failure(ctx, monkeypatch):
+    synced = []
+    monkeypatch.setattr(scopes, "fsync_directory", lambda d: synced.append(Path(d)))
+    monkeypatch.setattr(knowledge_store, "_fsync_directory", lambda d: synced.append(Path(d)))
+    WorkspaceRegistry(ctx.root).set_protection("alpha", "keine_externe_ki", actor=ACTOR)
+    made = statement(ctx)
+    KnowledgeStore(ctx, AUTH).add_verbatim_claim(sha256=made.sha256, quote=MARKER, actor=ACTOR)
+    assert ctx.directory in synced
+    assert ctx.directory / "wissen" / "texte" in synced

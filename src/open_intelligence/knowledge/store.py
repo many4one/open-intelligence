@@ -671,6 +671,15 @@ def _proposal_key(proposal) -> tuple | None:
                          for item in evidence)))
 
 
+def _fsync_directory(directory) -> None:
+    """Synchronise a directory, so that a file created, renamed or removed in it stays so after a power failure."""
+    fd = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 class KnowledgeStore:
     """Knowledge of one scope context, read and written with one operator's authority. Every method
     opens the database for one operation; changes that belong together are one transaction.
@@ -2042,6 +2051,7 @@ class KnowledgeStore:
                 handle.flush()
                 os.fsync(handle.fileno())
             os.replace(temp, path)
+            _fsync_directory(path.parent)        # the new name survives a power failure too (B-25)
         finally:
             if temp.exists():
                 temp.unlink()
@@ -3186,17 +3196,33 @@ class KnowledgeStore:
             path = self._text_path(row["sha256"])
             if not self._text_users(row["sha256"], target) and path.is_file() and not path.is_symlink():
                 path.unlink()
+                _fsync_directory(path.parent)
         return {"kind": kind, "id": target, "mode": "deleted" if delete else "blocked", "claims": affected}
 
-    def _remove_unnamed_texts(self) -> None:
-        """Remove text files no text version names (left by a process that stopped before its commit)."""
+    def _remove_unneeded_texts(self, *, temporaries: bool = False) -> list[str]:
+        """Remove every text file that no **non-deleted** text version names (B-02, ADR-080 section 1): left by a
+        process that stopped before its commit, or by a deletion that stopped between the commit of its block
+        and the removal of the file. A file several text versions share stays while one of them is not deleted.
+        With ``temporaries`` (only under the exclusive deletion lock, when no text version can be written),
+        also the temporary files of writes that ended (``.tmp-*``). The directory is synchronised after a
+        removal; a file that cannot be removed raises, so the deletion stays pending. Returns the names removed."""
         if not self.texts.is_dir():
-            return
+            return []
+        if self.texts.is_symlink():
+            raise KnowledgeError("the folder of text versions is a symbolic link")
+        removed = []
         with self._transaction() as db:  # under the write lock, so no text version is being written meanwhile
-            named = {r[0] for r in db.execute("SELECT sha256 FROM text_versions")}
-            for path in self.texts.glob("*.txt"):
-                if path.stem not in named and not path.is_symlink():
+            needed = {r["sha256"] for r in db.execute("SELECT id, sha256 FROM text_versions").fetchall()
+                      if self._block(db, "text_version", r["id"]) != "deleted"}
+            for path in sorted(self.texts.iterdir()):
+                stale_text = path.suffix == ".txt" and path.stem not in needed
+                stale_temp = temporaries and path.name.startswith(".tmp-")
+                if (stale_text or stale_temp) and (path.is_file() or path.is_symlink()):
                     path.unlink()
+                    removed.append(path.name)
+        if removed:
+            _fsync_directory(self.texts)
+        return removed
 
     def _text_users(self, sha: str, except_id: int) -> list[int]:
         with self._db() as db:
@@ -3204,7 +3230,7 @@ class KnowledgeStore:
             return [r["id"] for r in rows if self._block(db, "text_version", r["id"]) != "deleted"]
 
     def prune(self, *, actor: str, apply: bool = False, original: str | None = None,
-              withdrawn: bool = False) -> list[dict]:
+              withdrawn: bool = False, temporaries: bool = False) -> list[dict]:
         """Text versions and history references resting on an original that is gone from this scope or
         may no longer be read or kept (ADR-040). Reading already withdraws the evidence; with
         ``apply`` the derived content (text files, snapshots, quotes) is deleted as well. ``original``
@@ -3239,7 +3265,7 @@ class KnowledgeStore:
                     found.append({"kind": "history_ref", "id": ref["id"], "original": item["sha256"], "reason": detail})
                     break
         if apply:
-            self._remove_unnamed_texts()
+            self._remove_unneeded_texts(temporaries=temporaries)
             if original is not None and withdrawn:
                 # A note of a relationship of this original (its assignment to a topic, C1.3) is about it and
                 # may repeat it: it goes with the original. The relationship row stays, naming only the SHA-256.

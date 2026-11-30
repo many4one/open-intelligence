@@ -29,6 +29,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import uuid
 
 PUBLIC = "public"
@@ -61,6 +62,15 @@ def _locked(path: Path, *, shared: bool = False):
         os.close(fd)
 
 
+def fsync_directory(directory) -> None:
+    """Synchronise a directory, so that a file created, renamed or removed in it stays so after a power failure."""
+    fd = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 @contextmanager
 def deletion_lock(root, *, exclusive: bool):
     """Across processes of one store: a deletion and its cleanup hold it exclusively, a write of content
@@ -69,6 +79,92 @@ def deletion_lock(root, *, exclusive: bool):
     Path(root).mkdir(parents=True, exist_ok=True)
     with _locked(Path(root) / DELETION_LOCK, shared=not exclusive):
         yield
+
+
+IDENTIFIER = "kennung"   # <store>/deletions/kennung: the deletion identifier (ADR-079 amendment K2, E-3)
+_IDENTIFIER = re.compile(r"[0-9a-f]{32}")
+
+
+def deletion_identity(root) -> tuple[str, int, int]:
+    """The identity of the deletion identifier now: (identifier, device, inode of its file). Read while the
+    caller holds the deletion lock (shared or exclusive). An operation keeps it from before its first read and
+    compares the whole identity later: every deletion writes a new random identifier through a new file, so any
+    deletion meanwhile changes it. The identifier is never computed from anything, so none ever comes back.
+
+    A store in which no identifier exists yet (nothing was ever deleted since K2, or the file is gone) gets a new
+    random one here, created exclusively; that is equivalent to a renewal, because a new random identifier makes
+    every older operation fail its comparison. A file that exists but holds no valid identifier stops every
+    operation (``ScopeError``) until ``renew_deletion_identity`` writes a new one under the exclusive lock
+    (every deletion, every ``purge-derived``, ``originals verify --repair``)."""
+    directory = Path(root) / "deletions"
+    path = directory / IDENTIFIER
+    for _ in range(2):
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        except FileNotFoundError:
+            _create_identifier(directory)
+            continue
+        except OSError as error:
+            raise ScopeError(f"the deletion identifier cannot be read ({error.strerror}); run "
+                             "'originals verify --repair'") from None
+        try:
+            info = os.fstat(fd)
+            value = os.read(fd, 64).decode("ascii", "replace").strip()
+        finally:
+            os.close(fd)
+        if not stat.S_ISREG(info.st_mode) or not _IDENTIFIER.fullmatch(value):
+            raise ScopeError("the deletion identifier is not valid; nothing is put out and no model run is recorded "
+                             "until 'originals verify --repair' or 'originals purge-derived' writes a new one")
+        return value, info.st_dev, info.st_ino
+    raise ScopeError("the deletion identifier could not be created")
+
+
+def _create_identifier(directory: Path) -> None:
+    """Create a first identifier: a new file linked to the name only if none stands there (another reader may
+    create one at the same moment; then that one counts)."""
+    import secrets
+    if directory.is_symlink():
+        raise ScopeError("the deletions journal must not be a symbolic link")
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    temp = directory / f".{IDENTIFIER}.{secrets.token_hex(16)}.neu"
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="ascii") as handle:
+            handle.write(secrets.token_hex(16) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            os.link(temp, directory / IDENTIFIER)
+        except FileExistsError:
+            pass
+        fsync_directory(directory)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def renew_deletion_identity(root, identifier: str | None = None) -> str:
+    """Write a new deletion identifier (``identifier`` if given, a new random one otherwise) through a new file;
+    only under the exclusive deletion lock, before the first deleting step of a deletion. Returns it."""
+    import secrets
+    identifier = identifier or secrets.token_hex(16)
+    if not _IDENTIFIER.fullmatch(identifier):
+        raise ScopeError("a deletion identifier is 32 hexadecimal characters")
+    directory = Path(root) / "deletions"
+    if directory.is_symlink():
+        raise ScopeError("the deletions journal must not be a symbolic link")
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    temp = directory / f".{IDENTIFIER}.{secrets.token_hex(16)}.neu"
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="ascii") as handle:
+            handle.write(identifier + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, directory / IDENTIFIER)
+        fsync_directory(directory)
+    finally:
+        temp.unlink(missing_ok=True)
+    return identifier
 
 
 def read_protection(directory: Path) -> str | None:
@@ -270,6 +366,7 @@ class WorkspaceRegistry:
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temp, directory / MANIFEST)
+        fsync_directory(directory)       # a level made stricter survives a power failure too (B-25)
 
     def create(self, label: str, *, actor: str, purpose: str, protection: str | None = None) -> Workspace:
         from open_intelligence.data.original_store import CREATE_ONLY, OriginalStore

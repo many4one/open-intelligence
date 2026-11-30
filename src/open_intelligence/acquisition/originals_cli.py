@@ -40,6 +40,9 @@ def add_parsers(sub):
     p.add_argument("--confirm", action="store_true",
                    help="delete / purge-derived / classify-public: confirm the change")
     p.add_argument("--sha256", help="purge-derived ID: SHA-256 of the deleted original, checked against the journal")
+    p.add_argument("--repair", action="store_true",
+                   help="verify: write a new deletion identifier (after a restore of the store, or if it is not "
+                        "valid); every output or model run that began before fails its check and has to be made again")
     p.add_argument("--public-url", metavar="URL",
                    help="import: the public web address the file was downloaded from; stored as its source (stated, "
                         "not verified). It never permits external model processing by itself (ADR-072)")
@@ -185,13 +188,22 @@ def originals(args) -> int:
         print(json.dumps(retrieval.describe(), indent=2, ensure_ascii=False))
         return OK
     if action == "verify":
+        if args.repair:
+            from open_intelligence.data.scope import deletion_lock, renew_deletion_identity
+            with deletion_lock(ctx.root, exclusive=True):
+                renew_deletion_identity(ctx.root)
+            print("A new deletion identifier is written; outputs and model runs that began before have to be made again.")
         results = store.verify(authority=authority, retrieval_id=args.id)
         bad = [(r, code) for r, code in results if code != "ok"]
         for r, code in results:
             print(f"{'OK  ' if code == 'ok' else 'FAIL'}  {r.retrieval_id[:12]}  sha256 {r.sha256}"
                   + ("" if code == "ok" else f"  ({code})"))
-        print(f"Verified {len(results)} retrieval(s): {len(results) - len(bad)} ok, {len(bad)} failed")
-        return INTEGRITY if bad else OK if results else NOTHING
+        orphans = [] if args.id else store.orphans()
+        for path in orphans:   # bytes no retrieval refers to (B-25): reported, never removed here
+            print(f"ORPHAN  {path}  (no retrieval refers to it)")
+        print(f"Verified {len(results)} retrieval(s): {len(results) - len(bad)} ok, {len(bad)} failed"
+              + (f"; {len(orphans)} file(s) without a retrieval" if orphans else ""))
+        return INTEGRITY if bad or orphans else OK if results else NOTHING
     if action == "export":
         if not args.output:
             raise SystemExit("originals export needs --output FILE")

@@ -32,7 +32,7 @@ from pathlib import Path
 import re
 import uuid
 
-from open_intelligence.data.scope import ScopeError, WorkspaceRegistry, _locked
+from open_intelligence.data.scope import ScopeError, WorkspaceRegistry, _locked, fsync_directory
 
 DIRECTORY = "research_releases"
 FORMAT = "open-intelligence/research-release/v1"
@@ -174,6 +174,7 @@ class ResearchReleases:
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temp, path)
+        fsync_directory(self.directory)  # the release (or its revocation) survives a power failure (B-25)
 
     def create(self, workspaces: list[str], *, purpose: str, valid_until: str, actor: str,
                person: str | None = None) -> Release:

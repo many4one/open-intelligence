@@ -1259,6 +1259,17 @@
      "required": false,
      "type": null
     },
+    "--repair": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "repair",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
     "--sha256": {
      "action": "_StoreAction",
      "choices": null,

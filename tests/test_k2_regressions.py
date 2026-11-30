@@ -62,7 +62,6 @@ def files_holding(folder: Path, needle: str) -> list[str]:
 
 # -- L9: the reproductions of the audit --------------------------------------------------------------
 
-@not_yet
 def test_b02_a_deletion_stopped_before_the_text_file_is_removed_is_finished_by_purge_derived(tmp_path):
     root = tmp_path / "store"
     ctx = workspace(root)

@@ -33,7 +33,7 @@ from open_intelligence.cli_common import (
 )
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
-from open_intelligence.data.scope import deletion_lock
+from open_intelligence.data.scope import deletion_lock, fsync_directory
 from open_intelligence.data import protection
 from open_intelligence.data.scope import ScopeError
 
@@ -195,6 +195,7 @@ def _save(path: Path, record: dict, ctx=None, retrieval=None, authority=None) ->
         temp.write_text(json.dumps(record, indent=2, ensure_ascii=False))
         os.chmod(temp, 0o600)
         os.replace(temp, path)
+        fsync_directory(path.parent)
     return True
 
 
