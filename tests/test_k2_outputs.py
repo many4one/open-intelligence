@@ -628,3 +628,78 @@ def test_l29_no_output_begins_while_the_identifier_is_missing_empty_or_invalid(t
         with pytest.raises((StoreError, Exception)):
             output.begin(ctx)
         assert not (tmp_path / f"aus-{state.replace(' ', '-')}").exists()
+
+
+# -- R6: the hidden directory of a copy across file systems, removed by the writer itself -----------------------
+
+def _across(monkeypatch):
+    """The copy across file systems, also when the target lies on the same one (as there, through a hidden
+    directory next to the target that is recorded in the store)."""
+    def move(self, own_fd, sealed_fd, sealed, parent, name, identity, permit, single):
+        parent_fd = os.open(parent, os.O_RDONLY)
+        try:
+            self._copy_across(sealed_fd, parent, parent_fd, name, permit, single)
+            output._finish(lambda: os.fsync(parent_fd), name, "its entry in the folder may not be durable yet")
+        finally:
+            os.close(parent_fd)
+    monkeypatch.setattr(output.Staging, "_move", move)
+
+
+def test_r6_the_record_of_the_hidden_directory_goes_only_after_its_folder_is_synchronised(tmp_path, monkeypatch):
+    store = workspace(tmp_path)
+    ctx, letter, _, _ = a_case(store, "offen", tmp_path)
+    folder = tmp_path / "ziele"
+    folder.mkdir()
+    _across(monkeypatch)
+    events, real_fsync, real_unlink = [], os.fsync, os.unlink
+    mine = os.stat(folder)
+
+    def fsync(fd):
+        info = os.fstat(fd)
+        if (info.st_dev, info.st_ino) == (mine.st_dev, mine.st_ino):
+            events.append(("sync folder", sorted(p.name for p in folder.iterdir())))
+        return real_fsync(fd)
+
+    def unlink(path, *a, **k):
+        if str(path).endswith(".ziel"):
+            events.append(("record removed", sorted(p.name for p in folder.iterdir())))
+        return real_unlink(path, *a, **k)
+    monkeypatch.setattr(output.os, "fsync", fsync)
+    monkeypatch.setattr(output.os, "unlink", unlink)
+    put_out(store, "offen", letter.sha256, folder / "bericht")
+    monkeypatch.undo()
+    removed = events.index(next(e for e in events if e[0] == "record removed"))
+    hidden_gone = [i for i, (what, names) in enumerate(events) if what == "sync folder"
+                   and not any(n.startswith(".bericht.unfertig-") for n in names)]
+    assert hidden_gone and hidden_gone[0] < removed, events
+    assert (folder / "bericht" / "index.html").is_file()
+
+
+def test_r6_a_failed_synchronisation_after_the_hidden_directory_keeps_its_record_until_a_later_run_proves_it(
+        tmp_path, monkeypatch):
+    store = workspace(tmp_path)
+    ctx, letter, _, _ = a_case(store, "offen", tmp_path)
+    folder = tmp_path / "ziele"
+    folder.mkdir()
+    _across(monkeypatch)
+    real_fsync, mine = os.fsync, os.stat(folder)
+
+    def fsync(fd):                     # every synchronisation of the target's folder after the hidden one is gone
+        info = os.fstat(fd)
+        if (info.st_dev, info.st_ino) == (mine.st_dev, mine.st_ino) and \
+                not any(p.name.startswith(".bericht.unfertig-") for p in folder.iterdir()):
+            raise OSError(5, "simulated: removed, not synchronised")
+        return real_fsync(fd)
+    monkeypatch.setattr(output.os, "fsync", fsync)
+    try:
+        put_out(store, "offen", letter.sha256, folder / "bericht")
+    except StoreError as error:        # the output is placed; a last step may report itself
+        assert error.output == output.IN_TARGET
+    monkeypatch.undo()
+    root = store / output.STAGING
+    records = list(root.glob("*.ziel"))
+    assert len(records) == 1, "the record went although the removal of the hidden directory was not proven"
+    assert (root / records[0].name.replace(".ziel", ".lock")).exists()
+    swept = output.sweep(ctx)                                   # a later run without the fault proves and removes
+    assert swept.left == [] and not list(root.glob("*.ziel"))
+    assert not [p for p in folder.iterdir() if p.name.startswith(".")]

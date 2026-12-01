@@ -546,3 +546,61 @@ def test_r3_a_removal_whose_fsync_failed_is_synchronised_again_when_the_deletion
         assert directory in synced, f"{place}: the continued deletion did not synchronise {directory} again"
     monkeypatch.undo()
     assert pending(ctx.root) == [] and holding(ctx.root, MARKER) == []
+
+
+# -- the end of the journal entry: its removal not durable, and a second failure -----------------------------
+
+def test_r3_a_journal_entry_whose_removal_is_not_durable_is_written_back_durably_and_settled_later(ctx, monkeypatch):
+    made = statement(ctx)
+    journal = ctx.root / "deletions"
+    real, calls = deletion._fsync_dir, []
+
+    def fsync(directory):
+        calls.append((Path(directory), sorted(p.name for p in Path(directory).glob("*.json"))))
+        if Path(directory) == journal and not list(journal.glob("*.json")) and \
+                not any(c[0] == journal and not c[1] for c in calls[:-1]):
+            raise OSError(5, "simulated: the entry is removed, its removal not synchronised")
+        return real(directory)
+    monkeypatch.setattr(deletion, "_fsync_dir", fsync)
+    result = delete_original(ctx, AUTH, made.retrieval_id, actor=ACTOR)
+    monkeypatch.undo()
+    assert not result.complete and "journal" in json.dumps(result.as_dict())
+    [entry] = pending(ctx.root)                                  # written back
+    assert entry["retrieval_id"] == made.retrieval_id
+    restored = [c for c in calls if c[0] == journal and c[1] == [f"{made.retrieval_id}.json"]]
+    assert restored, "the entry was written back without synchronising the journal folder"
+    assert [r.complete for r in purge_pending(ctx, AUTH, actor=ACTOR)] == [True]
+    assert pending(ctx.root) == [] and holding(ctx.root, MARKER) == []
+
+
+def test_r3_when_writing_the_entry_back_fails_too_the_deletion_says_so_and_no_content_is_at_stake(ctx, monkeypatch):
+    made = statement(ctx)
+    KnowledgeStore(ctx, AUTH).add_verbatim_claim(sha256=made.sha256, quote=MARKER, actor=ACTOR)
+    journal = ctx.root / "deletions"
+    real_sync, real_write = deletion._fsync_dir, deletion._write_entry
+
+    def fsync(directory):
+        if Path(directory) == journal and not list(journal.glob("*.json")):
+            raise OSError(5, "simulated: removal not synchronised")
+        return real_sync(directory)
+    settling = {"now": False}
+    real_settle = deletion._settle
+
+    def settle(root, retrieval_id):
+        settling["now"] = True
+        return real_settle(root, retrieval_id)
+
+    def write_entry(directory, entry):
+        if settling["now"]:
+            raise OSError(28, "simulated: no space left")
+        return real_write(directory, entry)
+    monkeypatch.setattr(deletion, "_fsync_dir", fsync)
+    monkeypatch.setattr(deletion, "_settle", settle)
+    monkeypatch.setattr(deletion, "_write_entry", write_entry)
+    result = delete_original(ctx, AUTH, made.retrieval_id, actor=ACTOR)
+    monkeypatch.undo()
+    assert not result.complete
+    said = json.dumps(result.as_dict())
+    assert "putting it back failed too" in said and "Every step of this deletion was proven" in said
+    assert holding(ctx.root, MARKER) == []                      # every step had been proven: nothing is left
+    assert pending(ctx.root) == [] and purge_pending(ctx, AUTH, actor=ACTOR) == []

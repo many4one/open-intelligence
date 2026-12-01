@@ -460,16 +460,22 @@ def _settle(root, retrieval_id: str) -> None:
         if path.parent.is_dir():
             _fsync_dir(path.parent)
         return
-    kept = path.read_bytes()
+    entry = _valid(path)
     path.unlink()
     try:
         _fsync_dir(path.parent)
-    except OSError:
-        # The removal of the entry is not known to be durable: the deletion is not complete. The entry is put
-        # back, so the deletion stays pending and a later run checks every step again and settles it (R3).
-        temp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-        temp.write_bytes(kept)
-        os.replace(temp, path)
+    except OSError as failed:
+        # The removal of the entry is not known to be durable. Every step was proven before (only a complete
+        # deletion is settled), so no content is at stake, but the deletion is not reported complete: the entry
+        # is written back the way every entry is written (file and folder synchronised), the deletion stays
+        # pending, and the next run checks every step again and settles it (R3, review of check point 2).
+        try:
+            _write_entry(path.parent, entry)
+        except OSError as again:
+            raise OSError(failed.errno, f"the journal entry {path.name} was removed, its removal could not be "
+                          f"made durable ({failed.strerror}), and putting it back failed too ({again.strerror}). "
+                          "Every step of this deletion was proven before; if the entry appears again after a "
+                          "restart, 'purge-derived' settles it") from None
         raise
 
 

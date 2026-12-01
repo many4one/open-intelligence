@@ -532,10 +532,13 @@ class Staging:
                 os.close(content_fd)
         finally:
             os.close(hidden_fd)
-            try:   # ours alone: the directory made above, by device and inode; its record goes only with it
-                _remove_tree(parent_fd, hidden, mine, last=f".oi-ausgabe-{self.uid}")
-                record.unlink(missing_ok=True)
-            except (NotRemoved, OSError) as left:   # cleaning up never turns a placed output into "not placed"
+            # Ours alone: the directory made above, by device and inode. The same way as every clean-up (R6): the
+            # directory, then its folder synchronised, and only then its record (synchronised); if any of it
+            # fails, the record stays for ``sweep``. Cleaning up never turns a placed output into "not placed".
+            try:
+                _remove_external(parent_fd, parent, hidden, self.uid, mine)
+                _unlink_synced(_root(self.ctx), record.name)
+            except (NotRemoved, OSError) as left:
                 _LOG.warning("hidden directory %s of output %s not removed: %s", parent / hidden, self.uid, left)
 
     def _placing(self, parent: Path, parent_identity: tuple, name: str, identity: tuple) -> None:
@@ -962,23 +965,30 @@ def _remove_recorded(record: Path, uid: str) -> str | None:
     except OSError as error:
         raise NotRemoved(f"the folder {parent} of an interrupted output cannot be opened ({error.strerror})") from None
     try:
-        try:
-            os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
-        except FileNotFoundError:
-            # gone, perhaps by an earlier run whose synchronisation failed: made durable now, before the record
-            # that names it may go (R3)
-            os.fsync(parent_fd)
-            return None
-        try:
-            os.stat(f"{name}/.oi-ausgabe-{uid}", dir_fd=parent_fd, follow_symlinks=False)
-        except OSError:
-            raise NotRemoved(f"{parent / name} does not hold the marker of the output that recorded it") from None
-        if not _remove_tree(parent_fd, name, expected, last=f".oi-ausgabe-{uid}"):
-            return None
-        os.fsync(parent_fd)                       # the removal stands also after a power failure (5.5)
-        return str(parent / name)
+        return _remove_external(parent_fd, parent, name, uid, expected)
     finally:
         os.close(parent_fd)
+
+
+def _remove_external(parent_fd: int, parent: Path, name: str, uid: str, expected: tuple[int, int]) -> str | None:
+    """The one way a hidden directory outside the store is removed (the writer itself after a copy, ``discard``,
+    ``sweep``, a deletion and every later run): only the directory this operation made (its marker, its device
+    and inode, reached through the opened folder), then the folder synchronised. Also when nothing stands there
+    any more (removed by an earlier run whose synchronisation failed), the folder is synchronised, so the caller
+    may remove the record that names it only after the removal is durable (5.5, R3, R6). Returns the path
+    removed, or None; raises ``NotRemoved`` or ``OSError`` otherwise."""
+    try:
+        os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        os.fsync(parent_fd)
+        return None
+    try:
+        os.stat(f"{name}/.oi-ausgabe-{uid}", dir_fd=parent_fd, follow_symlinks=False)
+    except OSError:
+        raise NotRemoved(f"{parent / name} does not hold the marker of the output that recorded it") from None
+    removed = _remove_tree(parent_fd, name, expected, last=f".oi-ausgabe-{uid}")
+    os.fsync(parent_fd)                           # the removal stands also after a power failure (5.5)
+    return str(parent / name) if removed else None
 
 
 def begin(ctx) -> tuple:

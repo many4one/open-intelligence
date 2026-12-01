@@ -41,7 +41,7 @@ INSIDE = {
 }
 # module -> calls found. Change a number only after looking at the new call and entering it above or in WAYS.
 INVENTORY = {
-    "acquisition/deletion.py": {"write": 7},
+    "acquisition/deletion.py": {"write": 5},
     "acquisition/http.py": {"network": 3},
     "acquisition/originals_cli.py": {"write": 1},
     "ai/cli.py": {"write": 3},

@@ -457,7 +457,12 @@ decision of 30 November 2026) are unchanged; the residual risk stays with step D
    narrows for deletions to "after the placing".
 3. Lock order: own staging lock, then target lock, then deletion lock, then database transactions; whoever holds a
    lock waits only for a lock of higher rank; a deletion touches stagings only without waiting.
-4. Removing a staging: external hidden directory, staging directory, `<uid>.ziel`, `<uid>.epoche`, `<uid>.lock`, each
-   followed by `fsync` of its directory; what records where content may lie goes last. Active stagings and foreign
-   external directories are never touched by a deletion; orphaned internal stagings are removed after the ownership
-   checks of section 7.
+4. Removing a staging (precised at check point 2 of K2, accepted by the owner on 1 December 2026): two chains, each
+   part followed by `fsync` of its directory. Outside the store: the external hidden directory, then its record
+   `<uid>.ziel`. Inside the store: the staging directory, then `<uid>.epoche`. The lock `<uid>.lock` goes last, only
+   when both chains are done. A part that cannot be removed or synchronised stops its chain and leaves the later
+   part; the record stays while the directory it names may hold content. Every clean-up (the writer after a copy,
+   `discard`, `sweep`, a deletion, every later run) uses the same removal, and synchronises the folder also when
+   nothing is left to remove. A deletion's step for the staging stays open while either chain is not completely
+   and durably done. Active stagings and foreign external directories are never touched by a deletion; orphaned
+   internal stagings are removed after the ownership checks of section 7.
