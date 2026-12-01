@@ -23,6 +23,7 @@ does not protect against other users or processes that can read the store direct
 from __future__ import annotations
 
 from contextlib import contextmanager
+import contextvars
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
@@ -71,14 +72,70 @@ def fsync_directory(directory) -> None:
         os.close(fd)
 
 
+class _Hold:
+    """One acquisition of the deletion lock: bound to the store's lock file (real path, device, inode), to the
+    process, the thread and the opened descriptor. Marked inactive before the lock is released; the object is
+    shared by every context copied from the one that took it, so the release holds there too (A5 of #192)."""
+    __slots__ = ("path", "device", "inode", "fd", "pid", "thread", "exclusive", "active")
+
+    def __init__(self, path: Path, fd: int, exclusive: bool):
+        import threading
+        info = os.fstat(fd)
+        self.path, self.device, self.inode, self.fd = str(path), info.st_dev, info.st_ino, fd
+        self.pid, self.thread, self.exclusive, self.active = os.getpid(), threading.get_ident(), exclusive, True
+
+
+_HELD: contextvars.ContextVar[tuple] = contextvars.ContextVar("deletion_locks_held", default=())
+
+
 @contextmanager
 def deletion_lock(root, *, exclusive: bool):
     """Across processes of one store: a deletion and its cleanup hold it exclusively, a write of content
     derived from an original holds it shared from the check that its original is still stored until the
-    write is committed. So no write can store anything of an original whose deletion already ran (#163)."""
+    write is committed. So no write can store anything of an original whose deletion already ran (#163).
+
+    While it is held, ``holds_deletion_lock`` answers for this thread and this store (K2, A5)."""
+    import fcntl
     Path(root).mkdir(parents=True, exist_ok=True)
-    with _locked(Path(root) / DELETION_LOCK, shared=not exclusive):
-        yield
+    path = Path(os.path.realpath(Path(root) / DELETION_LOCK))
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
+        hold = _Hold(path, fd, exclusive)
+        token = _HELD.set(_HELD.get() + (hold,))
+        try:
+            yield
+        finally:
+            hold.active = False          # before the lock is released: no copied context sees it held after
+            _HELD.reset(token)
+            fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
+
+
+def holds_deletion_lock(root, *, exclusive: bool = False) -> bool:
+    """Whether **this thread** of **this process** holds the deletion lock of the store at ``root`` now (with
+    ``exclusive``: exclusively). Bound to the actual lock: the hold is active, its process and thread are these,
+    its path is this store's lock file and its opened descriptor is that very file (A5 of #192). Never takes the
+    lock; a caller that needs it held asks this and refuses otherwise."""
+    import threading
+    path = Path(os.path.realpath(Path(root) / DELETION_LOCK))
+    try:
+        now = os.stat(path)
+    except OSError:
+        return False
+    for hold in _HELD.get():
+        if not (hold.active and hold.pid == os.getpid() and hold.thread == threading.get_ident()
+                and hold.path == str(path) and (not exclusive or hold.exclusive)):
+            continue
+        try:
+            opened = os.fstat(hold.fd)
+        except OSError:
+            continue
+        if (opened.st_dev, opened.st_ino) == (hold.device, hold.inode) == (now.st_dev, now.st_ino):
+            return True
+    return False
+
 
 
 IDENTIFIER = "kennung"   # <store>/deletion_identifier/kennung: the deletion identifier (ADR-079 amendment K2, E-3)
