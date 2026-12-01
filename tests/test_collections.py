@@ -713,6 +713,7 @@ def spoil(root, made, case):
         library(root)[1].set_status("eigen", "withdrawn", actor="anna", note="überholt")
     elif case == "text of a part changed":
         with sqlite3.connect(knowledge.path) as db:  # as after a wording was erased from the stored version
+            db.execute("DROP TRIGGER IF EXISTS article_versions_fixed")   # K2: only an erasure record may change it
             db.execute("UPDATE article_versions SET sha256 = ? WHERE article = (SELECT id FROM articles WHERE "
                        "slug = 'eigen')", ("f" * 64,))
     elif case == "part approved for another purpose only":

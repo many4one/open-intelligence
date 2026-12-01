@@ -35,7 +35,7 @@ def _table(spec: str) -> dict[str, str]:
 # tables; ``sqlite_sequence`` is SQLite's own.
 COLUMNS: dict[str, dict[str, dict[str, str]]] = {
     "wissen.sqlite3": {t: _table(s) for t, s in {
-        "article_events": "id o, version o, status o, note w, purpose w, version_sha256 o, at o, actor w, binding o, uid o",
+        "article_events": "id o, version o, status o, note w, purpose w, version_sha256 o, at o, actor w, binding w, uid o",
         "article_versions": "id o, article o, number o, parent o, title w, body w, sha256 o, origin o, tools w, "
                             "source_name w, source_sha256 o, parser o, created_at o, created_by w, uid o",
         "articles": "id o, slug a, title w, kind o, created_at o, created_by w, uid o",
@@ -46,14 +46,17 @@ COLUMNS: dict[str, dict[str, dict[str, str]]] = {
                        "ended_reason w, level o",
         "claims": "id o, text w, kind o, origin o, model_run o, case_name a, supersedes o, created_at o, created_by w, "
                   "uid o, rendering o, attribution w",
-        "collection_events": "id o, uid o, version o, status o, note w, purpose w, version_sha256 o, binding o, at o, actor w",
+        "collection_events": "id o, uid o, version o, status o, note w, purpose w, version_sha256 o, binding w, at o, actor w",
         "collection_exports": "id o, uid o, collection o, version o, purpose w, out_dir w, manifest_sha256 o, manifest w, "
                               "at o, actor w",
-        "collection_versions": "id o, uid o, collection o, number o, title w, parts o, sha256 o, created_at o, created_by w",
+        "collection_versions": "id o, uid o, collection o, number o, title w, parts w, sha256 o, created_at o, created_by w",
         "collections": "id o, uid o, slug a, kind o, title w, created_at o, created_by w",
         "comment_resolutions": "comment o, note w, at o, actor w, uid o",
         "comments": "id o, version o, position o, text w, at o, actor w, uid o",
         "entries": "id o, kind o, identity w, title w, created_at o, created_by w, uid o",
+        "erasure_guard": "id o",
+        "erasures": "uid o, cause o, target_table o, target_uid o, target_column o, before o, after o, expected a, "
+                    "state o, at o, guard o",
         "evidence": "id o, claim o, kind o, direction o, text_version o, char_start o, char_end o, byte_start o, byte_end o, "
                     "page o, quote i, quote_status o, quote_method o, history_ref o, replaces o, added_at o, added_by w, uid o",
         "evidence_states": "id o, claim o, number o, digest o, evidence o, reason w, created_at o, uid o",
@@ -154,6 +157,12 @@ EXCEPTIONS: dict[tuple[str, str, str], str] = {
         "Wortlaut eines gelöschten Originals."),
     ("wissen.sqlite3", "collections", "slug"): "wie articles.slug (collections._SLUG aus articles)",
     ("wissen.sqlite3", "claims", "case_name"): "Verweis auf cases.name (dieselbe Begründung)",
+    ("wissen.sqlite3", "erasures", "expected"): (
+        "Der Wert, den die Zelle eines Bereinigungsvermerks werden muss (ADR-080 §6.1): bereits bereinigt, also ohne "
+        "den gelöschten Wortlaut. Er steht nur, solange der Vermerk offen ist, also innerhalb der Transaktion der "
+        "Bereinigung; beim Übergang zu 'applied' wird er geleert (CHECK und Trigger, knowledge/erasure.py). Nach "
+        "jeder abgeschlossenen Löschung steht er in keiner Zeile. Bei Zellen mit Prüfsumme bleibt die Prüfsumme "
+        "als 'after' (sie war schon gespeichert)."),
     ("cases.sqlite3", "cases", "name"): (
         "Name des Falls, von der Bedienperson gewählt, nur aus [a-z0-9-] (cases.store._NAME, höchstens 64 "
         "Zeichen); Schlüssel aller Falltabellen (ON DELETE CASCADE), der Inkarnationsprüfung (case_deletions) "

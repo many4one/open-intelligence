@@ -160,7 +160,6 @@ def test_a_file_of_an_unknown_kind_has_no_classification(tmp_path):
         assert contract.classify_file(str(place.relative_to(ctx.root))) is None
 
 
-@not_yet
 def test_the_knowledge_store_erases_every_column_the_contract_classifies_as_wording():
     assert sorted(contract.wording_columns("wissen.sqlite3") - set(WORDING)) == []
 
@@ -291,3 +290,70 @@ def test_every_way_the_package_writes_an_intermediate_file_is_listed():
     found = {str(p.relative_to(package)) for p in package.rglob("*.py")
              if naming.search(p.read_text(encoding="utf-8")) and p.name != "content_contract.py"}
     assert found == set(contract.INTERMEDIATE_FILES), sorted(found ^ set(contract.INTERMEDIATE_FILES))
+
+
+# -- L5: wording planted in every wording column of the knowledge database is erased ---------------------------
+
+def test_l5_wording_planted_in_every_wording_column_and_json_key_is_erased_by_the_deletion(tmp_path):
+    """The deleted sentence planted (with the operator's rights, the store's triggers lifted and made again by its
+    repeatable migration step) into every wording column of every row of a filled knowledge database: into a
+    text, into a string and a key of a JSON object, appended to a JSON list. Deleting the original erases all of
+    it: the sentence stands nowhere in the database file afterwards, in UTF-8 or JSON-escaped."""
+    import importlib.util
+    import json
+    from open_intelligence.acquisition.deletion import delete_original
+    from open_intelligence.knowledge import erasure
+    spec = importlib.util.spec_from_file_location("audit_reproduce",
+                                                  Path(__file__).resolve().parents[1] / "scripts/audit/reproduce.py")
+    rep = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rep)
+    measure, build = rep.tiny_store(tmp_path)
+    library = measure.LIBRARY
+    wording = measure.quote(library, 0, 0)
+    ctx = cli_common.context(str(build.root), library)
+    path = ctx.directory / "wissen.sqlite3"
+    planted, empty = [], []
+    with sqlite3.connect(path) as db:
+        db.execute("PRAGMA secure_delete=ON")        # as every connection of the store (ADR-080 section 5)
+        for table in (*erasure.PROTECTED, *erasure.GUARDED):
+            db.execute(f"DROP TRIGGER IF EXISTS {table}_fixed")
+        for table, column in sorted(contract.wording_columns("wissen.sqlite3")):
+            rows = db.execute(f"SELECT rowid, {column} FROM {table}").fetchall()
+            if not rows:
+                empty.append(f"{table}.{column}")
+                continue
+            for rowid, value in rows:
+                try:
+                    record = json.loads(value) if isinstance(value, str) and value[:1] in "[{" else None
+                except ValueError:
+                    record = None
+                if isinstance(record, dict):
+                    record[f"Schlüssel {wording}"] = f"Wert {wording}"
+                    new = json.dumps(record, ensure_ascii=True)     # escaped, as some writers store it
+                elif isinstance(record, list) and record and isinstance(record[0], dict):   # a list of objects
+                    record[0][f"Schlüssel {wording}"] = f"Wert {wording}"
+                    new = json.dumps(record, ensure_ascii=False)
+                elif isinstance(record, list):
+                    new = json.dumps(record + [f"Eintrag {wording}"], ensure_ascii=False)
+                else:
+                    new = f"{value or ''} {wording}"
+                db.execute(f"UPDATE {table} SET {column} = ? WHERE rowid = ?", (new, rowid))
+            planted.append(f"{table}.{column}")
+        erasure.install(db)
+    assert len(planted) >= 40, (planted, empty)
+    retrieval = ctx.originals().list(authority=AUTH, sha256=measure.sha_of(library, 0))[0]
+    result = delete_original(ctx, AUTH, retrieval.retrieval_id, actor=ACTOR)
+    assert result.complete, [s.errors for s in result.scopes]
+    escaped = json.dumps(wording, ensure_ascii=True)[1:-1]
+    with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as db:
+        left = [f"{t}.{c}" for t, c in sorted(contract.wording_columns("wissen.sqlite3"))
+                if db.execute(f"SELECT count(*) FROM {t} WHERE instr(lower({c}), lower(?)) OR instr({c}, ?)",
+                              (wording, escaped)).fetchone()[0]]
+        tables = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+        anywhere = [f"{t}.{c}" for t in tables for c in [r[1] for r in db.execute(f"PRAGMA table_info('{t}')")]
+                    if db.execute(f"SELECT count(*) FROM {t} WHERE instr(CAST({c} AS TEXT), ?)",
+                                  (wording,)).fetchone()[0]]
+    assert left == [] and anywhere == []
+    data = path.read_bytes()
+    assert wording.encode() not in data and escaped.encode() not in data
+    assert KnowledgeStore(ctx, AUTH).verify_store()["problems"] == []

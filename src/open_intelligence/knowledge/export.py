@@ -45,7 +45,7 @@ from open_intelligence.data import output, protection
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.protection import Output
 from open_intelligence.data.scope import PROTECTION_LEVELS
-from open_intelligence.knowledge import marks as marks_module, texts
+from open_intelligence.knowledge import erasure, marks as marks_module, texts
 from open_intelligence.knowledge import shared
 from open_intelligence.knowledge.articles import CLAIM_MARK, HIDDEN, LABEL, SHARE_MARK, Articles
 from open_intelligence.knowledge.store import BASIS_HOLDS, KnowledgeError
@@ -94,6 +94,12 @@ def _date(iso: str) -> str:
 
 def _link(url: str | None, label: str, page: int | None = None) -> str:
     return pages._link(url, label, page)
+
+
+def affected_by_deletion(causes: list[str]) -> str:
+    """How an export whose record was erased is reported: affected by a deletion, with the deletion (its block)
+    as the cause, not merely as a changed manifest."""
+    return f"affected by a deletion: deleted wording was erased from its record (cause: {', '.join(causes)})"
 
 
 class Exporter:
@@ -659,9 +665,13 @@ class Exporter:
                 "SELECT e.*, a.slug, v.number FROM exports e JOIN articles a ON a.id = e.article "
                 "JOIN article_versions v ON v.id = e.version" + (" WHERE a.slug = ?" if slug else "") + " ORDER BY e.id",
                 (slug,) if slug else ())]
+            for row in rows:   # an export whose record a deletion erased (K2, ADR-080 section 3)
+                row["erased_by"] = erasure.erased_since(db, [("exports", row["uid"])], "")
         for row in rows:
             manifest = json.loads(row.pop("manifest"))
             affected, row["passages"] = self._affected(manifest, row["slug"], row["number"], row["purpose"])
+            if row["erased_by"]:
+                affected.insert(0, affected_by_deletion(row["erased_by"]))
             affected += verify_files(Path(row["out_dir"]), manifest, row["manifest_sha256"])
             row["affected"] = affected
             row["holds"] = not affected

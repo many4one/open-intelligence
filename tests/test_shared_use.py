@@ -316,6 +316,17 @@ def test_a_level_made_stricter_after_the_passage_was_written_applies(root, made)
     assert library(root)[1].protection("notiz") == "keine_externe_ki"
 
 
+def without_erasure_schema(db) -> None:
+    """The database as it was before schema version 14 (K2): no erasure records and none of their triggers. A test
+    that builds an older database from a current one (or a table without its constraints) takes them out first,
+    since they name the tables it drops or changes; the migration makes them again."""
+    from open_intelligence.knowledge import erasure
+    for name in erasure.triggers(db):
+        db.execute(f"DROP TRIGGER IF EXISTS {name}")
+    db.execute("DROP TABLE IF EXISTS erasures")
+    db.execute("DROP TABLE IF EXISTS erasure_guard")
+
+
 # -- schema ----------------------------------------------------------------------------------------------------------
 
 def test_the_step_to_version_9_adds_the_column_keeps_every_row_and_review_and_can_run_again(root, made):
@@ -331,6 +342,7 @@ def test_the_step_to_version_9_adds_the_column_keeps_every_row_and_review_and_ca
     reviews = articles.reviews("alt")
     assert all(reviews.values())
     with sqlite3.connect(knowledge.path) as db:  # the database as C2.1 left it
+        without_erasure_schema(db)                 # K2 (schema 14) came later
         db.execute("ALTER TABLE passages DROP COLUMN shares")
         db.execute("PRAGMA user_version = 8")
     before = table_digests(knowledge.path)
@@ -988,6 +1000,7 @@ def test_the_steps_to_version_12_keep_every_basis_and_decision_and_can_run_again
     knowledge = store_of(root, LIBRARY)
     state_uid = knowledge.status(claim)["state_uid"]
     with sqlite3.connect(knowledge.path) as db:
+        without_erasure_schema(db)                 # K2 (schema 14) came later
         for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN "
                                   "('claim_bases', 'basis_releases')").fetchall():
             db.execute(f"DROP TRIGGER {name}")

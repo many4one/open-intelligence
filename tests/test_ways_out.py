@@ -56,7 +56,7 @@ INVENTORY = {
     "data/protection.py": {"write": 9},
     "data/output.py": {"write": 37},
     "data/releases.py": {"write": 4},
-    "data/scope.py": {"write": 17},
+    "data/scope.py": {"write": 18},
     "data/sqlite_schema.py": {"database": 1},
     "documents/index.py": {"database": 1, "write": 1},
     "documents/source_text.py": {"process": 1},

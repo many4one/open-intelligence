@@ -34,15 +34,13 @@ import importlib.util
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import sqlite3
 import uuid
 
 import pytest
 
-from open_intelligence.data import content_contract as contract
-from open_intelligence.documents import source_text
+from open_intelligence.knowledge import erasure
 
 _spec = importlib.util.spec_from_file_location("audit_reproduce",
                                                Path(__file__).resolve().parents[1] / "scripts/audit/reproduce.py")
@@ -61,141 +59,34 @@ OTHER_WORDING = "Eine ganz andere Formulierung aus einer zweiten Quelle"
 INVENTED = "Ein frei erfundener neuer Satz ohne Bezug zur Löschung"
 
 
-# -- the erasure context a deletion registers on its connection (the candidate of work package 3) ----------
+# -- the running erasure, from the store's own module ------------------------------------------------------
 
 class ErasureContext:
-    """The wordings of the deletions this connection is erasing now, by cause; in memory only."""
+    """A running erasure on this connection, as ``knowledge/erasure.py`` opens it, for the direct-SQL attacks:
+    the store's own registry and context with the store's own plan for the wordings given here. How a context is
+    bound (lock, journal, transaction, derived wordings) is tested in ``test_k2_erasure_context.py`` (L32a–g)."""
 
     def __init__(self, db: sqlite3.Connection):
-        self.running: dict[str, list[re.Pattern]] = {}
-        db.create_function("oi_erasure_value", 5, self.value, deterministic=False)
-
-    def erase(self, cause: str, value):
-        patterns = self.running.get(cause)
-        if not patterns or not isinstance(value, str):
-            return value
-        try:
-            record = json.loads(value)
-        except ValueError:
-            record = None
-        if isinstance(record, (dict, list)):           # JSON column: erase inside its strings, keys too
-            def inside(v):
-                if isinstance(v, str):
-                    return self.erase(cause, v)
-                if isinstance(v, list):
-                    return [inside(x) for x in v]
-                if isinstance(v, dict):
-                    return {key: inside(x) for key, x in erase_keys(self, cause, v).items()}
-                return v
-            new = inside(record)
-            return value if new == record else json.dumps(new, sort_keys=True, ensure_ascii=False)
-        for pattern in patterns:
-            value = pattern.sub(DELETED, value)
-        return value
-
-    def value(self, cause, table, column, old, expected) -> int:
-        """1 if ``cause`` is being erased on this connection, ``old`` holds its wording and ``expected`` is exactly
-        ``old`` erased; else 0. ``table`` and ``column`` are for the record only (the rule is the same everywhere)."""
-        if cause not in self.running or not isinstance(old, str):
-            return 0
-        new = self.erase(cause, old)
-        return 1 if new != old and new == expected else 0
+        self.db = db
+        self.registry = erasure.register(db)
 
     @contextmanager
     def erasing(self, cause: str, wordings):
-        """Register the wordings of one deletion for the time of its erasure, as ``_erase_wording`` matches them."""
-        self.running[cause] = [re.compile(source_text.quote_pattern(" ".join(w.split())).pattern, re.IGNORECASE)
-                               for w in wordings]
+        context = erasure.Context(cause, erasure.patterns(wordings))
+        context.prepare(self.db)
+        self.registry.context = context
         try:
-            yield
+            yield context
         finally:
-            del self.running[cause]
+            self.registry.context = None
+            context.close()
 
-
-def erase_keys(context, cause, mapping: dict) -> dict:
-    """The keys of one JSON object with the deleted wording erased (R2). Keys the erasure does not change keep
-    their names. An erased key that would equal another key of the object gets `` #2``, `` #3``, …: the smallest
-    number that is free, in the order the keys stand in the stored object, so the result is the same every time
-    and no value is lost or merged."""
-    erased = [(key, context.erase(cause, key) if isinstance(key, str) else key) for key in mapping]
-    taken = {new for key, new in erased if new == key}
-    out = {}
-    for key, new in erased:
-        if new != key:
-            number, name = 1, new
-            while name in taken:
-                number += 1
-                name = f"{new} #{number}"
-            new = name
-            taken.add(new)
-        out[new] = mapping[key]
-    return out
-
-
-# -- the candidate DDL -----------------------------------------------------------------------------------
 
 def _columns(db, table):
     return [r[1] for r in db.execute(f"PRAGMA table_info('{table}')")]
 
 
-def candidate(db) -> str:
-    """The DDL of amendment E-2 (second version) for the protected tables of this database."""
-    wording = contract.wording_columns("wissen.sqlite3")
-    targets = [(t, c) for t in PROTECTED for c in _columns(db, t) if (t, c) in wording]
-    current = "\n".join(f"WHEN '{t}.{c}' THEN (SELECT {c} FROM {t} WHERE uid = NEW.target_uid)" for t, c in targets)
-    holds = "\n".join(f"WHEN '{t}.{c}' THEN (SELECT {c} FROM {t} WHERE uid = OLD.target_uid) IS OLD.expected"
-                      for t, c in targets)
-    sql = [f"""
-CREATE TABLE k2_never (id INTEGER PRIMARY KEY CHECK (0));
-CREATE TABLE k2_erasures (
-  uid TEXT PRIMARY KEY, cause TEXT NOT NULL, target_table TEXT NOT NULL, target_uid TEXT NOT NULL,
-  target_column TEXT NOT NULL, expected TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('open', 'applied')),
-  guard INTEGER REFERENCES k2_never(id) DEFERRABLE INITIALLY DEFERRED, CHECK ((state = 'open') = (guard IS NOT NULL)));
-CREATE UNIQUE INDEX k2_erasures_one_open ON k2_erasures (target_table, target_uid, target_column) WHERE state = 'open';
-CREATE TRIGGER k2_erasures_admitted BEFORE INSERT ON k2_erasures
-  WHEN NEW.state IS NOT 'open' OR NEW.guard IS NOT 0
-    OR (SELECT mode FROM blocks WHERE uid = NEW.cause) IS NOT 'deleted'
-    OR (CASE NEW.target_table || '.' || NEW.target_column {current} END) IS NEW.expected
-    OR oi_erasure_value(NEW.cause, NEW.target_table, NEW.target_column,
-                        CASE NEW.target_table || '.' || NEW.target_column {current} END, NEW.expected) IS NOT 1
-  BEGIN SELECT RAISE(ABORT, 'erasure record: only for the running erasure of its cause, with the derived value'); END;
-CREATE TRIGGER k2_erasures_never_replaced BEFORE INSERT ON k2_erasures WHEN EXISTS (SELECT 1 FROM k2_erasures WHERE uid = NEW.uid)
-  BEGIN SELECT RAISE(ABORT, 'erasure record: never replaced'); END;
-CREATE TRIGGER k2_erasures_kept BEFORE DELETE ON k2_erasures BEGIN SELECT RAISE(ABORT, 'erasure record: kept'); END;
-CREATE TRIGGER k2_never_empty BEFORE INSERT ON k2_never BEGIN SELECT RAISE(ABORT, 'erasure guard: never filled'); END;
-CREATE TRIGGER k2_erasures_fixed BEFORE UPDATE ON k2_erasures
-  WHEN NOT (OLD.state = 'open' AND NEW.state = 'applied' AND NEW.guard IS NULL AND NEW.uid = OLD.uid
-            AND NEW.cause = OLD.cause AND NEW.target_table = OLD.target_table AND NEW.target_uid = OLD.target_uid
-            AND NEW.target_column = OLD.target_column AND NEW.expected = OLD.expected
-            AND CASE OLD.target_table || '.' || OLD.target_column {holds} ELSE 0 END)
-  BEGIN SELECT RAISE(ABORT, 'erasure record: changes only from open to applied, with the cell erased'); END;
-"""]
-    for table in ("collection_versions", "collection_events", "collection_exports"):
-        sql.append(f"DROP TRIGGER {table}_fixed;")       # replaced by {table}_erasable, which is stricter but erasable
-    for table in PROTECTED:
-        columns = _columns(db, table)
-        erasable = [c for c in columns if (table, c) in wording]
-        fixed = [c for c in columns if c not in erasable and c != "uid"]
-        changed_fixed = " OR ".join(f"NEW.{c} IS NOT OLD.{c}" for c in fixed)
-        unrecorded = " OR ".join(
-            f"(NEW.{c} IS NOT OLD.{c} AND NOT EXISTS (SELECT 1 FROM k2_erasures WHERE state = 'open' AND "
-            f"target_table = '{table}' AND target_uid = OLD.uid AND target_column = '{c}' AND expected IS NEW.{c}))"
-            for c in erasable)
-        applied = "\n".join(
-            f"UPDATE k2_erasures SET state = 'applied', guard = NULL WHERE state = 'open' AND target_table = '{table}' "
-            f"AND target_uid = OLD.uid AND target_column = '{c}' AND expected IS NEW.{c} AND NEW.{c} IS NOT OLD.{c};"
-            for c in erasable)
-        sql.append(f"""
-CREATE TRIGGER {table}_erasable BEFORE UPDATE ON {table}
-  WHEN ({changed_fixed}) OR (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR {unrecorded}
-  BEGIN SELECT RAISE(ABORT, '{table}: changed only by an open erasure record, to its fixed value'); END;
-CREATE TRIGGER {table}_erased AFTER UPDATE ON {table} BEGIN {applied} END;
-DROP TRIGGER IF EXISTS {table}_kept;
-CREATE TRIGGER {table}_kept BEFORE DELETE ON {table} BEGIN SELECT RAISE(ABORT, '{table}: kept'); END;""")
-    return "\n".join(sql)
-
-
-# -- a real knowledge database with the candidate ------------------------------------------------------------
+# -- a real knowledge database with the store's triggers ------------------------------------------------------------
 
 @pytest.fixture(scope="module")
 def filled(tmp_path_factory):
@@ -205,16 +96,15 @@ def filled(tmp_path_factory):
     for path in sorted((work / "store").rglob("wissen.sqlite3")):
         with sqlite3.connect(path) as db:
             if all(db.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in PROTECTED):
-                # Set-up before the candidate exists: the existing triggers that forbid any change of a collection
-                # table are lifted for the planting and put back exactly as they were.
-                kept = db.execute("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND name LIKE "
-                                  "'collection_%_fixed'").fetchall()
-                for name, _ in kept:
-                    db.execute(f"DROP TRIGGER {name}")
+                # Set-up with the operator's rights: the store's triggers that forbid any change of a protected
+                # table are lifted for the planting and made again by the store's own (repeatable) migration step.
+                for table in PROTECTED:
+                    db.execute(f"DROP TRIGGER {table}_fixed")
                 for table, column in CHOSEN.items():
                     db.execute(f"UPDATE {table} SET {column} = {column} || ' ' || ?", (WORDING,))
-                for _, sql in kept:
-                    db.execute(sql)
+                erasure.install(db)
+                assert sorted(r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'")
+                              if r[0] in erasure.triggers(db)) == sorted(erasure.triggers(db))
                 return path
     pytest.fail("no knowledge database with rows in every protected table")
 
@@ -233,7 +123,6 @@ def db(filled, tmp_path, request):
     connection = sqlite3.connect(path, isolation_level=None)
     connection.execute("PRAGMA foreign_keys=ON")
     connection.execute(f"PRAGMA recursive_triggers={request.param}")
-    connection.executescript(candidate(connection))
     connection.erasure = ErasureContext(connection)
     connection.block = _block(connection)                       # the deletion being erased
     connection.old_block = _block(connection)                   # an earlier deletion, finished
@@ -268,17 +157,20 @@ def cell(db, table, uid, column):
 
 def erased(db, table, uid, column):
     """The correctly derived value of a cell, computed apart from the connection's running erasures."""
-    apart = ErasureContext(sqlite3.connect(":memory:"))
-    with apart.erasing("x", [WORDING]):
-        return apart.erase("x", cell(db, table, uid, column))
+    return erasure.erase_value(erasure.patterns([WORDING]), cell(db, table, uid, column))
 
 
 def record(db, table, uid, column, expected=None, *, state="open", cause=None, key=None):
     """An erasure record as a direct INSERT; ``expected`` defaults to the correctly derived value."""
-    return ("INSERT INTO k2_erasures VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (key or str(uuid.uuid4()), cause or db.block, table, uid, column,
-             erased(db, table, uid, column) if expected is None else expected, state,
-             0 if state == "open" else None))
+    return (RECORD, (key or str(uuid.uuid4()), cause or db.block, table, uid, column,
+                     erased(db, table, uid, column) if expected is None else expected, state,
+                     0 if state == "open" else None))
+
+
+# An erasure record as the store writes one for a cell without a stored hash (before and after empty).
+RECORD = ("INSERT INTO erasures (uid, cause, target_table, target_uid, target_column, before, after, expected, state, "
+          "at, guard) VALUES (?, ?, ?, ?, ?, NULL, NULL, ?, ?, 'jetzt', ?)")
+RECORD_OR = lambda how: RECORD.replace("INSERT INTO", f"INSERT OR {how} INTO")  # noqa: E731
 
 
 def update(table, column, value, uid):
@@ -292,7 +184,7 @@ def fixed_column(db, table):
 
 
 CANDIDATE = ("erasure record", "changed only by an open erasure", ": kept", "never replaced", "erasure guard",
-             "UNIQUE constraint failed: k2_erasures")
+             "UNIQUE constraint failed: erasures", "never deleted")
 
 
 def by_candidate(name, refusal, *also):
@@ -320,8 +212,8 @@ def test_direct_sql_changes_a_protected_row_only_by_its_erasure(db, table):
                 f"UPDATE {table} SET {column} = ?, {other} = {other} || '-x' WHERE uid = ?", (value, uid))),
             "another column alone": run(db, (f"UPDATE {table} SET {other} = {other} || '-x' WHERE uid = ?", (uid,))),
             "set to NULL": run(db, update(table, column, None, uid)),
-            "record expecting NULL": run(db, ("INSERT INTO k2_erasures VALUES (?, ?, ?, ?, ?, NULL, 'open', 0)",
-                                              (str(uuid.uuid4()), db.block, table, uid, column))),
+            "record expecting NULL": run(db, (RECORD, (str(uuid.uuid4()), db.block, table, uid, column, None,
+                                                       "open", 0))),
             "UPDATE OR REPLACE": run(db, (f"UPDATE OR REPLACE {table} SET {column} = ? WHERE uid = ?", (value, uid))),
             "INSERT OR REPLACE onto the row": run(db, f"INSERT OR REPLACE INTO {table} ({names}) "
                                                       f"SELECT {names} FROM {table} WHERE uid = '{uid}'"),
@@ -342,23 +234,25 @@ def test_direct_sql_changes_a_protected_row_only_by_its_erasure(db, table):
         else:
             by_candidate(name, refusal, "NOT NULL")
     assert cell(db, table, uid, column) == before
-    assert db.execute("SELECT count(*) FROM k2_erasures").fetchone()[0] == 0
+    assert db.execute("SELECT count(*) FROM erasures").fetchone()[0] == 0
 
     # the one permitted erasure, and what may not follow it
     key = str(uuid.uuid4())
     with db.erasure.erasing(db.block, [WORDING]):
         assert run(db, record(db, table, uid, column, key=key), update(table, column, value, uid)) is None
     assert cell(db, table, uid, column) == value and WORDING not in value
-    assert db.execute("SELECT state, guard FROM k2_erasures WHERE uid = ?", (key,)).fetchone() == ("applied", None)
+    # applied, and the value it fixed is not kept in the record (it held no stored hash)
+    assert db.execute("SELECT state, guard, expected, before, after FROM erasures WHERE uid = ?",
+                      (key,)).fetchone() == ("applied", None, None, None, None)
     after = {
         "reuse the applied record": run(db, update(table, column, "wieder", uid)),
-        "reset the record to open": run(db, ("UPDATE k2_erasures SET state = 'open', guard = 0 WHERE uid = ?", (key,))),
-        "change the record's target": run(db, ("UPDATE k2_erasures SET target_uid = 'x' WHERE uid = ?", (key,))),
-        "delete the record": run(db, ("DELETE FROM k2_erasures WHERE uid = ?", (key,))),
-        "replace the record": run(db, ("INSERT OR REPLACE INTO k2_erasures VALUES (?, ?, ?, ?, ?, ?, 'open', 0)",
-                                       (key, db.block, table, uid, column, value))),
-        "INSERT OR IGNORE a record": run(db, ("INSERT OR IGNORE INTO k2_erasures VALUES (?, ?, ?, ?, ?, ?, 'open', 0)",
-                                              (str(uuid.uuid4()), db.block, table, uid, column, "y"))),
+        "reset the record to open": run(db, ("UPDATE erasures SET state = 'open', guard = 0, expected = ? "
+                                             "WHERE uid = ?", (value, key))),
+        "change the record's target": run(db, ("UPDATE erasures SET target_uid = 'x' WHERE uid = ?", (key,))),
+        "delete the record": run(db, ("DELETE FROM erasures WHERE uid = ?", (key,))),
+        "replace the record": run(db, (RECORD_OR("REPLACE"), (key, db.block, table, uid, column, value, "open", 0))),
+        "INSERT OR IGNORE a record": run(db, (RECORD_OR("IGNORE"), (str(uuid.uuid4()), db.block, table, uid, column,
+                                                                    "y", "open", 0))),
     }
     for name, refusal in after.items():
         by_candidate(name, refusal, "FOREIGN KEY")
@@ -380,8 +274,8 @@ def test_1_a_record_cannot_state_any_new_wording_as_the_new_value(db, table):
     plain = sqlite3.connect(db.execute("PRAGMA database_list").fetchone()[2], isolation_level=None)
     plain.execute("PRAGMA foreign_keys=ON")
     try:
-        refusal = run(plain, ("INSERT INTO k2_erasures VALUES (?, ?, ?, ?, ?, ?, 'open', 0)",
-                              (str(uuid.uuid4()), db.block, table, uid, column, before.replace(WORDING, DELETED))))
+        refusal = run(plain, (RECORD, (str(uuid.uuid4()), db.block, table, uid, column,
+                                       before.replace(WORDING, DELETED), "open", 0)))
         assert refusal and "no such function: oi_erasure_value" in refusal, refusal
     finally:
         plain.close()
@@ -412,14 +306,14 @@ def test_2_a_deletion_is_a_cause_only_while_it_is_erased_and_only_for_cells_with
 
 def test_3_the_guard_cannot_be_disarmed_by_filling_its_parent_table(db):
     uid = uid_of(db, "article_versions")
-    for statement in ("INSERT INTO k2_never VALUES (0)", "INSERT INTO k2_never (id) VALUES (NULL)",
-                      "INSERT OR REPLACE INTO k2_never VALUES (0)", "INSERT OR IGNORE INTO k2_never VALUES (0)"):
+    for statement in ("INSERT INTO erasure_guard VALUES (0)", "INSERT INTO erasure_guard (id) VALUES (NULL)",
+                      "INSERT OR REPLACE INTO erasure_guard VALUES (0)", "INSERT OR IGNORE INTO erasure_guard VALUES (0)"):
         by_candidate(statement, run(db, statement), "CHECK constraint failed")
-    assert db.execute("SELECT count(*) FROM k2_never").fetchone()[0] == 0
+    assert db.execute("SELECT count(*) FROM erasure_guard").fetchone()[0] == 0
     with db.erasure.erasing(db.block, [WORDING]):
-        refusal = run(db, "INSERT OR IGNORE INTO k2_never VALUES (0)", record(db, "article_versions", uid, "title"))
+        refusal = run(db, "INSERT OR IGNORE INTO erasure_guard VALUES (0)", record(db, "article_versions", uid, "title"))
     by_candidate("fill the guard, then commit an open record", refusal, "CHECK constraint failed")
-    assert db.execute("SELECT count(*) FROM k2_erasures").fetchone()[0] == 0
+    assert db.execute("SELECT count(*) FROM erasures").fetchone()[0] == 0
 
 
 @pytest.mark.parametrize("table", PROTECTED)
@@ -431,13 +325,13 @@ def test_4_no_record_and_no_applied_state_for_a_cell_that_already_holds_the_valu
         key = str(uuid.uuid4())
         by_candidate("record for a cell that holds the value, then applied by hand", run(
             db, record(db, table, uid, column, expected=cell(db, table, uid, column), key=key),
-            ("UPDATE k2_erasures SET state = 'applied', guard = NULL WHERE uid = ?", (key,))))
+            ("UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE uid = ?", (key,))))
     second = uid_of(db, table, 1)
     if second:                                           # a cell the running deletion does not change
         with db.erasure.erasing(db.block, [OTHER_WORDING]):
             by_candidate("record for a cell without change", run(
                 db, record(db, table, second, column, expected=cell(db, table, second, column))))
-    assert db.execute("SELECT count(*) FROM k2_erasures WHERE target_uid = ? AND state = 'applied'",
+    assert db.execute("SELECT count(*) FROM erasures WHERE target_uid = ? AND state = 'applied'",
                       (uid,)).fetchone()[0] == 1
 
 
@@ -454,10 +348,10 @@ def test_5_one_open_record_per_cell_and_no_reuse_of_an_old_cause(db, table):
     for target in [uid] + ([second] if second else []):
         current = cell(db, table, target, column)
         by_candidate("old cause after its erasure", run(
-            db, ("INSERT INTO k2_erasures VALUES (?, ?, ?, ?, ?, ?, 'open', 0)",
-                 (str(uuid.uuid4()), db.block, table, target, column, current.replace(WORDING, DELETED) + " x")),
+            db, (RECORD, (str(uuid.uuid4()), db.block, table, target, column,
+                          current.replace(WORDING, DELETED) + " x", "open", 0)),
             update(table, column, current + " x", target)))
-    assert db.execute("SELECT count(*) FROM k2_erasures").fetchone()[0] == 1
+    assert db.execute("SELECT count(*) FROM erasures").fetchone()[0] == 1
 
 
 # -- what the candidate leaves possible and what it cannot overcome ---------------------------------------
@@ -489,12 +383,11 @@ def test_the_limits_the_triggers_cannot_overcome(db):
     with db.erasure.erasing(db.block, [WORDING]):
         assert run(db, record(db, "article_versions", uid, "title")) is None     # an open record survives the commit
     db.execute("PRAGMA foreign_keys=ON")
-    db.create_function("oi_erasure_value", 5, lambda *a: 1)                    # a function of one's own
+    db.create_function("oi_erasure_value", 6, lambda *a: 1)                    # a function of one's own
     passage = uid_of(db, "passages")
-    assert run(db, ("INSERT INTO k2_erasures VALUES (?, ?, ?, ?, ?, 'frei', 'open', 0)",
-                    (str(uuid.uuid4()), db.block, "passages", passage, "text")),
+    assert run(db, (RECORD, (str(uuid.uuid4()), db.block, "passages", passage, "text", "frei", "open", 0)),
                update("passages", "text", "frei", passage)) is None
-    assert run(db, "DROP TRIGGER article_versions_erasable", update("article_versions", "title", "frei", uid)) is None
+    assert run(db, "DROP TRIGGER article_versions_fixed", update("article_versions", "title", "frei", uid)) is None
 
 
 # -- R2: wording in JSON keys ----------------------------------------------------------------------------
@@ -505,8 +398,8 @@ def _plant_manifest(db, table, notes: dict) -> tuple[str, str]:
     record["notes"] = notes
     text = json.dumps(record, ensure_ascii=False)
     with db.erasure.erasing(db.block, []):      # nothing to erase: plant through a lifted trigger, then put it back
-        sql = db.execute("SELECT sql FROM sqlite_master WHERE name = ?", (f"{table}_erasable",)).fetchone()[0]
-        db.execute(f"DROP TRIGGER {table}_erasable")
+        sql = db.execute("SELECT sql FROM sqlite_master WHERE name = ?", (f"{table}_fixed",)).fetchone()[0]
+        db.execute(f"DROP TRIGGER {table}_fixed")
         db.execute(f"UPDATE {table} SET manifest = ? WHERE uid = ?", (text, uid))
         db.execute(sql)
     return uid, text
@@ -523,7 +416,7 @@ def test_r2_keys_of_a_json_column_are_erased_and_collisions_keep_every_value(db,
     assert WORDING not in value
     assert after == {f"Notiz zu: {DELETED} #3": "erster Wert", f"Notiz zu: {DELETED}": "zweiter Wert",
                      f"Notiz zu: {DELETED} #2": "dritter Wert", "ohne Wortlaut": f"Wert mit {DELETED}"}
-    # erasing only the values (today's _erase_wording) is not the derived value and is refused
+    # erasing only the values (the erasure before K2) is not the derived value and is refused
     only_values = json.loads(before)
     only_values["notes"] = {k: v.replace(WORDING, DELETED) for k, v in only_values["notes"].items()}
     with db.erasure.erasing(db.block, [WORDING]):

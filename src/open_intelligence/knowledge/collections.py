@@ -30,9 +30,10 @@ from open_intelligence.comparison import pages
 from open_intelligence.core.foundation import digest
 from open_intelligence.data import output
 from open_intelligence.data.scope import PROTECTION_LEVELS
-from open_intelligence.knowledge import texts
+from open_intelligence.knowledge import erasure, hash_rules, texts
 from open_intelligence.knowledge.articles import _SLUG, Articles, VersionConflict
-from open_intelligence.knowledge.export import ExportError, Exporter, _e, not_recorded, release, verify_files
+from open_intelligence.knowledge.export import (ExportError, Exporter, _e, affected_by_deletion, not_recorded,
+                                               release, verify_files)
 from open_intelligence.knowledge.store import COLLECTION_KINDS, KnowledgeError
 
 FORMAT = "open-intelligence/collection-export/v1"
@@ -53,9 +54,7 @@ def _line(value: str, what: str, limit: int = 500) -> str:
 def _sha(kind: str, title: str, parts: list[dict]) -> str:
     """The SHA-256 a version of a collection is known by: kind, title and the parts in their order, each by
     the uid of its article, the number of the article version and that version's SHA-256."""
-    bound = {"kind": kind, "title": title,
-             "parts": [[p["article_uid"], p["version"], p["sha256"]] for p in parts]}
-    return digest(json.dumps(bound, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+    return hash_rules.collection_version(kind, title, parts)
 
 
 class Collections:
@@ -115,6 +114,10 @@ class Collections:
             version = dict(row)
             events = [dict(r) for r in db.execute("SELECT * FROM collection_events WHERE version = ? ORDER BY id",
                                                   (version["id"],))]
+            for event in events:   # an erasure of the version or of the approval after it lapses the approval
+                event["erased_by"] = erasure.erased_since(
+                    db, [("collection_versions", version["uid"]), ("collection_events", event["uid"])], event["at"]) \
+                    if event["status"] == "approved" else []
         for event in events:
             event["binding"] = json.loads(event["binding"] or "{}")
         version["parts"] = json.loads(version["parts"])
@@ -124,7 +127,9 @@ class Collections:
         approvals: list[dict] = []
         for event in events:
             approvals = approvals + [event] if event["status"] == "approved" else []
-        version["approvals"] = approvals
+        # An approval lapsed by an erasure (K2, ADR-080 section 3) no longer counts; it is listed with its cause.
+        version["approvals"] = [a for a in approvals if not a["erased_by"]]
+        version["lapsed_approvals"] = [a for a in approvals if a["erased_by"]]
         return version
 
     def versions(self, slug: str) -> list[dict]:
@@ -518,9 +523,11 @@ class Collections:
                 "SELECT e.*, c.slug, v.number FROM collection_exports e JOIN collections c ON c.id = e.collection "
                 "JOIN collection_versions v ON v.id = e.version" + (" WHERE c.slug = ?" if slug else "")
                 + " ORDER BY e.id", (slug,) if slug else ())]
+            for row in rows:   # an export whose record a deletion erased (K2, ADR-080 section 3)
+                row["erased_by"] = erasure.erased_since(db, [("collection_exports", row["uid"])], "")
         for row in rows:
             manifest = json.loads(row.pop("manifest"))
-            affected, parts = [], []
+            affected, parts = ([affected_by_deletion(row["erased_by"])] if row["erased_by"] else []), []
             # The collection's own approval as recorded; what its parts are affected by is asked per part below.
             version = self.version(row["slug"], row["number"])
             granted = next((a for a in version["approvals"] if a["purpose"] == row["purpose"]), None)

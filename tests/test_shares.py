@@ -866,6 +866,7 @@ def test_an_incomplete_or_malformed_share_record_is_no_share(root, made, stateme
     assert received(root)[0]["status"] == "active"
     path = store_of(root, "fall").path
     with sqlite3.connect(path) as db:  # a table without the constraints, holding the same row
+        without_erasure_schema(db)     # K2: the erasure records' triggers name this table too
         for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'shares'"
                                   ).fetchall():
             db.execute(f"DROP TRIGGER {name}")
@@ -876,6 +877,17 @@ def test_an_incomplete_or_malformed_share_record_is_no_share(root, made, stateme
     items = received(root)
     assert all(i["claim"] is None for i in items) and "Aussage aus fall" not in json.dumps(items, ensure_ascii=False)
     assert items == [] or items[0]["status"] != "active"
+
+
+def without_erasure_schema(db) -> None:
+    """The database as it was before schema version 14 (K2): no erasure records and none of their triggers. A test
+    that builds an older database from a current one (or a table without its constraints) takes them out first,
+    since they name the tables it drops or changes; the migration makes them again."""
+    from open_intelligence.knowledge import erasure
+    for name in erasure.triggers(db):
+        db.execute(f"DROP TRIGGER IF EXISTS {name}")
+    db.execute("DROP TABLE IF EXISTS erasures")
+    db.execute("DROP TABLE IF EXISTS erasure_guard")
 
 
 # -- review of 974dd7e: what is read after the second check of the sharing workspace --------------------------------

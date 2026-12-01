@@ -85,7 +85,6 @@ def test_b02_a_deletion_stopped_before_the_text_file_is_removed_is_finished_by_p
     assert files_holding(ctx.directory / "wissen", MARKER) == [], "the text version of the deleted original stays"
 
 
-@not_yet
 def test_b03_no_wording_of_a_deleted_original_stays_in_any_text_column(tmp_path, capsys):
     rep.deletion_free_text(tmp_path)
     said = capsys.readouterr().out
@@ -295,29 +294,36 @@ def test_f6_the_evaluation_connection_cannot_write(tmp_path, statement):
 
 # -- R2: wording in the keys of JSON columns ------------------------------------------------------------
 
-@not_yet
 def test_r2_wording_in_a_key_of_a_json_column_is_erased(tmp_path):
-    """``_erase_wording`` erases JSON columns inside their strings, but only in values (``{k: erase(v)}``); a key
-    keeps the wording. Keys of manifests are set by the code, keys of ``model_runs.configuration`` by the caller,
-    so wording in a key is technically possible. Shown on a recorded export's manifest (a column of ``WORDING``)."""
+    """The erasure before K2 erased JSON columns inside their strings, but only in values (``{k: erase(v)}``); a key
+    kept the wording. Keys of manifests are set by the code, keys of ``model_runs.configuration`` by the caller,
+    so wording in a key is technically possible. Shown on a recorded export's manifest (a wording column).
+
+    Since work package 3 the wording reaches the erasure only from the deletion of its original (L32c: no caller
+    passes wordings any more), and a recorded export changes only through an erasure record. So the manifest is
+    planted with the operator's rights (the store's trigger lifted and made again by its repeatable migration
+    step) and the original whose sentence it repeats is deleted; the assertions are unchanged."""
     import json as _json
     import sqlite3 as _sqlite3
+    from open_intelligence.knowledge import erasure
     measure, build = rep.tiny_store(tmp_path)
-    path = next(p for p in (build.root / "workspaces").rglob("wissen.sqlite3")
-                if _sqlite3.connect(p).execute("SELECT count(*) FROM exports").fetchone()[0])
+    library = measure.LIBRARY
+    wording = measure.quote(library, 0, 0)
+    ctx = cli_common.context(str(build.root), library)
+    path = ctx.directory / "wissen.sqlite3"
     with _sqlite3.connect(path) as db:
         uid, manifest = db.execute("SELECT uid, manifest FROM exports LIMIT 1").fetchone()
         record = _json.loads(manifest)
-        record["notes"] = {f"Notiz zu: {MARKER}": "Wert ohne Wortlaut", "anderer Schlüssel": f"Wert mit {MARKER}"}
+        record["notes"] = {f"Notiz zu: {wording}": "Wert ohne Wortlaut", "anderer Schlüssel": f"Wert mit {wording}"}
+        db.execute("DROP TRIGGER exports_fixed")
         db.execute("UPDATE exports SET manifest = ? WHERE uid = ?", (_json.dumps(record, ensure_ascii=False), uid))
-    ctx = cli_common.context(str(build.root), path.parent.name)
-    knowledge = KnowledgeStore(ctx, rep.AUTH)
-    with knowledge._transaction() as db:
-        knowledge._erase_wording(db, [MARKER])
+        erasure.install(db)
+    retrieval = ctx.originals().list(authority=rep.AUTH, sha256=measure.sha_of(library, 0))[0]
+    assert delete_original(ctx, rep.AUTH, retrieval.retrieval_id, actor=rep.ACTOR).complete
     with _sqlite3.connect(path) as db:
         after = db.execute("SELECT manifest FROM exports WHERE uid = ?", (uid,)).fetchone()[0]
-    assert f"Wert mit {MARKER}" not in after, "values are erased already (control)"
-    assert MARKER not in after, "the wording stays in a key"
+    assert f"Wert mit {wording}" not in after, "values are erased already (control)"
+    assert wording not in after, "the wording stays in a key"
 
 
 # -- N21: deleting a case (a guarantee that holds already and must keep holding) ------------------------
