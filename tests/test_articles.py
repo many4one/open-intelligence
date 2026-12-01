@@ -8,6 +8,8 @@ import sqlite3
 
 import pytest
 
+from open_intelligence.data import output  # K2: the deletion identity taken before a run
+
 from fixed_rules import FixedRules
 from open_intelligence.acquisition.common import LOCAL_FILE, RESEARCH_PURPOSE
 from open_intelligence.core.foundation import Operation, SourceRestrictions
@@ -409,7 +411,7 @@ def test_a_proposal_changes_nothing_until_a_person_adopts_it(articles, knowledge
     with pytest.raises(KnowledgeError, match="propose again"):
         articles.decide(stale, adopt=True, actor="tester")
     assert articles.decide(stale, adopt=False, actor="tester")["decision"] == "rejected"
-    run = knowledge.propose({"provider": "ollama", "model": "qwen3.6:27b", "external": False}, [], actor="tester")
+    run = knowledge.propose({"provider": "ollama", "model": "qwen3.6:27b", "external": False}, [], actor="tester", since=output.begin(knowledge.ctx))
     assert articles.propose("a", 2, "Vom Modell. {: .ueberleitung}", actor="tester", model_run=run["run"])
     assert [p["origin"] for p in articles.proposals("a")] == ["person", "person", "model"]
 

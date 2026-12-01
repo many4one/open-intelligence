@@ -552,7 +552,28 @@ def purge_pending(ctx: ScopeContext, authority, *, actor: str) -> list[Deletion]
         entries = [e for e in pending(ctx.root) if "unreadable" not in e]
         if entries:
             _renew(ctx.root, entries)           # continuing deletions: a new identifier, in their entries first
-        return _purge_all(ctx, authority, actor)
+        results = _purge_all(ctx, authority, actor)
+        finished = _finish_knowledge_deletions(ctx, authority)
+        return results + ([finished] if finished.errors or finished.scopes else [])
+
+
+def _finish_knowledge_deletions(ctx: ScopeContext, authority) -> Deletion:
+    """Deletions of knowledge objects have no journal entry (D1, P3-R1): what one left unfinished after its commit
+    (an erasure of a proof, a text file, the claim index) is found in each scope's database and finished here, in
+    every scope of the store. Reported as one result; nothing to do gives none."""
+    from open_intelligence.knowledge.store import KnowledgeStore
+    result = Deletion("knowledge objects", "-", None)
+    contexts = _affected(ctx, "public", result)
+    for scope_ctx in contexts:
+        if not (scope_ctx.directory / "wissen.sqlite3").is_file():
+            continue
+        cleanup = ScopeCleanup(scope_ctx.label)
+        found = _step(cleanup, "unfinished deletions of knowledge objects",
+                      lambda: KnowledgeStore(scope_ctx, authority).finish_deletions()) or []
+        if found or cleanup.errors:
+            cleanup.knowledge = found
+            result.scopes.append(cleanup)
+    return result
 
 
 def _purge_all(ctx: ScopeContext, authority, actor: str) -> list[Deletion]:

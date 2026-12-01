@@ -368,9 +368,9 @@ def test_a_proof_names_only_requests_that_were_decided_and_sent_here(root, monke
     answer = "0" * 64
 
     def permit(authority=WITH_CONSENT, use=True):
-        made_ = protection.decide_model_request(ctx, authority, subject, endpoint, "1" * 64, operation="op", env={})
+        made_ = protection.decide_model_request(ctx, authority, subject, endpoint, "1" * 64, operation="0" * 32, env={})
         if use:
-            protection.redeem(made_, ctx=ctx, authority=authority, way=made_.way, operation="op",
+            protection.redeem(made_, ctx=ctx, authority=authority, way=made_.way, operation="0" * 32,
                               content_sha256="1" * 64, endpoint=endpoint)
         return made_
     unused = permit(use=False)
@@ -424,15 +424,15 @@ def test_a_result_is_stored_with_the_proof_of_its_run_and_only_once(root, monkey
            "proof": proof["run"], "result": reply.text}                                        # what the caller states
     # a proof lets a result in; it does not change what a model may write (never a verbatim claim), and an
     # attempt that stored nothing does not use the proof up
-    verbatim = store.propose(run, [{**proposal(made.sha256)[0], "rendering": "woertlich"}], actor="tester")
+    verbatim = store.propose(run, [{**proposal(made.sha256)[0], "rendering": "woertlich"}], actor="tester", since=output.begin(store.ctx))
     assert verbatim["outcome"] == "failed" and "verbatim" in store.model_run(verbatim["run"])["detail"]
-    result = store.propose(run, proposal(made.sha256), actor="tester")
+    result = store.propose(run, proposal(made.sha256), actor="tester", since=output.begin(store.ctx))
     assert result["outcome"] == "ok"
     stored = store.model_run(result["run"])
     assert stored["external"] == 1                                         # taken from the proof, not from the caller
     kept = json.loads(stored["configuration"])
     assert kept["run_proof"]["proof_sha256"] == proof["proof_sha256"] and "result" not in kept and SAID not in stored["configuration"]
-    again = store.propose(run, proposal(made.sha256), actor="tester")
+    again = store.propose(run, proposal(made.sha256), actor="tester", since=output.begin(store.ctx))
     assert again["outcome"] == "failed" and "used for a stored run already" in store.model_run(again["run"])["detail"]
     assert len(store.claims()) == 1
 
@@ -472,7 +472,7 @@ def test_a_result_without_the_proof_that_covers_it_is_not_stored(root, monkeypat
         store = KnowledgeStore(elsewhere, WITH_CONSENT)
     else:
         WorkspaceRegistry(root).set_protection("offen", "keine_externe_ki", actor="tester")
-    result = store.propose(run, proposals, actor="tester")
+    result = store.propose(run, proposals, actor="tester", since=output.begin(store.ctx))
     assert result["outcome"] == "failed" and store.claims() == [], what
     assert SECRET not in store.model_run(result["run"])["detail"]
 
@@ -681,7 +681,7 @@ def test_a_request_without_an_answer_stays_in_the_proof_as_of_unknown_transmissi
     made = original(root, "offen", b"Amtlicher Text mit einer Aussage dazu.", name="b.txt")
     store = KnowledgeStore(ctx, WITH_CONSENT)
     result = store.propose({"provider": "x", "model": "m", "external": True, "inputs": [sha], "proof": proof["run"],
-                            "result": SAID}, [], actor="tester")
+                            "result": SAID}, [], actor="tester", since=output.begin(store.ctx))
     assert result["outcome"] == "failed" and "no answer of the run" in store.model_run(result["run"])["detail"]
     assert made.sha256 != sha
 
@@ -710,7 +710,7 @@ def test_a_stand_in_for_the_adapter_is_decided_but_proves_nothing(root, monkeypa
     assert proof["requests"][0]["response_sha256"] is None
     store = KnowledgeStore(ctx, WITH_CONSENT)
     result = store.propose({"provider": "x", "model": "m", "external": True, "inputs": [made.sha256],
-                            "proof": proof["run"], "result": SAID}, proposal(made.sha256), actor="tester")
+                            "proof": proof["run"], "result": SAID}, proposal(made.sha256), actor="tester", since=output.begin(store.ctx))
     assert result["outcome"] == "failed" and "stand-in" in store.model_run(result["run"])["detail"]
     assert store.claims() == []
     # as a local endpoint a stand-in is never asked: there is no connection whose address could be checked
@@ -736,8 +736,8 @@ def test_a_record_of_a_run_says_what_became_of_each_request(root, monkeypatch):
     endpoint = protection.ModelEndpoint(EXTERNAL, ("203.0.113.5",))
 
     def used():
-        permit = protection.decide_model_request(ctx, WITH_CONSENT, subject, endpoint, "1" * 64, operation="op", env={})
-        protection.redeem(permit, ctx=ctx, authority=WITH_CONSENT, way=permit.way, operation="op",
+        permit = protection.decide_model_request(ctx, WITH_CONSENT, subject, endpoint, "1" * 64, operation="0" * 32, env={})
+        protection.redeem(permit, ctx=ctx, authority=WITH_CONSENT, way=permit.way, operation="0" * 32,
                           content_sha256="1" * 64, endpoint=endpoint)
         return permit
     for entry in ({"transmission": "sent"}, {"transmission": "answered"}, {"transmission": "unknown", "response_sha256": "0" * 64},
@@ -874,7 +874,7 @@ def test_a_proposal_is_taken_over_only_as_the_answer_holds_it(root, monkeypatch,
         proposals = [{**first, "evidence": [{"sha256": one.sha256, "quote": "einer Aussage dazu", "direction": "supports"}]}]
     else:
         proposals = [{**first, "evidence": []}]
-    result = store.propose(run, proposals, actor="tester")
+    result = store.propose(run, proposals, actor="tester", since=output.begin(store.ctx))
     assert result["outcome"] == "failed" and store.claims() == [], what
     assert "as the answer of the run holds it" in store.model_run(result["run"])["detail"]
 
@@ -886,7 +886,7 @@ def test_proposals_exactly_as_the_answer_holds_them_are_taken_over(root, monkeyp
     said["proposals"].append(dict(said["proposals"][0]))               # the model gave the first one twice
     store, one, two, run = answered(root, monkeypatch, said)
     # the caller's own additions are not the model's: the case a proposal is filed under
-    result = store.propose(run, [dict(p) for p in said["proposals"]], actor="tester")
+    result = store.propose(run, [dict(p) for p in said["proposals"]], actor="tester", since=output.begin(store.ctx))
     assert result["outcome"] == "ok" and len(result["claims"]) == 3
 
 
@@ -992,14 +992,14 @@ def test_of_many_at_once_one_stores_a_result_on_a_proof(root, monkeypatch):
     def take():
         mine = KnowledgeStore(store.ctx, WITH_CONSENT)
         start.wait()
-        outcomes.append(mine.propose(run, [dict(said["proposals"][0])], actor="tester")["outcome"])
+        outcomes.append(mine.propose(run, [dict(said["proposals"][0])], actor="tester", since=output.begin(mine.ctx))["outcome"])
     threads = [threading.Thread(target=take) for _ in range(8)]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join(30)
     assert sorted(outcomes) == ["failed"] * 7 + ["ok"] and len(store.claims()) == 1
-    again = store.propose(run, [dict(said["proposals"][0])], actor="tester")
+    again = store.propose(run, [dict(said["proposals"][0])], actor="tester", since=output.begin(store.ctx))
     assert again["outcome"] == "failed" and "used for a stored run already" in store.model_run(again["run"])["detail"]
     assert (store.ctx.directory / protection.RUNS / f"{run['proof']}.verwendet").is_file()
 
@@ -1012,9 +1012,9 @@ def test_a_configuration_that_only_mentions_a_proof_does_not_use_it_up(root, mon
                            "evidence": [{"sha256": sha, "quote": "Amtlicher Text", "direction": "supports"}]}]}
     store, one, two, run = answered(root, monkeypatch, said)
     bare = store.propose({"provider": "x", "model": "m", "external": False,
-                          "configuration": {"note": {"run": run["proof"]}}}, [], actor="tester")
+                          "configuration": {"note": {"run": run["proof"]}}}, [], actor="tester", since=output.begin(store.ctx))
     assert bare["outcome"] == "ok"
-    result = store.propose(run, [dict(said["proposals"][0])], actor="tester")
+    result = store.propose(run, [dict(said["proposals"][0])], actor="tester", since=output.begin(store.ctx))
     assert result["outcome"] == "ok", store.model_run(result["run"])["detail"]
 
 
@@ -1181,7 +1181,7 @@ def test_half_a_proof_is_no_proof(root, monkeypatch):
         protection.read_run(ctx, proof["run"])
     store = KnowledgeStore(ctx, WITH_CONSENT)
     result = store.propose({"provider": "extern", "model": "m", "external": True, "inputs": [made.sha256],
-                            "proof": proof["run"], "result": reply.text}, proposal(made.sha256), actor="tester")
+                            "proof": proof["run"], "result": reply.text}, proposal(made.sha256), actor="tester", since=output.begin(store.ctx))
     assert result["outcome"] == "failed" and store.claims() == []
 
 
@@ -1312,14 +1312,14 @@ def test_the_mark_of_a_used_proof_stays_when_the_outcome_of_storing_is_not_certa
         patch.setattr(KnowledgeStore, "_transaction", failing)
         patch.setattr(protection, "use_run", use)
         try:
-            store.propose(run, proposal(made.sha256), actor="tester")
+            store.propose(run, proposal(made.sha256), actor="tester", since=output.begin(store.ctx))
         except (OSError, sqlite3.OperationalError):
             pass                              # the record of the failed attempt could not be stored either
     marker = ctx.directory / protection.RUNS / f"{proof['run']}.verwendet"
     assert marker.is_file(), "the outcome is not certain: the proof stays used"
     stored_before = len(store.claims())
     assert stored_before == (1 if fails == "after the commit" else 0)
-    again = store.propose(run, proposal(made.sha256), actor="tester")
+    again = store.propose(run, proposal(made.sha256), actor="tester", since=output.begin(store.ctx))
     assert again["outcome"] == "failed" and "used for a stored run already" in store.model_run(again["run"])["detail"]
     assert len(store.claims()) == stored_before
 
@@ -1331,10 +1331,10 @@ def test_the_mark_of_a_used_proof_is_not_set_when_nothing_is_stored_for_certain(
     store = KnowledgeStore(ctx, WITH_CONSENT)
     run = {"provider": "extern", "model": "m", "external": True, "inputs": [made.sha256], "proof": proof["run"],
            "result": reply.text}
-    refused_one = store.propose(run, [{**proposal(made.sha256)[0], "rendering": "woertlich"}], actor="tester")
+    refused_one = store.propose(run, [{**proposal(made.sha256)[0], "rendering": "woertlich"}], actor="tester", since=output.begin(store.ctx))
     assert refused_one["outcome"] == "failed"
     assert not (ctx.directory / protection.RUNS / f"{proof['run']}.verwendet").exists()
-    assert store.propose(run, proposal(made.sha256), actor="tester")["outcome"] == "ok"
+    assert store.propose(run, proposal(made.sha256), actor="tester", since=output.begin(store.ctx))["outcome"] == "ok"
 
 
 # == acceptance of checkpoint 3: the two remaining conditions =========================================
@@ -1343,8 +1343,8 @@ def test_the_mark_of_a_used_proof_is_not_set_when_nothing_is_stored_for_certain(
 def used_permit(ctx):
     subject = protection.originals_subject([hashlib.sha256(TEXT).hexdigest()])
     endpoint = protection.ModelEndpoint(EXTERNAL, ("203.0.113.5",))
-    permit = protection.decide_model_request(ctx, WITH_CONSENT, subject, endpoint, "1" * 64, operation="op", env={})
-    protection.redeem(permit, ctx=ctx, authority=WITH_CONSENT, way=permit.way, operation="op",
+    permit = protection.decide_model_request(ctx, WITH_CONSENT, subject, endpoint, "1" * 64, operation="0" * 32, env={})
+    protection.redeem(permit, ctx=ctx, authority=WITH_CONSENT, way=permit.way, operation="0" * 32,
                       content_sha256="1" * 64, endpoint=endpoint)
     return {"permit": permit, "transmission": "unknown"}
 
@@ -1859,7 +1859,8 @@ def test_an_unfinished_file_of_someone_else_at_the_drawn_name_is_not_removed(roo
     runs.mkdir(mode=0o700)
     foreign = runs / f"{'a' * 32}.{'ab' * 8}.unfertig"
     foreign.write_text("of another attempt")
-    monkeypatch.setattr(protection.secrets, "token_hex", lambda size=8: "ab" * 8)
+    drawn = protection.secrets.token_hex                  # P3-R2: the permit keeps its real format (32 hex)
+    monkeypatch.setattr(protection.secrets, "token_hex", lambda size=8: "ab" * 8 if size == 8 else drawn(size))
     request = used_permit(ctx)
     with pytest.raises(StoreError):
         protection.record_run(ctx, WITH_CONSENT, "a" * 32, [request])
@@ -1904,8 +1905,8 @@ original(root, "offen", text)
 ctx = context(root, "offen")
 endpoint = protection.ModelEndpoint("https://models.example.net/v1", ("203.0.113.5",))
 permit = protection.decide_model_request(ctx, WITH_CONSENT, protection.originals_subject([hashlib.sha256(text).hexdigest()]),
-                                         endpoint, "1" * 64, operation="op", env={})
-protection.redeem(permit, ctx=ctx, authority=WITH_CONSENT, way=permit.way, operation="op", content_sha256="1" * 64,
+                                         endpoint, "1" * 64, operation="0" * 32, env={})
+protection.redeem(permit, ctx=ctx, authority=WITH_CONSENT, way=permit.way, operation="0" * 32, content_sha256="1" * 64,
                   endpoint=endpoint)
 since = output.begin(ctx)                       # K2: the deletion identity before the run
 real = os.fsync

@@ -506,10 +506,7 @@ def test_r5_no_way_out_offers_an_optional_staging_or_identity():
             for arg, default in pairs:
                 if arg.arg in ("stage", "since") and isinstance(default, ast.Constant) and default.value is None:
                     found.append(f"{path.relative_to(package)}:{function.name}({arg.arg}=None)")
-    # ``KnowledgeStore.propose`` puts nothing out (it stores into the knowledge layer); supplement A, A2, of #192
-    # decides that it compares with the identity read when it begins if none is handed in. Its lock span and that
-    # fallback are tested in ``test_k2_run_proofs.py`` (L27, L31). Every way out stays without an optional one.
-    assert found == ["knowledge/store.py:propose(since=None)"], found
+    assert found == []
 
 
 def test_r3_a_hidden_directory_whose_removal_was_not_proven_is_proven_by_the_next_run(tmp_path, monkeypatch):

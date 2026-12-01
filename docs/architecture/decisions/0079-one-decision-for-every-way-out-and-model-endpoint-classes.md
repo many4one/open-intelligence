@@ -466,3 +466,9 @@ decision of 30 November 2026) are unchanged; the residual risk stays with step D
    nothing is left to remove. A deletion's step for the staging stays open while either chain is not completely
    and durably done. Active stagings and foreign external directories are never touched by a deletion; orphaned
    internal stagings are removed after the ownership checks of section 7.
+
+**Determinations of check point 3 (1 December 2026).** The determinations D1 to D6 of check point 3 of K2 and their
+status are recorded in ADR-080 ("Determinations of check point 3 of K2"). For this ADR: the core of a proof records the
+deletion identifier its run took before its first read (`deletion_identifier`, 32 hexadecimal characters, no content),
+and `operation` and `permit` are 32 hexadecimal characters as the system makes them (D5 withdrawn); `propose` takes
+`since` as a required argument and compares the identifier of the run's proof as well (D6 withdrawn).

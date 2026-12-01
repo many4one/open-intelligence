@@ -102,6 +102,13 @@ class ClaimIndex:
                 "SELECT rowid FROM claims_fts WHERE claims_fts MATCH ? ORDER BY bm25(claims_fts), rowid LIMIT ?",
                 (expression, limit))]
 
+    def ids(self) -> set[int]:
+        """The ids of every claim whose text stands in the index (empty without an index)."""
+        if not self.path.is_file():
+            return set()
+        with self._db() as db:
+            return {row[0] for row in db.execute("SELECT rowid FROM claims_fts")}
+
     def clear(self) -> None:
         """Remove the index (it is rebuilt from the knowledge database when it is next needed)."""
         if self.path.is_symlink():

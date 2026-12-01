@@ -802,7 +802,9 @@ class KnowledgeStore:
         with self._shared_lock(), self._db() as db:
             count = db.execute("SELECT count(*) FROM erasures").fetchone()[0]
             problems = erasure.check(db) + erasure.check_run_proofs(db, self.ctx.directory)
-            return {"path": str(self.path), "erasures": count, "problems": sorted(problems)}
+        problems += [f"unfinished deletion: {item} ('originals purge-derived --confirm' finishes it)"
+                     for item in self.unfinished_deletions() if "proof of run" not in item]
+        return {"path": str(self.path), "erasures": count, "problems": sorted(problems)}
 
     @contextmanager
     def _transaction(self):
@@ -1317,7 +1319,7 @@ class KnowledgeStore:
             return claim["text"] == f"{claim['attribution']}: {history_refs.describe(ref)}."
         return False
 
-    def propose(self, run: dict, proposals: list[dict], *, actor: str, since: tuple | None = None) -> dict:
+    def propose(self, run: dict, proposals: list[dict], *, actor: str, since: tuple) -> dict:
         """Store the outcome of one model run: the run itself and, if it succeeded, its proposals as
         claims of origin ``model`` with their quote evidence. Proposals are never confirmed. If the
         run failed, or storing any proposal fails, no proposal is stored and the run is recorded as
@@ -1325,9 +1327,10 @@ class KnowledgeStore:
 
         **Under the shared deletion lock from its first read to its commit** (E-1 point 5, #192 6.8 and 6.10): the
         proof of the run is read, checked and marked as used inside that span, and no deletion can come between.
-        ``since``: the identity of the deletion identifier the run took before its first read (else the one read
-        when ``propose`` begins). If an original was deleted since then, or a deletion is open, nothing of the
-        caller is stored: the run is recorded as failed with values of the code only (``DISCARDED_RUN``)."""
+        ``since`` (required, P3-R3): the identity of the deletion identifier the run took before its first read
+        (``output.begin``). A run with a proof is also compared with the identifier its proof recorded. If an
+        original was deleted since either, or a deletion is open, nothing of the caller is stored: the run is
+        recorded as failed with values of the code only (``DISCARDED_RUN``)."""
         marked: list = []
         seen, early = {}, None
         if run.get("outcome", "ok") == "ok":
@@ -1343,7 +1346,16 @@ class KnowledgeStore:
             except scopes.ScopeError:
                 now = None
             intact = now is not None and not scopes.deletions_open(self.ctx.root) \
-                and (since is None or tuple(since) == tuple(now))
+                and isinstance(since, tuple) and len(since) == 3 and tuple(since) == tuple(now)
+            if intact and run.get("proof") is not None:
+                # A run with a proof is bound to the deletion identifier its proof recorded, on both paths: a
+                # result made before a deletion is never stored after it, whatever ``since`` a caller hands in.
+                # A proof that cannot be read is no binding either (fail closed: nothing of the caller is kept).
+                try:
+                    proof = protection.read_run(self.ctx, run.get("proof"), ledger=self.ledger())
+                    intact = proof.get("deletion_identifier") == now[0]
+                except (StoreError, ValueError):
+                    intact = False
             if early is not None:
                 run = {**run, "outcome": "failed", "detail": f"not stored: {early}"}
             if run.get("outcome", "ok") == "ok" and intact:
@@ -1465,6 +1477,7 @@ class KnowledgeStore:
                     "run": proof["run"], "proof_sha256": proof["proof_sha256"],
                     "endpoint_classes": proof["endpoint_classes"], "answer_sha256": answer,
                     "unknown_transmissions": proof["unknown_transmissions"],
+                    "deletion_identifier": proof.get("deletion_identifier", ""),
                     "local_verification": proof["local_verification"]}}}
 
     def _claim_row(self, db, claim_id: int, present=None) -> dict:
@@ -3195,15 +3208,67 @@ class KnowledgeStore:
             raise KnowledgeError(f"kind must be one of {', '.join(BLOCK_TARGETS)}")
         if reason not in REASONS:
             raise KnowledgeError(f"reason must be one of {', '.join(REASONS)} (a code, never content)")
-        if delete and not scopes.holds_deletion_lock(self.ctx.root, exclusive=True):
-            if original is not None:
-                raise KnowledgeError("the deletion of an original erases only under its exclusive deletion lock")
+        if delete and original is None:            # a deletion of a knowledge object (by a person, or a prune)
+            if scopes.holds_deletion_lock(self.ctx.root, exclusive=True):
+                return self._delete_object(kind, target, reason, actor)
             if scopes.holds_deletion_lock(self.ctx.root):
                 raise KnowledgeError("a deletion cannot run while this thread holds the deletion lock shared")
             with deletion_lock(self.ctx.root, exclusive=True):
-                scopes.renew_deletion_identity(self.ctx.root)
-                return self._block_now(kind, target, reason, actor, True, None)
+                return self._delete_object(kind, target, reason, actor)
+        if delete and not scopes.holds_deletion_lock(self.ctx.root, exclusive=True):
+            raise KnowledgeError("the deletion of an original erases only under its exclusive deletion lock")
         return self._block_now(kind, target, reason, actor, delete, original)
+
+    def _delete_object(self, kind: str, target: int, reason: str, actor: str) -> dict:
+        """A deletion of a knowledge object, under the exclusive deletion lock (P3-R1 of check point 3): on every
+        path, also when the caller holds the lock already, a new deletion identifier is written before anything
+        is deleted, so every output and model run that began before it is refused. It never runs while a
+        deletion of an original is open (that one's journal entry names the identifier it wrote). What an
+        earlier one left unfinished is finished first (``finish_deletions``)."""
+        if scopes.deletions_open(self.ctx.root):
+            raise KnowledgeError("a deletion of an original is not finished; finish it first "
+                                 "('originals purge-derived --confirm')")
+        self.finish_deletions()
+        scopes.renew_deletion_identity(self.ctx.root)
+        return self._block_now(kind, target, reason, actor, True, None)
+
+    def unfinished_deletions(self) -> list[str]:
+        """What a deletion committed in this database left unfinished outside it (it has no journal entry when it
+        deleted a knowledge object, D1): an erasure of a proof of a model run not finished, a text file that only
+        deleted text versions name, a claim index that still holds a deleted claim's text."""
+        if not self.path.is_file():
+            return []
+        found = []
+        with self._db() as db:
+            planned = [r[0] for r in db.execute("SELECT run FROM erasure_orders WHERE state = 'planned'")]
+            needed = {r["sha256"] for r in db.execute("SELECT id, sha256 FROM text_versions").fetchall()
+                      if self._block(db, "text_version", r["id"]) != "deleted"}
+            indexed = self.ctx.claim_index().ids()
+            deleted = {r[0] for r in db.execute("SELECT target_id FROM blocks WHERE target_kind = 'claim' AND "
+                                                "mode = 'deleted'")}
+        found += [f"the erasure of the proof of run {run} is not finished" for run in planned]
+        if self.texts.is_dir():
+            found += [f"text file {p.name} belongs only to deleted text versions" for p in sorted(self.texts.iterdir())
+                      if p.suffix == ".txt" and p.stem not in needed]
+        if indexed & deleted:
+            found.append(f"the claim index still holds {len(indexed & deleted)} deleted claim(s)")
+        return found
+
+    def finish_deletions(self) -> list[str]:
+        """Finish what ``unfinished_deletions`` reports, from the database alone (every step is repeatable): the
+        planned erasures of proofs, the text files without a non-deleted text version, a claim index holding a
+        deleted claim (removed; built again when needed). Only under the exclusive deletion lock. Returns what was
+        found unfinished."""
+        if not scopes.holds_deletion_lock(self.ctx.root, exclusive=True):
+            raise KnowledgeError("unfinished deletions are finished only under the exclusive deletion lock")
+        found = self.unfinished_deletions()
+        if not self.path.is_file():
+            return found
+        self.complete_run_proofs()
+        self._remove_unneeded_texts()
+        if any("claim index" in item for item in found):
+            self.ctx.claim_index().clear()
+        return found
 
     def _block_now(self, kind: str, target: int, reason: str, actor: str, delete: bool,
                    original: str | None) -> dict:

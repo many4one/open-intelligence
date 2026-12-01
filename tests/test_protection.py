@@ -125,7 +125,7 @@ def test_an_external_model_run_is_refused_in_a_workspace_without_external_ai(roo
     result = store.propose(run,
                            [{"text": "Der Verband fordert etwas.", "kind": "quellenaussage",
                              "evidence": [{"sha256": public.sha256, "quote": "Positivliste um Aktienfonds"}]}],
-                           actor="tester")
+                           actor="tester", since=output.begin(store.ctx))
     assert result["outcome"] == "failed" and store.claims() == []
     assert "proof of the run" in store.model_run(result["run"])["detail"]
 

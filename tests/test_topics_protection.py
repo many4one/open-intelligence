@@ -6,6 +6,8 @@ import sqlite3
 
 import pytest
 
+from open_intelligence.data import output  # K2: the deletion identity taken before a run
+
 from model_runs import proven
 from open_intelligence.acquisition.deletion import delete_original
 from open_intelligence.cases import cli as cases_cli
@@ -789,7 +791,7 @@ def test_a_claim_made_while_its_case_is_deleted_is_not_stored(root, data):
         "add_claim": lambda: store_of(root).add_claim("Text.", kind="einordnung", rendering="interpretation",
                                                       actor="jutta", case="kurz"),
         "propose": lambda: store_of(root).propose(run, [{"text": "Vorschlag.", "kind": "hypothese", "case": "kurz"}],
-                                                  actor="jutta"),
+                                                  actor="jutta", since=output.begin(store_of(root).ctx)),
     }
     # K1 (ADR-079, way 15): proposals of a model are stored only with the proof of the run they came from
     run = proven(knowledge.ctx, knowledge.authority, {"provider": "lokal", "model": "m", "external": False},
@@ -1016,7 +1018,7 @@ PREPARED = {
                [data["statement"].sha256], proposals=[{"text": "Vorschlag.", "kind": "hypothese", "evidence": [
                    {"sha256": data["statement"].sha256, "quote": QUOTE}]}]),
         [{"text": "Vorschlag.", "kind": "hypothese", "case": "altersvorsorge",
-          "evidence": [{"sha256": data["statement"].sha256, "quote": QUOTE}]}], actor="jutta"),
+          "evidence": [{"sha256": data["statement"].sha256, "quote": QUOTE}]}], actor="jutta", since=output.begin(store_of(root).ctx)),
     "relationship": lambda root, data: store_of(root).assign(data["topic"], "case", "altersvorsorge", actor="jutta"),
     "quote of a claim": lambda root, data: store_of(root).add_quote(
         data["claim"], sha256=data["statement"].sha256, quote=QUOTE, actor="jutta", direction="context"),

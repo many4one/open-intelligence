@@ -15,6 +15,8 @@ import uuid
 
 import pytest
 
+from open_intelligence.data import output  # K2: the deletion identity taken before a run
+
 from open_intelligence.acquisition.deletion import delete_original
 from open_intelligence.cli_common import context
 from open_intelligence.data.scope import WorkspaceRegistry
@@ -289,10 +291,10 @@ def test_the_level_of_a_shared_claim_holds_for_the_article_and_its_ways_out(root
     articles = reviewed(article(root, record["uid"]))
     knowledge, _ = library(root)
     assert context(root, LIBRARY).protection == "standard" and articles.protection("notiz") == "keine_externe_ki"
-    external = knowledge.propose({"provider": "extern", "model": "m", "external": False}, [], actor="jutta")["run"]
+    external = knowledge.propose({"provider": "extern", "model": "m", "external": False}, [], actor="jutta", since=output.begin(knowledge.ctx))["run"]
     with sqlite3.connect(knowledge.path) as db:  # a run that says it was external
         db.execute("UPDATE model_runs SET external = 1 WHERE id = ?", (external,))
-    local = knowledge.propose({"provider": "lokal", "model": "m", "external": False}, [], actor="jutta")["run"]
+    local = knowledge.propose({"provider": "lokal", "model": "m", "external": False}, [], actor="jutta", since=output.begin(knowledge.ctx))["run"]
     with pytest.raises(KnowledgeError, match="external model processing is excluded"):
         articles.propose("notiz", 2, "Vom externen Modell umformuliert. {: .quellenaussage}", actor="jutta",
                          model_run=external)
@@ -633,7 +635,7 @@ def test_the_level_of_the_share_goes_with_the_claim_its_passages_and_every_share
     assert knowledge.status(claim)["basis_protection"] == "keine_externe_ki"
     articles = reviewed(on_claim(root, claim), "einordnung")
     assert articles.protection("einordnung") == "keine_externe_ki"  # through the claim, no share is cited
-    run = knowledge.propose({"provider": "lokal", "model": "m", "external": False}, [], actor="jutta")["run"]
+    run = knowledge.propose({"provider": "lokal", "model": "m", "external": False}, [], actor="jutta", since=output.begin(knowledge.ctx))["run"]
     with sqlite3.connect(knowledge.path) as db:
         db.execute("UPDATE model_runs SET external = 1 WHERE id = ?", (run,))
     with pytest.raises(KnowledgeError, match="external model processing is excluded"):
@@ -895,7 +897,7 @@ def test_a_passage_on_a_claim_that_rests_on_a_share_does_not_repeat_the_shared_w
     # and no later way of writing text gets around it
     with pytest.raises(KnowledgeError, match="repeats the wording of the shared claim"):
         articles.save("indirekt", body, actor="jutta")
-    run = knowledge.propose({"provider": "lokal", "model": "m", "external": False}, [], actor="jutta")["run"]
+    run = knowledge.propose({"provider": "lokal", "model": "m", "external": False}, [], actor="jutta", since=output.begin(knowledge.ctx))["run"]
     with pytest.raises(KnowledgeError, match="repeats the wording of the shared claim"):
         proposal = articles.propose("indirekt", 2, f"{copied} [[A{claim}]] {{: .einordnung}}", actor="jutta",
                                     model_run=run)
@@ -1147,7 +1149,7 @@ def test_the_protection_level_goes_along_a_chain_of_corrections(root, made):
         knowledge.share([new], "anderer", purpose=PURPOSE, actor="jutta")
     articles = reviewed(on_claim(root, new), "einordnung")
     assert articles.protection("einordnung") == "keine_externe_ki"
-    run = knowledge.propose({"provider": "lokal", "model": "m", "external": False}, [], actor="jutta")["run"]
+    run = knowledge.propose({"provider": "lokal", "model": "m", "external": False}, [], actor="jutta", since=output.begin(knowledge.ctx))["run"]
     with sqlite3.connect(knowledge.path) as db:
         db.execute("UPDATE model_runs SET external = 1 WHERE id = ?", (run,))
     with pytest.raises(KnowledgeError, match="external model processing is excluded"):

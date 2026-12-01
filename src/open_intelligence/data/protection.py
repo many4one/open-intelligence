@@ -42,7 +42,6 @@ import ipaddress
 import json
 import os
 from pathlib import Path
-import re
 import secrets
 import sqlite3
 import stat
@@ -667,6 +666,11 @@ def decide_model_request(ctx, authority, subject, endpoint: ModelEndpoint, reque
     Each check is (name, "passed" | "failed" | "not checked", detail)."""
     if not _is_sha256(request_sha256) or not isinstance(operation, str) or not operation:
         raise refused("a model request is decided for its body (SHA-256) and its operation")
+    if not _is_hex(operation, 32):
+        # P3-R2 of check point 3: the operation of a model request stands in the core of the run's proof; it is
+        # the random id the guard makes (``uuid.uuid4().hex``), never a text a caller chose
+        raise refused("the operation of a model request is a random id of 32 hexadecimal characters (as the guard "
+                      "of the model adapter makes it)")
     facts, kind, registration, level = _model_request(ctx, authority, subject, endpoint, env)
     if kind is Endpoint.LOCAL and checked_against is not None and checked_against != registration:
         # ``checked_against``: the registration the guard compared the runtime with. The manifest is read again
@@ -750,9 +754,6 @@ def texts_path(ctx, run: str) -> Path:
 # the commitment can neither be opened nor confirmed by guessing; the core never changes.
 
 _CHECK_RESULTS = ("passed", "failed", "not checked", "registered")
-# The id of an operation (the caller names it, the guard with a random hex): an identifier without white space,
-# so it cannot hold a sentence.
-_OPERATION = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 _SUBJECT_KINDS = ("originals", "case", "article_version", "collection_version", "claims")
 _FREE = object()            # a field of free text: a commitment (or ``null`` where the field may be empty)
 
@@ -831,9 +832,11 @@ def core_problem(core) -> str | None:
             raise ValueError(f"{where}: not a list of digests")
     try:
         keys(core, ("format", "run", "scope", "actor", "requests", "originals", "endpoint_classes", "external",
-                    "synthetic", "unknown_transmissions", "local_verification", "note"), "core")
+                    "synthetic", "unknown_transmissions", "local_verification", "note", "deletion_identifier"), "core")
         if core["format"] != RUN_FORMAT or not _is_hex(core["run"], 32) or core["note"] != RUN_NOTE:
             raise ValueError("format, run or note")
+        if not _is_hex(core["deletion_identifier"], 32):
+            raise ValueError("deletion_identifier")
         from open_intelligence.data.scope import validate
         validate(core["scope"])
         if not _is_commitment(core["actor"], ("actor",)):
@@ -857,8 +860,7 @@ def core_problem(core) -> str | None:
             keys(r, ("permit", "way", "purpose", "scope", "level", "subject", "originals", "full_text",
                      "full_text_permissions", "content_sha256", "files", "target", "endpoint", "request_sha256",
                      "transmission", "response_sha256", "answer_sha256", "operation", "after"), f"request {i}")
-            for name, sound in (("permit", isinstance(r["permit"], str) and 16 <= len(r["permit"]) <= 64
-                                 and _is_hex(r["permit"], len(r["permit"]))), ("way", r["way"] in ways),
+            for name, sound in (("permit", _is_hex(r["permit"], 32)), ("way", r["way"] in ways),
                                 ("scope", r["scope"] == core["scope"]), ("level", r["level"] in PROTECTION_LEVELS),
                                 ("content_sha256", _is_hex(r["content_sha256"], 64)),
                                 ("files", type(r["files"]) is int and r["files"] >= 0), ("target", r["target"] is None),
@@ -866,8 +868,7 @@ def core_problem(core) -> str | None:
                                 ("transmission", r["transmission"] in TRANSMISSIONS),
                                 ("response_sha256", r["response_sha256"] is None or _is_hex(r["response_sha256"], 64)),
                                 ("answer_sha256", r["answer_sha256"] is None or _is_hex(r["answer_sha256"], 64)),
-                                ("operation", isinstance(r["operation"], str)
-                                 and _OPERATION.fullmatch(r["operation"]) is not None)):
+                                ("operation", _is_hex(r["operation"], 32))):
                 if not sound:
                     raise ValueError(f"request {i}: {name} is not a value of its type")
             if not _is_commitment(r["purpose"], (*at, "purpose")) \
@@ -1007,7 +1008,7 @@ def record_run(ctx, authority, run: str, requests, *, since) -> dict:
             if deletions_open(ctx.root) or since is None or tuple(since) != tuple(now):
                 raise refused("an original of this store was deleted while this run was made; its proof is not "
                               "recorded, and nothing of the run is kept")
-            return _record_run(ctx, authority, run, requests, reserved)
+            return _record_run(ctx, authority, run, requests, reserved, since)
     except BaseException:
         with _REGISTER:
             for uid, entry in reserved.items():      # emptied by ``_record_run`` where the outcome is not certain
@@ -1015,7 +1016,7 @@ def record_run(ctx, authority, run: str, requests, *, since) -> dict:
         raise
 
 
-def _record_run(ctx, authority, run: str, requests, reserved: dict) -> dict:
+def _record_run(ctx, authority, run: str, requests, reserved: dict, since: tuple) -> dict:
     """Write the proof of one model run and return it. ``requests``: every request of the run the guard was
     permitted to send, in order, each as ``{"permit", "transmission", "response_sha256", "answer_sha256"}``
     (or ``(permit, SHA-256 of the response)`` for an answered one). ``transmission`` says what became of it
@@ -1083,7 +1084,10 @@ def _record_run(ctx, authority, run: str, requests, reserved: dict) -> dict:
              "unknown_transmissions": sum(1 for entry in entries if entry["transmission"] == UNKNOWN_TRANSMISSION),
              "local_verification": sorted({e["endpoint"]["local_verification"] for e in entries
                                            if e["endpoint"]["local_verification"]}),
-             "note": RUN_NOTE}
+             "note": RUN_NOTE,
+             # the deletion identifier the run took before its first read (128 random bits, no content): whoever
+             # stores a result of the run compares it with the one that stands then (P3-R3 of check point 3)
+             "deletion_identifier": since[0]}
     for entry in proof["requests"]:          # checks as lists, as they read back from JSON
         entry["endpoint"]["checks"] = [list(check) for check in entry["endpoint"]["checks"]]
     core, fields = _split(proof)

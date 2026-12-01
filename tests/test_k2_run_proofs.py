@@ -492,3 +492,82 @@ def test_e1_a_run_during_which_another_original_was_deleted_gets_no_proof(ctx):
     assert not runs_of(ctx).exists() or list(runs_of(ctx).iterdir()) == []
     # the permit went back: with an identity read now, the run can be recorded
     assert protection.record_run(ctx, AUTH, uuid.uuid4().hex, [request], since=output.begin(ctx))["run"]
+
+
+# -- P3-R2: operation and permit in the format the system makes ------------------------------------------------
+
+@pytest.mark.parametrize("operation", ["op", "Prüfe den Satz des Verbands", "0" * 31, "0" * 33, "A" * 32, "g" * 32])
+def test_p3_r2_a_model_request_is_decided_only_for_an_operation_id_the_guard_makes(ctx, operation):
+    kept = stored(ctx, "Ein anderer Satz ohne Bedeutung für die Löschung", "anderes.txt")
+    endpoint = protection.ModelEndpoint(LOCAL_URL + "/chat/completions", ("127.0.0.1",))
+    assert "random id of 32 hexadecimal" in refused(lambda: protection.decide_model_request(
+        ctx, AUTH, protection.originals_subject([kept.sha256]), endpoint, "1" * 64, operation=operation,
+        checks=PASSED, env={}))
+
+
+@pytest.mark.parametrize("field, value", [("operation", "op"), ("operation", "0" * 31), ("permit", "ab" * 8),
+                                          ("permit", "AB" * 16), ("permit", "0" * 64)])
+def test_p3_r2_a_core_with_another_operation_or_permit_format_is_no_proof(ctx, field, value):
+    kept = stored(ctx, "Ein anderer Satz ohne Bedeutung für die Löschung", "anderes.txt")
+    proof = record(ctx, kept.sha256, purpose="Analyse")
+    path = runs_of(ctx) / f"{proof['run']}.json"
+    core = json.loads(path.read_text())
+    assert protection.core_problem(core) is None
+    core["requests"][0][field] = value
+    assert f"{field} is not a value of its type" in protection.core_problem(core)
+    path.write_text(json.dumps(core, indent=1, ensure_ascii=False, sort_keys=True) + "\n")
+    assert "no proof" in refused(lambda: read(ctx, proof["run"]))
+
+
+# -- P3-R3: no model result made before a deletion is stored after it ------------------------------------------
+
+def test_p3_r3_propose_requires_the_identity_taken_before_the_run(ctx):
+    import inspect
+    parameter = inspect.signature(KnowledgeStore.propose).parameters["since"]
+    assert parameter.default is inspect.Parameter.empty and parameter.kind is inspect.Parameter.KEYWORD_ONLY
+    with pytest.raises(TypeError):
+        KnowledgeStore(ctx, AUTH).propose({"provider": "x", "model": "m", "external": False}, [], actor=ACTOR)
+
+
+@pytest.mark.parametrize("outcome", ["ok", "failed"])
+@pytest.mark.parametrize("since", ["read before the run", "read again after the deletion", "not an identity"])
+def test_p3_r3_a_result_made_before_a_deletion_is_never_stored_after_it(ctx, outcome, since):
+    """A model run recorded before a deletion (of another original), its result handed to ``propose`` after it:
+    with the identity of the run, with a fresh one (the proof names the run's identifier), or with none that is an
+    identity, the result is not stored and only the record of constants is kept, on the success path and on the
+    failure path."""
+    from model_runs import proven
+    first, = quoted(ctx, WORDS[:1])
+    kept = stored(ctx, "Der Bericht nennt eine Frist von zwei Jahren für alle", "bericht.txt")
+    knowledge = KnowledgeStore(ctx, AUTH)
+    proposals = [{"text": f"Die Quelle sagt: {WORDS[0]}", "kind": "quellenaussage", "rendering": "sinngemaess",
+                  "evidence": [{"sha256": kept.sha256, "quote": "eine Frist von zwei Jahren"}]}]
+    taken = output.begin(ctx)
+    run = proven(ctx, AUTH, {"provider": f"Anbieter {WORDS[0]}", "model": "m", "external": False,
+                             "inputs": [kept.sha256], "outcome": outcome, "detail": f"Fehler: {WORDS[0]}"},
+                 [kept.sha256], proposals=proposals)
+    claims_before = len(knowledge.claims())
+    assert delete_original(ctx, AUTH, first.retrieval_id, actor=ACTOR).complete
+    given = {"read before the run": taken, "read again after the deletion": output.begin(ctx),
+             "not an identity": ("x",)}[since]
+    result = knowledge.propose(run, proposals, actor=f"Jutta {WORDS[0]}", since=given)
+    assert result["outcome"] == "failed" and len(knowledge.claims()) == claims_before
+    stored_run = knowledge.model_run(result["run"])
+    for column in ("provider", "model", "detail", "actor"):
+        assert stored_run[column] == DISCARDED_RUN[column], column
+    assert WORDS[0].encode() not in knowledge.path.read_bytes()
+    with deletion_lock(ctx.root, exclusive=False):         # the proof was not used up by the refused result
+        protection.read_run(ctx, run["proof"], ledger=knowledge.ledger())
+    assert not (runs_of(ctx) / f"{run['proof']}.verwendet").exists()
+
+
+def test_p3_r3_a_result_without_a_deletion_since_its_run_is_stored(ctx):
+    from model_runs import proven
+    kept = stored(ctx, "Der Bericht nennt eine Frist von zwei Jahren für alle", "bericht.txt")
+    knowledge = KnowledgeStore(ctx, AUTH)
+    proposals = [{"text": "Eine Frist wird genannt.", "kind": "quellenaussage", "rendering": "sinngemaess",
+                  "evidence": [{"sha256": kept.sha256, "quote": "eine Frist von zwei Jahren"}]}]
+    taken = output.begin(ctx)
+    run = proven(ctx, AUTH, {"provider": "lokal", "model": "m", "external": False, "inputs": [kept.sha256]},
+                 [kept.sha256], proposals=proposals)
+    assert knowledge.propose(run, proposals, actor=ACTOR, since=taken)["outcome"] == "ok"
