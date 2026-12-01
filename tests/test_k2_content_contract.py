@@ -149,7 +149,8 @@ def test_every_file_of_a_filled_store_has_a_classification(tmp_path):
     kinds = {contract.classify_file(f)[1] for f in files if contract.classify_file(f)}
     assert [f for f in files if contract.classify_file(f) is None] == []
     for expected in ("Originale", "Textfassungen", "Inhalt einer Ausgabe", "Sperrdatei einer Ablage (data/output.py)",
-                     "Laufnachweis v1: Freitext im Kern (E-1, E-2)",
+                     "Laufnachweis: Kern v2 ohne Freitext (E-1); Kern v1 mit Freitext",
+                     "Texte eines Laufnachweises v2 mit ihren Zufallswerten (E-1)",
                      "Löschjournal: Kennungen, SHA-256, Zeit, Bedienperson (E-4)"):
         assert expected in kinds, f"the filled store has no file of the kind {expected!r}"
 

@@ -548,6 +548,13 @@ BASIS_HOLDS = ("none", "ok", "released")
 SCHEMA_VERSION = 14
 
 
+# The record of a failed model run during which an original was deleted (#192 6.10, A2): values of the code only,
+# nothing the caller handed in (it may hold the deleted wording), not even the operator's name (E-4).
+DISCARDED_RUN = {"provider": "verworfen", "model": "verworfen", "model_version": "", "configuration": {},
+                 "inputs": [], "prompt_sha256": "", "outcome": "failed", "actor": "verworfen",
+                 "detail": "verworfen: während des Laufs wurde ein Original gelöscht"}
+
+
 class KnowledgeError(ValueError):
     pass
 
@@ -721,7 +728,7 @@ class KnowledgeStore:
                                          "schema version; it is not changed while only reading")
             else:
                 # The function that admits erasure records (K2); it answers nothing unless an erasure runs here.
-                erasure.register(db)
+                erasure.register(db, self.ctx.directory)
                 # Deleted content is overwritten in the database file itself (not in copies, see block()).
                 self._upgrade(db)
             yield db
@@ -792,9 +799,10 @@ class KnowledgeStore:
         (``erasure.check``). Read under the shared deletion lock, so no erasure is seen half done."""
         if not self.path.exists():
             return {"path": str(self.path), "erasures": 0, "problems": []}
-        with deletion_lock(self.ctx.root, exclusive=False), self._db() as db:
+        with self._shared_lock(), self._db() as db:
             count = db.execute("SELECT count(*) FROM erasures").fetchone()[0]
-            return {"path": str(self.path), "erasures": count, "problems": erasure.check(db)}
+            problems = erasure.check(db) + erasure.check_run_proofs(db, self.ctx.directory)
+            return {"path": str(self.path), "erasures": count, "problems": sorted(problems)}
 
     @contextmanager
     def _transaction(self):
@@ -1042,6 +1050,16 @@ class KnowledgeStore:
             raise KnowledgeError(str(error)) from None
 
     @contextmanager
+    def _shared_lock(self):
+        """The deletion lock of the store, shared, unless this thread holds it already (shared, or exclusively in a
+        deletion): it is never taken a second time by one thread (#192 5.3, U1)."""
+        if scopes.holds_deletion_lock(self.ctx.root):
+            yield
+        else:
+            with deletion_lock(self.ctx.root, exclusive=False):
+                yield
+
+    @contextmanager
     def _transaction_for(self, seen: dict[str, int], *, lock: bool = False):
         """The write transaction of something that names cases (a claim of a case, a relationship to one):
         the deletion lock is held shared until the commit, and under it each case must still be the case the
@@ -1050,7 +1068,7 @@ class KnowledgeStore:
         what was checked and prepared for a case that was deleted and created again meanwhile is refused too,
         never stored for the new case. ``lock``: hold the lock also without a case (an original is involved)."""
         from open_intelligence.cases.store import CaseError, CaseStore
-        with (deletion_lock(self.ctx.root, exclusive=False) if seen or lock else contextlib.nullcontext()), \
+        with (self._shared_lock() if seen or lock else contextlib.nullcontext()), \
                 self._transaction() as db:
             try:
                 for case, number in seen.items():
@@ -1299,55 +1317,87 @@ class KnowledgeStore:
             return claim["text"] == f"{claim['attribution']}: {history_refs.describe(ref)}."
         return False
 
-    def propose(self, run: dict, proposals: list[dict], *, actor: str) -> dict:
+    def propose(self, run: dict, proposals: list[dict], *, actor: str, since: tuple | None = None) -> dict:
         """Store the outcome of one model run: the run itself and, if it succeeded, its proposals as
         claims of origin ``model`` with their quote evidence. Proposals are never confirmed. If the
         run failed, or storing any proposal fails, no proposal is stored and the run is recorded as
-        failed; existing knowledge is never touched. Returns {run, claims, outcome}."""
+        failed; existing knowledge is never touched. Returns {run, claims, outcome}.
+
+        **Under the shared deletion lock from its first read to its commit** (E-1 point 5, #192 6.8 and 6.10): the
+        proof of the run is read, checked and marked as used inside that span, and no deletion can come between.
+        ``since``: the identity of the deletion identifier the run took before its first read (else the one read
+        when ``propose`` begins). If an original was deleted since then, or a deletion is open, nothing of the
+        caller is stored: the run is recorded as failed with values of the code only (``DISCARDED_RUN``)."""
         marked: list = []
+        seen, early = {}, None
         if run.get("outcome", "ok") == "ok":
+            # Which case of each name exists, taken before the span (it reads no content); compared under the lock
+            # when storing (``_transaction_for``), so a case deleted and made again before it is refused.
             try:
                 seen = self._seen(*{p.get("case", "") for p in proposals})
-                run = self._external_permitted(run, proposals)
-                prepared = [(p, [self._prepare_quote(e, actor=actor) for e in p.get("evidence") or []])
-                            for p in proposals]
-                for proposal, evidence in prepared:
-                    for item, (version, _) in zip(proposal.get("evidence") or [], evidence):
-                        self.check_case_document(proposal.get("case", ""), version["original_sha256"],
-                                            item.get("pointer", ""))
-                with self._transaction_for(seen) as db:
-                    run_id = self._insert_run(db, run, actor)
-                    claims = []
+            except KnowledgeError as error:
+                early = error
+        with self._shared_lock():
+            try:
+                now = scopes.deletion_identity(self.ctx.root)
+            except scopes.ScopeError:
+                now = None
+            intact = now is not None and not scopes.deletions_open(self.ctx.root) \
+                and (since is None or tuple(since) == tuple(now))
+            if early is not None:
+                run = {**run, "outcome": "failed", "detail": f"not stored: {early}"}
+            if run.get("outcome", "ok") == "ok" and intact:
+                try:
+                    run = self._external_permitted(run, proposals)
+                    prepared = [(p, [self._prepare_quote(e, actor=actor) for e in p.get("evidence") or []])
+                                for p in proposals]
                     for proposal, evidence in prepared:
-                        case = self._check_case(proposal.get("case", ""))
-                        rendering = proposal.get("rendering")
-                        if rendering == "woertlich":  # a model's text is never verbatim by itself
-                            raise KnowledgeError("a model proposal is never a verbatim claim")
-                        claim = self._insert_claim(db, text=proposal.get("text", ""), kind=proposal.get("kind", ""),
-                                                   actor=actor, case=case, supersedes=None, origin="model",
-                                                   model_run=run_id,
-                                                   rendering=rendering if rendering in RENDERINGS else None)
-                        for item, (version, check) in zip(proposal.get("evidence") or [], evidence):
-                            self._insert_quote(db, claim, version, check, item.get("direction", "supports"),
-                                               actor, None)
-                        claims.append(claim)
-                    # Last step, with everything written and only the commit left: the proof of the run is
-                    # marked as used, once and for good (``protection.use_run``). An error before this point
-                    # rolls back and sets no mark; from here on the proof stays used whatever happens.
-                    used = ((run.get("configuration") or {}).get("run_proof") or {}).get("run")
-                    if used:
-                        protection.use_run(self.ctx, used, self.authority.actor)
-                        marked.append(used)
-                return {"run": run_id, "claims": claims, "outcome": "ok"}
-            except (KnowledgeError, StoreError, source_text.OriginalError, sqlite3.DatabaseError) as error:
-                detail = f"not stored: {error}"
-                if marked:   # the error came at or after the commit
-                    detail = (f"error while the run was stored: {error}. Whether it was stored is not certain; "
-                              "the proof of the run stays used and stores no further result")
-                run = {**run, "outcome": "failed", "detail": detail}
-        with self._transaction() as db:
-            run_id = self._insert_run(db, {**run, "outcome": "failed"}, actor)
+                        for item, (version, _) in zip(proposal.get("evidence") or [], evidence):
+                            self.check_case_document(proposal.get("case", ""), version["original_sha256"],
+                                                     item.get("pointer", ""))
+                    with self._transaction_for(seen, lock=True) as db:
+                        run_id = self._insert_run(db, run, actor)
+                        claims = []
+                        for proposal, evidence in prepared:
+                            case = self._check_case(proposal.get("case", ""))
+                            rendering = proposal.get("rendering")
+                            if rendering == "woertlich":  # a model's text is never verbatim by itself
+                                raise KnowledgeError("a model proposal is never a verbatim claim")
+                            claim = self._insert_claim(db, text=proposal.get("text", ""),
+                                                       kind=proposal.get("kind", ""), actor=actor, case=case,
+                                                       supersedes=None, origin="model", model_run=run_id,
+                                                       rendering=rendering if rendering in RENDERINGS else None)
+                            for item, (version, check) in zip(proposal.get("evidence") or [], evidence):
+                                self._insert_quote(db, claim, version, check, item.get("direction", "supports"),
+                                                   actor, None)
+                            claims.append(claim)
+                        # Last step, with everything written and only the commit left: the proof of the run is
+                        # marked as used, once and for good (``protection.use_run``). An error before this point
+                        # rolls back and sets no mark; from here on the proof stays used whatever happens.
+                        used = ((run.get("configuration") or {}).get("run_proof") or {}).get("run")
+                        if used:
+                            protection.use_run(self.ctx, used, self.authority.actor, ledger=self.ledger())
+                            marked.append(used)
+                    return {"run": run_id, "claims": claims, "outcome": "ok"}
+                except (KnowledgeError, StoreError, source_text.OriginalError, sqlite3.DatabaseError) as error:
+                    detail = f"not stored: {error}"
+                    if marked:   # the error came at or after the commit
+                        detail = (f"error while the run was stored: {error}. Whether it was stored is not certain; "
+                                  "the proof of the run stays used and stores no further result")
+                    run = {**run, "outcome": "failed", "detail": detail}
+            # The record of a failed run, under the same lock. If an original was deleted since the run began (or
+            # a deletion is open), nothing the caller handed in is kept: it may hold the deleted wording.
+            with self._transaction() as db:
+                if intact:
+                    run_id = self._insert_run(db, {**run, "outcome": "failed"}, actor)
+                else:
+                    run_id = self._insert_run(db, {**DISCARDED_RUN, "external": run.get("external") is True},
+                                              DISCARDED_RUN["actor"])
         return {"run": run_id, "claims": [], "outcome": "failed"}
+
+    def ledger(self) -> protection.ErasureLedger:
+        """The erasure ledger of this store for reading proofs of model runs (``knowledge/erasure.py``)."""
+        return erasure.Ledger(self)
 
     def _external_permitted(self, run: dict, proposals: list[dict]) -> dict:
         """What a model run must bring before anything of it is stored (ADR-079, way 15), and the run as it is
@@ -1379,7 +1429,7 @@ class KnowledgeStore:
                 raise KnowledgeError("a model run must state whether it was external (external: true or false)")
             return run
         try:
-            proof = protection.read_run(self.ctx, run.get("proof"))
+            proof = protection.read_run(self.ctx, run.get("proof"), ledger=self.ledger())
             for kind in proof["endpoint_classes"]:
                 protection.require_level(self.ctx, protection.Endpoint(kind))
         except (StoreError, ValueError) as error:
@@ -2014,7 +2064,7 @@ class KnowledgeStore:
         # The build holds the shared deletion lock from reading the claims to storing the index (B-25, ADR-080
         # 6.3): a deletion runs before it (then its wording is gone from the claims read) or after it (then it
         # clears the index again, ``block``), never in between, so no erased wording is written back.
-        with deletion_lock(self.ctx.root, exclusive=False):
+        with self._shared_lock():
             fingerprint = self.claim_fingerprint()
             for _ in range(3):
                 usable = self.usable_claims()
@@ -2104,7 +2154,7 @@ class KnowledgeStore:
             raise KnowledgeError(f"no text for {retrieval.sha256[:12]}: {error}") from None
         text = extracted["text"]
         sha = digest(text.encode("utf-8"))
-        with deletion_lock(self.ctx.root, exclusive=False), self._transaction() as db:
+        with self._shared_lock(), self._transaction() as db:
             # Between this check and the commit no deletion can run (#163). A process that stops after the
             # file and before the commit leaves a file no row names; ``prune`` removes such files.
             if not self.ctx.holds(retrieval.retrieval_id, authority=self.authority):
@@ -2464,7 +2514,7 @@ class KnowledgeStore:
         # Recorded under the shared deletion lock (ADR-080 6.3, N5): a deletion that ran since the checks above
         # has blocked the text versions and history references of its original; nothing about their evidence
         # is written after it (a check of deleted evidence could repeat its wording in ``detail``).
-        with deletion_lock(self.ctx.root, exclusive=False), self._transaction() as db:
+        with self._shared_lock(), self._transaction() as db:
             gone = {item["evidence"] for item in outcomes if self._evidence_deleted(db, item["evidence"])}
             outcomes = [item if item["evidence"] not in gone else
                         {**item, "result": "unavailable", "detail": "its original was deleted meanwhile"}
@@ -2849,7 +2899,7 @@ class KnowledgeStore:
         if row is None:
             raise KnowledgeError(f"no link {link_id}")
         self._sweep_ends([dict(row)])  # the current permission of every claim involved, before anything is decided
-        with deletion_lock(self.ctx.root, exclusive=False), self._transaction() as db:
+        with self._shared_lock(), self._transaction() as db:
             row = db.execute("SELECT * FROM links WHERE id = ?", (link_id,)).fetchone()
             if row is None:
                 raise KnowledgeError(f"no link {link_id}")
@@ -3157,6 +3207,29 @@ class KnowledgeStore:
 
     def _block_now(self, kind: str, target: int, reason: str, actor: str, delete: bool,
                    original: str | None) -> dict:
+        if delete:          # an erasure of a proof left unfinished by an earlier run is finished first
+            self.complete_run_proofs()
+        result = self._block_rows(kind, target, reason, actor, delete, original)
+        if delete:          # steps 3 to 5 of the orders this deletion stored (#192 6.4, 6.5)
+            self.complete_run_proofs()
+        return result
+
+    def complete_run_proofs(self) -> list[str]:
+        """Finish every planned erasure of a proof of a model run of this scope (``erasure.complete_run_proofs``):
+        only under the exclusive deletion lock. Returns what was found damaged (reported, no proof any more)."""
+        if not scopes.holds_deletion_lock(self.ctx.root, exclusive=True):
+            raise KnowledgeError("the erasure of proofs of model runs runs only under the exclusive deletion lock")
+        if not self.path.is_file():
+            return []
+        with self._db() as db:
+            found = erasure.complete_run_proofs(db, self.ctx.directory, _now())
+            left = [r[0] for r in db.execute("SELECT run FROM erasure_orders WHERE state = 'planned'")]
+        if left:      # the step is proven only when no erasure of a proof is under way any more
+            raise KnowledgeError(f"the erasure of the proof of run {left[0]} is not finished")
+        return found
+
+    def _block_rows(self, kind: str, target: int, reason: str, actor: str, delete: bool,
+                    original: str | None) -> dict:
         table = {"claim": "claims", "evidence": "evidence", "text_version": "text_versions",
                  "history_ref": "history_refs", "entry": "entries"}[kind]
         with self._transaction() as db:
@@ -3192,6 +3265,8 @@ class KnowledgeStore:
                     self._erase_wording(db, running)
                     # the same wordings in the other databases of this scope, committed before this one (K2)
                     running.erase_elsewhere(self.ctx)
+                    # and in the proofs of model runs: intermediate files written, orders stored with this commit
+                    erasure._plan_run_proofs(running, db, self.ctx.directory, _now())
             else:
                 db.execute("INSERT INTO blocks (target_kind, target_id, mode, reason, at, actor) "
                            "VALUES (?, ?, ?, ?, ?, ?)", (kind, target, "blocked", reason, _now(), actor))

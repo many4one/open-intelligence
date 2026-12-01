@@ -340,6 +340,13 @@ löst und die dort verbindlich umgesetzt werden:
   Audits, Nachtrag »Restkorrektur nach der unabhängigen Codeprüfung«).
 - **Vollständige physische Löschung**: Sicherungen, Time Machine, Journale, Dateisystem- und SSD-Reste;
   heute nur logische Löschung plus SQLite `secure_delete` in der Datenbankdatei (#147).
+- **Gelöschte Inhalte nach einer Wiederherstellung** (K2, #192 4.8; verbindlich Schritt D): Wer eine Sicherung
+  von vor einer Löschung zurückspielt, stellt das gelöschte Original und alles Abgeleitete wieder her; Löschungen
+  werden nicht nachgeholt. Heute sagt die Anleitung das (`docs/deployment.md`); die technische Lösung (eine
+  Löschliste, die beim Wiederherstellen nachgeholt wird, oder ein gleichwertiges Verfahren) gehört zu Schritt D.
+- **Offener Befund F5 (K2):** Das Lesen von Aussagen (`_sweep`) schreibt mit der Bedienperson als Handelnde einen
+  Vermerk, dass Belege entzogen sind. Es schreibt keinen Inhalt eines Originals und berührt keine Löschgarantie;
+  die Trennung von Lesen und Schreiben gehört zu Schritt D.
 - **Mandantenisolation** nach ADR-060.
 - **Vertrauliche Inhalte in allen Freitextfeldern und Metadaten**: Freigabezwecke, Kommentare (auch zu
   anderen Passagen), Prüf- und Statusnotizen, Sperrgründe, Dateinamen und Titel. Heute werden sie nur

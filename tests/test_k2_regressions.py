@@ -222,27 +222,30 @@ def _answered(permit):
              "response_sha256": hashlib.sha256(b"r").hexdigest(), "answer_sha256": hashlib.sha256(b"a").hexdigest()}]
 
 
-@not_yet
 def test_n3_no_wording_of_a_deleted_original_stays_in_the_proofs_of_model_runs(tmp_path):
+    """Since work package 3 ``record_run`` takes the deletion identity read before the run (E-1 point 4)."""
     root = tmp_path / "store"
     ctx = workspace(root)
     made = statement(ctx)
+    since = output.begin(ctx)
     permit = _decided(ctx, made.sha256, purpose=f"Prüfung des Satzes: {MARKER}")
-    protection.record_run(ctx, rep.AUTH, uuid.uuid4().hex, _answered(permit))
+    protection.record_run(ctx, rep.AUTH, uuid.uuid4().hex, _answered(permit), since=since)
     assert files_holding(ctx.directory / protection.RUNS, MARKER)
     delete_original(ctx, rep.AUTH, made.retrieval_id, actor=rep.ACTOR)
     assert files_holding(ctx.directory / protection.RUNS, MARKER) == []
 
 
-@not_yet
 def test_n4_a_run_whose_original_was_deleted_meanwhile_gets_no_proof(tmp_path):
+    """Since work package 3 ``record_run`` takes the deletion identity the run read before it began (E-1 point 4),
+    here before the deletion."""
     root = tmp_path / "store"
     ctx = workspace(root)
     made = statement(ctx)
+    since = output.begin(ctx)
     permit = _decided(ctx, made.sha256, purpose="Analyse")
     delete_original(ctx, rep.AUTH, made.retrieval_id, actor=rep.ACTOR)
     with pytest.raises(StoreError) as refused:
-        protection.record_run(ctx, rep.AUTH, uuid.uuid4().hex, _answered(permit))
+        protection.record_run(ctx, rep.AUTH, uuid.uuid4().hex, _answered(permit), since=since)
     assert refused.value.code == "protection"
     assert not (ctx.directory / protection.RUNS).exists() or list((ctx.directory / protection.RUNS).iterdir()) == []
 
@@ -256,13 +259,14 @@ def test_n6_a_proof_with_a_second_name_is_no_proof_and_a_deletion_does_not_make_
     ctx = workspace(root)
     made = statement(ctx)
     run = uuid.uuid4().hex
-    protection.record_run(ctx, rep.AUTH, run, _answered(_decided(ctx, made.sha256, purpose="Analyse")))
+    since = output.begin(ctx)                      # K2: the deletion identity before the run (E-1 point 4)
+    protection.record_run(ctx, rep.AUTH, run, _answered(_decided(ctx, made.sha256, purpose="Analyse")), since=since)
     proof = ctx.directory / protection.RUNS / f"{run}.json"
     os.link(proof, proof.with_name(f"{run}.0123456789abcdef.unfertig"))     # as the multiple failure leaves it
-    with pytest.raises(StoreError):
+    with pytest.raises(StoreError), deletion_lock(root, exclusive=False):   # read under the lock (E-1)
         protection.read_run(ctx, run)
     delete_original(ctx, rep.AUTH, made.retrieval_id, actor=rep.ACTOR)
-    with pytest.raises(StoreError):
+    with pytest.raises(StoreError), deletion_lock(root, exclusive=False):
         protection.read_run(ctx, run)
     assert os.stat(proof).st_nlink == 2
 

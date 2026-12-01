@@ -1029,7 +1029,22 @@ def test_what_was_prepared_for_a_case_is_not_stored_for_a_new_case_of_the_name(r
     data["topic"] = knowledge.add_topic("rente", title="Rente", actor="jutta")
     counts = "SELECT (SELECT count(*) FROM claims), (SELECT count(*) FROM links), (SELECT count(*) FROM evidence)"
     before = stored(knowledge.path, counts)
-    swapped_once(root, monkeypatch, KnowledgeStore, "_transaction_for")
+    if operation == "proposal":
+        # K2 (#192 6.8, E-1 point 5): ``propose`` holds the deletion lock from its first read to its commit, so a
+        # case can be deleted only before that span: right after ``propose`` took which case exists (``_seen``)
+        real_seen, done = KnowledgeStore._seen, []
+
+        def seen_then_swapped(self, *cases):
+            seen = real_seen(self, *cases)
+            if not done:
+                done.append(True)
+                swapping = CaseStore(context(root, "fall"))
+                swapping.delete("altersvorsorge", authority=EVERYTHING, actor="jutta")
+                swapping.create("altersvorsorge", title="Ein ganz anderer Fall", actor="jutta")
+            return seen
+        monkeypatch.setattr(KnowledgeStore, "_seen", seen_then_swapped)
+    else:
+        swapped_once(root, monkeypatch, KnowledgeStore, "_transaction_for")
     try:
         outcome = PREPARED[operation](root, data)
     except KnowledgeError as error:

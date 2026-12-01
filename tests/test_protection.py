@@ -10,7 +10,7 @@ from open_intelligence.cli_common import context
 from open_intelligence.comparison import run as comparison
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import OperatorAuthority, StoreError
-from open_intelligence.data import protection
+from open_intelligence.data import output, protection
 from open_intelligence.data.protection import Endpoint, Output
 from open_intelligence.data.scope import MANIFEST, ScopeError, WorkspaceRegistry
 from open_intelligence.knowledge.store import KnowledgeStore, recompute_case
@@ -236,7 +236,7 @@ def test_a_level_made_stricter_during_an_analysis_stops_the_next_request(root, m
             WorkspaceRegistry(root).set_protection("offen", "keine_externe_ki", actor="jutta")  # meanwhile
         return answer
     monkeypatch.setattr(model_module._Connection, "request", request)
-    guard = ModelGuard(ctx, OUT, protection.originals_subject([public.sha256]), env={})
+    guard = ModelGuard(ctx, OUT, protection.originals_subject([public.sha256]), since=output.begin(ctx), env={})
     model = OpenAICompatibleModel(ModelConfig(EXTERNAL.base_url, "m", api_key="k"), post=guard.post,
                                   sleep=lambda seconds: None)
     assert model.complete([{"role": "user", "content": "erster Auszug"}]).text

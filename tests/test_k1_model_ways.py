@@ -19,7 +19,7 @@ from open_intelligence.ai import model as model_module
 from open_intelligence.ai.model import ModelConfig, ModelError, ModelGuard, OpenAICompatibleModel
 from open_intelligence.cli_common import context
 from open_intelligence.core.foundation import Operation
-from open_intelligence.data import protection
+from open_intelligence.data import output, protection
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import WorkspaceRegistry
 from open_intelligence.knowledge.store import KnowledgeStore
@@ -75,6 +75,34 @@ class Net:
         monkeypatch.setattr(model_module, "_listeners", lambda port: net.process)
 
 
+@pytest.fixture(autouse=True)
+def k2_prerequisites():
+    """K2 (ADR-079, amendment E-1 points 3 and 4) gives the proof of a run two prerequisites that its callers in
+    the package meet: ``record_run`` takes the deletion identity read before the run (``since``), and ``read_run``
+    and ``use_run`` run only while the calling thread holds the deletion lock. The tests here call them directly;
+    this gives each call what its callers give it (the identity read now, the lock held shared for the call), and
+    changes nothing they assert. Both prerequisites are tested on their own in ``test_k2_run_proofs.py``."""
+    from open_intelligence.data.scope import deletion_lock, holds_deletion_lock
+    record, read, use = protection.record_run, protection.read_run, protection.use_run
+
+    def recorded(ctx, authority, run, requests, **options):
+        options.setdefault("since", output.begin(ctx))
+        return record(ctx, authority, run, requests, **options)
+
+    def held(call):
+        def under_lock(ctx, *args, **options):
+            if holds_deletion_lock(ctx.root):
+                return call(ctx, *args, **options)
+            with deletion_lock(ctx.root, exclusive=False):
+                return call(ctx, *args, **options)
+        return under_lock
+    with pytest.MonkeyPatch.context() as patched:      # its own: a test's ``monkeypatch.undo()`` keeps it
+        patched.setattr(protection, "record_run", recorded)
+        patched.setattr(protection, "read_run", held(read))
+        patched.setattr(protection, "use_run", held(use))
+        yield
+
+
 @pytest.fixture
 def root(tmp_path, monkeypatch):
     monkeypatch.delenv("OI_TRUSTED_MODEL_ENDPOINTS", raising=False)
@@ -83,7 +111,8 @@ def root(tmp_path, monkeypatch):
 
 def a_model(root, workspace, authority, shas, *, url=EXTERNAL, env=None):
     ctx = context(root, workspace)
-    guard = ModelGuard(ctx, authority, protection.originals_subject(shas), env={} if env is None else env)
+    guard = ModelGuard(ctx, authority, protection.originals_subject(shas), since=output.begin(ctx),
+                       env={} if env is None else env)
     config = ModelConfig(url, "m", api_key=KEY, trusted_endpoints=(url,) if url.startswith("http://") else ())
     return ctx, guard, OpenAICompatibleModel(config, post=guard.post, sleep=lambda seconds: None)
 
@@ -672,7 +701,8 @@ def test_a_stand_in_for_the_adapter_is_decided_but_proves_nothing(root, monkeypa
             return ModelReply(SAID, 1, 1, "m", "stop")
     made = original(root, "offen", b"Amtlicher Text mit einer Aussage dazu.")
     ctx = context(root, "offen")
-    guard = ModelGuard(ctx, WITH_CONSENT, protection.originals_subject([made.sha256]), env={})
+    guard = ModelGuard(ctx, WITH_CONSENT, protection.originals_subject([made.sha256]), since=output.begin(ctx),
+                       env={})
     model = guarded(ModelConfig(EXTERNAL, "m"), guard, StandIn)
     assert model.complete(MESSAGES).text == SAID
     proof = guard.finish()
@@ -686,7 +716,8 @@ def test_a_stand_in_for_the_adapter_is_decided_but_proves_nothing(root, monkeypa
     # as a local endpoint a stand-in is never asked: there is no connection whose address could be checked
     register(root, "streng")
     inner = original(root, "streng", b"Interner Text.")
-    local_guard = ModelGuard(context(root, "streng"), AUTHORITY, protection.originals_subject([inner.sha256]), env={})
+    local_guard = ModelGuard(context(root, "streng"), AUTHORITY, protection.originals_subject([inner.sha256]),
+                             since=output.begin(context(root, "streng")), env={})
     stand_in = guarded(ModelConfig(LOCAL, "m", trusted_endpoints=(LOCAL,)), local_guard, StandIn)
     assert "after these checks" in refused(lambda: stand_in.complete(MESSAGES)) and stand_in._model.calls == 0
     # and the commands use it only where a test replaced the module attribute; no option or variable selects it
@@ -1036,12 +1067,18 @@ def file_system_fails_at(monkeypatch, ctx, step):
         if step == "open":
             raise full
         fd = real_open(path, flags, *more, **options)
-        mine.add(fd)
+        mine.add((fd, os.fstat(fd).st_ino))        # by number and file: a number is used again after a close
         return fd
+
+    def ours(fd):
+        try:
+            return (fd, os.fstat(fd).st_ino) in mine
+        except OSError:
+            return False
 
     def fdopening(fd, *more, **options):
         handle = real_fdopen(fd, *more, **options)
-        if fd not in mine or step not in ("write", "flush"):
+        if not ours(fd) or step not in ("write", "flush"):
             return handle
 
         class Failing:
@@ -1066,7 +1103,7 @@ def file_system_fails_at(monkeypatch, ctx, step):
         return Failing()
 
     def fsyncing(fd):
-        if fd in mine and step == "fsync":
+        if ours(fd) and step == "fsync":
             raise full                                       # the whole text is in the file, not known to be kept
         return real_fsync(fd)
     monkeypatch.setattr(os, "open", opening)
@@ -1344,7 +1381,9 @@ def test_a_proof_is_never_overwritten_and_other_unfinished_files_are_left_alone(
         assert "recorded already" in str(caught.value.detail)
     assert (runs / f"{'a' * 32}.json").read_bytes() == kept and hashlib.sha256(kept).hexdigest() == first["proof_sha256"]
     assert (runs / f"{'b' * 32}.json").read_text() == "something else stands here"
-    assert sorted(p.name for p in runs.iterdir()) == [f"{'a' * 32}.json", f"{'a' * 32}.unfertig", f"{'b' * 32}.json"]
+    # K2 (E-1): beside the core stands its texts file
+    assert sorted(p.name for p in runs.iterdir()) == [f"{'a' * 32}.json", f"{'a' * 32}.texte.json",
+                                                       f"{'a' * 32}.unfertig", f"{'b' * 32}.json"]
 
 
 # 2: a separate analysis process is killed before its proof, and the analysis is continued
@@ -1451,7 +1490,8 @@ def test_the_directory_of_the_proof_is_synchronized_and_a_failure_there_leaves_n
     with pytest.raises(StoreError) as caught:
         protection.record_run(ctx, WITH_CONSENT, "b" * 32, [kept])
     assert "could not be written" in str(caught.value.detail)
-    assert sorted(p.name for p in runs.iterdir()) == [f"{'a' * 32}.json"], "the entry of the second one is taken back"
+    assert sorted(p.name for p in runs.iterdir()) == [f"{'a' * 32}.json", f"{'a' * 32}.texte.json"], \
+        "the entry of the second one is taken back (K2: with its texts file)"
     with pytest.raises(StoreError):
         protection.read_run(ctx, "b" * 32)
     fail.clear()                                          # the requests are still known: the run can be recorded
@@ -1602,7 +1642,9 @@ def test_a_run_that_ended_while_its_proof_was_written_has_no_proof_and_its_permi
         with pytest.raises(KeyboardInterrupt):
             protection.record_run(ctx, WITH_CONSENT, "a" * 32, [request])
     left = sorted(p.name for p in runs.iterdir())
-    assert len(left) == 2 and f"{'a' * 32}.json" in left and any(name.endswith(".unfertig") for name in left), left
+    # K2 (E-1): the texts file stands beside the core
+    assert len(left) == 3 and f"{'a' * 32}.json" in left and f"{'a' * 32}.texte.json" in left \
+        and any(name.endswith(".unfertig") for name in left), left
     with pytest.raises(StoreError):
         protection.read_run(ctx, "a" * 32)
     with pytest.raises(StoreError):
@@ -1845,7 +1887,8 @@ def test_nothing_is_removed_when_the_unfinished_file_could_not_be_made(root, mon
     monkeypatch.setattr(os, "unlink", unlink)
     with pytest.raises(StoreError):
         protection.record_run(ctx, WITH_CONSENT, "a" * 32, [used_permit(ctx)])
-    assert removed == [] and list(runs.iterdir()) == []
+    # K2 (E-1): the texts file this call made before the core goes again; nothing else is removed
+    assert removed == [str(protection.texts_path(ctx, "a" * 32))] and list(runs.iterdir()) == []
 
 
 KILLED_WHILE_RECORDING = """
@@ -1853,7 +1896,7 @@ import hashlib, os, signal, stat, sys
 sys.path.insert(0, sys.argv[2])
 from pathlib import Path
 from open_intelligence.cli_common import context
-from open_intelligence.data import protection
+from open_intelligence.data import output, protection
 from protection_fixtures import WITH_CONSENT, make_store, original
 root = make_store(Path(sys.argv[1]))
 text = b"Amtlicher Text mit einer Aussage dazu."
@@ -1864,13 +1907,14 @@ permit = protection.decide_model_request(ctx, WITH_CONSENT, protection.originals
                                          endpoint, "1" * 64, operation="op", env={})
 protection.redeem(permit, ctx=ctx, authority=WITH_CONSENT, way=permit.way, operation="op", content_sha256="1" * 64,
                   endpoint=endpoint)
+since = output.begin(ctx)                       # K2: the deletion identity before the run
 real = os.fsync
 def fsync(fd):
     if stat.S_ISDIR(os.fstat(fd).st_mode):          # the proof is linked; its directory is about to be synchronized
         os.kill(os.getpid(), signal.SIGKILL)
     return real(fd)
 os.fsync = fsync
-protection.record_run(ctx, WITH_CONSENT, "a" * 32, [{"permit": permit, "transmission": "unknown"}])
+protection.record_run(ctx, WITH_CONSENT, "a" * 32, [{"permit": permit, "transmission": "unknown"}], since=since)
 print("recorded")
 """
 
@@ -1887,7 +1931,9 @@ def test_a_process_killed_while_it_records_the_proof_leaves_no_proof(tmp_path):
     assert done.returncode < 0 and b"recorded" not in done.stdout, (done.returncode, done.stderr[-400:])
     ctx = context(tmp_path / "store", "offen")
     left = sorted(p.name for p in (ctx.directory / protection.RUNS).iterdir())
-    assert f"{'a' * 32}.json" in left and len(left) == 2 and any(name.endswith(".unfertig") for name in left), left
+    # K2 (E-1): the texts file stands beside the core
+    assert f"{'a' * 32}.json" in left and len(left) == 3 and f"{'a' * 32}.texte.json" in left \
+        and any(name.endswith(".unfertig") for name in left), left
     assert json.loads((ctx.directory / protection.RUNS / f"{'a' * 32}.json").read_text())["run"] == "a" * 32   # whole
     with pytest.raises(StoreError):
         protection.read_run(ctx, "a" * 32)
@@ -1986,7 +2032,7 @@ def test_a_recorded_run_has_left_a_confirmed_proof(root):
     runs = ctx.directory / protection.RUNS
     proof = protection.record_run(ctx, WITH_CONSENT, "a" * 32, [used_permit(ctx)])
     path = runs / f"{'a' * 32}.json"
-    assert [p.name for p in runs.iterdir()] == [path.name] and os.stat(path).st_nlink == 1
+    assert sorted(p.name for p in runs.iterdir()) == [path.name, f"{'a' * 32}.texte.json"] and os.stat(path).st_nlink == 1
     assert hashlib.sha256(path.read_bytes()).hexdigest() == proof["proof_sha256"]
     assert protection.read_run(ctx, "a" * 32)["proof_sha256"] == proof["proof_sha256"]
 
@@ -2063,7 +2109,7 @@ def test_when_the_last_synchronization_the_withdrawal_and_the_new_companion_all_
         with pytest.raises(StoreError):
             protection.record_run(ctx, WITH_CONSENT, run, [request])
     # what is left: one file, one name, no companion
-    assert [p.name for p in runs.iterdir()] == [path.name] and os.stat(path).st_nlink == 1
+    assert sorted(p.name for p in runs.iterdir()) == [path.name, f"{'a' * 32}.texte.json"] and os.stat(path).st_nlink == 1
     # the remaining risk: it reads as a proof (true content), although the run was refused
     left = protection.read_run(ctx, "a" * 32)
     assert left["run"] == "a" * 32 and left["proof_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()

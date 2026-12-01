@@ -280,7 +280,7 @@ def test_1_a_record_cannot_state_any_new_wording_as_the_new_value(db, table):
     try:
         refusal = run(plain, (RECORD, (str(uuid.uuid4()), db.block, table, uid, column,
                                        before.replace(WORDING, DELETED), "open", 0)))
-        assert refusal and "no such function: oi_erasure_value" in refusal, refusal
+        assert refusal and "no such function: oi_erasure_" in refusal, refusal      # value, order or file
     finally:
         plain.close()
     assert cell(db, table, uid, column) == before
@@ -387,7 +387,8 @@ def test_the_limits_the_triggers_cannot_overcome(db):
     with db.erasure.erasing(db.block, [WORDING]):
         assert run(db, record(db, "article_versions", uid, "title")) is None     # an open record survives the commit
     db.execute("PRAGMA foreign_keys=ON")
-    db.create_function("oi_erasure_value", 6, lambda *a: 1)                    # a function of one's own
+    db.create_function("oi_erasure_value", 6, lambda *a: 1)                    # functions of one's own
+    db.create_function("oi_erasure_file", 3, lambda *a: 1)
     passage = uid_of(db, "passages")
     assert run(db, (RECORD, (str(uuid.uuid4()), db.block, "passages", passage, "text", "frei", "open", 0)),
                update("passages", "text", "frei", passage)) is None

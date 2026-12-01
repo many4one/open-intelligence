@@ -22,7 +22,10 @@ INSIDE = {
     "cases/store.py": "the case database's directory, inside the store",
     "data/claim_index.py": "the claim index, inside the store",
     "data/original_store.py": "the original store itself",
-    "data/protection.py": "the proof of a model run and the mark of its use, in the workspace's directory (digests only)",
+    "data/protection.py": "the proof of a model run (core: digests and commitments; texts beside it) and the mark of "
+                          "its use, in the workspace's directory",
+    "knowledge/erasure.py": "erasures of the proofs of model runs (intermediate files, texts, cores in place, marks), "
+                            "in the workspace's directory",
     "data/output.py": "the writer: the one place that moves content out, only with a permit",
     "data/releases.py": "research releases, inside the store",
     "data/scope.py": "workspace directories, manifests and locks, and the deletion identifier, inside the store",
@@ -53,7 +56,8 @@ INVENTORY = {
     "comparison/pages.py": {"write": 11},
     "data/claim_index.py": {"database": 2, "write": 1},
     "data/original_store.py": {"database": 1, "write": 7},
-    "data/protection.py": {"write": 9},
+    "data/protection.py": {"write": 12},
+    "knowledge/erasure.py": {"write": 10},
     "data/output.py": {"write": 37},
     "data/releases.py": {"write": 4},
     "data/scope.py": {"write": 18},

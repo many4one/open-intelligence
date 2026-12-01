@@ -217,7 +217,9 @@ def test_l28_verify_finds_a_missing_or_changed_trigger_and_an_open_record(made):
         db.execute("PRAGMA foreign_keys=OFF")              # with the operator's rights: an open record stays
         uid = db.execute("SELECT uid FROM article_versions LIMIT 1").fetchone()[0]
         cause = db.execute("SELECT uid FROM blocks WHERE mode = 'deleted' LIMIT 1").fetchone()[0]
-        db.create_function("oi_erasure_value", 6, lambda *a: 1)
+        db.create_function("oi_erasure_value", 6, lambda *a: 1)          # functions of one's own
+        db.create_function("oi_erasure_order", 6, lambda *a: 1)
+        db.create_function("oi_erasure_file", 3, lambda *a: 1)
         db.execute("INSERT INTO erasures (uid, cause, target_table, target_uid, target_column, before, after, "
                    "expected, state, at, guard) VALUES ('x', ?, 'article_versions', ?, 'tools', NULL, NULL, 'frei', "
                    "'open', 'jetzt', 0)", (cause, uid))
@@ -290,3 +292,15 @@ def test_the_migration_to_14_keeps_every_row_can_run_again_and_an_interruption_c
     assert KnowledgeStore(made["ctx"], AUTH).verify_store()["problems"] == []
     assert delete_original(made["ctx"], AUTH, made["original"].retrieval_id, actor=ACTOR).complete
     assert MARKER.encode() not in knowledge.path.read_bytes() and recompute(knowledge.path) == []
+
+
+def test_knowledge_verify_on_the_command_line(made, capsys):
+    from open_intelligence.knowledge import cli as knowledge_cli
+    root, workspace = str(made["ctx"].root), "alpha"
+    assert delete_original(made["ctx"], AUTH, made["original"].retrieval_id, actor=ACTOR).complete
+    assert knowledge_cli.main(["verify", "--actor", ACTOR, "--store", root, "--workspace", workspace]) == 0
+    assert "keine Probleme" in capsys.readouterr().out
+    with sqlite3.connect(made["knowledge"].path) as db:
+        db.execute("DROP TRIGGER passages_fixed")
+    assert knowledge_cli.main(["verify", "--actor", ACTOR, "--store", root, "--workspace", workspace]) != 0
+    assert "trigger passages_fixed is missing" in capsys.readouterr().out

@@ -54,10 +54,12 @@ def test_l25_a_deletion_while_the_report_is_made_refuses_its_export_and_leaves_n
         code = run(root, QUESTION, "--out-dir", str(out))
     err = capsys.readouterr().err
     assert done, "the deletion was not reached while the report was made"
-    # refused: by the release (the deletion identity changed) or, for the quoted original, already by the check
-    # of the report's originals before it (#163); either way before anything reaches the target
+    # refused: by the release (the deletion identity changed), for the quoted original already by the check of the
+    # report's originals before it (#163), or (since work package 3) already when the proof of the report's model
+    # run is recorded (E-1 point 4: a deletion since the run began); every way before anything reaches the target
     assert code != 0 and ("was deleted while this output was being made" in err
-                          or "was deleted or restricted while it was written" in err), err
+                          or "was deleted or restricted while it was written" in err
+                          or "was deleted while this run was made" in err), err
     assert not out.exists()
     assert [p.name for p in (root / output.STAGING).iterdir() if not p.name.startswith(".ziel-")] == []
     assert not done[0].complete and len(pending(root)) == 1     # it waited for the report's running staging

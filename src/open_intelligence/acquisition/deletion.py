@@ -81,6 +81,7 @@ class ScopeCleanup:
     reports: list = field(default_factory=list)
     analyses: list = field(default_factory=list)
     temporaries: list = field(default_factory=list)
+    run_proofs: list = field(default_factory=list)      # proofs found damaged (reported; no proof any more)
     errors: list = field(default_factory=list)
 
     def as_dict(self) -> dict:
@@ -233,6 +234,20 @@ def _knowledge(scope_ctx: ScopeContext, authority, actor: str, sha256: str) -> l
                                                       temporaries=True)
 
 
+def _run_proofs(scope_ctx: ScopeContext, authority, sha256: str) -> list[str]:
+    """Erasures of proofs the knowledge step began are finished first (#192 6.4, 6.5); then every proof of a run
+    over the deleted original is erased whole and is no proof any more (``erasure.clean_run_proofs``). Returns
+    what was found damaged and the runs whose proofs were erased whole."""
+    from open_intelligence.knowledge import erasure
+    found = []
+    if (scope_ctx.directory / "wissen.sqlite3").is_file():
+        from open_intelligence.knowledge.store import KnowledgeStore
+        found += KnowledgeStore(scope_ctx, authority).complete_run_proofs()
+    found += [f"the proof of run {run} named the deleted original; it was erased and is no proof any more"
+              for run in erasure.clean_run_proofs(scope_ctx.directory, sha256)]
+    return found
+
+
 def _claim_index(scope_ctx: ScopeContext) -> None:
     """Every run: also when the index is gone already, ``clear`` synchronises its directory, so a removal of an
     earlier run whose synchronisation failed is durable before the step counts (R3)."""
@@ -277,6 +292,10 @@ def _clean(scope_ctx: ScopeContext, authority, actor: str, sha256: str, retrieva
         _step(cleanup, "case removal notes", lambda: _case_removal_reasons(scope_ctx, sha256))
     if not backed:
         cleanup.knowledge = _step(cleanup, "knowledge", lambda: _knowledge(scope_ctx, authority, actor, sha256)) or []
+        # The proofs of model runs: an erasure the knowledge step began is finished (also after a stop), texts
+        # without a core and intermediate files without an order go (#192 6.4, 6.5)
+        cleanup.run_proofs = _step(cleanup, "proofs of model runs",
+                                   lambda: _run_proofs(scope_ctx, authority, sha256)) or []
         # The claim index is emptied by the block itself; a run that stopped while emptying it would never empty
         # it again (the text versions are deleted already, so no block runs). So every run empties it (L1).
         _step(cleanup, "claim index", lambda: _claim_index(scope_ctx))

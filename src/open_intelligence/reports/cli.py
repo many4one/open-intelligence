@@ -209,6 +209,9 @@ def _run(argv, exits) -> int:
             # the level of the workspace against that class, before anything is collected
             protection.require_level(ctx, protection.Endpoint(endpoint_kind))
         mode, match, encoder = _encoder(args, args.mode)
+        # The identity of the deletion identifier before the first read that enters the run (E-1 point 4): if an
+        # original is deleted from here on, the proof of this run is not recorded.
+        since = output.begin(ctx) if config is not None and not args.dry_run else None
         passages, search = pipeline.collect(ctx, args.question, authority=authority, mode=mode, match=match,
                                             limit=args.limit, provider=args.provider, encoder=encoder,
                                             external=external)
@@ -231,7 +234,7 @@ def _run(argv, exits) -> int:
     # also a repeated one, is decided for its bytes and its endpoint. What a request may hold is every
     # passage that was collected, cited later or not: the originals of all of them are the subject.
     guard = ModelGuard(ctx, authority, protection.originals_subject(sorted({p.sha256 for p in passages})),
-                       purpose="research report")
+                       since=since, purpose="research report")
     try:
         guard.examine(config.base_url)
     except StoreError as error:

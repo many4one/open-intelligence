@@ -55,8 +55,10 @@ COLUMNS: dict[str, dict[str, dict[str, str]]] = {
         "comments": "id o, version o, position o, text w, at o, actor w, uid o",
         "entries": "id o, kind o, identity w, title w, created_at o, created_by w, uid o",
         "erasure_guard": "id o",
+        "erasure_orders": "uid o, cause o, run o, kind o, core_sha256 o, fields o, old_sha256 o, new_sha256 o, "
+                          "predecessor o, intermediate o, identity o, state o, at o",
         "erasures": "uid o, cause o, target_table o, target_uid o, target_column o, before o, after o, expected a, "
-                    "state o, at o, guard o",
+                    "state o, at o, guard o, erasure_order o",
         "evidence": "id o, claim o, kind o, direction o, text_version o, char_start o, char_end o, byte_start o, byte_end o, "
                     "page o, quote i, quote_status o, quote_method o, history_ref o, replaces o, added_at o, added_by w, uid o",
         "evidence_states": "id o, claim o, number o, digest o, evidence o, reason w, created_at o, uid o",
@@ -226,9 +228,13 @@ AREA_FILES: tuple[tuple[str, str, str], ...] = (
     ("reports/*/report.json", CONTENT, "gespeicherter Bericht"),
     ("reports/*/.report.json.*.tmp", CONTENT, "Bericht beim Schreiben (reports/store.py)"),
     ("reports/**", CONTENT, "weitere Dateien eines gespeicherten Berichts"),
-    ("modell-laeufe/<id>.json", WORDING, "Laufnachweis v1: Freitext im Kern (E-1, E-2)"),
+    ("modell-laeufe/<id>.json", WORDING, "Laufnachweis: Kern v2 ohne Freitext (E-1); Kern v1 mit Freitext"),
+    ("modell-laeufe/<id>.texte.json", WORDING, "Texte eines Laufnachweises v2 mit ihren Zufallswerten (E-1)"),
+    ("modell-laeufe/<id>.texte.*.neu", WORDING, "Texte eines Laufnachweises während ihrer Bereinigung (E-2)"),
+    ("modell-laeufe/<id>.v1-bereinigt-*", WORDING, "bereinigter Kern v1 während seiner Bereinigung (E-2)"),
     ("modell-laeufe/<id>.*.unfertig", WORDING, "Laufnachweis beim Schreiben (zweiter Name desselben Inhalts)"),
-    ("modell-laeufe/<id>.verwendet", WORDING, "Verwendungsmarker mit Bedienperson (E-4)"),
+    ("modell-laeufe/<id>.verwendet", WORDING, "Verwendungsmarker; vor K2 mit Bedienperson (E-4)"),
+    ("modell-laeufe/.<id>.verwendet.*.neu", WORDING, "Verwendungsmarker beim Neuschreiben ohne Bedienperson (K2)"),
 )
 
 # Every name under which the package writes an intermediate state, and what it holds; a test compares this list
@@ -246,6 +252,8 @@ INTERMEDIATE_FILES: dict[str, str] = {
     "data/output.py": "ausgaben/.<uid>.lock.neu: an empty lock file (NONE); ausgaben/<uid>/geprueft: content (CONTENT); "
                       "ausgaben/.<uid>.epoche.<hex>.neu (NONE) and .<uid>.ziel.<hex>.neu (WORDING): records being written",
     "review/gitsync.py": "outside every store: the git working copy of the frozen gold review (not part of a store)",
+    "knowledge/erasure.py": "modell-laeufe/<run>.texte.<order>.neu: erased texts (WORDING); "
+                            "modell-laeufe/.<run>.verwendet.<hex>.neu: a mark of use without a note (WORDING)",
 }
 
 
