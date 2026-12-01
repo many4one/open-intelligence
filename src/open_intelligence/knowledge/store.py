@@ -3243,15 +3243,19 @@ class KnowledgeStore:
             planned = [r[0] for r in db.execute("SELECT run FROM erasure_orders WHERE state = 'planned'")]
             needed = {r["sha256"] for r in db.execute("SELECT id, sha256 FROM text_versions").fetchall()
                       if self._block(db, "text_version", r["id"]) != "deleted"}
-            indexed = self.ctx.claim_index().ids()
+            indexed = self.ctx.claim_index().texts()
             deleted = {r[0] for r in db.execute("SELECT target_id FROM blocks WHERE target_kind = 'claim' AND "
                                                 "mode = 'deleted'")}
+            stored = {r[0]: r[1] for r in db.execute("SELECT id, text FROM claims")}
         found += [f"the erasure of the proof of run {run} is not finished" for run in planned]
         if self.texts.is_dir():
             found += [f"text file {p.name} belongs only to deleted text versions" for p in sorted(self.texts.iterdir())
                       if p.suffix == ".txt" and p.stem not in needed]
-        if indexed & deleted:
-            found.append(f"the claim index still holds {len(indexed & deleted)} deleted claim(s)")
+        # A claim deleted, or a claim whose text an erasure changed (P3-R1a): the index holds a text that is no
+        # longer stored. Claim texts change only through an erasure, so any difference is one.
+        behind = sorted(c for c, text in indexed.items() if c in deleted or stored.get(c) != text)
+        if behind:
+            found.append(f"the claim index still holds a text that is no longer stored ({len(behind)} claim(s))")
         return found
 
     def finish_deletions(self) -> list[str]:

@@ -104,10 +104,14 @@ class ClaimIndex:
 
     def ids(self) -> set[int]:
         """The ids of every claim whose text stands in the index (empty without an index)."""
+        return set(self.texts())
+
+    def texts(self) -> dict[int, str]:
+        """Every claim's text as it stands in the index, by claim id (empty without an index)."""
         if not self.path.is_file():
-            return set()
+            return {}
         with self._db() as db:
-            return {row[0] for row in db.execute("SELECT rowid FROM claims_fts")}
+            return {row[0]: row[1] for row in db.execute("SELECT rowid, text FROM claims_fts")}
 
     def clear(self) -> None:
         """Remove the index (it is rebuilt from the knowledge database when it is next needed)."""

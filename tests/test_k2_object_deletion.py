@@ -171,3 +171,69 @@ def test_a_deletion_of_a_knowledge_object_stopped_after_its_commit_is_finished_d
     assert purge_pending(ctx, AUTH, actor=ACTOR) == []                  # nothing left: a further run is empty
     texts = json.loads((ctx.directory / protection.RUNS / f"{run}{protection.TEXTS}").read_text())
     assert WORDING not in json.dumps(texts, ensure_ascii=False)
+
+
+# -- P3-R1a: a surviving claim whose text the erasure changed ---------------------------------------------------
+
+def test_p3_r1a_the_claim_index_holding_an_erased_text_of_a_surviving_claim_is_found_and_emptied(made, monkeypatch):
+    """Deleting a piece of evidence erases its quote also from the text of a claim that stays (here the verbatim
+    claim of another piece of evidence with the same wording). A stop before the claim index is emptied left that
+    text in the index, and the check looked only for deleted claims: nothing was reported (found while proving D1
+    for check point 3)."""
+    knowledge, ctx = made["knowledge"], made["ctx"]
+    added = knowledge.add_claim_with_quote(f"Der Verband sagt sinngemäß: {WORDING}", kind="quellenaussage",
+                                           rendering="sinngemaess", actor=ACTOR, sha256=made["retrieval"].sha256,
+                                           quote=WORDING)
+    knowledge.rebuild_claim_index()
+    assert made["claim"] in ctx.claim_index().ids()
+    monkeypatch.setattr(claim_index.ClaimIndex, "clear", lambda self: (_ for _ in ()).throw(KeyboardInterrupt))
+    with pytest.raises(KeyboardInterrupt):
+        knowledge.block("evidence", added["evidence"], reason="other", actor=ACTOR, delete=True)
+    monkeypatch.undo()
+    assert WORDING.encode() in ctx.claim_index().path.read_bytes()            # the state after the stop
+    assert WORDING not in knowledge.claim(made["claim"])["text"]               # the stored claim is erased
+    assert any("claim index still holds a text that is no longer stored" in p for p in knowledge.unfinished_deletions())
+    assert any("claim index" in p for p in knowledge.verify_store()["problems"])
+    assert purge_pending(ctx, AUTH, actor=ACTOR)[0].complete
+    assert knowledge.unfinished_deletions() == [] and not ctx.claim_index().path.exists()
+
+
+# -- D1: repeated stops while the leftovers are finished -------------------------------------------------------------
+
+def test_d1_leftovers_stay_recognisable_through_repeated_stops_of_their_finishing(made, monkeypatch):
+    """After a stop right after the commit (every later step left: claim index, text file, the erasure of a proof),
+    the finishing is stopped again at each of its steps in turn: after the texts of the proof were replaced and
+    before that was made durable, inside the transaction of its records, while the text files are removed, while
+    the claim index is emptied. After every stop the leftovers are still found from what is stored; the next full
+    run finishes them, and a further run finds nothing."""
+    from open_intelligence.knowledge import erasure
+    knowledge, ctx = made["knowledge"], made["ctx"]
+    run = proof_mentioning(ctx, made["other"].sha256)
+    knowledge.rebuild_claim_index()
+    stop = lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt)          # noqa: E731
+    monkeypatch.setattr(claim_index.ClaimIndex, "clear", stop)
+    with pytest.raises(KeyboardInterrupt):
+        knowledge.block("text_version", made["version"], reason="other", actor=ACTOR, delete=True)
+    monkeypatch.undo()
+    first = knowledge.unfinished_deletions()
+    assert any("proof of run" in p for p in first) and any("text file" in p for p in first) \
+        and any("claim index" in p for p in first)
+    import uuid as uuid_module
+    stops = [(erasure, "_sync"), (uuid_module, "uuid4"), (KnowledgeStore, "_remove_unneeded_texts"),
+             (claim_index.ClaimIndex, "clear")]
+    for target, name in stops:
+        monkeypatch.setattr(target, name, stop)
+        with pytest.raises(KeyboardInterrupt):
+            purge_pending(ctx, AUTH, actor=ACTOR)
+        monkeypatch.undo()
+        left = knowledge.unfinished_deletions()
+        assert left, f"nothing found after a stop at {name}"
+        assert knowledge.verify_store()["problems"], f"verify found nothing after a stop at {name}"
+    results = purge_pending(ctx, AUTH, actor=ACTOR)
+    assert results and all(r.complete for r in results)
+    assert knowledge.unfinished_deletions() == [] and knowledge.verify_store()["problems"] == []
+    assert purge_pending(ctx, AUTH, actor=ACTOR) == []
+    assert not made["text"].exists() and not ctx.claim_index().path.exists()
+    assert [h for h in holding(ctx.directory, WORDING) if not h.startswith("objects")] == []
+    with deletion_lock(ctx.root, exclusive=False):
+        assert protection.read_run(ctx, run, ledger=knowledge.ledger())["erased"] == ["requests/0/purpose"]
