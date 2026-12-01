@@ -3190,6 +3190,8 @@ class KnowledgeStore:
                     if kind in ("entry", "history_ref"):  # what was noted at its relationships was about it
                         self._forget_link_texts(db, kind, str(target))
                     self._erase_wording(db, running)
+                    # the same wordings in the other databases of this scope, committed before this one (K2)
+                    running.erase_elsewhere(self.ctx)
             else:
                 db.execute("INSERT INTO blocks (target_kind, target_id, mode, reason, at, actor) "
                            "VALUES (?, ?, ?, ?, ?, ?)", (kind, target, "blocked", reason, _now(), actor))

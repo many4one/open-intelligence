@@ -116,11 +116,15 @@ def _block(db, mode="deleted"):
     return uid
 
 
+class _Connection(sqlite3.Connection):
+    """A connection that can carry the test's attributes (the running erasure and the blocks it uses)."""
+
+
 @pytest.fixture(params=["OFF", "ON"], ids=["recursive_triggers=OFF", "recursive_triggers=ON"])
 def db(filled, tmp_path, request):
     path = tmp_path / "wissen.sqlite3"
     shutil.copy(filled, path)
-    connection = sqlite3.connect(path, isolation_level=None)
+    connection = sqlite3.connect(path, isolation_level=None, factory=_Connection)
     connection.execute("PRAGMA foreign_keys=ON")
     connection.execute(f"PRAGMA recursive_triggers={request.param}")
     connection.erasure = ErasureContext(connection)

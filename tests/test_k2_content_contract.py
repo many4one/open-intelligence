@@ -164,9 +164,13 @@ def test_the_knowledge_store_erases_every_column_the_contract_classifies_as_word
     assert sorted(contract.wording_columns("wissen.sqlite3") - set(WORDING)) == []
 
 
-@not_yet
 def test_every_other_store_erases_every_column_the_contract_classifies_as_wording():
-    erased = {("cases.sqlite3", "member_removals", "reason")}          # ``forget_removal_reasons``, today the only one
+    """Before work package 3 only ``member_removals.reason`` (``forget_removal_reasons``) was erased; now the erasure
+    of a deletion erases every wording column of every other database of the scope (``ERASED_ELSEWHERE``), shown
+    on a filled store by ``test_l5_wording_planted_in_the_other_databases_of_the_scope_is_erased``."""
+    from open_intelligence.knowledge import erasure
+    erased = {("cases.sqlite3", "member_removals", "reason")} | {
+        (db, t, c) for db, columns in erasure.ERASED_ELSEWHERE.items() for t, c in columns}
     wanted = {(db, t, c) for db in contract.COLUMNS if db != "wissen.sqlite3"
               for t, c in contract.wording_columns(db)}
     assert sorted(wanted - erased) == []
@@ -357,3 +361,44 @@ def test_l5_wording_planted_in_every_wording_column_and_json_key_is_erased_by_th
     data = path.read_bytes()
     assert wording.encode() not in data and escaped.encode() not in data
     assert KnowledgeStore(ctx, AUTH).verify_store()["problems"] == []
+
+
+def test_l5_wording_planted_in_the_other_databases_of_the_scope_is_erased(tmp_path):
+    """The deleted sentence planted into every wording column of every row of the scope's case database, document
+    index, entity store and index of originals: deleting the original erases it there too."""
+    import importlib.util
+    from open_intelligence.acquisition.deletion import delete_original
+    from open_intelligence.cases.store import FoundBy
+    from open_intelligence.knowledge import erasure
+    spec = importlib.util.spec_from_file_location("audit_reproduce",
+                                                  Path(__file__).resolve().parents[1] / "scripts/audit/reproduce.py")
+    rep = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rep)
+    measure, build = rep.tiny_store(tmp_path)
+    library = measure.LIBRARY
+    wording = measure.quote(library, 0, 0)
+    ctx = cli_common.context(str(build.root), library)
+    sha = measure.sha_of(library, 0)
+    other = next(r for r in ctx.originals().list(authority=AUTH) if r.sha256 != sha)
+    cases = CaseStore(ctx)                       # a case with every free text, around another original
+    cases.create("fall", title="Fall", question="Frage", anchor="Anker", actor=ACTOR)
+    cases.add("fall", other.sha256, role="source", label="Label", note="Notiz", link="https://example.test/x",
+              authority=AUTH, actor=ACTOR, found_by=FoundBy.of("manual"))
+    cases.record_search("fall", source="dip", query="Suche", found=1, taken=1, actor=ACTOR, note="Notiz")
+    with EntityStore(ctx.graph_path, scope=ctx.scope)._db():
+        pass
+    paths = {"cases.sqlite3": ctx.directory / "cases.sqlite3", "documents.sqlite3": ctx.document_index().path,
+             "graph.sqlite3": ctx.graph_path, "index.sqlite3": ctx.originals().index}
+    planted, empty = [], []
+    for name, path in paths.items():
+        with sqlite3.connect(path) as db:
+            db.execute("PRAGMA secure_delete=ON")
+            for table, column in sorted(erasure.ERASED_ELSEWHERE[name]):
+                count = db.execute(f"UPDATE {table} SET {column} = {column} || ' ' || ?", (wording,)).rowcount
+                (planted if count else empty).append(f"{name}:{table}.{column}")
+    assert len(planted) >= 15, (planted, empty)
+    retrieval = ctx.originals().list(authority=AUTH, sha256=sha)[0]
+    result = delete_original(ctx, AUTH, retrieval.retrieval_id, actor=ACTOR)
+    assert result.complete, [s.errors for s in result.scopes]
+    for name, path in paths.items():
+        assert wording.encode() not in path.read_bytes(), name

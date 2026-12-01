@@ -53,6 +53,10 @@ MIN_REUSE_CHARS = 20
 DATABASE = "wissen.sqlite3"
 # The columns the erasure erases: every column the content contract classifies as wording.
 ERASED = frozenset(contract.wording_columns(DATABASE))
+# The other databases of a scope and the columns erased in them, with the same wordings (no historical rows there:
+# no records). The claim index is emptied and built again instead (``aussagenindex.sqlite3`` has no wording column).
+ELSEWHERE = ("cases.sqlite3", "documents.sqlite3", "graph.sqlite3", "index.sqlite3")
+ERASED_ELSEWHERE = {name: frozenset(contract.wording_columns(name)) for name in ELSEWHERE}
 
 PROTECTED = ("article_versions", "article_events", "passages", "passage_reviews", "exports",
              "collection_versions", "collection_events", "collection_exports")
@@ -440,6 +444,38 @@ class Context:
                        (*[new for _, new in changed.values()], rowid))
         return len(changes)
 
+    def erase_elsewhere(self, scope_ctx) -> dict[str, int]:
+        """Erase the same wordings from every wording column of the other databases of this scope (cases, document
+        index, entity store, index of originals), each through its store's own connection and in one transaction
+        of its own, committed before the knowledge database commits: if anything fails, the knowledge transaction
+        rolls back, the deletion stays pending and the next run derives the wordings again. Returns the number of
+        changed rows per database."""
+        if not self.open:
+            raise ErasureRefused("this erasure has ended")
+        changed = {}
+        if not self._found:
+            return changed
+        for name, opened in _other_connections(scope_ctx):
+            with opened as db:
+                db.execute("BEGIN IMMEDIATE")
+                try:
+                    count = 0
+                    tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+                    for table, column in sorted(ERASED_ELSEWHERE[name]):
+                        if table not in tables or column not in _columns(db, table):
+                            continue
+                        for rowid, value in db.execute(f"SELECT rowid, {column} FROM {table}").fetchall():
+                            new = self.erase(value)
+                            if new != value:
+                                db.execute(f"UPDATE {table} SET {column} = ? WHERE rowid = ?", (new, rowid))
+                                count += 1
+                    db.execute("COMMIT")
+                except BaseException:
+                    db.execute("ROLLBACK")
+                    raise
+            changed[name] = count
+        return changed
+
     def _with_hashes(self, db, changes):
         """The hash cells that change with the wording, by each table's rule (ADR-080 section 3): a version's
         SHA-256 when its body changes (not when only its title does); a passage's text hash when its text
@@ -500,6 +536,22 @@ class Context:
                                                    now[position]["table_head"],
                                                    [new_text_hash[n] for n in neighbours if n in new_text_hash]))
         return [(t, rowid, uids[(t, rowid)], changed) for (t, rowid), changed in index.items() if changed]
+
+
+def _other_connections(scope_ctx):
+    """(database name, connection of its store) for each other database this scope has."""
+    from open_intelligence.cases.store import CaseStore
+    from open_intelligence.graph.store import EntityStore
+    if (scope_ctx.directory / "cases.sqlite3").is_file():
+        yield "cases.sqlite3", CaseStore(scope_ctx)._db()
+    index = scope_ctx.document_index()
+    if index.path.is_file():
+        yield "documents.sqlite3", index._db()
+    if scope_ctx.graph_path.is_file():
+        yield "graph.sqlite3", EntityStore(scope_ctx.graph_path, scope=scope_ctx.scope)._db()
+    originals = scope_ctx.originals()
+    if originals.index.is_file():
+        yield "index.sqlite3", originals._db()
 
 
 def erased_since(db, targets, since: str) -> list[str]:
