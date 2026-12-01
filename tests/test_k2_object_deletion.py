@@ -192,7 +192,7 @@ def test_p3_r1a_the_claim_index_holding_an_erased_text_of_a_surviving_claim_is_f
     monkeypatch.undo()
     assert WORDING.encode() in ctx.claim_index().path.read_bytes()            # the state after the stop
     assert WORDING not in knowledge.claim(made["claim"])["text"]               # the stored claim is erased
-    assert any("claim index still holds a text that is no longer stored" in p for p in knowledge.unfinished_deletions())
+    assert any("claim index still holds a text that is not indexed now" in p for p in knowledge.unfinished_deletions())
     assert any("claim index" in p for p in knowledge.verify_store()["problems"])
     assert purge_pending(ctx, AUTH, actor=ACTOR)[0].complete
     assert knowledge.unfinished_deletions() == [] and not ctx.claim_index().path.exists()
@@ -237,3 +237,63 @@ def test_d1_leftovers_stay_recognisable_through_repeated_stops_of_their_finishin
     assert [h for h in holding(ctx.directory, WORDING) if not h.startswith("objects")] == []
     with deletion_lock(ctx.root, exclusive=False):
         assert protection.read_run(ctx, run, ledger=knowledge.ledger())["erased"] == ["requests/0/purpose"]
+
+
+# -- review of d9dd896: a blocked claim left in the claim index, a claim index that cannot be read --------------------
+
+def search(ctx, words):
+    from open_intelligence.knowledge import research
+    return [hit["number"] for hit in research.claims(ctx, AUTH, words, person=ACTOR)["results"]]
+
+
+def test_a_claim_blocked_and_left_in_the_claim_index_is_never_found_and_is_finished(made, monkeypatch):
+    """A block (not a deletion) stopped after its commit, before the claim index is emptied: the blocked claim's
+    unchanged text stays in the index. The entry is reported (it is no claim the store would index now), a search
+    never shows the claim, and ``purge-derived`` removes the index; the next search builds it again without it."""
+    knowledge, ctx = made["knowledge"], made["ctx"]
+    knowledge.rebuild_claim_index()
+    assert search(ctx, "Kostendeckel") == [made["claim"]]
+    monkeypatch.setattr(claim_index.ClaimIndex, "clear", lambda self: (_ for _ in ()).throw(KeyboardInterrupt))
+    with pytest.raises(KeyboardInterrupt):
+        knowledge.block("claim", made["claim"], reason="privacy", actor=ACTOR)
+    monkeypatch.undo()
+    with knowledge._db() as db:                                     # the stored text is unchanged: only blocked
+        stored = db.execute("SELECT text FROM claims WHERE id = ?", (made["claim"],)).fetchone()["text"]
+    assert ctx.claim_index().texts()[made["claim"]] == stored
+    assert any("claim index still holds a text that is not indexed now" in p for p in knowledge.unfinished_deletions())
+    assert any("claim index" in p for p in knowledge.verify_store()["problems"])
+    # the reader is fail-closed: a candidate of the index is checked for use, and the own index is built again
+    found = ctx.claim_index().search('"Kostendeckel"', 10)
+    assert made["claim"] in found and knowledge.usable_claims(found) == []
+    results = purge_pending(ctx, AUTH, actor=ACTOR)
+    assert results and all(r.complete for r in results)
+    assert knowledge.unfinished_deletions() == [] and knowledge.verify_store()["problems"] == []
+    assert search(ctx, "Kostendeckel") == []
+
+
+@pytest.mark.parametrize("damage", ["no SQLite file", "an empty SQLite file without the schema",
+                                    "another schema version"])
+def test_a_claim_index_that_cannot_be_read_is_reported_and_removed_never_taken_as_correct(made, damage):
+    import sqlite3
+    knowledge, ctx = made["knowledge"], made["ctx"]
+    knowledge.rebuild_claim_index()
+    path = ctx.claim_index().path
+    if damage == "no SQLite file":
+        path.write_bytes(b"kein SQLite " + WORDING.encode())
+    elif damage == "an empty SQLite file without the schema":
+        path.unlink()
+        sqlite3.connect(path).close()
+        with sqlite3.connect(path) as db:
+            db.execute("CREATE TABLE fremd (x)")
+    else:
+        with sqlite3.connect(path) as db:
+            db.execute("PRAGMA user_version = 99")
+    with pytest.raises((sqlite3.DatabaseError, ValueError)):
+        ctx.claim_index().texts()
+    assert "the claim index cannot be read (damaged, or not a claim index of this version)" in \
+        knowledge.unfinished_deletions()
+    assert any("cannot be read" in p for p in knowledge.verify_store()["problems"])
+    results = purge_pending(ctx, AUTH, actor=ACTOR)
+    assert results and all(r.complete for r in results)
+    assert not path.exists() and knowledge.unfinished_deletions() == []
+    assert search(ctx, "Kostendeckel") == [made["claim"]]          # built again from the store, correct

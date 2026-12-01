@@ -571,3 +571,87 @@ def test_p3_r3_a_result_without_a_deletion_since_its_run_is_stored(ctx):
     run = proven(ctx, AUTH, {"provider": "lokal", "model": "m", "external": False, "inputs": [kept.sha256]},
                  [kept.sha256], proposals=proposals)
     assert knowledge.propose(run, proposals, actor=ACTOR, since=taken)["outcome"] == "ok"
+
+
+# -- D3, review of d9dd896: the complete chain of proofs ------------------------------------------------------
+
+def test_d3_texts_put_back_after_an_erasure_never_make_a_proof_again(ctx):
+    """Earlier texts (with their random values) put back beside the core: for a run erased through orders, only the
+    texts the last order names count; for a run over the deleted original, no texts count while it is deleted.
+    Both refused before the fix of the review of d9dd896 read as valid proofs with the deleted wording."""
+    first, second = quoted(ctx, WORDS[:2])
+    kept = stored(ctx, "Ein anderer Satz ohne Bedeutung für die Löschung", "anderes.txt")
+    by_order = record(ctx, kept.sha256, purpose=f"Prüfe {WORDS[0]}")["run"]
+    over_it = record(ctx, second.sha256, purpose="Analyse")["run"]
+    saved = {r: (runs_of(ctx) / f"{r}.texte.json").read_bytes() for r in (by_order, over_it)}
+    for retrieval in (first, second):
+        assert delete_original(ctx, AUTH, retrieval.retrieval_id, actor=ACTOR).complete
+    assert read(ctx, by_order)["erased"] == ["requests/0/purpose"]
+    for run in (by_order, over_it):
+        (runs_of(ctx) / f"{run}.texte.json").write_bytes(saved[run])
+        assert "no proof" in refused(lambda run=run: read(ctx, run))
+    v1 = v1_proof(ctx, second.sha256, "Analyse v1")                 # a v1 core over the deleted original, put back
+    assert "no proof" in refused(lambda: read(ctx, v1))
+
+
+def test_d3_a_run_over_the_deleted_original_with_fields_erased_before_is_erased_whole_and_no_proof(ctx):
+    first, second, target = quoted(ctx, WORDS)
+    operator = cli_common.operator_authority(f"Jutta, die sagt: {WORDS[1]}", OPS)
+    run = record(ctx, target.sha256, purpose=f"Prüfe {WORDS[0]}", authority=operator)["run"]
+    for retrieval in (first, second):                                  # two fields erased through two orders
+        assert delete_original(ctx, AUTH, retrieval.retrieval_id, actor=ACTOR).complete
+    assert read(ctx, run)["erased"] == ["actor", "requests/0/purpose"]
+    assert delete_original(ctx, AUTH, target.retrieval_id, actor=ACTOR).complete    # the run's own original
+    texts = json.loads((runs_of(ctx) / f"{run}.texte.json").read_text())
+    assert all(entry == {"text": "[gelöscht]", "zufall": None} for entry in texts["fields"].values())
+    assert "no proof" in refused(lambda: read(ctx, run))
+    assert KnowledgeStore(ctx, AUTH).verify_store()["problems"] == []
+    assert holding(runs_of(ctx), WORDS[2]) == [] and all(holding(runs_of(ctx), w) == [] for w in WORDS)
+
+
+@pytest.mark.parametrize("texts", ["missing", "not JSON", "another format"])
+def test_d3_a_proof_whose_texts_are_missing_or_destroyed_is_no_proof(ctx, texts):
+    kept = stored(ctx, "Ein anderer Satz ohne Bedeutung für die Löschung", "anderes.txt")
+    run = record(ctx, kept.sha256, purpose="Analyse")["run"]
+    path = runs_of(ctx) / f"{run}.texte.json"
+    if texts == "missing":
+        path.unlink()
+    elif texts == "not JSON":
+        path.write_bytes(b"\x00zerst\xc3\xb6rt")
+    else:
+        path.write_text(json.dumps({"format": "x", "run": run, "fields": {}}))
+    assert "no proof" in refused(lambda: read(ctx, run))
+
+
+@pytest.mark.parametrize("stop", ["after the new texts were written", "after they replaced the texts",
+                                  "after the directory was synchronised"])
+def test_d3_every_stop_while_a_proof_over_the_deleted_original_is_erased_whole(ctx, monkeypatch, stop):
+    """The whole erasure (``clean_run_proofs``) stopped at each of its steps: in every state the proof is refused
+    (its original is deleted), and the next run finishes it."""
+    from open_intelligence.knowledge import erasure
+    target, = quoted(ctx, WORDS[:1])
+    run = record(ctx, target.sha256, purpose=f"Prüfe {WORDS[0]}")["run"]
+    real_write, real_replace, real_sync = erasure._write_new, erasure.os.replace, erasure._sync
+    calls = []
+
+    def stopping(kind, real):
+        def call(*args, **kwargs):
+            result = real(*args, **kwargs)
+            ours = kind != "after they replaced the texts" or str(args[1]).endswith(protection.TEXTS)
+            if kind == stop and not calls and ours:
+                calls.append(kind)
+                raise KeyboardInterrupt
+            return result
+        return call
+    monkeypatch.setattr(erasure, "_write_new", stopping("after the new texts were written", real_write))
+    monkeypatch.setattr(erasure.os, "replace", stopping("after they replaced the texts", real_replace))
+    monkeypatch.setattr(erasure, "_sync", stopping("after the directory was synchronised", real_sync))
+    with pytest.raises(KeyboardInterrupt):
+        delete_original(ctx, AUTH, target.retrieval_id, actor=ACTOR)
+    monkeypatch.undo()
+    assert calls == [stop]
+    assert "no proof" in refused(lambda: read(ctx, run))
+    assert [r.complete for r in purge_pending(ctx, AUTH, actor=ACTOR)] == [True]
+    assert "no proof" in refused(lambda: read(ctx, run))
+    assert all(holding(runs_of(ctx), w) == [] for w in WORDS[:1])
+    assert not any(p.name.endswith(".neu") for p in runs_of(ctx).iterdir())

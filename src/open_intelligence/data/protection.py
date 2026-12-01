@@ -1273,9 +1273,22 @@ def read_run(ctx, run: str, *, ledger: ErasureLedger | None = None) -> dict:
                 if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
                     raise ValueError("texts")
                 texts_bytes = handle.read()
+            texts_sha256 = hashlib.sha256(texts_bytes).hexdigest()
+            if ledger is not None and ledger.has_orders(run):
+                # Erased through orders: only the texts the last completed order names are this proof's texts.
+                # Earlier texts put back (with their random values) would open their commitments again (review
+                # of d9dd896, D3).
+                chain = ledger.chain(run)
+                if not chain or chain[-1]["new_sha256"] != texts_sha256:
+                    raise ValueError("not the texts its last erasure left")
+            # A run over an original that is deleted (its bytes are stored in no partition this workspace reads)
+            # is no proof any more (D3), whatever texts stand beside its core.
+            if not all(any(holder.exists() and holder.has_bytes(sha) for holder in ctx.readable())
+                       for sha in proof["originals"]):
+                raise ValueError("an original of this run is deleted")
             resolved, erased = _resolve(proof, texts_bytes, core_sha256, run, ledger)
             return {**resolved, "format": RUN_FORMAT, "proof_sha256": core_sha256, "erased": erased,
-                    "texts_sha256": hashlib.sha256(texts_bytes).hexdigest()}
+                    "texts_sha256": texts_sha256}
         if ledger is not None and ledger.has_orders(run):
             raise ValueError("a proof of format v1 that a deletion erased is no proof")
     except (OSError, ValueError, UnicodeDecodeError):
@@ -1289,6 +1302,9 @@ def read_run(ctx, run: str, *, ledger: ErasureLedger | None = None) -> dict:
              and isinstance(proof.get("originals"), list))
     if not sound:
         raise refused("the proof of this model run belongs to another workspace or another run, or is no proof")
+    if not all(isinstance(sha, str) and any(holder.exists() and holder.has_bytes(sha) for holder in ctx.readable())
+               for sha in proof["originals"]):
+        raise refused("there is no proof of this model run in this workspace")      # an original is deleted (D3)
     return {**proof, "proof_sha256": core_sha256, "erased": []}
 
 

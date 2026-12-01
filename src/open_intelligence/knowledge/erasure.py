@@ -1154,9 +1154,11 @@ class Ledger(protection.ErasureLedger):
                 for o in chain]
 
 
-def check_run_proofs(db, directory) -> list[str]:
+def check_run_proofs(db, ctx) -> list[str]:
     """What ``knowledge verify`` reports about the erasures of proofs of model runs: an erasure not finished, and a
-    file that is not the one its last completed order names (changed after its erasure)."""
+    file that is not the one its last completed order names (changed after its erasure). A proof of a run over an
+    original that is deleted was erased whole by that deletion (D3) and is no proof; it is not reported."""
+    directory = ctx.directory
     problems = []
     for run, kind in db.execute("SELECT DISTINCT run, kind FROM erasure_orders").fetchall():
         orders = _rows(db, "SELECT * FROM erasure_orders WHERE run = ? AND kind = ? ORDER BY rowid", (run, kind))
@@ -1164,6 +1166,18 @@ def check_run_proofs(db, directory) -> list[str]:
             problems.append(f"the erasure of the proof of run {run} is not finished")
             continue
         last = _last_done(db, run)
-        if last is not None and _sha_of(proof_file(directory, kind, run)) != last["new_sha256"]:
+        if last is not None and _sha_of(proof_file(directory, kind, run)) != last["new_sha256"] \
+                and not _over_a_deleted_original(ctx, run):
             problems.append(f"the proof of run {run} was changed after its erasure (or is gone)")
     return problems
+
+
+def _over_a_deleted_original(ctx, run: str) -> bool:
+    """Whether the core of this run names an original whose bytes no partition of the scope holds any more."""
+    try:
+        core = json.loads((runs_directory(ctx.directory) / f"{run}.json").read_bytes().decode("utf-8"))
+        originals = core["originals"]
+    except (OSError, ValueError, UnicodeDecodeError, KeyError, TypeError):
+        return False
+    return not all(isinstance(sha, str) and any(h.exists() and h.has_bytes(sha) for h in ctx.readable())
+                   for sha in originals)

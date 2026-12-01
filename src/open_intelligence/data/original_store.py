@@ -217,6 +217,15 @@ class OriginalStore:
         """Whether this store holds anything yet (its index was created). Callers ask this, never for files."""
         return self.index.exists()
 
+    def has_bytes(self, digest: str) -> bool:
+        """Whether the bytes with this SHA-256 are stored here (an object file). Says nothing about permission;
+        for checks that must fail closed once an original is gone (the proof of a model run, K2)."""
+        try:
+            path = self._object_path(digest)
+        except StoreError:
+            return False
+        return path.is_file() and not path.is_symlink()
+
     def _object_path(self, digest: str) -> Path:
         if not _HEX.match(digest):
             raise StoreError("invalid_digest")
