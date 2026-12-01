@@ -729,6 +729,7 @@ RUN_FORMAT_V1_ERASED = "open-intelligence/model-run-proof/v1-bereinigt"   # a v1
 TEXTS_FORMAT = "open-intelligence/model-run-texts/v1"           # <run>.texte.json: texts and random values
 TEXTS = ".texte.json"
 V1_ERASED = ".v1-bereinigt-"                                    # <run>.v1-bereinigt-<order>: v1 erasure under way
+DELETED_ORIGINAL = ".geloescht"     # <run>.geloescht: the run named a deleted original; no proof, for good (D3)
 RUN_NOTE = ("A local endpoint is one that was registered and addressed on this machine; this is no proof of network "
             "isolation. A request of unknown transmission was permitted and begun; it may have reached its endpoint.")
 _RUN_UID = "0123456789abcdef"
@@ -921,6 +922,11 @@ class ErasureLedger:
     def planned(self, run: str) -> bool:
         """Whether an erasure of this run's proof is under way (an order stored, not finished): until it is
         finished the proof is no proof, also while its file still holds the text that is being erased."""
+        raise NotImplementedError
+
+    def covers(self, ctx) -> bool:
+        """Whether this is the ledger of the store of ``ctx`` (the erasure records of its own database). A ledger of
+        another store knows no order of this store's runs; ``read_run`` takes none."""
         raise NotImplementedError
 
 
@@ -1178,7 +1184,8 @@ def _record_run(ctx, authority, run: str, requests, reserved: dict, since: tuple
         # what a power failure would leave.
         try:
             _sync_directory(path.parent)
-            if read_run(ctx, run)["proof_sha256"] != hashlib.sha256(text.encode("utf-8")).hexdigest():
+            if hashlib.sha256(_read_core(ctx, run).encode("utf-8")).hexdigest() \
+                    != hashlib.sha256(text.encode("utf-8")).hexdigest():
                 raise ValueError("another file stands at the name of the proof")
         except (OSError, StoreError, ValueError) as error:
             left = False
@@ -1228,44 +1235,61 @@ def _require_lock(ctx) -> None:
         raise refused("program error: the proof of a model run is read only under the deletion lock")
 
 
-def read_run(ctx, run: str, *, ledger: ErasureLedger | None = None) -> dict:
+def _read_core(ctx, run: str) -> str:
+    """The text of the confirmed core of a run, read from one opened file (raises OSError or ValueError otherwise).
+    No more than that: ``record_run`` checks with it that the core it wrote reads as confirmed; every reader of a
+    proof goes through ``read_run``."""
+    path = _run_path(ctx, run)
+    # One file, looked at once: it is opened, and everything is asked of that open file. A proof is
+    # confirmed when the unfinished file it was written as is gone. That file is a second name of the
+    # same file, so **the opened file itself says so** (it has one name, not two), whatever happens to
+    # the names meanwhile: a second attempt for the same run that is not confirmed yet is another file,
+    # with two names. The directory is listed as well, and explicitly: if it cannot be listed, it cannot
+    # be said that no unfinished companion stands there, and then there is no proof (fail closed).
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    with os.fdopen(fd, "rb") as handle:
+        before = os.fstat(handle.fileno())
+        if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+            raise ValueError("not recorded")
+        names = os.listdir(path.parent)
+        if any(name.startswith(f"{run}.") and name.endswith(".unfertig") for name in names):
+            raise ValueError("not recorded")
+        if any(name.startswith(f"{run}{V1_ERASED}") for name in names):
+            raise ValueError("an erasure of this proof is under way")
+        if f"{run}{DELETED_ORIGINAL}" in names:
+            raise ValueError("this run named an original that was deleted")      # D3, also after a new import
+        text = handle.read().decode("utf-8")
+        after = os.fstat(handle.fileno())
+        if after.st_nlink != 1 or (after.st_size, after.st_mtime_ns) != (before.st_size, before.st_mtime_ns):
+            raise ValueError("changed while it was read")
+    return text
+
+
+def read_run(ctx, run: str, *, ledger: ErasureLedger) -> dict:
     """The proof of a run of **this** workspace, as stored; a refusal if there is none, if it is not a proof,
     or if it was written for another workspace or another run (a file copied over from elsewhere).
 
-    Only under the deletion lock of this store, held by the calling thread. A proof of format v2 is its core,
-    checked against its schema, with every commitment opened from its texts; a field whose text was erased counts
-    only as the ``ledger`` confirms (``ErasureLedger``). A proof of format v1 (before K2) is read as before,
-    unless an erasure of it is under way or done: then it is no proof any more, for good."""
+    Only under the deletion lock of this store, held by the calling thread, and only with the erasure ledger of
+    this store (``ledger``, required: a reader without it would not see that a proof was erased, review of
+    90a5263). A proof of format v2 is its core, checked against its schema, with every commitment opened from its
+    texts; a field whose text was erased counts only as the ``ledger`` confirms (``ErasureLedger``). A proof of
+    format v1 (before K2) is read as before, unless an erasure of it is under way or done: then it is no proof
+    any more, for good. A run that named an original that was deleted is no proof, for good (D3): its mark
+    ``<run>.geloescht`` stays when the same original is imported again."""
     _require_lock(ctx)
     path = _run_path(ctx, run)
+    if not isinstance(ledger, ErasureLedger) or not ledger.covers(ctx):
+        raise refused("program error: the proof of a model run is read only with the erasure ledger of its own "
+                      "store; there is no proof without it")
     try:
-        # One file, looked at once: it is opened, and everything is asked of that open file. A proof is
-        # confirmed when the unfinished file it was written as is gone. That file is a second name of the
-        # same file, so **the opened file itself says so** (it has one name, not two), whatever happens to
-        # the names meanwhile: a second attempt for the same run that is not confirmed yet is another file,
-        # with two names. The directory is listed as well, and explicitly: if it cannot be listed, it cannot
-        # be said that no unfinished companion stands there, and then there is no proof (fail closed).
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-        with os.fdopen(fd, "rb") as handle:
-            before = os.fstat(handle.fileno())
-            if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
-                raise ValueError("not recorded")
-            names = os.listdir(path.parent)
-            if any(name.startswith(f"{run}.") and name.endswith(".unfertig") for name in names):
-                raise ValueError("not recorded")
-            if any(name.startswith(f"{run}{V1_ERASED}") for name in names):
-                raise ValueError("an erasure of this proof is under way")
-            text = handle.read().decode("utf-8")
-            after = os.fstat(handle.fileno())
-            if after.st_nlink != 1 or (after.st_size, after.st_mtime_ns) != (before.st_size, before.st_mtime_ns):
-                raise ValueError("changed while it was read")
+        text = _read_core(ctx, run)
         proof = json.loads(text)
         core_sha256 = hashlib.sha256(text.encode("utf-8")).hexdigest()
         if isinstance(proof, dict) and proof.get("format") == RUN_FORMAT:
             if core_problem(proof) or proof["run"] != run or proof["scope"] != ctx.scope:
                 raise refused("the proof of this model run belongs to another workspace or another run, or is no "
                               "proof")
-            if ledger is not None and ledger.planned(run):
+            if ledger.planned(run):
                 raise ValueError("an erasure of this proof is under way")
             texts = texts_path(ctx, run)
             fd = os.open(texts, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
@@ -1274,7 +1298,7 @@ def read_run(ctx, run: str, *, ledger: ErasureLedger | None = None) -> dict:
                     raise ValueError("texts")
                 texts_bytes = handle.read()
             texts_sha256 = hashlib.sha256(texts_bytes).hexdigest()
-            if ledger is not None and ledger.has_orders(run):
+            if ledger.has_orders(run):
                 # Erased through orders: only the texts the last completed order names are this proof's texts.
                 # Earlier texts put back (with their random values) would open their commitments again (review
                 # of d9dd896, D3).
@@ -1289,7 +1313,7 @@ def read_run(ctx, run: str, *, ledger: ErasureLedger | None = None) -> dict:
             resolved, erased = _resolve(proof, texts_bytes, core_sha256, run, ledger)
             return {**resolved, "format": RUN_FORMAT, "proof_sha256": core_sha256, "erased": erased,
                     "texts_sha256": texts_sha256}
-        if ledger is not None and ledger.has_orders(run):
+        if ledger.has_orders(run):
             raise ValueError("a proof of format v1 that a deletion erased is no proof")
     except (OSError, ValueError, UnicodeDecodeError):
         raise refused("there is no proof of this model run in this workspace") from None
@@ -1308,7 +1332,7 @@ def read_run(ctx, run: str, *, ledger: ErasureLedger | None = None) -> dict:
     return {**proof, "proof_sha256": core_sha256, "erased": []}
 
 
-def use_run(ctx, run: str, by: str, *, ledger: ErasureLedger | None = None) -> None:
+def use_run(ctx, run: str, by: str, *, ledger: ErasureLedger) -> None:
     """Mark the proof of a run as used by a stored result, **once**: a marker file next to the proof, created
     exclusively. Of any number of callers at the same time, in this process or another, exactly one creates
     it; every other one, and every later one, is refused.

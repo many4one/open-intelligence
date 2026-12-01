@@ -798,10 +798,11 @@ class KnowledgeStore:
         records present and unchanged, no open record, every erased hash by its table's rule
         (``erasure.check``). Read under the shared deletion lock, so no erasure is seen half done."""
         if not self.path.exists():
-            return {"path": str(self.path), "erasures": 0, "problems": []}
+            with self._shared_lock():
+                return {"path": str(self.path), "erasures": 0, "problems": erasure.unmarked_problems(self.ctx)}
         with self._shared_lock(), self._db() as db:
             count = db.execute("SELECT count(*) FROM erasures").fetchone()[0]
-            problems = erasure.check(db) + erasure.check_run_proofs(db, self.ctx)
+            problems = erasure.check(db) + erasure.check_run_proofs(db, self.ctx) + erasure.unmarked_problems(self.ctx)
         problems += [f"unfinished deletion: {item} ('originals purge-derived --confirm' finishes it)"
                      for item in self.unfinished_deletions() if "proof of run" not in item]
         return {"path": str(self.path), "erasures": count, "problems": sorted(problems)}
@@ -3228,11 +3229,18 @@ class KnowledgeStore:
         if scopes.deletions_open(self.ctx.root):
             raise KnowledgeError("a deletion of an original is not finished; finish it first "
                                  "('originals purge-derived --confirm')")
-        self.finish_deletions()
+        # The claim index is not checked entry by entry here (that reads every entry, review of 90a5263): this
+        # deletion removes it after its commit (``_block_rows``), and if it fails, it removes it here. So a leftover of
+        # an earlier deletion goes with every later deletion, whatever it meets; the index is built again when needed.
+        self.finish_deletions(index=False)
         scopes.renew_deletion_identity(self.ctx.root)
-        return self._block_now(kind, target, reason, actor, True, None)
+        try:
+            return self._block_now(kind, target, reason, actor, True, None)
+        except Exception:
+            self.ctx.claim_index().clear()
+            raise
 
-    def unfinished_deletions(self) -> list[str]:
+    def unfinished_deletions(self, *, index: bool = True) -> list[str]:
         """What a block or a deletion committed in this database left unfinished outside it (a deletion of a
         knowledge object has no journal entry, D1): an erasure of a proof of a model run not finished, a text file
         that only deleted text versions name, a claim index that holds an entry the store would not index now.
@@ -3241,16 +3249,16 @@ class KnowledgeStore:
         set ``rebuild_claim_index`` writes). An entry of a deleted, blocked or otherwise unusable claim, or with
         another text (an erasure), is a leftover; so is an index that cannot be read as one (P3 review, both
         cases). Readers are fail-closed anyway: the own scope rebuilds an index that is not current, and every
-        hit is checked by ``usable_claims``."""
+        hit is checked by ``usable_claims``. ``index=False``: without the claim index (for a caller that removes it
+        anyway)."""
         if not self.path.is_file():
             return []
-        found = []
-        index = self.ctx.claim_index()
-        try:
-            indexed = index.texts()
-        except (sqlite3.DatabaseError, ValueError, OSError):
-            indexed = None
-            found.append("the claim index cannot be read (damaged, or not a claim index of this version)")
+        found, indexed = [], None
+        if index:
+            try:
+                indexed = self.ctx.claim_index().texts()
+            except (sqlite3.DatabaseError, ValueError, OSError):
+                found.append("the claim index cannot be read (damaged, or not a claim index of this version)")
         with self._db() as db:
             planned = [r[0] for r in db.execute("SELECT run FROM erasure_orders WHERE state = 'planned'")]
             needed = {r["sha256"] for r in db.execute("SELECT id, sha256 FROM text_versions").fetchall()
@@ -3260,24 +3268,26 @@ class KnowledgeStore:
             found += [f"text file {p.name} belongs only to deleted text versions" for p in sorted(self.texts.iterdir())
                       if p.suffix == ".txt" and p.stem not in needed]
         if indexed:
-            meta = index.meta() or {}
-            if not (meta.get("fingerprint") and meta["fingerprint"] == self.claim_fingerprint()):
-                # not built from the state as it is now: every entry must be a claim usable now, with its text
-                indexable = {c["id"]: c["text"] for c in self.usable_claims(sorted(indexed))}
-                behind = sorted(c for c, text in indexed.items() if indexable.get(c) != text)
-                if behind:
-                    found.append(f"the claim index still holds a text that is not indexed now ({len(behind)} "
-                                 "claim(s): deleted, blocked, not usable or erased)")
+            # Every entry, always: an equal fingerprint does not show that the index is current, because the
+            # usability of a claim also depends on what this database does not hold (a source's rules, a block of
+            # the public area, the state of a share a claim rests on; ``claim_fingerprint``). The check is the one
+            # ``usable_claims`` makes for a search hit, for the claims of the index only (review of 90a5263). Its
+            # cost grows with the index like a rebuild; only ``knowledge verify`` and ``purge-derived`` pay it.
+            indexable = {c["id"]: c["text"] for c in self.usable_claims(sorted(indexed))}
+            behind = sorted(c for c, text in indexed.items() if indexable.get(c) != text)
+            if behind:
+                found.append(f"the claim index still holds a text that is not indexed now ({len(behind)} "
+                             "claim(s): deleted, blocked, not usable or erased)")
         return found
 
-    def finish_deletions(self) -> list[str]:
+    def finish_deletions(self, *, index: bool = True) -> list[str]:
         """Finish what ``unfinished_deletions`` reports, from the database alone (every step is repeatable): the
         planned erasures of proofs, the text files without a non-deleted text version, a claim index holding a
         deleted claim (removed; built again when needed). Only under the exclusive deletion lock. Returns what was
         found unfinished."""
         if not scopes.holds_deletion_lock(self.ctx.root, exclusive=True):
             raise KnowledgeError("unfinished deletions are finished only under the exclusive deletion lock")
-        found = self.unfinished_deletions()
+        found = self.unfinished_deletions(index=index)
         if not self.path.is_file():
             return found
         self.complete_run_proofs()

@@ -1056,20 +1056,62 @@ def _names_original(record, sha256: str) -> bool:
     return isinstance(record, dict) and isinstance(record.get("originals"), list) and sha256 in record["originals"]
 
 
+def mark_deleted(runs: Path, run: str) -> bool:
+    """The mark ``<run>.geloescht`` (D3): this run named an original that was deleted, so it is no proof, for good,
+    also when the same original is imported again later (``read_run`` refuses every run with the mark). It holds the
+    run's id and nothing else. Created exclusively and kept (file and directory synchronised); one that stands
+    already is kept as it is. Returns whether it was made now."""
+    path = runs / f"{run}{protection.DELETED_ORIGINAL}"
+    made = True
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    except FileExistsError:
+        made = False                  # its existence is the mark; whatever it holds, it stays
+    else:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write((json.dumps({"run": run}) + "\n").encode())
+            handle.flush()
+            os.fsync(handle.fileno())
+    fd = os.open(runs, os.O_RDONLY)   # kept before the proof is erased (the erasure has its own steps)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return made
+
+
+def _cores(runs: Path):
+    """Every core of a run in ``runs`` that can be read: (run, record), v1, erased v1 and v2 alike."""
+    for path in sorted(runs.iterdir()):
+        run = path.name.split(".", 1)[0]
+        if path.name != f"{run}.json" or not _RUN.fullmatch(run) or path.is_symlink() or not path.is_file():
+            continue
+        try:
+            record = json.loads(path.read_bytes().decode("utf-8"))
+        except (OSError, ValueError, UnicodeDecodeError):
+            continue
+        if isinstance(record, dict):
+            yield run, record
+
+
 def clean_run_proofs(directory, sha256: str) -> list[str]:
     """What a deletion of the original ``sha256`` does to the proofs of model runs of a scope, without the
     knowledge layer (only under the exclusive deletion lock):
 
-    - A proof of a run that processed the deleted original is erased **whole** and is no proof from then on: every
-      text of a v2 proof becomes ``DELETED`` without its random value (``read_run`` refuses it: no order confirms
-      the erasure), a v1 core is overwritten in place in the erased v1 format (same inode, every name kept). Its
-      core of v2 stays as it was: digests and decisions only. No order and no record: it is no proof afterwards.
+    - A run that processed the deleted original gets the mark ``<run>.geloescht`` first (``mark_deleted``): from
+      then on it is no proof, for good, whatever stands beside it, also after the same original is imported again
+      (review of 90a5263). Then its proof is erased **whole**: every text of a v2 proof becomes ``DELETED``
+      without its random value, a v1 core is overwritten in place in the erased v1 format (same inode, every name
+      kept). Its core of v2 stays as it was: digests and decisions only. No order and no record in a database.
     - Texts without a core are removed (left by a run whose proof was not recorded).
     - Every mark of a used proof holds the run's id only (before K2 it held the operator's name); the mark stays.
     Returns the runs whose proofs were erased whole."""
     runs = runs_directory(directory)
     if not runs.is_dir() or runs.is_symlink():
         return []
+    for run, record in _cores(runs):           # the marks first: a stop after them leaves no proof standing
+        if _names_original(record, sha256):
+            mark_deleted(runs, run)
     erased = []
     for path in sorted(runs.iterdir()):
         name = path.name
@@ -1135,6 +1177,9 @@ class Ledger(protection.ErasureLedger):
     def has_orders(self, run: str) -> bool:
         return bool(self._orders(run))
 
+    def covers(self, ctx) -> bool:
+        return Path(self.store.ctx.directory).resolve() == Path(ctx.directory).resolve()
+
     def planned(self, run: str) -> bool:
         return any(o["state"] == "planned" for o in self._orders(run))
 
@@ -1170,6 +1215,45 @@ def check_run_proofs(db, ctx) -> list[str]:
                 and not _over_a_deleted_original(ctx, run):
             problems.append(f"the proof of run {run} was changed after its erasure (or is gone)")
     return problems
+
+
+def unmarked_over_deleted(ctx) -> dict[str, list[str]]:
+    """Runs of this scope whose core names an original no partition of the scope holds any more, without the mark
+    of D3 (``<run>.geloescht``): left by a deletion before K2, or by one that stopped before its marks. {run: the
+    originals missing}. Held means what ``read_run`` takes as held: the bytes in a partition the scope reads."""
+    runs = runs_directory(ctx.directory)
+    holders = [h for h in ctx.readable() if h.exists()]
+    if not runs.is_dir() or runs.is_symlink():
+        return {}
+    found = {}
+    for run, record in _cores(runs):
+        originals = record.get("originals")
+        if (runs / f"{run}{protection.DELETED_ORIGINAL}").exists() or not isinstance(originals, list):
+            continue
+        missing = [sha for sha in originals if isinstance(sha, str) and not any(h.has_bytes(sha) for h in holders)]
+        if missing:
+            found[run] = missing
+    return found
+
+
+def unmarked_problems(ctx) -> list[str]:
+    """What ``knowledge verify`` reports of ``unmarked_over_deleted`` (also for a scope without a knowledge database)."""
+    return [f"the proof of run {run} names a deleted original but is not marked as no proof yet (D3; "
+            "'originals purge-derived --confirm' finishes it)" for run in unmarked_over_deleted(ctx)]
+
+
+def mark_over_deleted(ctx) -> list[str]:
+    """Give every run ``unmarked_over_deleted`` finds its mark and erase its proof whole, as the deletion of that
+    original does (``clean_run_proofs``). Only under the exclusive deletion lock. Returns what was done."""
+    if not holds_deletion_lock(ctx.root, exclusive=True):
+        raise ErasureRefused("proofs over deleted originals are marked only under the exclusive deletion lock")
+    done = []
+    for run, missing in unmarked_over_deleted(ctx).items():
+        for sha in missing:
+            clean_run_proofs(ctx.directory, sha)
+        done.append(f"the proof of run {run} named a deleted original; it was marked and erased and is no proof any "
+                     "more")
+    return done
 
 
 def _over_a_deleted_original(ctx, run: str) -> bool:

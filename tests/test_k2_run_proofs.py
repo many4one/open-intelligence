@@ -36,6 +36,12 @@ from open_intelligence.data.scope import WorkspaceRegistry, deletion_lock
 from open_intelligence.knowledge import erasure
 from open_intelligence.knowledge.store import DISCARDED_RUN, KnowledgeStore
 
+
+def _ledger(ctx):
+    """The erasure ledger of the store of ``ctx``: ``read_run`` and ``use_run`` require it (review of 90a5263)."""
+    return KnowledgeStore(ctx, AUTH).ledger()
+
+
 OPS = {Operation.READ, Operation.PROCESS, Operation.PERSIST, Operation.REFERENCE, Operation.DELETE}
 ACTOR = "tester"
 AUTH = cli_common.operator_authority(ACTOR, OPS)
@@ -213,6 +219,9 @@ def test_l23_a_missing_order_in_the_middle_of_the_chain_or_a_changed_file_is_no_
 
         def planned(self, run_):
             return False
+
+        def covers(self, ctx_):          # the store's own ledger, but with a gap: the chain check refuses it
+            return True
     assert "no proof" in refused(lambda: read(ctx, run, ledger=Gap()))
     path = runs_of(ctx) / f"{run}.texte.json"
     path.write_text(path.read_text().replace("[gelöscht]", "[gelöscht] "))
@@ -331,24 +340,24 @@ def test_a_proof_of_a_run_over_the_deleted_original_is_erased_whole_and_is_no_pr
 def test_l30_read_run_and_use_run_only_under_the_lock_of_this_store_held_by_this_thread(ctx, tmp_path):
     kept = stored(ctx, "Ein anderer Satz ohne Bedeutung für die Löschung", "anderes.txt")
     run = record(ctx, kept.sha256, purpose="Analyse")["run"]
-    for call in (lambda: protection.read_run(ctx, run), lambda: protection.use_run(ctx, run, ACTOR)):
+    for call in (lambda: protection.read_run(ctx, run, ledger=_ledger(ctx)), lambda: protection.use_run(ctx, run, ACTOR, ledger=_ledger(ctx))):
         assert "program error" in refused(call)
     other = tmp_path / "anderer"
     WorkspaceRegistry(other).create("beta", actor=ACTOR, purpose="K2", protection="standard")
     with deletion_lock(other, exclusive=True):
-        assert "program error" in refused(lambda: protection.read_run(ctx, run))
+        assert "program error" in refused(lambda: protection.read_run(ctx, run, ledger=_ledger(ctx)))
     answers = []
     with deletion_lock(ctx.root, exclusive=False):
         def elsewhere():
             try:
-                protection.read_run(ctx, run)
+                protection.read_run(ctx, run, ledger=_ledger(ctx))
                 answers.append("read")
             except StoreError as error:
                 answers.append(error.detail)
         thread = threading.Thread(target=elsewhere)
         thread.start()
         thread.join()
-        assert protection.read_run(ctx, run)["run"] == run                    # this thread: read
+        assert protection.read_run(ctx, run, ledger=_ledger(ctx))["run"] == run                    # this thread: read
     assert "program error" in answers[0]
     assert not (runs_of(ctx) / f"{run}.verwendet").exists()
 
@@ -655,3 +664,118 @@ def test_d3_every_stop_while_a_proof_over_the_deleted_original_is_erased_whole(c
     assert "no proof" in refused(lambda: read(ctx, run))
     assert all(holding(runs_of(ctx), w) == [] for w in WORDS[:1])
     assert not any(p.name.endswith(".neu") for p in runs_of(ctx).iterdir())
+
+
+# -- review of 90a5263: the reader without a ledger, and a new import of a deleted original -----------------------
+
+def test_r1_read_run_and_use_run_take_no_proof_without_the_ledger_of_their_own_store(ctx):
+    """A proof erased through an order, its earlier texts put back: only the ledger of its own store says that these
+    are not the texts its last erasure left. So ``read_run`` and ``use_run`` require that ledger: without it (left
+    out, ``None``, or the ledger of another workspace) there is no proof, and nothing is marked as used."""
+    first, = quoted(ctx, WORDS[:1])
+    kept = stored(ctx, "Ein anderer Satz ohne Bedeutung für die Löschung", "anderes.txt")
+    run = record(ctx, kept.sha256, purpose=f"Prüfe {WORDS[0]}")["run"]
+    texts = runs_of(ctx) / f"{run}.texte.json"
+    saved = texts.read_bytes()
+    assert delete_original(ctx, AUTH, first.retrieval_id, actor=ACTOR).complete
+    assert read(ctx, run)["erased"] == ["requests/0/purpose"]
+    texts.write_bytes(saved)                                            # the earlier texts, with their random values
+    WorkspaceRegistry(ctx.root).create("beta", actor=ACTOR, purpose="K2", protection="standard")
+    foreign = KnowledgeStore(cli_common.context(str(ctx.root), "beta"), AUTH).ledger()
+    with deletion_lock(ctx.root, exclusive=False):
+        with pytest.raises(TypeError):
+            protection.read_run(ctx, run)                               # noqa: the ledger is required
+        with pytest.raises(TypeError):
+            protection.use_run(ctx, run, ACTOR)
+        for ledger in (None, foreign, _ledger(ctx)):
+            assert "no proof" in refused(lambda ledger=ledger: protection.read_run(ctx, run, ledger=ledger))
+            assert "no proof" in refused(lambda ledger=ledger: protection.use_run(ctx, run, ACTOR, ledger=ledger))
+    assert not (runs_of(ctx) / f"{run}.verwendet").exists()
+
+
+@pytest.mark.parametrize("version", ["v2", "v1"])
+def test_r2_a_new_import_of_a_deleted_original_never_makes_its_old_proof_one_again(ctx, version):
+    """Import, a run with a valid proof, its files saved, the original deleted, the same bytes imported again, the
+    saved files put back: the old proof stays no proof (the mark ``<run>.geloescht`` of D3), for ``read_run``,
+    ``use_run`` and ``propose``. A new run over the new import is a proof and is stored."""
+    from model_runs import proven
+    target = stored(ctx, WORDS[0], "quelle.txt")
+    if version == "v2":
+        old = record(ctx, target.sha256, purpose=f"Prüfe {WORDS[1]}")["run"]
+    else:
+        old = v1_proof(ctx, target.sha256, f"Prüfe {WORDS[1]}")
+    assert read(ctx, old)["run"] == old
+    saved = {p.name: p.read_bytes() for p in runs_of(ctx).iterdir() if p.name.startswith(old)}
+    assert delete_original(ctx, AUTH, target.retrieval_id, actor=ACTOR).complete
+    assert (runs_of(ctx) / f"{old}{protection.DELETED_ORIGINAL}").read_text() == json.dumps({"run": old}) + "\n"
+    again = stored(ctx, WORDS[0], "quelle.txt")
+    assert again.sha256 == target.sha256 and again.retrieval_id != target.retrieval_id
+    for name, data in saved.items():
+        (runs_of(ctx) / name).write_bytes(data)                         # the old proof files, as they were
+    assert "no proof" in refused(lambda: read(ctx, old))
+    with deletion_lock(ctx.root, exclusive=False):
+        assert "no proof" in refused(lambda: protection.use_run(ctx, old, ACTOR, ledger=_ledger(ctx)))
+    assert not (runs_of(ctx) / f"{old}.verwendet").exists()
+    assert KnowledgeStore(ctx, AUTH).verify_store()["problems"] == []
+    # a new run, done properly, over the original imported again
+    knowledge = KnowledgeStore(ctx, AUTH)
+    proposals = [{"text": "Die Quelle nennt einen Kostendeckel.", "kind": "quellenaussage", "rendering": "sinngemaess",
+                  "evidence": [{"sha256": again.sha256, "quote": "einen Kostendeckel von zwölf Promille"}]}]
+    taken = output.begin(ctx)
+    run = proven(ctx, AUTH, {"provider": "lokal", "model": "m", "external": False, "inputs": [again.sha256]},
+                 [again.sha256], proposals=proposals)
+    assert read(ctx, run["proof"])["originals"] == [again.sha256]
+    assert knowledge.propose(run, proposals, actor=ACTOR, since=taken)["outcome"] == "ok"
+    assert (runs_of(ctx) / f"{run['proof']}.verwendet").exists()
+
+
+@pytest.mark.parametrize("version", ["v2", "v1"])
+def test_r2_a_proof_over_an_original_deleted_without_its_mark_is_found_and_marked(ctx, version):
+    """A proof over an original that was deleted before the mark existed (before K2: nothing erased; or a stop
+    before the marks): ``knowledge verify`` reports it, ``purge-derived`` marks and erases it, and a new import of
+    the original does not make it a proof again."""
+    target = stored(ctx, WORDS[0], "quelle.txt")
+    if version == "v2":
+        old = record(ctx, target.sha256, purpose=f"Prüfe {WORDS[1]}")["run"]
+    else:
+        old = v1_proof(ctx, target.sha256, f"Prüfe {WORDS[1]}")
+    saved = {p.name: p.read_bytes() for p in runs_of(ctx).iterdir() if p.name.startswith(old)}
+    assert delete_original(ctx, AUTH, target.retrieval_id, actor=ACTOR).complete
+    for path in runs_of(ctx).iterdir():                                 # as a deletion before K2 left it
+        if path.name.startswith(old):
+            path.unlink()
+    for name, data in saved.items():
+        (runs_of(ctx) / name).write_bytes(data)
+    knowledge = KnowledgeStore(ctx, AUTH)
+    assert any("not marked as no proof yet" in p for p in knowledge.verify_store()["problems"])
+    assert "no proof" in refused(lambda: read(ctx, old))                # the bytes are gone: no proof meanwhile
+    results = purge_pending(ctx, AUTH, actor=ACTOR)
+    assert any("marked and erased" in item for r in results for s in r.scopes for item in s.knowledge)
+    assert (runs_of(ctx) / f"{old}{protection.DELETED_ORIGINAL}").exists()
+    assert knowledge.verify_store()["problems"] == []
+    assert holding(runs_of(ctx), WORDS[1]) == []
+    assert stored(ctx, WORDS[0], "quelle.txt").sha256 == target.sha256
+    for name, data in saved.items():
+        (runs_of(ctx) / name).write_bytes(data)
+    assert "no proof" in refused(lambda: read(ctx, old))
+
+
+def test_r2_a_stop_after_the_marks_leaves_no_proof_and_the_next_run_finishes(ctx, monkeypatch):
+    target = stored(ctx, WORDS[0], "quelle.txt")
+    run = record(ctx, target.sha256, purpose=f"Prüfe {WORDS[1]}")["run"]
+    real = erasure.mark_deleted
+
+    def stopping(*args):
+        real(*args)
+        raise KeyboardInterrupt
+    monkeypatch.setattr(erasure, "mark_deleted", stopping)
+    with pytest.raises(KeyboardInterrupt):
+        delete_original(ctx, AUTH, target.retrieval_id, actor=ACTOR)
+    monkeypatch.undo()
+    assert (runs_of(ctx) / f"{run}{protection.DELETED_ORIGINAL}").exists()
+    assert holding(runs_of(ctx), WORDS[1]) != []                       # not erased yet ...
+    assert "no proof" in refused(lambda: read(ctx, run))                # ... but no proof
+    assert stored(ctx, WORDS[0], "quelle.txt").sha256 == target.sha256  # imported again before the next run
+    assert "no proof" in refused(lambda: read(ctx, run))
+    assert all(r.complete for r in purge_pending(ctx, AUTH, actor=ACTOR))
+    assert "no proof" in refused(lambda: read(ctx, run))

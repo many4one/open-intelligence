@@ -560,16 +560,21 @@ def purge_pending(ctx: ScopeContext, authority, *, actor: str) -> list[Deletion]
 def _finish_knowledge_deletions(ctx: ScopeContext, authority) -> Deletion:
     """Deletions of knowledge objects have no journal entry (D1, P3-R1): what one left unfinished after its commit
     (an erasure of a proof, a text file, the claim index) is found in each scope's database and finished here, in
-    every scope of the store. Reported as one result; nothing to do gives none."""
+    every scope of the store. So are proofs of runs over deleted originals that have no mark yet (D3). Reported as
+    one result; nothing to do gives none."""
+    from open_intelligence.knowledge import erasure
     from open_intelligence.knowledge.store import KnowledgeStore
     result = Deletion("knowledge objects", "-", None)
     contexts = _affected(ctx, "public", result)
     for scope_ctx in contexts:
-        if not (scope_ctx.directory / "wissen.sqlite3").is_file():
-            continue
         cleanup = ScopeCleanup(scope_ctx.label)
-        found = _step(cleanup, "unfinished deletions of knowledge objects",
-                      lambda: KnowledgeStore(scope_ctx, authority).finish_deletions()) or []
+        # A proof of a run over an original deleted before its mark existed (before K2, or a stop before the
+        # marks): marked and erased whole now, so a new import of the same original makes it no proof again (D3).
+        found = _step(cleanup, "proofs of model runs over deleted originals",
+                      lambda: erasure.mark_over_deleted(scope_ctx)) or []
+        if (scope_ctx.directory / "wissen.sqlite3").is_file():
+            found += _step(cleanup, "unfinished deletions of knowledge objects",
+                           lambda: KnowledgeStore(scope_ctx, authority).finish_deletions()) or []
         if found or cleanup.errors:
             cleanup.knowledge = found
             result.scopes.append(cleanup)

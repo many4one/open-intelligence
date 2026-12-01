@@ -35,6 +35,12 @@ from open_intelligence.knowledge.store import KnowledgeStore
 from model_runs import LOCAL_URL, PASSED
 from protection_fixtures import AUTHORITY, PURPOSE, make_store, original
 
+
+def _ledger(ctx):
+    """The erasure ledger of the store of ``ctx``: ``read_run`` and ``use_run`` require it (review of 90a5263)."""
+    return KnowledgeStore(ctx, AUTHORITY).ledger()
+
+
 _spec = importlib.util.spec_from_file_location("audit_reproduce",
                                                Path(__file__).resolve().parents[1] / "scripts/audit/reproduce.py")
 rep = importlib.util.module_from_spec(_spec)
@@ -264,10 +270,10 @@ def test_n6_a_proof_with_a_second_name_is_no_proof_and_a_deletion_does_not_make_
     proof = ctx.directory / protection.RUNS / f"{run}.json"
     os.link(proof, proof.with_name(f"{run}.0123456789abcdef.unfertig"))     # as the multiple failure leaves it
     with pytest.raises(StoreError), deletion_lock(root, exclusive=False):   # read under the lock (E-1)
-        protection.read_run(ctx, run)
+        protection.read_run(ctx, run, ledger=_ledger(ctx))
     delete_original(ctx, rep.AUTH, made.retrieval_id, actor=rep.ACTOR)
     with pytest.raises(StoreError), deletion_lock(root, exclusive=False):
-        protection.read_run(ctx, run)
+        protection.read_run(ctx, run, ledger=_ledger(ctx))
     assert os.stat(proof).st_nlink == 2
 
 

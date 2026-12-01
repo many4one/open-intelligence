@@ -234,6 +234,8 @@ AREA_FILES: tuple[tuple[str, str, str], ...] = (
     ("modell-laeufe/<id>.v1-bereinigt-*", WORDING, "bereinigter Kern v1 während seiner Bereinigung (E-2)"),
     ("modell-laeufe/<id>.*.unfertig", WORDING, "Laufnachweis beim Schreiben (zweiter Name desselben Inhalts)"),
     ("modell-laeufe/<id>.verwendet", WORDING, "Verwendungsmarker; vor K2 mit Bedienperson (E-4)"),
+    ("modell-laeufe/<id>.geloescht", WORDING, "Vermerk: Lauf über ein gelöschtes Original, kein Nachweis mehr (D3); "
+                                              "hält nur die Lauf-ID, eingeordnet wie der Verwendungsmarker"),
     ("modell-laeufe/.<id>.verwendet.*.neu", WORDING, "Verwendungsmarker beim Neuschreiben ohne Bedienperson (K2)"),
 )
 
