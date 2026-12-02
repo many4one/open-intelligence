@@ -248,6 +248,13 @@ def _run_proofs(scope_ctx: ScopeContext, authority, sha256: str) -> list[str]:
     return found
 
 
+def _marked_run_proofs(scope_ctx: ScopeContext) -> list[str]:
+    """Erase whole the proofs that carry the mark of D3, and nothing else (``erasure.clean_run_proofs`` without an
+    original)."""
+    from open_intelligence.knowledge import erasure
+    return erasure.clean_run_proofs(scope_ctx.directory, None)
+
+
 def _claim_index(scope_ctx: ScopeContext) -> None:
     """Every run: also when the index is gone already, ``clear`` synchronises its directory, so a removal of an
     earlier run whose synchronisation failed is durable before the step counts (R3)."""
@@ -299,6 +306,13 @@ def _clean(scope_ctx: ScopeContext, authority, actor: str, sha256: str, retrieva
         # The claim index is emptied by the block itself; a run that stopped while emptying it would never empty
         # it again (the text versions are deleted already, so no block runs). So every run empties it (L1).
         _step(cleanup, "claim index", lambda: _claim_index(scope_ctx))
+    else:
+        # A copy backs the original (one stored before the deletion, or the same bytes imported again while it was
+        # open): derived data stays. Proofs an earlier run of this deletion marked (``<run>.geloescht``) are still
+        # erased whole: the mark binds the erasure, a new import does not stop or undo it (review of 894aa96).
+        cleanup.run_proofs = _step(cleanup, "proofs of model runs", lambda: [
+            f"the proof of run {run} carried the mark of D3; it was erased and is no proof any more"
+            for run in _marked_run_proofs(scope_ctx)]) or []
     cleanup.graph = _step(cleanup, "entity store", lambda: _graph(scope_ctx, sha256, retrieval_id, backed)) or {}
     cleanup.reports = _step(cleanup, "reports", lambda: _reports(scope_ctx, cleanup, actor, sha256,
                                                                  retrieval_id)) or []

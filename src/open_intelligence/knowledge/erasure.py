@@ -1094,7 +1094,7 @@ def _cores(runs: Path):
             yield run, record
 
 
-def clean_run_proofs(directory, sha256: str) -> list[str]:
+def clean_run_proofs(directory, sha256: str | None) -> list[str]:
     """What a deletion of the original ``sha256`` does to the proofs of model runs of a scope, without the
     knowledge layer (only under the exclusive deletion lock):
 
@@ -1103,6 +1103,9 @@ def clean_run_proofs(directory, sha256: str) -> list[str]:
       (review of 90a5263). Then its proof is erased **whole**: every text of a v2 proof becomes ``DELETED``
       without its random value, a v1 core is overwritten in place in the erased v1 format (same inode, every name
       kept). Its core of v2 stays as it was: digests and decisions only. No order and no record in a database.
+    - **A run with the mark is erased whole, whatever original is deleted now and whether or not its original is
+      stored again** (``sha256`` None: only those): the mark binds the erasure, a new import of the same original
+      during an open deletion does not stop or undo it (owner's decision on ``_backed``, review of 894aa96).
     - Texts without a core are removed (left by a run whose proof was not recorded).
     - Every mark of a used proof holds the run's id only (before K2 it held the operator's name); the mark stays.
     Returns the runs whose proofs were erased whole."""
@@ -1110,8 +1113,12 @@ def clean_run_proofs(directory, sha256: str) -> list[str]:
     if not runs.is_dir() or runs.is_symlink():
         return []
     for run, record in _cores(runs):           # the marks first: a stop after them leaves no proof standing
-        if _names_original(record, sha256):
+        if sha256 is not None and _names_original(record, sha256):
             mark_deleted(runs, run)
+
+    def due(run, record) -> bool:             # named the deleted original, or marked by an earlier deletion
+        return (runs / f"{run}{protection.DELETED_ORIGINAL}").exists() or \
+            (sha256 is not None and _names_original(record, sha256))
     erased = []
     for path in sorted(runs.iterdir()):
         name = path.name
@@ -1129,7 +1136,7 @@ def clean_run_proofs(directory, sha256: str) -> list[str]:
                 fields = sorted(json.loads(texts.decode("utf-8"))["fields"])
             except (ValueError, UnicodeDecodeError, KeyError, TypeError):
                 continue
-            if _names_original(record, sha256):
+            if due(run, record):
                 new = erased_texts(texts, fields)
                 if new != texts:
                     temp = runs / f"{run}.texte.{secrets.token_hex(16)}.neu"
@@ -1146,7 +1153,7 @@ def clean_run_proofs(directory, sha256: str) -> list[str]:
                 continue
             if isinstance(record, dict) and record.get("format") in (protection.RUN_FORMAT_V1,
                                                                      protection.RUN_FORMAT_V1_ERASED) \
-                    and _names_original(record, sha256):
+                    and due(run, record):
                 new = erased_v1(data, None)
                 if new != data:
                     _replace_in_place(path, new)

@@ -760,9 +760,17 @@ def test_r2_a_proof_over_an_original_deleted_without_its_mark_is_found_and_marke
     assert "no proof" in refused(lambda: read(ctx, old))
 
 
-def test_r2_a_stop_after_the_marks_leaves_no_proof_and_the_next_run_finishes(ctx, monkeypatch):
+@pytest.mark.parametrize("version", ["v2", "v1"])
+def test_r2_a_stop_after_the_marks_leaves_no_proof_and_the_next_run_finishes(ctx, monkeypatch, version):
+    """A deletion stopped right after its marks, the same original imported again before the next run: that copy
+    backs the original (``_backed``), so the derived data stays, but the marked proof is still erased whole (owner's
+    decision on ``_backed``, review of 894aa96): after the next run it is no proof, and its files hold none of its
+    texts any more."""
     target = stored(ctx, WORDS[0], "quelle.txt")
-    run = record(ctx, target.sha256, purpose=f"Prüfe {WORDS[1]}")["run"]
+    if version == "v2":
+        run = record(ctx, target.sha256, purpose=f"Prüfe {WORDS[1]}")["run"]
+    else:
+        run = v1_proof(ctx, target.sha256, f"Prüfe {WORDS[1]}")
     real = erasure.mark_deleted
 
     def stopping(*args):
@@ -779,3 +787,24 @@ def test_r2_a_stop_after_the_marks_leaves_no_proof_and_the_next_run_finishes(ctx
     assert "no proof" in refused(lambda: read(ctx, run))
     assert all(r.complete for r in purge_pending(ctx, AUTH, actor=ACTOR))
     assert "no proof" in refused(lambda: read(ctx, run))
+    assert holding(runs_of(ctx), WORDS[1]) == [] and holding(runs_of(ctx), "Prüfe") == []   # erased, not only refused
+    if version == "v2":
+        texts = json.loads((runs_of(ctx) / f"{run}{protection.TEXTS}").read_text())
+        assert texts["fields"] and all(e == {"text": "[gelöscht]", "zufall": None} for e in texts["fields"].values())
+    else:
+        assert json.loads((runs_of(ctx) / f"{run}.json").read_text())["format"] == protection.RUN_FORMAT_V1_ERASED
+    assert not any(p.name.endswith(".neu") for p in runs_of(ctx).iterdir())
+    assert purge_pending(ctx, AUTH, actor=ACTOR) == []                 # nothing left
+
+
+def test_r2_a_copy_stored_before_the_deletion_still_backs_the_original_and_its_proofs(ctx):
+    """Rule 1 of the owner's decision on ``_backed`` (review of 894aa96): a permitted copy that was stored before the
+    deletion backs the original; the run over it keeps its proof, no mark is set, nothing of it is erased."""
+    first = stored(ctx, WORDS[0], "quelle.txt")
+    second = stored(ctx, WORDS[0], "kopie.txt")
+    assert first.sha256 == second.sha256 and first.retrieval_id != second.retrieval_id
+    run = record(ctx, first.sha256, purpose=f"Prüfe {WORDS[1]}")["run"]
+    done = delete_original(ctx, AUTH, first.retrieval_id, actor=ACTOR)
+    assert done.complete and done.scopes[0].still_stored
+    assert not (runs_of(ctx) / f"{run}{protection.DELETED_ORIGINAL}").exists()
+    assert read(ctx, run)["requests"][0]["purpose"] == f"Prüfe {WORDS[1]}"
