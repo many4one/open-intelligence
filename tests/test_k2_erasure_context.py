@@ -69,7 +69,8 @@ def begin(ctx, retrieval) -> str:
     identifier it wrote (``acquisition/deletion.py``, ``_delete``)."""
     identifier = secrets.token_hex(16)
     with scopes.deletion_lock(ctx.root, exclusive=True):
-        deletion._record(ctx, retrieval, ACTOR, identifier)
+        # as ``_delete`` begins: the decision on backing copies first, then the entry with it (journal format 2)
+        deletion._record(ctx, retrieval, ACTOR, identifier, deletion._decide_backing(ctx, AUTH, retrieval))
         scopes.renew_deletion_identity(ctx.root, identifier)
     return identifier
 
