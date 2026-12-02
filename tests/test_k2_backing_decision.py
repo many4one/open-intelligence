@@ -249,3 +249,30 @@ def test_a_public_deletion_decides_for_every_workspace_and_a_new_public_import_b
     assert clean(root, None, public.sha256) and clean(root, "alpha", public.sha256)
     assert derived_in(root, "beta", own.sha256)["knowledge"] and beta.status(claim)["quote"] == "verified"
     assert pending(root) == []
+
+
+# -- owner's counter-check on 313504c: the proof readers between the removal and the marks ----------------------------
+
+@pytest.mark.parametrize("version", ["v2", "v1"])
+def test_between_the_removal_and_the_marks_a_new_import_never_makes_the_old_proof_one_again(ctx, monkeypatch,
+                                                                                            version):
+    """The deletion stops after the bytes were removed and before any mark is set; the same original is imported
+    again; ``read_run`` and ``use_run`` are called at once, before ``purge_pending``: the old proof is refused
+    already in this state (no proof is read while a deletion of the store is open), and is not marked as used."""
+    target, run = made(ctx, version)
+    stop_after_removal(monkeypatch)
+    with pytest.raises(KeyboardInterrupt):
+        delete_original(ctx, AUTH, target.retrieval_id, actor=ACTOR)
+    monkeypatch.undo()
+    assert not (runs_of(ctx) / f"{run}{protection.DELETED_ORIGINAL}").exists()      # no mark yet
+    assert stored(ctx, WORDS[0], "quelle.txt").sha256 == target.sha256              # the same bytes again
+    assert pending(ctx.root) != []
+    ledger = KnowledgeStore(ctx, AUTH).ledger()
+    from open_intelligence.data.scope import deletion_lock
+    with deletion_lock(ctx.root, exclusive=False):
+        assert "no proof" in refused(lambda: protection.read_run(ctx, run, ledger=ledger))
+        assert "no proof" in refused(lambda: protection.use_run(ctx, run, ACTOR, ledger=ledger))
+    assert not (runs_of(ctx) / f"{run}.verwendet").exists()
+    assert all(r.complete for r in purge_pending(ctx, AUTH, actor=ACTOR))
+    assert_cleaned(ctx, run)
+    assert_new_run_stored(ctx)

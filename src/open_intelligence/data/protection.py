@@ -1281,6 +1281,13 @@ def read_run(ctx, run: str, *, ledger: ErasureLedger) -> dict:
     if not isinstance(ledger, ErasureLedger) or not ledger.covers(ctx):
         raise refused("program error: the proof of a model run is read only with the erasure ledger of its own "
                       "store; there is no proof without it")
+    from open_intelligence.data.scope import deletions_open
+    if deletions_open(ctx.root):
+        # While a deletion of this store is open, no proof is read (owner's counter-check on 313504c): between the
+        # removal of the bytes and the marks of D3, the same bytes imported again would make the old proof one
+        # again. The deletion's own steps never read a proof; ``propose`` refuses during an open deletion anyway.
+        raise refused("there is no proof of this model run in this workspace while a deletion is open; finish it "
+                      "first (purge-pending)")
     try:
         text = _read_core(ctx, run)
         proof = json.loads(text)
