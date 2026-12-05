@@ -209,8 +209,8 @@ decisions about the design, recorded here apart from the approval of the code, w
 (`d56b91ef35dc048f90dffdca4667f0bb4f7a9483`) is passed; D1 and D3 are accepted, every earlier remaining condition
 is closed, and K2 is released for the binding acceptance on the MacBook
 ([guide](../../audits/k2-abnahme-macbook.md)); that acceptance was passed on 5 December 2026 (all criteria A1 to A10,
-protocol in the same file). ADR-080 moves to "aktiv" in **Geltungsstatus heute** with the
-merge of PR #195, which follows only after that acceptance and the owner's explicit release.
+protocol in the same file). With the merge of PR #195 (merge commit `06cbc81`, 5 December 2026, after the owner's
+explicit release) ADR-080 is **aktiv** in **Geltungsstatus heute**.
 
 | | Determination | Status |
 |---|---|---|

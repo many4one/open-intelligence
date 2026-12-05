@@ -451,3 +451,22 @@ wurden.
   K2, once“: erst `knowledge migrate`, dann `originals verify --repair`.
 - Die Abnahmedaten unter `$ABNAHME` bleiben erhalten, bis dieses Protokoll gesichert ist (Abschnitt 7 erst danach).
 - `StarletteDeprecationWarning` (8.2): bekannt, in K2 nicht behoben.
+
+## 9. Abschluss von K2 (5.12.2026)
+
+| | |
+|---|---|
+| Merge-Freigabe | ausdrücklich erteilt am 5.12.2026, nach der abschließenden unabhängigen Prüfung |
+| Merge | PR #195 als Merge-Commit `06cbc8117111b54634563b360d737e9c5645b7d1`, abgesichert mit `--match-head-commit ca1f38b11c067be91b46ee606b81d2928b0dc629`; Eltern `9ea0732` (`main`) und `ca1f38b` |
+| Dateibaum nach dem Merge | `68d8cf64741c25980b5c76f6b409483224be691a`, gleich dem Baum des freigegebenen Stands `ca1f38b` |
+| CI auf `main` (`06cbc81`) | [47545340571](https://github.com/many4one/open-intelligence/actions/runs/47545340571): grün, 2921 bestanden, 29 übersprungen, Testschritt 22:24 min |
+| Docling auf `main` (`06cbc81`) | [47545344266](https://github.com/many4one/open-intelligence/actions/runs/47545344266): grün, 2936 bestanden, 14 übersprungen |
+| macOS-Workflow | läuft nur an Pull Requests (Label `run-mac-check`); zuletzt grün auf `ca1f38b` (gleicher Baum) |
+| ADR-080 | „aktiv“ in **Geltungsstatus heute**, über einen eigenen Dokumentations-PR |
+
+Offen und verbindlich weitergeführt:
+- Der echte Speicher ist **nicht** migriert. Das geschieht auf ausdrückliche Anweisung, einmal: `knowledge migrate` je Bereich, dann `originals verify --repair` (README).
+- Die Abnahmedaten unter `$ABNAHME` bleiben vorerst erhalten.
+- Die Abnahme von K1 und K2 wird nach K3a wiederholt (Korrekturplan 4.3).
+- Aus Schritt D: Wiederherstellung gelöschter Inhalte aus Sicherungen, Journal-Modus, Mehrfachfehler beim Bestätigen eines Laufnachweises; vor dem produktiven Einsatz mit vertraulichen Dokumenten die erzwungene Netzisolation (`docs/plan.md`).
+- `StarletteDeprecationWarning` im Test der Redaktion (8.2).
