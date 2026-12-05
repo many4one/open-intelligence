@@ -208,7 +208,8 @@ decisions about the design, recorded here apart from the approval of the code, w
 **State of 2 December 2026:** the owner's final independent code review of `d56b91e`
 (`d56b91ef35dc048f90dffdca4667f0bb4f7a9483`) is passed; D1 and D3 are accepted, every earlier remaining condition
 is closed, and K2 is released for the binding acceptance on the MacBook
-([guide](../../audits/k2-abnahme-macbook.md)). ADR-080 moves to "aktiv" in **Geltungsstatus heute** with the
+([guide](../../audits/k2-abnahme-macbook.md)); that acceptance was passed on 5 December 2026 (all criteria A1 to A10,
+protocol in the same file). ADR-080 moves to "aktiv" in **Geltungsstatus heute** with the
 merge of PR #195, which follows only after that acceptance and the owner's explicit release.
 
 | | Determination | Status |

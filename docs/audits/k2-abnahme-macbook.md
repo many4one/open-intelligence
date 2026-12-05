@@ -7,6 +7,7 @@
 | Codefreigabe | abschließende unabhängige Codeprüfung von `d56b91e` am 2.12.2026 bestanden; D1 und D3 angenommen; alle Restauflagen geschlossen |
 | Abhängigkeiten | `uv.lock` mit SHA-256 `0b7c31aa22dbf7e247f4d7ef1a35a26326742f6a2c1c27a9c15839598792af64`, Python 3.12.14 aus `uv` |
 | Nach der Abnahme | Merge von PR #195 erst nach erfolgreicher Abnahme **und** ausdrücklicher Freigabe des Eigentümers |
+| Abnahme | **bestanden am 5.12.2026**, alle Kriterien A1 bis A10 erfüllt ([Protokoll](#8-abnahmeprotokoll-vom-5122026)) |
 
 Die Abnahme läuft in einem eigenen, sauberen Checkout **genau dieses Commits**. Commits nach `d56b91e` auf dem
 PR-Branch ändern nur Dokumentation; Schritt 1.3 prüft das. Der echte Speicher wird nicht verändert: Teil C arbeitet
@@ -371,3 +372,82 @@ rm -rf "$ABNAHME"
 
 Die Kopie unter `$ABNAHME/kopie` enthält echte Inhalte; sie wird mit dem zweiten Befehl gelöscht. Sie ist nicht in
 Time Machine aufzunehmen.
+
+## 8. Abnahmeprotokoll vom 5.12.2026
+
+**Ergebnis: bestanden.** Alle zehn Kriterien A1 bis A10 sind erfüllt. Die Abnahme wurde am 5.12.2026 vollständig
+nach dieser Anleitung durchgeführt, begleitet von ChatGPT, und für A6 um einen Migrationsnachweis ergänzt (8.4).
+Die ursprünglichen Anforderungen wurden dabei nicht verringert.
+
+### 8.1 Bindung an den geprüften Code
+
+| | |
+|---|---|
+| Commit | `d56b91ef35dc048f90dffdca4667f0bb4f7a9483` |
+| Baum | `1887df3e94c45bcad22caa6ab2ac9539aed39451` |
+| SHA-256 `uv.lock` | `0b7c31aa22dbf7e247f4d7ef1a35a26326742f6a2c1c27a9c15839598792af64` |
+| Checkout | eigener, sauberer Checkout im Zustand „detached HEAD“ |
+| Codevergleich | keine Änderung an Produktivcode, Tests, Abhängigkeiten, Workflows oder Skripten zwischen `d56b91e` und dem Dokumentationscommit `1f5a3ad` |
+
+### 8.2 Umgebung und Tests
+
+| | |
+|---|---|
+| Gerät | MacBook Pro, Apple Silicon |
+| System | macOS 27.2.1 |
+| Python | 3.12.14 (aus `uv`), Abhängigkeiten mit `uv sync --frozen` |
+| Volle Suite | `2878 passed, 72 skipped, 1 warning in 471.59s (0:07:51)`, also alle 2950 erwarteten Tests, kein Fehler |
+| K2-Tests (`tests/test_k2_*.py`) | `361 passed in 48.43s` |
+
+Die eine Warnung ist die `StarletteDeprecationWarning` aus `tests/test_redaktion.py` (`httpx` mit
+`starlette.testclient`). Sie betrifft das Testwerkzeug der Redaktion, nicht K2; die Abhängigkeiten bleiben in K2
+unverändert. Sie ist als bekannte Grenze vermerkt.
+
+### 8.3 Kriterien
+
+| Nr. | Ergebnis | Befund |
+|---|---|---|
+| A1 | bestanden | Commit, Baum, sauberer Checkout, Codevergleich und Prüfsumme von `uv.lock` bestätigt |
+| A2 | bestanden | Python 3.12.14 |
+| A3 | bestanden | volle Suite und K2-Tests wie in 8.2 |
+| A4 | bestanden | Original gelöscht; alle drei vorher gefundenen Fundstellen des Zitats entfernt; Aussage und Beleg gesperrt; keine offene Löschung |
+| A5 | bestanden | Neuimport mit neuer Abruf-ID und derselben SHA-256; der alte Beleg bleibt gesperrt; der Wortlaut steht nur im neu importierten Original |
+| A6 | bestanden | mit dem ergänzenden Migrationsnachweis (8.4) |
+| A7 | bestanden | Löschkennung in der Kopie geschrieben; Originalprüfung ohne Fehler |
+| A8 | bestanden | keine offene Löschung; `knowledge verify` ohne Probleme |
+| A9 | bestanden | Kopie lesbar, Original auflistbar, Redaktion als Befehl verfügbar; der optionale Start im Browser wurde nicht durchgeführt |
+| A10 | bestanden | im echten Speicher keine Datei seit der Zeitmarke geändert; Bestand an Wissensdatenbanken unverändert; die neue Löschkennung steht nur in der Kopie |
+
+### 8.4 Ergänzender Migrationsnachweis zu A6
+
+**Anlass.** Der echte Speicher enthält einen Arbeitsbereich, ein Original, zwei Nachweise von Modellläufen und vier
+Analysen, aber keine Wissensdatenbank. `knowledge migrate` meldete in der Kopie deshalb, wie erwartet, für beide
+Bereiche (öffentlicher Bereich und Arbeitsbereich) „keine Wissensdatenbank, nichts zu tun“. Ein Übergang von 13 auf
+14 war an ihm nicht zu zeigen.
+
+**Vorgehen.**
+1. Eigener Checkout des Ausgangsstands vor K2, `main` auf `9ea07328f99d55c5c264ff7d0bbaf47ebe908337`, mit einem
+   eigenen, synthetischen Prüfspeicher.
+2. Mit diesem Code ein Original importiert, eine Aussage angelegt und ein wörtlicher Beleg hinzugefügt (verifiziert,
+   aktiv).
+3. Schema 13 unabhängig mit `sqlite3` bestätigt (`PRAGMA user_version`).
+4. Wechsel zum geprüften Commit `d56b91e`; `knowledge migrate` ausdrücklich vor jedem anderen Zugriff auf die
+   Wissensdatenbank aufgerufen.
+
+**Ergebnis.**
+- `Schema 13 → 14, 5 Zeilen, nichts verloren, jede Zeile mit Kennung`, Exit 0.
+- Schema 14 unabhängig mit `sqlite3` bestätigt.
+- Aussage, aktiver verifizierter Beleg, Textfassung und Belegstand 2 unverändert.
+- Originalprüfung: 1 ok, 0 failed.
+- `knowledge verify`: 0 Bereinigungsvermerke, keine Probleme.
+
+Der Ablauf entspricht dem Probelauf, mit dem die erwarteten Ausgaben dieser Anleitung vor der Abnahme festgelegt
+wurden.
+
+### 8.5 Was nicht geprüft wurde und was offen bleibt
+
+- Der optionale Start der Redaktion im Browser auf der Kopie (A9) wurde nicht durchgeführt.
+- Der **echte Speicher wurde nicht migriert.** Das geschieht erst nach dem Merge, einmal, nach README „After updating to
+  K2, once“: erst `knowledge migrate`, dann `originals verify --repair`.
+- Die Abnahmedaten unter `$ABNAHME` bleiben erhalten, bis dieses Protokoll gesichert ist (Abschnitt 7 erst danach).
+- `StarletteDeprecationWarning` (8.2): bekannt, in K2 nicht behoben.
