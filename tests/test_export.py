@@ -464,6 +464,7 @@ def test_an_export_made_with_a_v1_manifest_is_still_checked_as_before(setup, tmp
     path.write_bytes(raw)
     from open_intelligence.core.foundation import digest
     with s["knowledge"]._db() as db:
+        db.execute("DROP TRIGGER exports_fixed")       # K2: a recorded export changes only by an erasure record
         db.execute("UPDATE exports SET manifest = ?, manifest_sha256 = ?", (json.dumps(old), digest(raw)))
     assert [(r["purpose"], r["holds"]) for r in s["exporter"].exports("bericht")] == [(PURPOSE, True)]
     s["knowledge"].block("text_version", 1, reason="source_withdrawn", actor="jutta")

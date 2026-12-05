@@ -538,26 +538,31 @@ def test_the_staging_lies_in_the_store_and_not_in_the_systems_temporary_director
 def test_a_response_is_decided_for_its_exact_bytes(root):
     sha = original(root, "offen", TEXT, provider=LOCAL_FILE).sha256
     ctx, body = context(root, "offen"), "# Arbeitsfassung".encode()
-    sent, record = output.respond(ctx, AUTHORITY, originals_subject([sha]), Output.INTERNAL, PURPOSE, body)
+    since = output.begin(ctx)        # K2 (E-3): the deletion identity is taken before the body is made
+    sent, record = output.respond(ctx, AUTHORITY, originals_subject([sha]), Output.INTERNAL, PURPOSE, body,
+                                  since=since)
     assert sent is body and record["target"] is None and record["level"] == "standard"
     assert record["content_sha256"] == protection.content_digest((("response", sha256(body).hexdigest(), len(body)),))
     assert "exact bytes" in refusal(lambda: output.respond(ctx, AUTHORITY, originals_subject([sha]), Output.INTERNAL,
-                                                           PURPOSE, "ein Text"))
+                                                           PURPOSE, "ein Text", since=since))
 
 
 @pytest.mark.parametrize("workspace", ["ohne", "unbekannt"])
 def test_a_response_is_refused_without_a_level_and_for_a_blocked_original(root, workspace):
     sha = original(root, workspace, TEXT).sha256
-    refusal(lambda: output.respond(context(root, workspace), AUTHORITY, originals_subject([sha]), Output.INTERNAL,
-                                   PURPOSE, b"x"))
+    ctx = context(root, workspace)
+    refusal(lambda: output.respond(ctx, AUTHORITY, originals_subject([sha]), Output.INTERNAL, PURPOSE, b"x",
+                                   since=output.begin(ctx)))
 
 
 def test_a_level_removed_between_building_a_response_and_sending_it_stops_it(root):
     sha = original(root, "offen", TEXT).sha256
-    ctx, body = context(root, "offen"), b"# fertig gebaute Antwort"            # built while the level still held
+    ctx = context(root, "offen")
+    since = output.begin(ctx)                                                  # K2: taken before it was built
+    body = b"# fertig gebaute Antwort"                                         # built while the level still held
     set_manifest(root, workspace_id(root, "offen"), protection=None)
     assert "not set or unknown" in refusal(lambda: output.respond(ctx, AUTHORITY, originals_subject([sha]),
-                                                                  Output.INTERNAL, PURPOSE, body))
+                                                                  Output.INTERNAL, PURPOSE, body, since=since))
 
 
 # -- the lock of a target ------------------------------------------------------------------------------
@@ -1100,6 +1105,14 @@ def test_a_last_step_that_fails_leaves_the_complete_output_and_says_so(root, tmp
         for path in [tmp_path / "bericht", *(tmp_path / "bericht").rglob("*")]:
             os.chmod(path, 0o755 if path.is_dir() else 0o644)
     assert not [p for p in (root / output.STAGING).iterdir() if p.is_dir()]     # the staging is gone all the same
+    if step == "fsync of the folder":
+        # K2 (#192, 5.5; justified change of this test): with every fsync failing, the removal of the staging is
+        # not proven, so its markers stay (its lock and its deletion identity, no content) until a sweep without
+        # the fault removes them; nothing of the content stays.
+        left = [p.name for p in (root / output.STAGING).iterdir() if not TARGET_LOCK.fullmatch(p.name)]
+        assert left and all(name.endswith((".lock", ".epoche")) for name in left), left
+        swept = output.sweep(context(root, "offen"))
+        assert swept.left == [] and swept.running == []
 
 
 def test_taking_back_and_refusing_say_what_became_of_a_directory(root, tmp_path, monkeypatch):

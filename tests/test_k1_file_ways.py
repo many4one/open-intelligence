@@ -406,9 +406,9 @@ def test_the_redaktion_sends_exactly_the_decided_bytes(tmp_path, monkeypatch):
     decided = []
     real = output.respond
 
-    def respond(ctx_, authority, subject, way, purpose, body):
+    def respond(ctx_, authority, subject, way, purpose, body, **since):   # K2: ``since`` passed on unchanged
         assert way is Output.INTERNAL
-        answer = real(ctx_, authority, subject, way, purpose, body)
+        answer = real(ctx_, authority, subject, way, purpose, body, **since)
         decided.append(answer[0])
         return answer
     monkeypatch.setattr(output, "respond", respond)

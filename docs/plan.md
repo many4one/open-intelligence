@@ -1,7 +1,7 @@
 # Plan: Wissensplattform und Monitoring öffentlicher Quellen
 
 Stand: 30.11.2026 (C1 mit C1.1 bis C1.4 abgeschlossen: [c1-plan.md](c1-plan.md); C2 in vier Schritten,
-C2.1 bis C2.3 abgeschlossen: [c2-plan.md](c2-plan.md); C2.4 gesperrt, bis die Korrekturschritte K0 bis K3a aus dem [Architektur- und Codeaudit II](audits/architecture-audit-after-c2-3.md) umgesetzt und abgenommen sind: [Korrekturplan](audits/korrekturplan-vor-c2-4.md), K0 abgeschlossen (PR #186, lokale Mac-Abnahme ausstehend), **K1 abgeschlossen** (PR #190, Merge-Commit `3d3cc43` vom 30.11.2026; ADR-079 umgesetzt und aktiv; persönliche MacBook-Abnahme auf `03957db`), ADR-080 angenommen, nicht umgesetzt; K2 als Umsetzungsauftrag zur Prüfung vorgelegt, nicht begonnen;
+C2.1 bis C2.3 abgeschlossen: [c2-plan.md](c2-plan.md); C2.4 gesperrt, bis die Korrekturschritte K0 bis K3a aus dem [Architektur- und Codeaudit II](audits/architecture-audit-after-c2-3.md) umgesetzt und abgenommen sind: [Korrekturplan](audits/korrekturplan-vor-c2-4.md), K0 abgeschlossen (PR #186, lokale Mac-Abnahme ausstehend), **K1 abgeschlossen** (PR #190, Merge-Commit `3d3cc43` vom 30.11.2026; ADR-079 umgesetzt und aktiv; persönliche MacBook-Abnahme auf `03957db`), ADR-080 angenommen; **K2 umgesetzt** (Auftrag #192, PR #195 als Entwurf; unabhängige Codeprüfung von `d56b91e` am 2.12.2026 bestanden, D1 und D3 angenommen; MacBook-Abnahme am 5.12.2026 bestanden, [Protokoll](audits/k2-abnahme-macbook.md); Merge nur nach ausdrücklicher Freigabe);
 26.11.2026 Rechercheplaner angenommen, Strang R unten; 25.11.2026 Architektur-Audit vor C1.1: C1.0e,
 Einstufung der Bausteine, Architekturentscheidungen unten; zuvor 24.11.2026 Wissensplattform ergänzt, [ADR-068](architecture/decisions/0068-knowledge-layer-and-editorial-workplace.md),
 Zielbild [wissensplattform.md](wissensplattform.md)). Ersetzt den Sanierungsplan vom 25.10.2026
@@ -340,6 +340,13 @@ löst und die dort verbindlich umgesetzt werden:
   Audits, Nachtrag »Restkorrektur nach der unabhängigen Codeprüfung«).
 - **Vollständige physische Löschung**: Sicherungen, Time Machine, Journale, Dateisystem- und SSD-Reste;
   heute nur logische Löschung plus SQLite `secure_delete` in der Datenbankdatei (#147).
+- **Gelöschte Inhalte nach einer Wiederherstellung** (K2, #192 4.8; verbindlich Schritt D): Wer eine Sicherung
+  von vor einer Löschung zurückspielt, stellt das gelöschte Original und alles Abgeleitete wieder her; Löschungen
+  werden nicht nachgeholt. Heute sagt die Anleitung das (`docs/deployment.md`); die technische Lösung (eine
+  Löschliste, die beim Wiederherstellen nachgeholt wird, oder ein gleichwertiges Verfahren) gehört zu Schritt D.
+- **Offener Befund F5 (K2):** Das Lesen von Aussagen (`_sweep`) schreibt mit der Bedienperson als Handelnde einen
+  Vermerk, dass Belege entzogen sind. Es schreibt keinen Inhalt eines Originals und berührt keine Löschgarantie;
+  die Trennung von Lesen und Schreiben gehört zu Schritt D.
 - **Mandantenisolation** nach ADR-060.
 - **Vertrauliche Inhalte in allen Freitextfeldern und Metadaten**: Freigabezwecke, Kommentare (auch zu
   anderen Passagen), Prüf- und Statusnotizen, Sperrgründe, Dateinamen und Titel. Heute werden sie nur

@@ -46,7 +46,7 @@ import re
 
 from open_intelligence.cases.report import markdown_blocks
 from open_intelligence.core.foundation import digest
-from open_intelligence.knowledge import marks, shared
+from open_intelligence.knowledge import erasure, hash_rules, marks, shared
 from open_intelligence.data import output, protection
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.protection import Output
@@ -174,14 +174,14 @@ def read(body: str) -> tuple[str | None, list[dict]]:
                          "shares": sorted(set(SHARE_MARK.findall(text))),
                          "malformed_share_marks": len(ANY_SHARE_MARK.findall(text)) != len(SHARE_MARK.findall(text)),
                          "start": start, "end": end,
-                         "text_sha256": digest(canonical([kind, label, text]).encode())})
+                         "text_sha256": hash_rules.passage_text(kind, label, text)})
     for i, passage in enumerate(passages):
         neighbours = [j for j in (i - 1, i + 1) if 0 <= j < len(passages)
                       and passages[j]["section"] == passage["section"]]
         passage["neighbours"] = [passages[j]["position"] for j in neighbours]
-        passage["context_sha256"] = digest(canonical([
-            title if passage["kind"] != "title" else None, passage["section"], passage["table_head"],
-            [passages[j]["text_sha256"] for j in neighbours]]).encode())
+        passage["context_sha256"] = hash_rules.passage_context(title, passage["kind"], passage["section"],
+                                                               passage["table_head"],
+                                                               [passages[j]["text_sha256"] for j in neighbours])
     return title, passages
 
 
@@ -408,6 +408,10 @@ class Articles:
             version = dict(row)
             events = [dict(r) for r in db.execute("SELECT status, note, purpose, version_sha256, binding, at, actor, uid "
                                                   "FROM article_events WHERE version = ? ORDER BY id", (version["id"],))]
+            for event in events:   # an erasure of the version or of the approval after it lapses the approval
+                event["erased_by"] = erasure.erased_since(
+                    db, [("article_versions", version["uid"]), ("article_events", event["uid"])], event["at"]) \
+                    if event["status"] == "approved" else []
         for event in events:
             event["binding"] = json.loads(event["binding"] or "{}")
         version["status"] = events[-1]["status"] if events else "draft"
@@ -416,7 +420,10 @@ class Articles:
         approvals = []  # the approvals since the version last left the approved status
         for event in events:
             approvals = approvals + [event] if event["status"] == "approved" else []
-        version["approvals"] = approvals
+        # An approval that a deletion erased the text or the record of (K2, ADR-080 section 3) no longer counts:
+        # it is listed as lapsed, with the deletion as its cause, and a person approves the erased text anew.
+        version["approvals"] = [a for a in approvals if not a["erased_by"]]
+        version["lapsed_approvals"] = [a for a in approvals if a["erased_by"]]
         return version
 
     def _raw_passages(self, version: dict) -> list[dict]:
@@ -452,6 +459,7 @@ class Articles:
             if shown["status_event"]:
                 shown["status_event"] = {**shown["status_event"], "note": None}
             shown["approvals"] = [{**a, "note": None} for a in shown["approvals"]]
+            shown["lapsed_approvals"] = [{**a, "note": None} for a in shown["lapsed_approvals"]]
             shown["events"] = [{**e, "note": None} for e in shown["events"]]
         for p in passages:
             p["hidden"] = hidden.get(p["position"]) or (across and "the whole version is hidden")
@@ -493,7 +501,7 @@ class Articles:
         heading, passages = read(body)
         self._protect(body, passages)
         title = (heading or title or article["title"]).strip()
-        sha = digest(body.encode("utf-8"))
+        sha = hash_rules.article_version(body)
         latest = self._raw_version(slug)
         latest_number = latest["number"] if latest else 0
         if basis is not None and latest_number != basis:
@@ -551,10 +559,12 @@ class Articles:
     def markdown_response(self, slug: str, number: int | None = None, *, with_comments: bool = False) -> bytes:
         """The working copy as the bytes of a response to the operator's browser, decided for these bytes
         after they were made."""
-        subject = self.output_subject(slug, number)
-        body = self._working_copy(subject, slug, number, with_comments).encode("utf-8")
         try:
-            return output.respond(self.k.ctx, self.k.authority, subject, Output.INTERNAL, INTERNAL_EXPORT, body)[0]
+            since = output.begin(self.k.ctx)       # before the first read of what goes out (E-3)
+            subject = self.output_subject(slug, number)
+            body = self._working_copy(subject, slug, number, with_comments).encode("utf-8")
+            return output.respond(self.k.ctx, self.k.authority, subject, Output.INTERNAL, INTERNAL_EXPORT, body,
+                                  since=since)[0]
         except StoreError as error:
             if error.code != "protection":
                 raise
@@ -564,10 +574,10 @@ class Articles:
         """The working copy as the new file ``out``: decided, then put out by the writer (nothing is
         overwritten)."""
         out = Path(out)
-        subject = self.output_subject(slug, number)
-        text = self._working_copy(subject, slug, number, with_comments)
         try:
-            with output.staging(self.k.ctx) as stage:
+            with output.staging(self.k.ctx) as stage:   # before the first read of what goes out (E-3)
+                subject = self.output_subject(slug, number)
+                text = self._working_copy(subject, slug, number, with_comments)
                 (stage.path / out.name).write_text(text, encoding="utf-8")
                 stage.release(self.k.authority, subject, Output.INTERNAL, INTERNAL_EXPORT, out, single=out.name)
         except StoreError as error:
@@ -1104,7 +1114,11 @@ class Articles:
                 resolved, obstacles = marks.resolve(self.k, version["body"], bound_case)
                 if obstacles:
                     raise KnowledgeError(f"cannot approve: {obstacles[0]}")
-                binding = {"case": bound_case, "marks": resolved}
+                # The case is bound by name **and** incarnation (N21, #192): a case deleted and made again under
+                # the same name is another case, and an approval of the earlier one never holds for it.
+                from open_intelligence.cases.store import CaseStore
+                binding = {"case": bound_case, "incarnation": CaseStore(self.k.ctx).incarnation(bound_case),
+                           "marks": resolved}
         elif purpose.strip() or case:
             raise KnowledgeError("only an approval states a purpose or a case")
         with self.k._transaction() as db:

@@ -19,11 +19,17 @@ from open_intelligence.ai import model as model_module
 from open_intelligence.ai.model import ModelConfig, ModelError, ModelGuard, OpenAICompatibleModel
 from open_intelligence.cli_common import context
 from open_intelligence.core.foundation import Operation
-from open_intelligence.data import protection
+from open_intelligence.data import output, protection
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import WorkspaceRegistry
 from open_intelligence.knowledge.store import KnowledgeStore
 from protection_fixtures import AUTHORITY, WITH_CONSENT, make_store, original, without
+
+
+def _ledger(ctx):
+    """The erasure ledger of the store of ``ctx``: ``read_run`` and ``use_run`` require it (review of 90a5263)."""
+    return KnowledgeStore(ctx, AUTHORITY).ledger()
+
 
 SECRET = "Vertrauliche Angabe 4711 zum Verfahren"
 KEY = "sk-geheimer-schluessel-0815"
@@ -75,6 +81,34 @@ class Net:
         monkeypatch.setattr(model_module, "_listeners", lambda port: net.process)
 
 
+@pytest.fixture(autouse=True)
+def k2_prerequisites():
+    """K2 (ADR-079, amendment E-1 points 3 and 4) gives the proof of a run two prerequisites that its callers in
+    the package meet: ``record_run`` takes the deletion identity read before the run (``since``), and ``read_run``
+    and ``use_run`` run only while the calling thread holds the deletion lock. The tests here call them directly;
+    this gives each call what its callers give it (the identity read now, the lock held shared for the call), and
+    changes nothing they assert. Both prerequisites are tested on their own in ``test_k2_run_proofs.py``."""
+    from open_intelligence.data.scope import deletion_lock, holds_deletion_lock
+    record, read, use = protection.record_run, protection.read_run, protection.use_run
+
+    def recorded(ctx, authority, run, requests, **options):
+        options.setdefault("since", output.begin(ctx))
+        return record(ctx, authority, run, requests, **options)
+
+    def held(call):
+        def under_lock(ctx, *args, **options):
+            if holds_deletion_lock(ctx.root):
+                return call(ctx, *args, **options)
+            with deletion_lock(ctx.root, exclusive=False):
+                return call(ctx, *args, **options)
+        return under_lock
+    with pytest.MonkeyPatch.context() as patched:      # its own: a test's ``monkeypatch.undo()`` keeps it
+        patched.setattr(protection, "record_run", recorded)
+        patched.setattr(protection, "read_run", held(read))
+        patched.setattr(protection, "use_run", held(use))
+        yield
+
+
 @pytest.fixture
 def root(tmp_path, monkeypatch):
     monkeypatch.delenv("OI_TRUSTED_MODEL_ENDPOINTS", raising=False)
@@ -83,7 +117,8 @@ def root(tmp_path, monkeypatch):
 
 def a_model(root, workspace, authority, shas, *, url=EXTERNAL, env=None):
     ctx = context(root, workspace)
-    guard = ModelGuard(ctx, authority, protection.originals_subject(shas), env={} if env is None else env)
+    guard = ModelGuard(ctx, authority, protection.originals_subject(shas), since=output.begin(ctx),
+                       env={} if env is None else env)
     config = ModelConfig(url, "m", api_key=KEY, trusted_endpoints=(url,) if url.startswith("http://") else ())
     return ctx, guard, OpenAICompatibleModel(config, post=guard.post, sleep=lambda seconds: None)
 
@@ -339,9 +374,9 @@ def test_a_proof_names_only_requests_that_were_decided_and_sent_here(root, monke
     answer = "0" * 64
 
     def permit(authority=WITH_CONSENT, use=True):
-        made_ = protection.decide_model_request(ctx, authority, subject, endpoint, "1" * 64, operation="op", env={})
+        made_ = protection.decide_model_request(ctx, authority, subject, endpoint, "1" * 64, operation="0" * 32, env={})
         if use:
-            protection.redeem(made_, ctx=ctx, authority=authority, way=made_.way, operation="op",
+            protection.redeem(made_, ctx=ctx, authority=authority, way=made_.way, operation="0" * 32,
                               content_sha256="1" * 64, endpoint=endpoint)
         return made_
     unused = permit(use=False)
@@ -360,25 +395,25 @@ def test_a_proof_names_only_requests_that_were_decided_and_sent_here(root, monke
         protection.record_run(ctx, WITH_CONSENT, "d" * 32, [(used, answer)])
     with pytest.raises(StoreError, match="recorded already"):
         protection.record_run(ctx, WITH_CONSENT, "c" * 32, [(permit(), answer)])
-    assert protection.read_run(ctx, "c" * 32)["proof_sha256"] == first["proof_sha256"]
+    assert protection.read_run(ctx, "c" * 32, ledger=_ledger(ctx))["proof_sha256"] == first["proof_sha256"]
 
 
 def test_a_proof_of_another_workspace_or_another_run_is_none_here(root, monkeypatch):
     ctx, made, proof, _ = a_run(root, "offen", monkeypatch)
     other = context(root, "streng")
     with pytest.raises(StoreError, match="no proof of this model run"):
-        protection.read_run(other, proof["run"])
+        protection.read_run(other, proof["run"], ledger=_ledger(other))
     target = other.directory / protection.RUNS
     target.mkdir(parents=True)
     shutil.copy(ctx.directory / protection.RUNS / f"{proof['run']}.json", target / f"{proof['run']}.json")
     with pytest.raises(StoreError, match="another workspace or another run"):       # copied over: still not theirs
-        protection.read_run(other, proof["run"])
+        protection.read_run(other, proof["run"], ledger=_ledger(other))
     shutil.copy(ctx.directory / protection.RUNS / f"{proof['run']}.json", ctx.directory / protection.RUNS / ("e" * 32 + ".json"))
     with pytest.raises(StoreError, match="another workspace or another run"):       # renamed to another run
-        protection.read_run(ctx, "e" * 32)
+        protection.read_run(ctx, "e" * 32, ledger=_ledger(ctx))
     for name in ("../x", "kurz", 7, None):
         with pytest.raises(StoreError):
-            protection.read_run(ctx, name)
+            protection.read_run(ctx, name, ledger=_ledger(ctx))
 
 
 def proposal(sha):
@@ -395,15 +430,15 @@ def test_a_result_is_stored_with_the_proof_of_its_run_and_only_once(root, monkey
            "proof": proof["run"], "result": reply.text}                                        # what the caller states
     # a proof lets a result in; it does not change what a model may write (never a verbatim claim), and an
     # attempt that stored nothing does not use the proof up
-    verbatim = store.propose(run, [{**proposal(made.sha256)[0], "rendering": "woertlich"}], actor="tester")
+    verbatim = store.propose(run, [{**proposal(made.sha256)[0], "rendering": "woertlich"}], actor="tester", since=output.begin(store.ctx))
     assert verbatim["outcome"] == "failed" and "verbatim" in store.model_run(verbatim["run"])["detail"]
-    result = store.propose(run, proposal(made.sha256), actor="tester")
+    result = store.propose(run, proposal(made.sha256), actor="tester", since=output.begin(store.ctx))
     assert result["outcome"] == "ok"
     stored = store.model_run(result["run"])
     assert stored["external"] == 1                                         # taken from the proof, not from the caller
     kept = json.loads(stored["configuration"])
     assert kept["run_proof"]["proof_sha256"] == proof["proof_sha256"] and "result" not in kept and SAID not in stored["configuration"]
-    again = store.propose(run, proposal(made.sha256), actor="tester")
+    again = store.propose(run, proposal(made.sha256), actor="tester", since=output.begin(store.ctx))
     assert again["outcome"] == "failed" and "used for a stored run already" in store.model_run(again["run"])["detail"]
     assert len(store.claims()) == 1
 
@@ -443,7 +478,7 @@ def test_a_result_without_the_proof_that_covers_it_is_not_stored(root, monkeypat
         store = KnowledgeStore(elsewhere, WITH_CONSENT)
     else:
         WorkspaceRegistry(root).set_protection("offen", "keine_externe_ki", actor="tester")
-    result = store.propose(run, proposals, actor="tester")
+    result = store.propose(run, proposals, actor="tester", since=output.begin(store.ctx))
     assert result["outcome"] == "failed" and store.claims() == [], what
     assert SECRET not in store.model_run(result["run"])["detail"]
 
@@ -469,7 +504,8 @@ def test_the_analysis_goes_through_the_guard_and_records_the_proof_of_its_run(ro
     assert record["disclosure"]["endpoint_class"] == "external" and record["disclosure"]["external_transmission"]
     proof = record["runs"][-1]["proof"]
     assert proof["requests"] == 1 and proof["external"] is True
-    assert protection.read_run(context(root, "offen"), proof["run"])["proof_sha256"] == proof["proof_sha256"]
+    opened = context(root, "offen")
+    assert protection.read_run(opened, proof["run"], ledger=_ledger(opened))["proof_sha256"] == proof["proof_sha256"]
 
 
 # == a real server on the loopback address ============================================================
@@ -652,7 +688,7 @@ def test_a_request_without_an_answer_stays_in_the_proof_as_of_unknown_transmissi
     made = original(root, "offen", b"Amtlicher Text mit einer Aussage dazu.", name="b.txt")
     store = KnowledgeStore(ctx, WITH_CONSENT)
     result = store.propose({"provider": "x", "model": "m", "external": True, "inputs": [sha], "proof": proof["run"],
-                            "result": SAID}, [], actor="tester")
+                            "result": SAID}, [], actor="tester", since=output.begin(store.ctx))
     assert result["outcome"] == "failed" and "no answer of the run" in store.model_run(result["run"])["detail"]
     assert made.sha256 != sha
 
@@ -672,7 +708,8 @@ def test_a_stand_in_for_the_adapter_is_decided_but_proves_nothing(root, monkeypa
             return ModelReply(SAID, 1, 1, "m", "stop")
     made = original(root, "offen", b"Amtlicher Text mit einer Aussage dazu.")
     ctx = context(root, "offen")
-    guard = ModelGuard(ctx, WITH_CONSENT, protection.originals_subject([made.sha256]), env={})
+    guard = ModelGuard(ctx, WITH_CONSENT, protection.originals_subject([made.sha256]), since=output.begin(ctx),
+                       env={})
     model = guarded(ModelConfig(EXTERNAL, "m"), guard, StandIn)
     assert model.complete(MESSAGES).text == SAID
     proof = guard.finish()
@@ -680,13 +717,14 @@ def test_a_stand_in_for_the_adapter_is_decided_but_proves_nothing(root, monkeypa
     assert proof["requests"][0]["response_sha256"] is None
     store = KnowledgeStore(ctx, WITH_CONSENT)
     result = store.propose({"provider": "x", "model": "m", "external": True, "inputs": [made.sha256],
-                            "proof": proof["run"], "result": SAID}, proposal(made.sha256), actor="tester")
+                            "proof": proof["run"], "result": SAID}, proposal(made.sha256), actor="tester", since=output.begin(store.ctx))
     assert result["outcome"] == "failed" and "stand-in" in store.model_run(result["run"])["detail"]
     assert store.claims() == []
     # as a local endpoint a stand-in is never asked: there is no connection whose address could be checked
     register(root, "streng")
     inner = original(root, "streng", b"Interner Text.")
-    local_guard = ModelGuard(context(root, "streng"), AUTHORITY, protection.originals_subject([inner.sha256]), env={})
+    local_guard = ModelGuard(context(root, "streng"), AUTHORITY, protection.originals_subject([inner.sha256]),
+                             since=output.begin(context(root, "streng")), env={})
     stand_in = guarded(ModelConfig(LOCAL, "m", trusted_endpoints=(LOCAL,)), local_guard, StandIn)
     assert "after these checks" in refused(lambda: stand_in.complete(MESSAGES)) and stand_in._model.calls == 0
     # and the commands use it only where a test replaced the module attribute; no option or variable selects it
@@ -705,8 +743,8 @@ def test_a_record_of_a_run_says_what_became_of_each_request(root, monkeypatch):
     endpoint = protection.ModelEndpoint(EXTERNAL, ("203.0.113.5",))
 
     def used():
-        permit = protection.decide_model_request(ctx, WITH_CONSENT, subject, endpoint, "1" * 64, operation="op", env={})
-        protection.redeem(permit, ctx=ctx, authority=WITH_CONSENT, way=permit.way, operation="op",
+        permit = protection.decide_model_request(ctx, WITH_CONSENT, subject, endpoint, "1" * 64, operation="0" * 32, env={})
+        protection.redeem(permit, ctx=ctx, authority=WITH_CONSENT, way=permit.way, operation="0" * 32,
                           content_sha256="1" * 64, endpoint=endpoint)
         return permit
     for entry in ({"transmission": "sent"}, {"transmission": "answered"}, {"transmission": "unknown", "response_sha256": "0" * 64},
@@ -717,7 +755,7 @@ def test_a_record_of_a_run_says_what_became_of_each_request(root, monkeypatch):
         {"permit": used(), "transmission": "unknown"},
         {"permit": used(), "transmission": "answered", "response_sha256": "0" * 64, "answer_sha256": "2" * 64}])
     assert [r["transmission"] for r in mixed["requests"]] == ["unknown", "answered"] and mixed["unknown_transmissions"] == 1
-    assert protection.read_run(ctx, "b" * 32)["proof_sha256"] == mixed["proof_sha256"]
+    assert protection.read_run(ctx, "b" * 32, ledger=_ledger(ctx))["proof_sha256"] == mixed["proof_sha256"]
 
 
 # == review of ``de689c0`` ============================================================================
@@ -843,7 +881,7 @@ def test_a_proposal_is_taken_over_only_as_the_answer_holds_it(root, monkeypatch,
         proposals = [{**first, "evidence": [{"sha256": one.sha256, "quote": "einer Aussage dazu", "direction": "supports"}]}]
     else:
         proposals = [{**first, "evidence": []}]
-    result = store.propose(run, proposals, actor="tester")
+    result = store.propose(run, proposals, actor="tester", since=output.begin(store.ctx))
     assert result["outcome"] == "failed" and store.claims() == [], what
     assert "as the answer of the run holds it" in store.model_run(result["run"])["detail"]
 
@@ -855,7 +893,7 @@ def test_proposals_exactly_as_the_answer_holds_them_are_taken_over(root, monkeyp
     said["proposals"].append(dict(said["proposals"][0]))               # the model gave the first one twice
     store, one, two, run = answered(root, monkeypatch, said)
     # the caller's own additions are not the model's: the case a proposal is filed under
-    result = store.propose(run, [dict(p) for p in said["proposals"]], actor="tester")
+    result = store.propose(run, [dict(p) for p in said["proposals"]], actor="tester", since=output.begin(store.ctx))
     assert result["outcome"] == "ok" and len(result["claims"]) == 3
 
 
@@ -961,14 +999,14 @@ def test_of_many_at_once_one_stores_a_result_on_a_proof(root, monkeypatch):
     def take():
         mine = KnowledgeStore(store.ctx, WITH_CONSENT)
         start.wait()
-        outcomes.append(mine.propose(run, [dict(said["proposals"][0])], actor="tester")["outcome"])
+        outcomes.append(mine.propose(run, [dict(said["proposals"][0])], actor="tester", since=output.begin(mine.ctx))["outcome"])
     threads = [threading.Thread(target=take) for _ in range(8)]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join(30)
     assert sorted(outcomes) == ["failed"] * 7 + ["ok"] and len(store.claims()) == 1
-    again = store.propose(run, [dict(said["proposals"][0])], actor="tester")
+    again = store.propose(run, [dict(said["proposals"][0])], actor="tester", since=output.begin(store.ctx))
     assert again["outcome"] == "failed" and "used for a stored run already" in store.model_run(again["run"])["detail"]
     assert (store.ctx.directory / protection.RUNS / f"{run['proof']}.verwendet").is_file()
 
@@ -981,9 +1019,9 @@ def test_a_configuration_that_only_mentions_a_proof_does_not_use_it_up(root, mon
                            "evidence": [{"sha256": sha, "quote": "Amtlicher Text", "direction": "supports"}]}]}
     store, one, two, run = answered(root, monkeypatch, said)
     bare = store.propose({"provider": "x", "model": "m", "external": False,
-                          "configuration": {"note": {"run": run["proof"]}}}, [], actor="tester")
+                          "configuration": {"note": {"run": run["proof"]}}}, [], actor="tester", since=output.begin(store.ctx))
     assert bare["outcome"] == "ok"
-    result = store.propose(run, [dict(said["proposals"][0])], actor="tester")
+    result = store.propose(run, [dict(said["proposals"][0])], actor="tester", since=output.begin(store.ctx))
     assert result["outcome"] == "ok", store.model_run(result["run"])["detail"]
 
 
@@ -1036,12 +1074,18 @@ def file_system_fails_at(monkeypatch, ctx, step):
         if step == "open":
             raise full
         fd = real_open(path, flags, *more, **options)
-        mine.add(fd)
+        mine.add((fd, os.fstat(fd).st_ino))        # by number and file: a number is used again after a close
         return fd
+
+    def ours(fd):
+        try:
+            return (fd, os.fstat(fd).st_ino) in mine
+        except OSError:
+            return False
 
     def fdopening(fd, *more, **options):
         handle = real_fdopen(fd, *more, **options)
-        if fd not in mine or step not in ("write", "flush"):
+        if not ours(fd) or step not in ("write", "flush"):
             return handle
 
         class Failing:
@@ -1066,7 +1110,7 @@ def file_system_fails_at(monkeypatch, ctx, step):
         return Failing()
 
     def fsyncing(fd):
-        if fd in mine and step == "fsync":
+        if ours(fd) and step == "fsync":
             raise full                                       # the whole text is in the file, not known to be kept
         return real_fsync(fd)
     monkeypatch.setattr(os, "open", opening)
@@ -1080,7 +1124,7 @@ def proofs(root) -> list:
     runs = ctx.directory / protection.RUNS
     for path in runs.glob("*.json") if runs.is_dir() else ():
         try:
-            found.append(protection.read_run(ctx, path.stem))
+            found.append(protection.read_run(ctx, path.stem, ledger=_ledger(ctx)))
         except StoreError:
             pass
     return found
@@ -1141,10 +1185,10 @@ def test_half_a_proof_is_no_proof(root, monkeypatch):
     whole = path.read_text()
     path.write_text(whole[:len(whole) // 2])
     with pytest.raises(StoreError):
-        protection.read_run(ctx, proof["run"])
+        protection.read_run(ctx, proof["run"], ledger=_ledger(ctx))
     store = KnowledgeStore(ctx, WITH_CONSENT)
     result = store.propose({"provider": "extern", "model": "m", "external": True, "inputs": [made.sha256],
-                            "proof": proof["run"], "result": reply.text}, proposal(made.sha256), actor="tester")
+                            "proof": proof["run"], "result": reply.text}, proposal(made.sha256), actor="tester", since=output.begin(store.ctx))
     assert result["outcome"] == "failed" and store.claims() == []
 
 
@@ -1275,14 +1319,14 @@ def test_the_mark_of_a_used_proof_stays_when_the_outcome_of_storing_is_not_certa
         patch.setattr(KnowledgeStore, "_transaction", failing)
         patch.setattr(protection, "use_run", use)
         try:
-            store.propose(run, proposal(made.sha256), actor="tester")
+            store.propose(run, proposal(made.sha256), actor="tester", since=output.begin(store.ctx))
         except (OSError, sqlite3.OperationalError):
             pass                              # the record of the failed attempt could not be stored either
     marker = ctx.directory / protection.RUNS / f"{proof['run']}.verwendet"
     assert marker.is_file(), "the outcome is not certain: the proof stays used"
     stored_before = len(store.claims())
     assert stored_before == (1 if fails == "after the commit" else 0)
-    again = store.propose(run, proposal(made.sha256), actor="tester")
+    again = store.propose(run, proposal(made.sha256), actor="tester", since=output.begin(store.ctx))
     assert again["outcome"] == "failed" and "used for a stored run already" in store.model_run(again["run"])["detail"]
     assert len(store.claims()) == stored_before
 
@@ -1294,10 +1338,10 @@ def test_the_mark_of_a_used_proof_is_not_set_when_nothing_is_stored_for_certain(
     store = KnowledgeStore(ctx, WITH_CONSENT)
     run = {"provider": "extern", "model": "m", "external": True, "inputs": [made.sha256], "proof": proof["run"],
            "result": reply.text}
-    refused_one = store.propose(run, [{**proposal(made.sha256)[0], "rendering": "woertlich"}], actor="tester")
+    refused_one = store.propose(run, [{**proposal(made.sha256)[0], "rendering": "woertlich"}], actor="tester", since=output.begin(store.ctx))
     assert refused_one["outcome"] == "failed"
     assert not (ctx.directory / protection.RUNS / f"{proof['run']}.verwendet").exists()
-    assert store.propose(run, proposal(made.sha256), actor="tester")["outcome"] == "ok"
+    assert store.propose(run, proposal(made.sha256), actor="tester", since=output.begin(store.ctx))["outcome"] == "ok"
 
 
 # == acceptance of checkpoint 3: the two remaining conditions =========================================
@@ -1306,8 +1350,8 @@ def test_the_mark_of_a_used_proof_is_not_set_when_nothing_is_stored_for_certain(
 def used_permit(ctx):
     subject = protection.originals_subject([hashlib.sha256(TEXT).hexdigest()])
     endpoint = protection.ModelEndpoint(EXTERNAL, ("203.0.113.5",))
-    permit = protection.decide_model_request(ctx, WITH_CONSENT, subject, endpoint, "1" * 64, operation="op", env={})
-    protection.redeem(permit, ctx=ctx, authority=WITH_CONSENT, way=permit.way, operation="op",
+    permit = protection.decide_model_request(ctx, WITH_CONSENT, subject, endpoint, "1" * 64, operation="0" * 32, env={})
+    protection.redeem(permit, ctx=ctx, authority=WITH_CONSENT, way=permit.way, operation="0" * 32,
                       content_sha256="1" * 64, endpoint=endpoint)
     return {"permit": permit, "transmission": "unknown"}
 
@@ -1344,7 +1388,9 @@ def test_a_proof_is_never_overwritten_and_other_unfinished_files_are_left_alone(
         assert "recorded already" in str(caught.value.detail)
     assert (runs / f"{'a' * 32}.json").read_bytes() == kept and hashlib.sha256(kept).hexdigest() == first["proof_sha256"]
     assert (runs / f"{'b' * 32}.json").read_text() == "something else stands here"
-    assert sorted(p.name for p in runs.iterdir()) == [f"{'a' * 32}.json", f"{'a' * 32}.unfertig", f"{'b' * 32}.json"]
+    # K2 (E-1): beside the core stands its texts file
+    assert sorted(p.name for p in runs.iterdir()) == [f"{'a' * 32}.json", f"{'a' * 32}.texte.json",
+                                                       f"{'a' * 32}.unfertig", f"{'b' * 32}.json"]
 
 
 # 2: a separate analysis process is killed before its proof, and the analysis is continued
@@ -1445,15 +1491,16 @@ def test_the_directory_of_the_proof_is_synchronized_and_a_failure_there_leaves_n
     proof = protection.record_run(ctx, WITH_CONSENT, "a" * 32, [used_permit(ctx)])
     assert os.stat(runs).st_ino in synced, "the directory that holds the proof was synchronized"
     assert os.stat(runs.parent).st_ino in synced, "and, as the directory was new, the one that holds it"
-    assert protection.read_run(ctx, "a" * 32)["proof_sha256"] == proof["proof_sha256"]
+    assert protection.read_run(ctx, "a" * 32, ledger=_ledger(ctx))["proof_sha256"] == proof["proof_sha256"]
     fail.append(True)
     kept = used_permit(ctx)
     with pytest.raises(StoreError) as caught:
         protection.record_run(ctx, WITH_CONSENT, "b" * 32, [kept])
     assert "could not be written" in str(caught.value.detail)
-    assert sorted(p.name for p in runs.iterdir()) == [f"{'a' * 32}.json"], "the entry of the second one is taken back"
+    assert sorted(p.name for p in runs.iterdir()) == [f"{'a' * 32}.json", f"{'a' * 32}.texte.json"], \
+        "the entry of the second one is taken back (K2: with its texts file)"
     with pytest.raises(StoreError):
-        protection.read_run(ctx, "b" * 32)
+        protection.read_run(ctx, "b" * 32, ledger=_ledger(ctx))
     fail.clear()                                          # the requests are still known: the run can be recorded
     assert protection.record_run(ctx, WITH_CONSENT, "b" * 32, [kept])["run"] == "b" * 32
 
@@ -1551,7 +1598,7 @@ def test_a_proof_whose_outcome_is_not_certain_is_no_proof_and_its_permits_stay_u
     assert "not known to be kept" in str(caught.value.detail)
     assert (runs / f"{'a' * 32}.json").exists(), "the file could not be removed"
     with pytest.raises(StoreError):
-        protection.read_run(ctx, "a" * 32)                 # ... and is no proof for anyone
+        protection.read_run(ctx, "a" * 32, ledger=_ledger(ctx))                 # ... and is no proof for anyone
     assert proofs(root) == []
     with pytest.raises(StoreError):                        # the requests are not free for another run
         protection.record_run(ctx, WITH_CONSENT, "b" * 32, [request])
@@ -1571,19 +1618,19 @@ def test_a_proof_is_no_proof_for_a_reader_before_its_directory_is_synchronized(r
         if len(syncs) > 2:       # the directory and the one above are synchronized: from then on it is a proof
             return               # (a third synchronization keeps the removal of the unfinished file)
         try:
-            protection.read_run(ctx, "a" * 32)
+            protection.read_run(ctx, "a" * 32, ledger=_ledger(ctx))
             seen.append("read as a proof")
         except StoreError:
             seen.append("refused")
         try:
-            protection.use_run(ctx, "a" * 32, "someone else")
+            protection.use_run(ctx, "a" * 32, "someone else", ledger=_ledger(ctx))
             seen.append("used")
         except StoreError:
             seen.append("refused")
     _directory_sync(monkeypatch, reads)
     proof = protection.record_run(ctx, WITH_CONSENT, "a" * 32, [used_permit(ctx)])
     assert len(seen) == 4 and set(seen) == {"refused"}, seen
-    assert protection.read_run(ctx, "a" * 32)["proof_sha256"] == proof["proof_sha256"]     # afterwards it is one
+    assert protection.read_run(ctx, "a" * 32, ledger=_ledger(ctx))["proof_sha256"] == proof["proof_sha256"]     # afterwards it is one
 
 
 def test_a_run_that_ended_while_its_proof_was_written_has_no_proof_and_its_permits_stay_used(root, monkeypatch):
@@ -1602,9 +1649,11 @@ def test_a_run_that_ended_while_its_proof_was_written_has_no_proof_and_its_permi
         with pytest.raises(KeyboardInterrupt):
             protection.record_run(ctx, WITH_CONSENT, "a" * 32, [request])
     left = sorted(p.name for p in runs.iterdir())
-    assert len(left) == 2 and f"{'a' * 32}.json" in left and any(name.endswith(".unfertig") for name in left), left
+    # K2 (E-1): the texts file stands beside the core
+    assert len(left) == 3 and f"{'a' * 32}.json" in left and f"{'a' * 32}.texte.json" in left \
+        and any(name.endswith(".unfertig") for name in left), left
     with pytest.raises(StoreError):
-        protection.read_run(ctx, "a" * 32)
+        protection.read_run(ctx, "a" * 32, ledger=_ledger(ctx))
     with pytest.raises(StoreError):
         protection.record_run(ctx, WITH_CONSENT, "b" * 32, [request])
 
@@ -1684,22 +1733,22 @@ def test_a_proof_in_a_directory_that_cannot_be_listed_is_not_taken(root, monkeyp
     ctx, runs, path, _ = _a_proof(root)
     os.link(path, runs / f"{'a' * 32}.0123456789abcdef.unfertig")     # as a writer leaves it before the confirmation
     with pytest.raises(StoreError):
-        protection.read_run(ctx, "a" * 32)
+        protection.read_run(ctx, "a" * 32, ledger=_ledger(ctx))
     _not_listable(monkeypatch, runs)
     assert path.read_bytes()                                            # the file itself is readable
     with pytest.raises(StoreError):
-        protection.read_run(ctx, "a" * 32)
+        protection.read_run(ctx, "a" * 32, ledger=_ledger(ctx))
     with pytest.raises(StoreError):
-        protection.use_run(ctx, "a" * 32, "someone")
+        protection.use_run(ctx, "a" * 32, "someone", ledger=_ledger(ctx))
 
 
 def test_a_confirmed_proof_is_not_taken_either_while_the_directory_cannot_be_listed(root, monkeypatch):
     """What cannot be established is not taken for the absence of an unfinished companion (fail closed)."""
     ctx, runs, path, _ = _a_proof(root)
-    assert protection.read_run(ctx, "a" * 32)["run"] == "a" * 32
+    assert protection.read_run(ctx, "a" * 32, ledger=_ledger(ctx))["run"] == "a" * 32
     _not_listable(monkeypatch, runs)
     with pytest.raises(StoreError):
-        protection.read_run(ctx, "a" * 32)
+        protection.read_run(ctx, "a" * 32, ledger=_ledger(ctx))
 
 
 def test_a_reader_does_not_get_the_proof_of_a_second_attempt_that_is_not_confirmed(root, monkeypatch):
@@ -1749,10 +1798,10 @@ def test_a_reader_does_not_get_the_proof_of_a_second_attempt_that_is_not_confirm
     monkeypatch.setattr(_Path, "glob", glob)
     monkeypatch.setattr(os, "listdir", listing(real_listdir))
     with pytest.raises(StoreError):
-        protection.read_run(ctx, "a" * 32)
+        protection.read_run(ctx, "a" * 32, ledger=_ledger(ctx))
     monkeypatch.undo()
     with pytest.raises(StoreError):                            # and afterwards: attempt 2 is still not confirmed
-        protection.read_run(ctx, "a" * 32)
+        protection.read_run(ctx, "a" * 32, ledger=_ledger(ctx))
 
 
 def test_permits_go_back_only_when_the_withdrawal_of_the_proof_is_known_to_be_kept(root, monkeypatch):
@@ -1779,7 +1828,7 @@ def test_permits_go_back_only_when_the_withdrawal_of_the_proof_is_known_to_be_ke
     assert "not recorded again" in str(caught.value.detail)
     assert not (runs / f"{'a' * 32}.json").exists()
     with pytest.raises(StoreError):
-        protection.read_run(ctx, "a" * 32)
+        protection.read_run(ctx, "a" * 32, ledger=_ledger(ctx))
     with pytest.raises(StoreError):                             # not certain: the requests stay used
         protection.record_run(ctx, WITH_CONSENT, "b" * 32, [request])
 
@@ -1817,7 +1866,8 @@ def test_an_unfinished_file_of_someone_else_at_the_drawn_name_is_not_removed(roo
     runs.mkdir(mode=0o700)
     foreign = runs / f"{'a' * 32}.{'ab' * 8}.unfertig"
     foreign.write_text("of another attempt")
-    monkeypatch.setattr(protection.secrets, "token_hex", lambda size=8: "ab" * 8)
+    drawn = protection.secrets.token_hex                  # P3-R2: the permit keeps its real format (32 hex)
+    monkeypatch.setattr(protection.secrets, "token_hex", lambda size=8: "ab" * 8 if size == 8 else drawn(size))
     request = used_permit(ctx)
     with pytest.raises(StoreError):
         protection.record_run(ctx, WITH_CONSENT, "a" * 32, [request])
@@ -1845,7 +1895,8 @@ def test_nothing_is_removed_when_the_unfinished_file_could_not_be_made(root, mon
     monkeypatch.setattr(os, "unlink", unlink)
     with pytest.raises(StoreError):
         protection.record_run(ctx, WITH_CONSENT, "a" * 32, [used_permit(ctx)])
-    assert removed == [] and list(runs.iterdir()) == []
+    # K2 (E-1): the texts file this call made before the core goes again; nothing else is removed
+    assert removed == [str(protection.texts_path(ctx, "a" * 32))] and list(runs.iterdir()) == []
 
 
 KILLED_WHILE_RECORDING = """
@@ -1853,7 +1904,7 @@ import hashlib, os, signal, stat, sys
 sys.path.insert(0, sys.argv[2])
 from pathlib import Path
 from open_intelligence.cli_common import context
-from open_intelligence.data import protection
+from open_intelligence.data import output, protection
 from protection_fixtures import WITH_CONSENT, make_store, original
 root = make_store(Path(sys.argv[1]))
 text = b"Amtlicher Text mit einer Aussage dazu."
@@ -1861,16 +1912,17 @@ original(root, "offen", text)
 ctx = context(root, "offen")
 endpoint = protection.ModelEndpoint("https://models.example.net/v1", ("203.0.113.5",))
 permit = protection.decide_model_request(ctx, WITH_CONSENT, protection.originals_subject([hashlib.sha256(text).hexdigest()]),
-                                         endpoint, "1" * 64, operation="op", env={})
-protection.redeem(permit, ctx=ctx, authority=WITH_CONSENT, way=permit.way, operation="op", content_sha256="1" * 64,
+                                         endpoint, "1" * 64, operation="0" * 32, env={})
+protection.redeem(permit, ctx=ctx, authority=WITH_CONSENT, way=permit.way, operation="0" * 32, content_sha256="1" * 64,
                   endpoint=endpoint)
+since = output.begin(ctx)                       # K2: the deletion identity before the run
 real = os.fsync
 def fsync(fd):
     if stat.S_ISDIR(os.fstat(fd).st_mode):          # the proof is linked; its directory is about to be synchronized
         os.kill(os.getpid(), signal.SIGKILL)
     return real(fd)
 os.fsync = fsync
-protection.record_run(ctx, WITH_CONSENT, "a" * 32, [{"permit": permit, "transmission": "unknown"}])
+protection.record_run(ctx, WITH_CONSENT, "a" * 32, [{"permit": permit, "transmission": "unknown"}], since=since)
 print("recorded")
 """
 
@@ -1887,12 +1939,14 @@ def test_a_process_killed_while_it_records_the_proof_leaves_no_proof(tmp_path):
     assert done.returncode < 0 and b"recorded" not in done.stdout, (done.returncode, done.stderr[-400:])
     ctx = context(tmp_path / "store", "offen")
     left = sorted(p.name for p in (ctx.directory / protection.RUNS).iterdir())
-    assert f"{'a' * 32}.json" in left and len(left) == 2 and any(name.endswith(".unfertig") for name in left), left
+    # K2 (E-1): the texts file stands beside the core
+    assert f"{'a' * 32}.json" in left and len(left) == 3 and f"{'a' * 32}.texte.json" in left \
+        and any(name.endswith(".unfertig") for name in left), left
     assert json.loads((ctx.directory / protection.RUNS / f"{'a' * 32}.json").read_text())["run"] == "a" * 32   # whole
     with pytest.raises(StoreError):
-        protection.read_run(ctx, "a" * 32)
+        protection.read_run(ctx, "a" * 32, ledger=_ledger(ctx))
     with pytest.raises(StoreError):
-        protection.use_run(ctx, "a" * 32, "someone")
+        protection.use_run(ctx, "a" * 32, "someone", ledger=_ledger(ctx))
 
 
 @pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0,
@@ -1911,13 +1965,13 @@ def test_a_proof_in_a_directory_without_the_permission_to_list_it_is_not_taken(r
         with pytest.raises(PermissionError):
             os.listdir(runs)
         with pytest.raises(StoreError):
-            protection.read_run(ctx, "a" * 32)
+            protection.read_run(ctx, "a" * 32, ledger=_ledger(ctx))
         with pytest.raises(StoreError):
-            protection.use_run(ctx, "a" * 32, "someone")
+            protection.use_run(ctx, "a" * 32, "someone", ledger=_ledger(ctx))
     finally:
         os.chmod(runs, 0o700)
     if confirmed:
-        assert protection.read_run(ctx, "a" * 32)["run"] == "a" * 32
+        assert protection.read_run(ctx, "a" * 32, ledger=_ledger(ctx))["run"] == "a" * 32
 
 
 # == last condition before the merge (``125160c``): the synchronization after the companion is removed ==
@@ -1956,9 +2010,9 @@ def test_a_run_is_not_recorded_when_the_last_synchronization_fails(root, monkeyp
     assert "what was written is no proof" in str(caught.value.detail)
     assert "may still read as a proof" not in str(caught.value.detail)
     with pytest.raises(StoreError):
-        protection.read_run(ctx, "a" * 32)
+        protection.read_run(ctx, "a" * 32, ledger=_ledger(ctx))
     with pytest.raises(StoreError):
-        protection.use_run(ctx, "a" * 32, "someone")
+        protection.use_run(ctx, "a" * 32, "someone", ledger=_ledger(ctx))
     assert proofs(root) == [] and not (runs / f"{'a' * 32}.json").exists()
     with pytest.raises(StoreError):                             # its outcome is not certain: the requests stay used
         protection.record_run(ctx, WITH_CONSENT, "b" * 32, [request])
@@ -1974,7 +2028,7 @@ def test_no_failed_synchronization_leaves_a_proof_that_reads_as_one(root, monkey
         with pytest.raises(StoreError):
             protection.record_run(ctx, WITH_CONSENT, "a" * 32, [used_permit(ctx)])
     with pytest.raises(StoreError):
-        protection.read_run(ctx, "a" * 32)
+        protection.read_run(ctx, "a" * 32, ledger=_ledger(ctx))
     assert proofs(root) == []
 
 
@@ -1986,9 +2040,9 @@ def test_a_recorded_run_has_left_a_confirmed_proof(root):
     runs = ctx.directory / protection.RUNS
     proof = protection.record_run(ctx, WITH_CONSENT, "a" * 32, [used_permit(ctx)])
     path = runs / f"{'a' * 32}.json"
-    assert [p.name for p in runs.iterdir()] == [path.name] and os.stat(path).st_nlink == 1
+    assert sorted(p.name for p in runs.iterdir()) == [path.name, f"{'a' * 32}.texte.json"] and os.stat(path).st_nlink == 1
     assert hashlib.sha256(path.read_bytes()).hexdigest() == proof["proof_sha256"]
-    assert protection.read_run(ctx, "a" * 32)["proof_sha256"] == proof["proof_sha256"]
+    assert protection.read_run(ctx, "a" * 32, ledger=_ledger(ctx))["proof_sha256"] == proof["proof_sha256"]
 
 
 def test_a_run_is_not_recorded_when_its_proof_does_not_read_as_confirmed_afterwards(root, monkeypatch):
@@ -2012,7 +2066,7 @@ def test_a_run_is_not_recorded_when_its_proof_does_not_read_as_confirmed_afterwa
         with pytest.raises(StoreError):
             protection.record_run(ctx, WITH_CONSENT, "a" * 32, [request])
     with pytest.raises(StoreError):
-        protection.read_run(ctx, "a" * 32)
+        protection.read_run(ctx, "a" * 32, ledger=_ledger(ctx))
     with pytest.raises(StoreError):
         protection.record_run(ctx, WITH_CONSENT, "b" * 32, [request])
 
@@ -2063,12 +2117,12 @@ def test_when_the_last_synchronization_the_withdrawal_and_the_new_companion_all_
         with pytest.raises(StoreError):
             protection.record_run(ctx, WITH_CONSENT, run, [request])
     # what is left: one file, one name, no companion
-    assert [p.name for p in runs.iterdir()] == [path.name] and os.stat(path).st_nlink == 1
+    assert sorted(p.name for p in runs.iterdir()) == [path.name, f"{'a' * 32}.texte.json"] and os.stat(path).st_nlink == 1
     # the remaining risk: it reads as a proof (true content), although the run was refused
-    left = protection.read_run(ctx, "a" * 32)
+    left = protection.read_run(ctx, "a" * 32, ledger=_ledger(ctx))
     assert left["run"] == "a" * 32 and left["proof_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
     assert left["requests"][0]["request_sha256"] == "1" * 64
     # and it is still used at most once
-    protection.use_run(ctx, "a" * 32, "someone")
+    protection.use_run(ctx, "a" * 32, "someone", ledger=_ledger(ctx))
     with pytest.raises(StoreError):
-        protection.use_run(ctx, "a" * 32, "someone else")
+        protection.use_run(ctx, "a" * 32, "someone else", ledger=_ledger(ctx))

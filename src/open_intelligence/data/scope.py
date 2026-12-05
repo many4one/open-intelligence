@@ -23,12 +23,14 @@ does not protect against other users or processes that can read the store direct
 from __future__ import annotations
 
 from contextlib import contextmanager
+import contextvars
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
 import re
+import stat
 import uuid
 
 PUBLIC = "public"
@@ -61,14 +63,188 @@ def _locked(path: Path, *, shared: bool = False):
         os.close(fd)
 
 
+def fsync_directory(directory) -> None:
+    """Synchronise a directory, so that a file created, renamed or removed in it stays so after a power failure."""
+    fd = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+class _Hold:
+    """One acquisition of the deletion lock: bound to the store's lock file (real path, device, inode), to the
+    process, the thread and the opened descriptor. Marked inactive before the lock is released; the object is
+    shared by every context copied from the one that took it, so the release holds there too (A5 of #192)."""
+    __slots__ = ("path", "device", "inode", "fd", "pid", "thread", "exclusive", "active")
+
+    def __init__(self, path: Path, fd: int, exclusive: bool):
+        import threading
+        info = os.fstat(fd)
+        self.path, self.device, self.inode, self.fd = str(path), info.st_dev, info.st_ino, fd
+        self.pid, self.thread, self.exclusive, self.active = os.getpid(), threading.get_ident(), exclusive, True
+
+
+_HELD: contextvars.ContextVar[tuple] = contextvars.ContextVar("deletion_locks_held", default=())
+
+
 @contextmanager
 def deletion_lock(root, *, exclusive: bool):
     """Across processes of one store: a deletion and its cleanup hold it exclusively, a write of content
     derived from an original holds it shared from the check that its original is still stored until the
-    write is committed. So no write can store anything of an original whose deletion already ran (#163)."""
+    write is committed. So no write can store anything of an original whose deletion already ran (#163).
+
+    While it is held, ``holds_deletion_lock`` answers for this thread and this store (K2, A5)."""
+    import fcntl
     Path(root).mkdir(parents=True, exist_ok=True)
-    with _locked(Path(root) / DELETION_LOCK, shared=not exclusive):
-        yield
+    path = Path(os.path.realpath(Path(root) / DELETION_LOCK))
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
+        hold = _Hold(path, fd, exclusive)
+        token = _HELD.set(_HELD.get() + (hold,))
+        try:
+            yield
+        finally:
+            hold.active = False          # before the lock is released: no copied context sees it held after
+            _HELD.reset(token)
+            fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
+
+
+def holds_deletion_lock(root, *, exclusive: bool = False) -> bool:
+    """Whether **this thread** of **this process** holds the deletion lock of the store at ``root`` now (with
+    ``exclusive``: exclusively). Bound to the actual lock: the hold is active, its process and thread are these,
+    its path is this store's lock file and its opened descriptor is that very file (A5 of #192). Never takes the
+    lock; a caller that needs it held asks this and refuses otherwise."""
+    import threading
+    path = Path(os.path.realpath(Path(root) / DELETION_LOCK))
+    try:
+        now = os.stat(path)
+    except OSError:
+        return False
+    for hold in _HELD.get():
+        if not (hold.active and hold.pid == os.getpid() and hold.thread == threading.get_ident()
+                and hold.path == str(path) and (not exclusive or hold.exclusive)):
+            continue
+        try:
+            opened = os.fstat(hold.fd)
+        except OSError:
+            continue
+        if (opened.st_dev, opened.st_ino) == (hold.device, hold.inode) == (now.st_dev, now.st_ino):
+            return True
+    return False
+
+
+
+IDENTIFIER = "kennung"   # <store>/deletion_identifier/kennung: the deletion identifier (ADR-079 amendment K2, E-3)
+IDENTIFIER_DIRECTORY = "deletion_identifier"   # its own folder, beside the journal (deletions/), never in it
+_IDENTIFIER = re.compile(r"[0-9a-f]{32}")
+
+
+def deletion_identity(root) -> tuple[str, int, int]:
+    """The identity of the deletion identifier now: (identifier, device, inode of its file). Read while the
+    caller holds the deletion lock (shared or exclusive). An operation keeps it from before its first read and
+    compares the whole identity later: every deletion writes a new random identifier through a new file, so any
+    deletion meanwhile changes it. The identifier is never computed from anything, so none ever comes back.
+
+    A missing or invalid identifier stops every operation (``ScopeError``, #192 5.1): it is never made here,
+    under a shared lock. A new one is written only under the exclusive lock: when the store is first created
+    (``initialize_deletion_identity``), by every deletion and every ``purge-derived`` that continues one, and by
+    ``originals verify --repair`` (after a restore, after a loss, and once for a store made before K2)."""
+    path = Path(root) / IDENTIFIER_DIRECTORY / IDENTIFIER
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        raise ScopeError("this store has no deletion identifier; nothing is put out and no model run is recorded "
+                         "until 'originals verify --repair' writes one") from None
+    except OSError as error:
+        raise ScopeError(f"the deletion identifier cannot be read ({error.strerror}); run "
+                         "'originals verify --repair'") from None
+    try:
+        info = os.fstat(fd)
+        value = os.read(fd, 64).decode("ascii", "replace").strip()
+    finally:
+        os.close(fd)
+    if not stat.S_ISREG(info.st_mode) or not _IDENTIFIER.fullmatch(value):
+        raise ScopeError("the deletion identifier is not valid; nothing is put out and no model run is recorded "
+                         "until 'originals verify --repair' or 'originals purge-derived' writes a new one")
+    return value, info.st_dev, info.st_ino
+
+
+def initialize_deletion_identity(root) -> bool:
+    """The first identifier of a store that is being created (its root did not exist before): written under the
+    exclusive deletion lock, and only if none stands there (it never replaces one). Returns whether it wrote one.
+    A store that exists without an identifier is not initialised here; that is a loss or a store made before
+    K2, and only ``originals verify --repair`` writes one then."""
+    directory = Path(root) / IDENTIFIER_DIRECTORY
+    if (directory / IDENTIFIER).exists():
+        return False
+    with deletion_lock(root, exclusive=True):
+        if (directory / IDENTIFIER).exists():
+            return False
+        _create_identifier(directory)
+        return True
+
+
+def deletions_open(root) -> bool:
+    """Whether a deletion of this store is pending in its journal (an entry that cannot be read counts as one:
+    fail closed). Read under the deletion lock; no output starts and none is released while one is open."""
+    directory = Path(root) / "deletions"
+    if directory.is_symlink():
+        return True
+    if not directory.is_dir():
+        return False
+    return any(path.suffix == ".json" and not path.name.startswith(".") for path in directory.iterdir())
+
+
+def _create_identifier(directory: Path) -> None:
+    """Create a first identifier: a new file linked to the name only if none stands there (another reader may
+    create one at the same moment; then that one counts)."""
+    import secrets
+    if directory.is_symlink():
+        raise ScopeError("the folder of the deletion identifier must not be a symbolic link")
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    temp = directory / f".{IDENTIFIER}.{secrets.token_hex(16)}.neu"
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="ascii") as handle:
+            handle.write(secrets.token_hex(16) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            os.link(temp, directory / IDENTIFIER)
+        except FileExistsError:
+            pass
+        fsync_directory(directory)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def renew_deletion_identity(root, identifier: str | None = None) -> str:
+    """Write a new deletion identifier (``identifier`` if given, a new random one otherwise) through a new file;
+    only under the exclusive deletion lock, before the first deleting step of a deletion. Returns it."""
+    import secrets
+    identifier = identifier or secrets.token_hex(16)
+    if not _IDENTIFIER.fullmatch(identifier):
+        raise ScopeError("a deletion identifier is 32 hexadecimal characters")
+    directory = Path(root) / IDENTIFIER_DIRECTORY
+    if directory.is_symlink():
+        raise ScopeError("the folder of the deletion identifier must not be a symbolic link")
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    temp = directory / f".{IDENTIFIER}.{secrets.token_hex(16)}.neu"
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="ascii") as handle:
+            handle.write(identifier + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, directory / IDENTIFIER)
+        fsync_directory(directory)
+    finally:
+        temp.unlink(missing_ok=True)
+    return identifier
 
 
 def read_protection(directory: Path) -> str | None:
@@ -270,6 +446,7 @@ class WorkspaceRegistry:
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temp, directory / MANIFEST)
+        fsync_directory(directory)       # a level made stricter survives a power failure too (B-25)
 
     def create(self, label: str, *, actor: str, purpose: str, protection: str | None = None) -> Workspace:
         from open_intelligence.data.original_store import CREATE_ONLY, OriginalStore
@@ -286,7 +463,10 @@ class WorkspaceRegistry:
             raise ScopeError(f"protection level must be one of {', '.join(PROTECTION_LEVELS)}")
         workspace = Workspace(uuid.uuid4().hex, label, actor.strip(),
                               datetime.now(timezone.utc).isoformat(), purpose, protection)
+        new_store = not self.root.exists()
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if new_store:                  # the store is created now: its first deletion identifier (E-3, #192 5.1)
+            initialize_deletion_identity(self.root)
         directory = self.path(workspace.workspace_id)
         directory.mkdir(mode=0o700)
         manifest = {"format": MANIFEST_FORMAT, "workspace_id": workspace.workspace_id,

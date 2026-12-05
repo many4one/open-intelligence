@@ -666,6 +666,11 @@ def decide_model_request(ctx, authority, subject, endpoint: ModelEndpoint, reque
     Each check is (name, "passed" | "failed" | "not checked", detail)."""
     if not _is_sha256(request_sha256) or not isinstance(operation, str) or not operation:
         raise refused("a model request is decided for its body (SHA-256) and its operation")
+    if not _is_hex(operation, 32):
+        # P3-R2 of check point 3: the operation of a model request stands in the core of the run's proof; it is
+        # the random id the guard makes (``uuid.uuid4().hex``), never a text a caller chose
+        raise refused("the operation of a model request is a random id of 32 hexadecimal characters (as the guard "
+                      "of the model adapter makes it)")
     facts, kind, registration, level = _model_request(ctx, authority, subject, endpoint, env)
     if kind is Endpoint.LOCAL and checked_against is not None and checked_against != registration:
         # ``checked_against``: the registration the guard compared the runtime with. The manifest is read again
@@ -718,7 +723,15 @@ def decide_model_request(ctx, authority, subject, endpoint: ModelEndpoint, reque
 # with the proof of the run it came from (``KnowledgeStore.propose``).
 
 RUNS = "modell-laeufe"                  # <workspace directory>/modell-laeufe/<run>.json
-RUN_FORMAT = "open-intelligence/model-run-proof/v1"
+RUN_FORMAT_V1 = "open-intelligence/model-run-proof/v1"          # proofs written before K2: free text in the core
+RUN_FORMAT = "open-intelligence/model-run-proof/v2"             # the core: a fixed schema, commitments (E-1)
+RUN_FORMAT_V1_ERASED = "open-intelligence/model-run-proof/v1-bereinigt"   # a v1 core erased in place: no proof
+TEXTS_FORMAT = "open-intelligence/model-run-texts/v1"           # <run>.texte.json: texts and random values
+TEXTS = ".texte.json"
+V1_ERASED = ".v1-bereinigt-"                                    # <run>.v1-bereinigt-<order>: v1 erasure under way
+DELETED_ORIGINAL = ".geloescht"     # <run>.geloescht: the run named a deleted original; no proof, for good (D3)
+RUN_NOTE = ("A local endpoint is one that was registered and addressed on this machine; this is no proof of network "
+            "isolation. A request of unknown transmission was permitted and begun; it may have reached its endpoint.")
 _RUN_UID = "0123456789abcdef"
 
 
@@ -726,6 +739,236 @@ def _run_path(ctx, run: str) -> Path:
     if not isinstance(run, str) or len(run) != 32 or any(c not in _RUN_UID for c in run):
         raise refused("a model run is named by its id")
     return Path(ctx.directory) / RUNS / f"{run}.json"
+
+
+def texts_path(ctx, run: str) -> Path:
+    """``<run>.texte.json`` beside the core of a proof of format v2."""
+    return _run_path(ctx, run).with_name(f"{run}{TEXTS}")
+
+
+# -- the core of a proof (E-1 of ADR-079): a fixed schema, free text only as commitments ----------------------
+#
+# Every field of the core is a constant, a value of a closed set, a hexadecimal identifier or digest of fixed
+# length, a number, a truth value or ``null``. Every field that can technically hold free text stands in the
+# core only as a commitment ``{"feld": <its path>, "festlegung": SHA-256(random ‖ text)}``, with 32 random bytes
+# per field; text and random value stand in ``<run>.texte.json``. After an erasure the random value is gone, so
+# the commitment can neither be opened nor confirmed by guessing; the core never changes.
+
+_CHECK_RESULTS = ("passed", "failed", "not checked", "registered")
+_SUBJECT_KINDS = ("originals", "case", "article_version", "collection_version", "claims")
+_FREE = object()            # a field of free text: a commitment (or ``null`` where the field may be empty)
+
+
+def _free_paths(proof: dict) -> list[tuple]:
+    """The paths of every field of free text in a proof as ``record_run`` makes it (the record of each permit)."""
+    paths = [("actor",)] + [("local_verification", i) for i in range(len(proof.get("local_verification") or []))]
+    for i, request in enumerate(proof.get("requests") or []):
+        paths += [("requests", i, "purpose"), ("requests", i, "subject", "reference")]
+        paths += [("requests", i, "full_text_permissions", j, "permission")
+                  for j in range(len(request.get("full_text_permissions") or []))]
+        if request.get("endpoint") is not None:
+            paths += [("requests", i, "endpoint", "base_url"), ("requests", i, "endpoint", "local_verification")]
+            paths += [("requests", i, "endpoint", "checks", j, 2)
+                      for j in range(len(request["endpoint"].get("checks") or []))]
+        paths.append(("requests", i, "after"))
+    return paths
+
+
+def field_id(path) -> str:
+    return "/".join(str(p) for p in path)
+
+
+def commitment(random_hex: str, text: str) -> str:
+    """SHA-256 over the 32 random bytes and the UTF-8 text."""
+    return hashlib.sha256(bytes.fromhex(random_hex) + text.encode("utf-8")).hexdigest()
+
+
+def _get(value, path):
+    for key in path:
+        value = value[key]
+    return value
+
+
+def _set(value, path, new):
+    for key in path[:-1]:
+        value = value[key]
+    value[path[-1]] = new
+
+
+def _split(proof: dict) -> tuple[dict, dict]:
+    """The core and the texts of a proof: every free text replaced by its commitment."""
+    core = json.loads(json.dumps(proof))
+    fields = {}
+    for path in _free_paths(proof):
+        text = _get(proof, path)
+        if text is None:
+            continue
+        if not isinstance(text, str):
+            raise refused("a field of free text in the proof of a run is text")
+        random_hex = secrets.token_hex(32)
+        fields[field_id(path)] = {"text": text, "zufall": random_hex}
+        _set(core, path, {"feld": field_id(path), "festlegung": commitment(random_hex, text)})
+    return core, fields
+
+
+def _is_hex(value, length) -> bool:
+    return isinstance(value, str) and len(value) == length and all(c in "0123456789abcdef" for c in value)
+
+
+def _is_commitment(value, path, nullable=False) -> bool:
+    if value is None:
+        return nullable
+    return (isinstance(value, dict) and set(value) == {"feld", "festlegung"} and value["feld"] == field_id(path)
+            and _is_hex(value["festlegung"], 64))
+
+
+def core_problem(core) -> str | None:
+    """Why ``core`` is not a core of format v2, or None. Every field is checked against its type; a field the
+    schema does not know, or a value of another type, is a problem (so no free text can stand in the core)."""
+    def keys(value, wanted, where):
+        if not isinstance(value, dict) or set(value) != set(wanted):
+            raise ValueError(f"{where}: fields {sorted(value) if isinstance(value, dict) else type(value).__name__}")
+    def hexes(value, length, where):
+        if not isinstance(value, list) or not all(_is_hex(v, length) for v in value):
+            raise ValueError(f"{where}: not a list of digests")
+    try:
+        keys(core, ("format", "run", "scope", "actor", "requests", "originals", "endpoint_classes", "external",
+                    "synthetic", "unknown_transmissions", "local_verification", "note", "deletion_identifier"), "core")
+        if core["format"] != RUN_FORMAT or not _is_hex(core["run"], 32) or core["note"] != RUN_NOTE:
+            raise ValueError("format, run or note")
+        if not _is_hex(core["deletion_identifier"], 32):
+            raise ValueError("deletion_identifier")
+        from open_intelligence.data.scope import validate
+        validate(core["scope"])
+        if not _is_commitment(core["actor"], ("actor",)):
+            raise ValueError("actor")
+        hexes(core["originals"], 64, "originals")
+        classes = {e.value for e in Endpoint}
+        if not isinstance(core["endpoint_classes"], list) or not set(core["endpoint_classes"]) <= classes:
+            raise ValueError("endpoint_classes")
+        if not isinstance(core["external"], bool) or not isinstance(core["synthetic"], bool):
+            raise ValueError("external or synthetic")
+        if type(core["unknown_transmissions"]) is not int or core["unknown_transmissions"] < 0:
+            raise ValueError("unknown_transmissions")
+        if not isinstance(core["local_verification"], list) or not all(
+                _is_commitment(v, ("local_verification", i)) for i, v in enumerate(core["local_verification"])):
+            raise ValueError("local_verification")
+        if not isinstance(core["requests"], list) or not core["requests"]:
+            raise ValueError("requests")
+        ways = {f"model request ({e.value})" for e in Endpoint}
+        for i, r in enumerate(core["requests"]):
+            at = ("requests", i)
+            keys(r, ("permit", "way", "purpose", "scope", "level", "subject", "originals", "full_text",
+                     "full_text_permissions", "content_sha256", "files", "target", "endpoint", "request_sha256",
+                     "transmission", "response_sha256", "answer_sha256", "operation", "after"), f"request {i}")
+            for name, sound in (("permit", _is_hex(r["permit"], 32)), ("way", r["way"] in ways),
+                                ("scope", r["scope"] == core["scope"]), ("level", r["level"] in PROTECTION_LEVELS),
+                                ("content_sha256", _is_hex(r["content_sha256"], 64)),
+                                ("files", type(r["files"]) is int and r["files"] >= 0), ("target", r["target"] is None),
+                                ("request_sha256", _is_hex(r["request_sha256"], 64)),
+                                ("transmission", r["transmission"] in TRANSMISSIONS),
+                                ("response_sha256", r["response_sha256"] is None or _is_hex(r["response_sha256"], 64)),
+                                ("answer_sha256", r["answer_sha256"] is None or _is_hex(r["answer_sha256"], 64)),
+                                ("operation", _is_hex(r["operation"], 32))):
+                if not sound:
+                    raise ValueError(f"request {i}: {name} is not a value of its type")
+            if not _is_commitment(r["purpose"], (*at, "purpose")) \
+                    or not _is_commitment(r["after"], (*at, "after"), nullable=True):
+                raise ValueError(f"request {i}: purpose or after")
+            keys(r["subject"], ("kind", "reference", "version_sha256"), f"request {i} subject")
+            if r["subject"]["kind"] not in _SUBJECT_KINDS \
+                    or not _is_commitment(r["subject"]["reference"], (*at, "subject", "reference")) \
+                    or not (r["subject"]["version_sha256"] is None or _is_hex(r["subject"]["version_sha256"], 64)):
+                raise ValueError(f"request {i}: subject")
+            hexes(r["originals"], 64, f"request {i} originals")
+            hexes(r["full_text"], 64, f"request {i} full_text")
+            if not isinstance(r["full_text_permissions"], list):
+                raise ValueError(f"request {i}: full_text_permissions")
+            for j, f in enumerate(r["full_text_permissions"]):
+                keys(f, ("sha256", "permission", "basis"), f"request {i} permission {j}")
+                if not _is_hex(f["sha256"], 64) or f["basis"] != "recorded by the operator" \
+                        or not _is_commitment(f["permission"], (*at, "full_text_permissions", j, "permission")):
+                    raise ValueError(f"request {i}: permission {j}")
+            e = r["endpoint"]
+            keys(e, ("base_url", "class", "checks", "local_verification"), f"request {i} endpoint")
+            if e["class"] not in classes or not _is_commitment(e["base_url"], (*at, "endpoint", "base_url")) \
+                    or not _is_commitment(e["local_verification"], (*at, "endpoint", "local_verification"),
+                                          nullable=True) or not isinstance(e["checks"], list):
+                raise ValueError(f"request {i}: endpoint")
+            for j, check in enumerate(e["checks"]):
+                if not (isinstance(check, list) and len(check) == 3
+                        and check[0] in (*LOCAL_CHECKS, "registration") and check[1] in _CHECK_RESULTS
+                        and _is_commitment(check[2], (*at, "endpoint", "checks", j, 2))):
+                    raise ValueError(f"request {i}: check {j}")
+    except (ValueError, TypeError, KeyError) as problem:
+        return str(problem) or "not a core"
+    return None
+
+
+class ErasureLedger:
+    """What the knowledge layer answers about erasures of proofs (E-1 point 2, E-2). ``data/`` defines the
+    question and imports nothing from ``knowledge/``; ``knowledge/erasure.py`` gives the answer from the erasure
+    records of ``wissen.sqlite3``. Without a ledger, a field without its text is no proof (fail closed)."""
+
+    def chain(self, run: str) -> list[dict]:
+        """The completed erasure orders of this run of format v2, first to last: each {uid, predecessor,
+        core_sha256, old_sha256, new_sha256, fields: {field: commitment}} with every record of it applied."""
+        raise NotImplementedError
+
+    def has_orders(self, run: str) -> bool:
+        """Whether any erasure order (of any state and format) names this run."""
+        raise NotImplementedError
+
+    def planned(self, run: str) -> bool:
+        """Whether an erasure of this run's proof is under way (an order stored, not finished): until it is
+        finished the proof is no proof, also while its file still holds the text that is being erased."""
+        raise NotImplementedError
+
+    def covers(self, ctx) -> bool:
+        """Whether this is the ledger of the store of ``ctx`` (the erasure records of its own database). A ledger of
+        another store knows no order of this store's runs; ``read_run`` takes none."""
+        raise NotImplementedError
+
+
+def _resolve(core: dict, texts_bytes: bytes | None, core_sha256: str, run: str, ledger) -> tuple[dict, list]:
+    """The proof with every commitment opened from the texts, and the fields that were erased. A field with a
+    random value must open its commitment; a field without one counts only if the ledger confirms its erasure:
+    a gapless chain of completed orders of this run and core, whose last order names exactly these texts and one
+    of whose orders names this field with this commitment. Raises ValueError otherwise."""
+    if texts_bytes is None:
+        raise ValueError("no texts")
+    texts = json.loads(texts_bytes.decode("utf-8"))
+    if not isinstance(texts, dict) or set(texts) != {"format", "run", "fields"} or texts["format"] != TEXTS_FORMAT \
+            or texts["run"] != run or not isinstance(texts["fields"], dict):
+        raise ValueError("not the texts of this run")
+    proof, erased, chain = json.loads(json.dumps(core)), [], None
+    for path in _free_paths(core):
+        value = _get(core, path)
+        if value is None:
+            continue
+        entry = texts["fields"].get(value["feld"])
+        if not isinstance(entry, dict) or set(entry) != {"text", "zufall"} or not isinstance(entry["text"], str):
+            raise ValueError("a field without its text")
+        if entry["zufall"] is not None:
+            if not _is_hex(entry["zufall"], 64) or commitment(entry["zufall"], entry["text"]) != value["festlegung"]:
+                raise ValueError("a text that does not match its commitment")
+        else:
+            if chain is None:
+                chain = ledger.chain(run) if ledger is not None else []
+                texts_sha256 = hashlib.sha256(texts_bytes).hexdigest()
+                linked = all((a["uid"] == b["predecessor"]) and a["new_sha256"] == b["old_sha256"]
+                             for a, b in zip(chain, chain[1:]))
+                if not chain or chain[0]["predecessor"] is not None or not linked \
+                        or chain[-1]["new_sha256"] != texts_sha256 \
+                        or any(order["core_sha256"] != core_sha256 for order in chain):
+                    raise ValueError("an erased field without a confirmed chain of erasures")
+            if not any(order["fields"].get(value["feld"]) == value["festlegung"] for order in chain):
+                raise ValueError("an erased field that no erasure order names")
+            erased.append(value["feld"])
+        _set(proof, path, entry["text"])
+    if set(texts["fields"]) != {_get(core, p)["feld"] for p in _free_paths(core) if _get(core, p) is not None}:
+        raise ValueError("texts of fields the core does not name")
+    return proof, sorted(erased)
 
 
 ANSWERED = "answered"        # the request was written and an answer was received
@@ -745,8 +988,13 @@ def _sync_directory(directory) -> None:
         os.close(fd)
 
 
-def record_run(ctx, authority, run: str, requests) -> dict:
+def record_run(ctx, authority, run: str, requests, *, since) -> dict:
     """Write the proof of one model run and return it (see ``_record_run``).
+
+    **Only while nothing was deleted since the run began** (E-1 point 4 of ADR-079, K2): ``since`` is the
+    identity of the deletion identifier the run took before its first read (``output.begin``). Under the shared
+    deletion lock, with no deletion open, the identity unchanged and every original still stored, the proof is
+    written; otherwise nothing is written and the permits go back (it is certain that no proof stands).
 
     **A used permit stands in the proof of one run.** The permits are taken out of the register of used
     permits one by one, under its lock, before anything is written: of two calls at the same time that name
@@ -755,9 +1003,18 @@ def record_run(ctx, authority, run: str, requests) -> dict:
     still be recorded. Where that is not certain (the proof was linked to its name and neither confirmed as
     kept nor taken back, also when the call is interrupted there), the permits stay out: their requests are
     not recorded for another run."""
+    from open_intelligence.data.scope import deletion_identity, deletion_lock, deletions_open, ScopeError
     reserved: dict = {}
     try:
-        return _record_run(ctx, authority, run, requests, reserved)
+        with deletion_lock(ctx.root, exclusive=False):
+            try:
+                now = deletion_identity(ctx.root)
+            except ScopeError as error:
+                raise refused(f"the deletion identifier cannot be read ({error}); nothing is recorded") from None
+            if deletions_open(ctx.root) or since is None or tuple(since) != tuple(now):
+                raise refused("an original of this store was deleted while this run was made; its proof is not "
+                              "recorded, and nothing of the run is kept")
+            return _record_run(ctx, authority, run, requests, reserved, since)
     except BaseException:
         with _REGISTER:
             for uid, entry in reserved.items():      # emptied by ``_record_run`` where the outcome is not certain
@@ -765,7 +1022,7 @@ def record_run(ctx, authority, run: str, requests) -> dict:
         raise
 
 
-def _record_run(ctx, authority, run: str, requests, reserved: dict) -> dict:
+def _record_run(ctx, authority, run: str, requests, reserved: dict, since: tuple) -> dict:
     """Write the proof of one model run and return it. ``requests``: every request of the run the guard was
     permitted to send, in order, each as ``{"permit", "transmission", "response_sha256", "answer_sha256"}``
     (or ``(permit, SHA-256 of the response)`` for an answered one). ``transmission`` says what became of it
@@ -820,6 +1077,9 @@ def _record_run(ctx, authority, run: str, requests, reserved: dict) -> dict:
         classes.add(permit.endpoint_class)
     if not entries:
         raise refused("a run without a request has no proof")
+    for sha in sorted(originals):        # every original of the run is still stored (also checked by the identity)
+        if not any(holder.exists() and holder.list(authority=authority, sha256=sha) for holder in ctx.readable()):
+            raise refused(f"original {sha[:12]} is no longer stored here; the proof of the run is not recorded")
     states = {entry["transmission"] for entry in entries}
     proof = {"format": RUN_FORMAT, "run": run, "scope": ctx.scope, "actor": getattr(authority, "actor", ""),
              "requests": entries, "originals": sorted(originals), "endpoint_classes": sorted(classes),
@@ -830,10 +1090,19 @@ def _record_run(ctx, authority, run: str, requests, reserved: dict) -> dict:
              "unknown_transmissions": sum(1 for entry in entries if entry["transmission"] == UNKNOWN_TRANSMISSION),
              "local_verification": sorted({e["endpoint"]["local_verification"] for e in entries
                                            if e["endpoint"]["local_verification"]}),
-             "note": "A local endpoint is one that was registered and addressed on this machine; this is no "
-                     "proof of network isolation. A request of unknown transmission was permitted and begun; "
-                     "it may have reached its endpoint."}
-    text = json.dumps(proof, indent=1, ensure_ascii=False, sort_keys=True) + "\n"
+             "note": RUN_NOTE,
+             # the deletion identifier the run took before its first read (128 random bits, no content): whoever
+             # stores a result of the run compares it with the one that stands then (P3-R3 of check point 3)
+             "deletion_identifier": since[0]}
+    for entry in proof["requests"]:          # checks as lists, as they read back from JSON
+        entry["endpoint"]["checks"] = [list(check) for check in entry["endpoint"]["checks"]]
+    core, fields = _split(proof)
+    problem = core_problem(core)
+    if problem:
+        raise refused(f"the proof of a run holds only values of its schema ({problem}); nothing is recorded")
+    text = json.dumps(core, indent=1, ensure_ascii=False, sort_keys=True) + "\n"
+    texts = json.dumps({"format": TEXTS_FORMAT, "run": run, "fields": fields}, indent=1, ensure_ascii=False,
+                       sort_keys=True) + "\n"
     # The proof appears at its place only whole: it is written and synchronized under a name of its own for
     # this very attempt (a random one, created exclusively) and then linked to the name of the proof. A link
     # fails if the name exists, so no proof is ever overwritten and a run is recorded once. Whatever fails on
@@ -850,8 +1119,22 @@ def _record_run(ctx, authority, run: str, requests, reserved: dict) -> dict:
     unfinished = path.with_name(f"{run}.{secrets.token_hex(8)}.unfertig")
     made = False                     # the unfinished file is this call's own (it created it, exclusively)
     certain_none = True              # nothing stands at the name of the proof because of this call
+    texts_made = False               # the texts file is this call's own
     try:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        # The texts first (E-1): created exclusively, written and synchronised before the core exists; their entry
+        # is kept with the synchronisation of the directory that keeps the core's (the same directory). A texts
+        # file without its core is no proof; a deletion removes it.
+        try:
+            fd = os.open(texts_path(ctx, run), os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+                         0o600)
+        except FileExistsError:
+            raise refused("this run was recorded already") from None
+        texts_made = True
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(texts)
+            handle.flush()
+            os.fsync(handle.fileno())
         fd = os.open(unfinished, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
         made = True                  # only now: a file that stood at the name is another attempt's, not ours
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -901,7 +1184,8 @@ def _record_run(ctx, authority, run: str, requests, reserved: dict) -> dict:
         # what a power failure would leave.
         try:
             _sync_directory(path.parent)
-            if read_run(ctx, run)["proof_sha256"] != hashlib.sha256(text.encode("utf-8")).hexdigest():
+            if hashlib.sha256(_read_core(ctx, run).encode("utf-8")).hexdigest() \
+                    != hashlib.sha256(text.encode("utf-8")).hexdigest():
                 raise ValueError("another file stands at the name of the proof")
         except (OSError, StoreError, ValueError) as error:
             left = False
@@ -935,35 +1219,112 @@ def _record_run(ctx, authority, run: str, requests, reserved: dict) -> dict:
                 os.unlink(unfinished)
             except OSError:
                 pass                 # it has another name than a proof and is never read as one
-    return {**proof, "proof_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
+        if texts_made and certain_none:      # no proof stands: its texts go too. If the removal is lost in a power
+            try:                             # failure, texts without a core are no proof; a deletion removes them
+                os.unlink(texts_path(ctx, run))
+            except OSError:
+                pass
+    return {**proof, "proof_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(), "erased": []}
 
 
-def read_run(ctx, run: str) -> dict:
-    """The proof of a run of **this** workspace, as stored; a refusal if there is none, if it is not a proof,
-    or if it was written for another workspace or another run (a file copied over from elsewhere)."""
+def _require_lock(ctx) -> None:
+    """``read_run`` and ``use_run`` run only while **this thread** holds the deletion lock of **this store**
+    (E-1 point 3, A5 of #192). They never take it themselves."""
+    from open_intelligence.data.scope import holds_deletion_lock
+    if not holds_deletion_lock(ctx.root):
+        raise refused("program error: the proof of a model run is read only under the deletion lock")
+
+
+def _read_core(ctx, run: str) -> str:
+    """The text of the confirmed core of a run, read from one opened file (raises OSError or ValueError otherwise).
+    No more than that: ``record_run`` checks with it that the core it wrote reads as confirmed; every reader of a
+    proof goes through ``read_run``."""
     path = _run_path(ctx, run)
+    # One file, looked at once: it is opened, and everything is asked of that open file. A proof is
+    # confirmed when the unfinished file it was written as is gone. That file is a second name of the
+    # same file, so **the opened file itself says so** (it has one name, not two), whatever happens to
+    # the names meanwhile: a second attempt for the same run that is not confirmed yet is another file,
+    # with two names. The directory is listed as well, and explicitly: if it cannot be listed, it cannot
+    # be said that no unfinished companion stands there, and then there is no proof (fail closed).
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    with os.fdopen(fd, "rb") as handle:
+        before = os.fstat(handle.fileno())
+        if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+            raise ValueError("not recorded")
+        names = os.listdir(path.parent)
+        if any(name.startswith(f"{run}.") and name.endswith(".unfertig") for name in names):
+            raise ValueError("not recorded")
+        if any(name.startswith(f"{run}{V1_ERASED}") for name in names):
+            raise ValueError("an erasure of this proof is under way")
+        if f"{run}{DELETED_ORIGINAL}" in names:
+            raise ValueError("this run named an original that was deleted")      # D3, also after a new import
+        text = handle.read().decode("utf-8")
+        after = os.fstat(handle.fileno())
+        if after.st_nlink != 1 or (after.st_size, after.st_mtime_ns) != (before.st_size, before.st_mtime_ns):
+            raise ValueError("changed while it was read")
+    return text
+
+
+def read_run(ctx, run: str, *, ledger: ErasureLedger) -> dict:
+    """The proof of a run of **this** workspace, as stored; a refusal if there is none, if it is not a proof,
+    or if it was written for another workspace or another run (a file copied over from elsewhere).
+
+    Only under the deletion lock of this store, held by the calling thread, and only with the erasure ledger of
+    this store (``ledger``, required: a reader without it would not see that a proof was erased, review of
+    90a5263). A proof of format v2 is its core, checked against its schema, with every commitment opened from its
+    texts; a field whose text was erased counts only as the ``ledger`` confirms (``ErasureLedger``). A proof of
+    format v1 (before K2) is read as before, unless an erasure of it is under way or done: then it is no proof
+    any more, for good. A run that named an original that was deleted is no proof, for good (D3): its mark
+    ``<run>.geloescht`` stays when the same original is imported again."""
+    _require_lock(ctx)
+    path = _run_path(ctx, run)
+    if not isinstance(ledger, ErasureLedger) or not ledger.covers(ctx):
+        raise refused("program error: the proof of a model run is read only with the erasure ledger of its own "
+                      "store; there is no proof without it")
+    from open_intelligence.data.scope import deletions_open
+    if deletions_open(ctx.root):
+        # While a deletion of this store is open, no proof is read (owner's counter-check on 313504c): between the
+        # removal of the bytes and the marks of D3, the same bytes imported again would make the old proof one
+        # again. The deletion's own steps never read a proof; ``propose`` refuses during an open deletion anyway.
+        raise refused("there is no proof of this model run in this workspace while a deletion is open; finish it "
+                      "first (purge-pending)")
     try:
-        # One file, looked at once: it is opened, and everything is asked of that open file. A proof is
-        # confirmed when the unfinished file it was written as is gone. That file is a second name of the
-        # same file, so **the opened file itself says so** (it has one name, not two), whatever happens to
-        # the names meanwhile: a second attempt for the same run that is not confirmed yet is another file,
-        # with two names. The directory is listed as well, and explicitly: if it cannot be listed, it cannot
-        # be said that no unfinished companion stands there, and then there is no proof (fail closed).
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-        with os.fdopen(fd, "rb") as handle:
-            before = os.fstat(handle.fileno())
-            if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
-                raise ValueError("not recorded")
-            if any(name.startswith(f"{run}.") and name.endswith(".unfertig") for name in os.listdir(path.parent)):
-                raise ValueError("not recorded")
-            text = handle.read().decode("utf-8")
-            after = os.fstat(handle.fileno())
-            if after.st_nlink != 1 or (after.st_size, after.st_mtime_ns) != (before.st_size, before.st_mtime_ns):
-                raise ValueError("changed while it was read")
+        text = _read_core(ctx, run)
         proof = json.loads(text)
-    except (OSError, ValueError):
+        core_sha256 = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        if isinstance(proof, dict) and proof.get("format") == RUN_FORMAT:
+            if core_problem(proof) or proof["run"] != run or proof["scope"] != ctx.scope:
+                raise refused("the proof of this model run belongs to another workspace or another run, or is no "
+                              "proof")
+            if ledger.planned(run):
+                raise ValueError("an erasure of this proof is under way")
+            texts = texts_path(ctx, run)
+            fd = os.open(texts, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            with os.fdopen(fd, "rb") as handle:
+                if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                    raise ValueError("texts")
+                texts_bytes = handle.read()
+            texts_sha256 = hashlib.sha256(texts_bytes).hexdigest()
+            if ledger.has_orders(run):
+                # Erased through orders: only the texts the last completed order names are this proof's texts.
+                # Earlier texts put back (with their random values) would open their commitments again (review
+                # of d9dd896, D3).
+                chain = ledger.chain(run)
+                if not chain or chain[-1]["new_sha256"] != texts_sha256:
+                    raise ValueError("not the texts its last erasure left")
+            # A run over an original that is deleted (its bytes are stored in no partition this workspace reads)
+            # is no proof any more (D3), whatever texts stand beside its core.
+            if not all(any(holder.exists() and holder.has_bytes(sha) for holder in ctx.readable())
+                       for sha in proof["originals"]):
+                raise ValueError("an original of this run is deleted")
+            resolved, erased = _resolve(proof, texts_bytes, core_sha256, run, ledger)
+            return {**resolved, "format": RUN_FORMAT, "proof_sha256": core_sha256, "erased": erased,
+                    "texts_sha256": texts_sha256}
+        if ledger.has_orders(run):
+            raise ValueError("a proof of format v1 that a deletion erased is no proof")
+    except (OSError, ValueError, UnicodeDecodeError):
         raise refused("there is no proof of this model run in this workspace") from None
-    sound = (isinstance(proof, dict) and proof.get("format") == RUN_FORMAT and proof.get("run") == run
+    sound = (isinstance(proof, dict) and proof.get("format") == RUN_FORMAT_V1 and proof.get("run") == run
              and proof.get("scope") == ctx.scope and isinstance(proof.get("requests"), list) and proof["requests"]
              and all(isinstance(r, dict) and r.get("scope") == ctx.scope and r.get("transmission") in TRANSMISSIONS
                      and (r["transmission"] == ANSWERED) == _is_sha256(r.get("response_sha256"))
@@ -972,10 +1333,13 @@ def read_run(ctx, run: str) -> dict:
              and isinstance(proof.get("originals"), list))
     if not sound:
         raise refused("the proof of this model run belongs to another workspace or another run, or is no proof")
-    return {**proof, "proof_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
+    if not all(isinstance(sha, str) and any(holder.exists() and holder.has_bytes(sha) for holder in ctx.readable())
+               for sha in proof["originals"]):
+        raise refused("there is no proof of this model run in this workspace")      # an original is deleted (D3)
+    return {**proof, "proof_sha256": core_sha256, "erased": []}
 
 
-def use_run(ctx, run: str, by: str) -> None:
+def use_run(ctx, run: str, by: str, *, ledger: ErasureLedger) -> None:
     """Mark the proof of a run as used by a stored result, **once**: a marker file next to the proof, created
     exclusively. Of any number of callers at the same time, in this process or another, exactly one creates
     it; every other one, and every later one, is refused.
@@ -986,8 +1350,10 @@ def use_run(ctx, run: str, by: str) -> None:
     stays used. An error before that step sets no mark. So a proof can be used up without a stored result
     (fail closed: the model run has to be made again), but never be used twice.
 
-    The mark is the existence of the file; what is written into it is a note for a person."""
-    read_run(ctx, run)                                   # there is such a proof, of this workspace
+    The mark is the existence of the file. It holds the run's id and nothing else: no free text, so there is
+    nothing in it a deletion would have to erase (K2). Only under the deletion lock of this store."""
+    _require_lock(ctx)
+    read_run(ctx, run, ledger=ledger)                    # there is such a proof, of this workspace
     marker = _run_path(ctx, run).with_suffix(".verwendet")
     try:
         fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
@@ -998,7 +1364,7 @@ def use_run(ctx, run: str, by: str) -> None:
                       f"({type(error).__name__}, errno {error.errno})") from None
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(json.dumps({"run": run, "used_by": str(by)[:200]}) + "\n")
+            handle.write(json.dumps({"run": run}) + "\n")
             handle.flush()
             os.fsync(handle.fileno())
     except OSError:

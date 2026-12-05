@@ -56,8 +56,8 @@ class ClaimIndex:
                 raise FileNotFoundError("no claim index in this scope yet")
             db = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, timeout=5, isolation_level=None)
         try:
+            db.execute("PRAGMA secure_delete=ON")       # every connection, reading ones too (ADR-080 section 5)
             if write:
-                db.execute("PRAGMA secure_delete=ON")
                 sqlite_schema.upgrade(db, FORMAT_VERSION, {0: SCHEMA},
                                       unknown=lambda version: ValueError("unsupported claim index format"))
             elif sqlite_schema.version(db) != FORMAT_VERSION:
@@ -102,6 +102,17 @@ class ClaimIndex:
                 "SELECT rowid FROM claims_fts WHERE claims_fts MATCH ? ORDER BY bm25(claims_fts), rowid LIMIT ?",
                 (expression, limit))]
 
+    def ids(self) -> set[int]:
+        """The ids of every claim whose text stands in the index (empty without an index)."""
+        return set(self.texts())
+
+    def texts(self) -> dict[int, str]:
+        """Every claim's text as it stands in the index, by claim id (empty without an index)."""
+        if not self.path.is_file():
+            return {}
+        with self._db() as db:
+            return {row[0]: row[1] for row in db.execute("SELECT rowid, text FROM claims_fts")}
+
     def clear(self) -> None:
         """Remove the index (it is rebuilt from the knowledge database when it is next needed)."""
         if self.path.is_symlink():
@@ -119,3 +130,5 @@ class ClaimIndex:
                 os.remove(path)
             except FileNotFoundError:
                 pass
+        if self.path.parent.is_dir():   # always: also an earlier run's removal is durable now (K2, R3)
+            scopes.fsync_directory(self.path.parent)

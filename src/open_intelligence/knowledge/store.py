@@ -53,7 +53,7 @@ from open_intelligence.data import protection
 from open_intelligence.data import scope as scopes
 from open_intelligence.data.scope import deletion_lock
 from open_intelligence.documents import source_text
-from open_intelligence.knowledge import history_refs, texts
+from open_intelligence.knowledge import erasure, history_refs, texts
 
 ENTRY_KINDS = ("organisation", "vorschrift", "regelungsvorhaben", "thema", "sonstiges")
 IDENTITY_SCHEMES = ("lobbyregister", "vorschrift", "dip-vorgang", "thema", "gleif", "sonstiges")
@@ -84,15 +84,11 @@ CASE_DELETED = "case deleted"
 # Hidden or deleted wording is searched for verbatim only from this length on (shorter texts give too many false
 # hits); the same bound decides what is hidden as repeated wording and what is erased on a deletion.
 MIN_REUSE_CHARS = 20
-# Every free text in the knowledge database that may repeat a source's wording (C1.0e, #163). On a deletion,
-# the deleted wording is replaced by DELETED in each of them, so no claim, article, comment, note or export
-# record keeps it, and nothing that repeats it becomes visible once the quote itself is gone.
-WORDING = (("claims", "text"), ("entries", "title"), ("links", "note"), ("assessments", "note"),
-           ("article_versions", "body"), ("passages", "text"), ("passages", "section"), ("passages", "table_head"),
-           ("passage_reviews", "note"), ("comments", "text"), ("comment_resolutions", "note"),
-           ("article_events", "note"), ("text_proposals", "text"), ("exports", "manifest"), ("text_releases", "note"),
-           ("shares", "purpose"), ("shares", "revoked_reason"), ("claim_bases", "ended_reason"), ("basis_releases", "reason"), ("collection_exports", "manifest"),
-           ("link_removals", "reason"))
+# Every free text in the knowledge database that may repeat a source's wording (C1.0e, #163; K2): exactly the
+# columns the content contract classifies as wording (``data/content_contract.py``, ADR-080 section 4). On a
+# deletion, the deleted wording is replaced by DELETED in each of them, inside JSON strings and keys, so no claim,
+# article, comment, note, record or export keeps it (``knowledge/erasure.py``).
+WORDING = tuple(sorted(erasure.ERASED))
 _IDENTITY = re.compile(r"^([a-z-]+):(\S.*)$")
 _IN = lambda values: "(" + ", ".join(f"'{v}'" for v in values) + ")"  # noqa: E731
 
@@ -549,7 +545,14 @@ def _collections(db) -> None:
 # and a person released the claim from it. ``affected`` (a basis may not be used) and ``ended`` (a basis was
 # ended and no person decided yet) are not.
 BASIS_HOLDS = ("none", "ok", "released")
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
+
+
+# The record of a failed model run during which an original was deleted (#192 6.10, A2): values of the code only,
+# nothing the caller handed in (it may hold the deleted wording), not even the operator's name (E-4).
+DISCARDED_RUN = {"provider": "verworfen", "model": "verworfen", "model_version": "", "configuration": {},
+                 "inputs": [], "prompt_sha256": "", "outcome": "failed", "actor": "verworfen",
+                 "detail": "verworfen: während des Laufs wurde ein Original gelöscht"}
 
 
 class KnowledgeError(ValueError):
@@ -564,7 +567,7 @@ def table_digests(path: Path, columns: dict[str, list[str]] | None = None) -> di
     order) and a SHA-256 over the uids, read without writing. It shows that a migration kept every row and
     value and that uids, once given, stay the same. ``columns``: per table, the columns to compare (those
     that existed before a migration that added columns); by default all."""
-    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    db = sqlite_schema.open_read_only(path)
     try:
         version = db.execute("PRAGMA user_version").fetchone()[0]
         tables = {}
@@ -671,6 +674,15 @@ def _proposal_key(proposal) -> tuple | None:
                          for item in evidence)))
 
 
+def _fsync_directory(directory) -> None:
+    """Synchronise a directory, so that a file created, renamed or removed in it stays so after a power failure."""
+    fd = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 class KnowledgeStore:
     """Knowledge of one scope context, read and written with one operator's authority. Every method
     opens the database for one operation; changes that belong together are one transaction.
@@ -709,16 +721,19 @@ class KnowledgeStore:
         try:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA foreign_keys=ON")
+            db.execute("PRAGMA secure_delete=ON")       # every connection, reading ones too (ADR-080 section 5)
             if self.read_only:
                 if sqlite_schema.version(db) != SCHEMA_VERSION:
                     raise KnowledgeError(f"the knowledge database of {self.ctx.label} is not at the current "
                                          "schema version; it is not changed while only reading")
             else:
+                # The function that admits erasure records (K2); it answers nothing unless an erasure runs here.
+                erasure.register(db, self.ctx.directory)
                 # Deleted content is overwritten in the database file itself (not in copies, see block()).
-                db.execute("PRAGMA secure_delete=ON")
                 self._upgrade(db)
             yield db
         finally:
+            erasure.unregister(db)
             db.close()
 
     def _upgrade(self, db) -> None:
@@ -739,7 +754,8 @@ class KnowledgeStore:
                  9: _claims_gain_bases,                                   # 9 -> 10: bases of claims (C2.2)
                  10: _bases_gain_level,                                   # 10 -> 11: the level that stays
                  11: _bases_gain_releases,                                # 11 -> 12: decisions after a basis ended
-                 12: _collections}                                        # 12 -> 13: collections (C2.3)
+                 12: _collections,                                        # 12 -> 13: collections (C2.3)
+                 13: erasure.install}                                     # 13 -> 14: erasure records (K2)
         sqlite_schema.upgrade(db, SCHEMA_VERSION, steps, unknown=lambda version: KnowledgeError(
             f"{self.path} has an unknown schema version {version}"))
 
@@ -776,6 +792,20 @@ class KnowledgeStore:
                 problems.append(f"table {name}: {new['missing_uid']} rows without uid, {new['bad_uid']} invalid")
         return {"path": str(self.path), "exists": True, "from": before["version"], "to": after["version"],
                 "rows": sum(t["rows"] for t in after["tables"].values()), "problems": problems}
+
+    def verify_store(self) -> dict:
+        """What ``knowledge verify`` reports (K2, ADR-080 section 2, amendment E-2): the triggers of the erasure
+        records present and unchanged, no open record, every erased hash by its table's rule
+        (``erasure.check``). Read under the shared deletion lock, so no erasure is seen half done."""
+        if not self.path.exists():
+            with self._shared_lock():
+                return {"path": str(self.path), "erasures": 0, "problems": erasure.unmarked_problems(self.ctx)}
+        with self._shared_lock(), self._db() as db:
+            count = db.execute("SELECT count(*) FROM erasures").fetchone()[0]
+            problems = erasure.check(db) + erasure.check_run_proofs(db, self.ctx) + erasure.unmarked_problems(self.ctx)
+        problems += [f"unfinished deletion: {item} ('originals purge-derived --confirm' finishes it)"
+                     for item in self.unfinished_deletions() if "proof of run" not in item]
+        return {"path": str(self.path), "erasures": count, "problems": sorted(problems)}
 
     @contextmanager
     def _transaction(self):
@@ -1023,6 +1053,16 @@ class KnowledgeStore:
             raise KnowledgeError(str(error)) from None
 
     @contextmanager
+    def _shared_lock(self):
+        """The deletion lock of the store, shared, unless this thread holds it already (shared, or exclusively in a
+        deletion): it is never taken a second time by one thread (#192 5.3, U1)."""
+        if scopes.holds_deletion_lock(self.ctx.root):
+            yield
+        else:
+            with deletion_lock(self.ctx.root, exclusive=False):
+                yield
+
+    @contextmanager
     def _transaction_for(self, seen: dict[str, int], *, lock: bool = False):
         """The write transaction of something that names cases (a claim of a case, a relationship to one):
         the deletion lock is held shared until the commit, and under it each case must still be the case the
@@ -1031,7 +1071,7 @@ class KnowledgeStore:
         what was checked and prepared for a case that was deleted and created again meanwhile is refused too,
         never stored for the new case. ``lock``: hold the lock also without a case (an original is involved)."""
         from open_intelligence.cases.store import CaseError, CaseStore
-        with (deletion_lock(self.ctx.root, exclusive=False) if seen or lock else contextlib.nullcontext()), \
+        with (self._shared_lock() if seen or lock else contextlib.nullcontext()), \
                 self._transaction() as db:
             try:
                 for case, number in seen.items():
@@ -1280,55 +1320,97 @@ class KnowledgeStore:
             return claim["text"] == f"{claim['attribution']}: {history_refs.describe(ref)}."
         return False
 
-    def propose(self, run: dict, proposals: list[dict], *, actor: str) -> dict:
+    def propose(self, run: dict, proposals: list[dict], *, actor: str, since: tuple) -> dict:
         """Store the outcome of one model run: the run itself and, if it succeeded, its proposals as
         claims of origin ``model`` with their quote evidence. Proposals are never confirmed. If the
         run failed, or storing any proposal fails, no proposal is stored and the run is recorded as
-        failed; existing knowledge is never touched. Returns {run, claims, outcome}."""
+        failed; existing knowledge is never touched. Returns {run, claims, outcome}.
+
+        **Under the shared deletion lock from its first read to its commit** (E-1 point 5, #192 6.8 and 6.10): the
+        proof of the run is read, checked and marked as used inside that span, and no deletion can come between.
+        ``since`` (required, P3-R3): the identity of the deletion identifier the run took before its first read
+        (``output.begin``). A run with a proof is also compared with the identifier its proof recorded. If an
+        original was deleted since either, or a deletion is open, nothing of the caller is stored: the run is
+        recorded as failed with values of the code only (``DISCARDED_RUN``)."""
         marked: list = []
+        seen, early = {}, None
         if run.get("outcome", "ok") == "ok":
+            # Which case of each name exists, taken before the span (it reads no content); compared under the lock
+            # when storing (``_transaction_for``), so a case deleted and made again before it is refused.
             try:
                 seen = self._seen(*{p.get("case", "") for p in proposals})
-                run = self._external_permitted(run, proposals)
-                prepared = [(p, [self._prepare_quote(e, actor=actor) for e in p.get("evidence") or []])
-                            for p in proposals]
-                for proposal, evidence in prepared:
-                    for item, (version, _) in zip(proposal.get("evidence") or [], evidence):
-                        self.check_case_document(proposal.get("case", ""), version["original_sha256"],
-                                            item.get("pointer", ""))
-                with self._transaction_for(seen) as db:
-                    run_id = self._insert_run(db, run, actor)
-                    claims = []
+            except KnowledgeError as error:
+                early = error
+        with self._shared_lock():
+            try:
+                now = scopes.deletion_identity(self.ctx.root)
+            except scopes.ScopeError:
+                now = None
+            intact = now is not None and not scopes.deletions_open(self.ctx.root) \
+                and isinstance(since, tuple) and len(since) == 3 and tuple(since) == tuple(now)
+            if intact and run.get("proof") is not None:
+                # A run with a proof is bound to the deletion identifier its proof recorded, on both paths: a
+                # result made before a deletion is never stored after it, whatever ``since`` a caller hands in.
+                # A proof that cannot be read is no binding either (fail closed: nothing of the caller is kept).
+                try:
+                    proof = protection.read_run(self.ctx, run.get("proof"), ledger=self.ledger())
+                    intact = proof.get("deletion_identifier") == now[0]
+                except (StoreError, ValueError):
+                    intact = False
+            if early is not None:
+                run = {**run, "outcome": "failed", "detail": f"not stored: {early}"}
+            if run.get("outcome", "ok") == "ok" and intact:
+                try:
+                    run = self._external_permitted(run, proposals)
+                    prepared = [(p, [self._prepare_quote(e, actor=actor) for e in p.get("evidence") or []])
+                                for p in proposals]
                     for proposal, evidence in prepared:
-                        case = self._check_case(proposal.get("case", ""))
-                        rendering = proposal.get("rendering")
-                        if rendering == "woertlich":  # a model's text is never verbatim by itself
-                            raise KnowledgeError("a model proposal is never a verbatim claim")
-                        claim = self._insert_claim(db, text=proposal.get("text", ""), kind=proposal.get("kind", ""),
-                                                   actor=actor, case=case, supersedes=None, origin="model",
-                                                   model_run=run_id,
-                                                   rendering=rendering if rendering in RENDERINGS else None)
-                        for item, (version, check) in zip(proposal.get("evidence") or [], evidence):
-                            self._insert_quote(db, claim, version, check, item.get("direction", "supports"),
-                                               actor, None)
-                        claims.append(claim)
-                    # Last step, with everything written and only the commit left: the proof of the run is
-                    # marked as used, once and for good (``protection.use_run``). An error before this point
-                    # rolls back and sets no mark; from here on the proof stays used whatever happens.
-                    used = ((run.get("configuration") or {}).get("run_proof") or {}).get("run")
-                    if used:
-                        protection.use_run(self.ctx, used, self.authority.actor)
-                        marked.append(used)
-                return {"run": run_id, "claims": claims, "outcome": "ok"}
-            except (KnowledgeError, StoreError, source_text.OriginalError, sqlite3.DatabaseError) as error:
-                detail = f"not stored: {error}"
-                if marked:   # the error came at or after the commit
-                    detail = (f"error while the run was stored: {error}. Whether it was stored is not certain; "
-                              "the proof of the run stays used and stores no further result")
-                run = {**run, "outcome": "failed", "detail": detail}
-        with self._transaction() as db:
-            run_id = self._insert_run(db, {**run, "outcome": "failed"}, actor)
+                        for item, (version, _) in zip(proposal.get("evidence") or [], evidence):
+                            self.check_case_document(proposal.get("case", ""), version["original_sha256"],
+                                                     item.get("pointer", ""))
+                    with self._transaction_for(seen, lock=True) as db:
+                        run_id = self._insert_run(db, run, actor)
+                        claims = []
+                        for proposal, evidence in prepared:
+                            case = self._check_case(proposal.get("case", ""))
+                            rendering = proposal.get("rendering")
+                            if rendering == "woertlich":  # a model's text is never verbatim by itself
+                                raise KnowledgeError("a model proposal is never a verbatim claim")
+                            claim = self._insert_claim(db, text=proposal.get("text", ""),
+                                                       kind=proposal.get("kind", ""), actor=actor, case=case,
+                                                       supersedes=None, origin="model", model_run=run_id,
+                                                       rendering=rendering if rendering in RENDERINGS else None)
+                            for item, (version, check) in zip(proposal.get("evidence") or [], evidence):
+                                self._insert_quote(db, claim, version, check, item.get("direction", "supports"),
+                                                   actor, None)
+                            claims.append(claim)
+                        # Last step, with everything written and only the commit left: the proof of the run is
+                        # marked as used, once and for good (``protection.use_run``). An error before this point
+                        # rolls back and sets no mark; from here on the proof stays used whatever happens.
+                        used = ((run.get("configuration") or {}).get("run_proof") or {}).get("run")
+                        if used:
+                            protection.use_run(self.ctx, used, self.authority.actor, ledger=self.ledger())
+                            marked.append(used)
+                    return {"run": run_id, "claims": claims, "outcome": "ok"}
+                except (KnowledgeError, StoreError, source_text.OriginalError, sqlite3.DatabaseError) as error:
+                    detail = f"not stored: {error}"
+                    if marked:   # the error came at or after the commit
+                        detail = (f"error while the run was stored: {error}. Whether it was stored is not certain; "
+                                  "the proof of the run stays used and stores no further result")
+                    run = {**run, "outcome": "failed", "detail": detail}
+            # The record of a failed run, under the same lock. If an original was deleted since the run began (or
+            # a deletion is open), nothing the caller handed in is kept: it may hold the deleted wording.
+            with self._transaction() as db:
+                if intact:
+                    run_id = self._insert_run(db, {**run, "outcome": "failed"}, actor)
+                else:
+                    run_id = self._insert_run(db, {**DISCARDED_RUN, "external": run.get("external") is True},
+                                              DISCARDED_RUN["actor"])
         return {"run": run_id, "claims": [], "outcome": "failed"}
+
+    def ledger(self) -> protection.ErasureLedger:
+        """The erasure ledger of this store for reading proofs of model runs (``knowledge/erasure.py``)."""
+        return erasure.Ledger(self)
 
     def _external_permitted(self, run: dict, proposals: list[dict]) -> dict:
         """What a model run must bring before anything of it is stored (ADR-079, way 15), and the run as it is
@@ -1360,7 +1442,7 @@ class KnowledgeStore:
                 raise KnowledgeError("a model run must state whether it was external (external: true or false)")
             return run
         try:
-            proof = protection.read_run(self.ctx, run.get("proof"))
+            proof = protection.read_run(self.ctx, run.get("proof"), ledger=self.ledger())
             for kind in proof["endpoint_classes"]:
                 protection.require_level(self.ctx, protection.Endpoint(kind))
         except (StoreError, ValueError) as error:
@@ -1396,6 +1478,7 @@ class KnowledgeStore:
                     "run": proof["run"], "proof_sha256": proof["proof_sha256"],
                     "endpoint_classes": proof["endpoint_classes"], "answer_sha256": answer,
                     "unknown_transmissions": proof["unknown_transmissions"],
+                    "deletion_identifier": proof.get("deletion_identifier", ""),
                     "local_verification": proof["local_verification"]}}}
 
     def _claim_row(self, db, claim_id: int, present=None) -> dict:
@@ -1992,24 +2075,28 @@ class KnowledgeStore:
         # the fingerprint stored is the one of the state the claims were read from, taken again afterwards
         # until it stands still, so a fresh index is never behind because of its own build, and a change by
         # someone else during the build is not missed.
-        fingerprint = self.claim_fingerprint()
-        for _ in range(3):
-            usable = self.usable_claims()
-            after = self.claim_fingerprint()
-            if after == fingerprint:
-                break
-            fingerprint = after
-        else:
-            fingerprint = ""  # still changing: stored as behind, the next search builds again
-        rows = [(c["id"], c["text"]) for c in usable]
-        index = self.ctx.claim_index()
-        meta = index.rebuild(rows, fingerprint=fingerprint, protection=self.ctx.protection)
-        # The database and the index are two files: a write between the last reading above and the stored
-        # index cannot be excluded. It is looked for right after storing; if there was one, the index says of
-        # itself that it is behind (no fingerprint), instead of naming a state it may not hold. Every search
-        # compares the fingerprint with the database again in any case (``claim_index_state``).
-        if fingerprint and self.claim_fingerprint() != fingerprint:
-            meta = index.rebuild(rows, fingerprint="", protection=self.ctx.protection)
+        # The build holds the shared deletion lock from reading the claims to storing the index (B-25, ADR-080
+        # 6.3): a deletion runs before it (then its wording is gone from the claims read) or after it (then it
+        # clears the index again, ``block``), never in between, so no erased wording is written back.
+        with self._shared_lock():
+            fingerprint = self.claim_fingerprint()
+            for _ in range(3):
+                usable = self.usable_claims()
+                after = self.claim_fingerprint()
+                if after == fingerprint:
+                    break
+                fingerprint = after
+            else:
+                fingerprint = ""  # still changing: stored as behind, the next search builds again
+            rows = [(c["id"], c["text"]) for c in usable]
+            index = self.ctx.claim_index()
+            meta = index.rebuild(rows, fingerprint=fingerprint, protection=self.ctx.protection)
+            # The database and the index are two files: a write between the last reading above and the stored
+            # index cannot be excluded. It is looked for right after storing; if there was one, the index says
+            # of itself that it is behind (no fingerprint), instead of naming a state it may not hold. Every
+            # search compares the fingerprint with the database again in any case (``claim_index_state``).
+            if fingerprint and self.claim_fingerprint() != fingerprint:
+                meta = index.rebuild(rows, fingerprint="", protection=self.ctx.protection)
         return meta
 
     def claim_index_state(self) -> dict:
@@ -2042,6 +2129,7 @@ class KnowledgeStore:
                 handle.flush()
                 os.fsync(handle.fileno())
             os.replace(temp, path)
+            _fsync_directory(path.parent)        # the new name survives a power failure too (B-25)
         finally:
             if temp.exists():
                 temp.unlink()
@@ -2080,7 +2168,7 @@ class KnowledgeStore:
             raise KnowledgeError(f"no text for {retrieval.sha256[:12]}: {error}") from None
         text = extracted["text"]
         sha = digest(text.encode("utf-8"))
-        with deletion_lock(self.ctx.root, exclusive=False), self._transaction() as db:
+        with self._shared_lock(), self._transaction() as db:
             # Between this check and the commit no deletion can run (#163). A process that stops after the
             # file and before the commit leaves a file no row names; ``prune`` removes such files.
             if not self.ctx.holds(retrieval.retrieval_id, authority=self.authority):
@@ -2437,8 +2525,17 @@ class KnowledgeStore:
                             subprocess.TimeoutExpired) as error:
                         result, detail = "unavailable", f"could not compute the case: {error}"
             outcomes.append({"evidence": row["id"], "method": method, "result": result, "detail": detail})
-        with self._transaction() as db:
+        # Recorded under the shared deletion lock (ADR-080 6.3, N5): a deletion that ran since the checks above
+        # has blocked the text versions and history references of its original; nothing about their evidence
+        # is written after it (a check of deleted evidence could repeat its wording in ``detail``).
+        with self._shared_lock(), self._transaction() as db:
+            gone = {item["evidence"] for item in outcomes if self._evidence_deleted(db, item["evidence"])}
+            outcomes = [item if item["evidence"] not in gone else
+                        {**item, "result": "unavailable", "detail": "its original was deleted meanwhile"}
+                        for item in outcomes]
             for item in outcomes:
+                if item["evidence"] in gone:
+                    continue
                 db.execute("INSERT INTO verifications (evidence, method, result, detail, at, actor) "
                            "VALUES (?, ?, ?, ?, ?, ?)",
                            (item["evidence"], item["method"], item["result"], item["detail"], _now(), actor))
@@ -2449,6 +2546,14 @@ class KnowledgeStore:
             if any(item["result"] == "changed" for item in outcomes):
                 self._new_state(db, claim, "evidence invalidated: the computed finding changed")
         return outcomes
+
+    def _evidence_deleted(self, db, evidence_id: int) -> bool:
+        """Whether the text version or history reference a piece of evidence rests on is deleted."""
+        row = db.execute("SELECT text_version, history_ref FROM evidence WHERE id = ?", (evidence_id,)).fetchone()
+        if row is None:
+            return True
+        return (row["text_version"] is not None and self._block(db, "text_version", row["text_version"]) == "deleted") \
+            or (row["history_ref"] is not None and self._block(db, "history_ref", row["history_ref"]) == "deleted")
 
     def _raw_ref(self, ref_id: int) -> dict:
         with self._db() as db:
@@ -2808,7 +2913,7 @@ class KnowledgeStore:
         if row is None:
             raise KnowledgeError(f"no link {link_id}")
         self._sweep_ends([dict(row)])  # the current permission of every claim involved, before anything is decided
-        with deletion_lock(self.ctx.root, exclusive=False), self._transaction() as db:
+        with self._shared_lock(), self._transaction() as db:
             row = db.execute("SELECT * FROM links WHERE id = ?", (link_id,)).fetchone()
             if row is None:
                 raise KnowledgeError(f"no link {link_id}")
@@ -3042,64 +3147,18 @@ class KnowledgeStore:
 
     # -- blocking and deletion ------------------------------------------------------------------
 
-    def _erase_wording(self, db, wordings) -> int:
-        """Replace every occurrence of these deleted wordings (white space and line-end hyphens tolerated, any
-        case) in every free text of the database (``WORDING``) by ``DELETED``. An article version or passage
-        whose text changes gets a new SHA-256, so its approvals and passage reviews no longer hold and nothing
-        is exported as approved before a person looks at it again. Returns the number of changed texts."""
-        patterns = []
-        for wording in {" ".join((w or "").split()) for w in wordings}:
-            if len(wording) >= MIN_REUSE_CHARS:
-                patterns.append(re.compile(source_text.quote_pattern(wording).pattern, re.IGNORECASE))
-        if not patterns:
-            return 0
-        tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-
-        def erase(value):
-            if isinstance(value, str):
-                for pattern in patterns:
-                    value = pattern.sub(DELETED, value)
-                return value
-            if isinstance(value, list):
-                return [erase(v) for v in value]
-            if isinstance(value, dict):
-                return {k: erase(v) for k, v in value.items()}
-            return value
-        changed = 0
-        for table, column in WORDING:
-            if table not in tables:
-                continue
-            for row in db.execute(f"SELECT rowid AS r, {column} AS v FROM {table}").fetchall():
-                value = row["v"]
-                if not value:
-                    continue
-                new = erase(value)
-                if column == "manifest":  # a JSON record: erase inside its strings (escaped text), keep valid JSON
-                    try:
-                        record = json.loads(value)
-                    except ValueError:
-                        record = None
-                    if record is not None and erase(record) != record:
-                        new = json.dumps(erase(record), sort_keys=True, ensure_ascii=False)
-                if new == value:
-                    continue
-                db.execute(f"UPDATE {table} SET {column} = ? WHERE rowid = ?", (new, row["r"]))
-                changed += 1
-                if table == "article_versions":
-                    db.execute("UPDATE article_versions SET sha256 = ? WHERE rowid = ?",
-                               (digest(new.encode("utf-8")), row["r"]))
-                elif table == "passages" and column == "text":
-                    passage = db.execute("SELECT kind, label FROM passages WHERE rowid = ?", (row["r"],)).fetchone()
-                    db.execute("UPDATE passages SET text_sha256 = ? WHERE rowid = ?",
-                               (digest(history_refs.canonical([passage["kind"], passage["label"], new]).encode()),
-                                row["r"]))
-        return changed
+    def _erase_wording(self, db, context) -> int:
+        """Erase the deleted wordings of a running erasure (``knowledge/erasure.py``) from every wording column of
+        the database (``data/content_contract.py``), inside JSON strings and keys. A historical row changes only
+        through an erasure record with its table's hash rule: an article version whose body changes gets a new
+        SHA-256, a passage whose text changes a new text hash and its neighbours new context hashes, so approvals
+        and passage reviews no longer hold and nothing is exported as approved before a person looks at it
+        again. The wordings come from the context, never from a caller. Returns the number of changed rows."""
+        return context.apply(db, _now())
 
     def _forget(self, db, evidence_ids: list[int]) -> None:
-        """Remove the content of these pieces of evidence and of every review note that may quote them, and
-        every repetition of their quotes elsewhere in the database (``_erase_wording``)."""
-        quotes = [r["quote"] for e in evidence_ids
-                  for r in [db.execute("SELECT quote FROM evidence WHERE id = ?", (e,)).fetchone()] if r and r["quote"]]
+        """Remove the content of these pieces of evidence and of every review note that may quote them. Their
+        quotes elsewhere in the database are erased by the running erasure (``_erase_wording``)."""
         for evidence_id in evidence_ids:
             row = db.execute("SELECT * FROM evidence WHERE id = ?", (evidence_id,)).fetchone()
             db.execute("UPDATE evidence SET quote = '' WHERE id = ?", (evidence_id,))
@@ -3108,17 +3167,14 @@ class KnowledgeStore:
             for state in db.execute("SELECT id, evidence FROM evidence_states WHERE claim = ?", (row["claim"],)).fetchall():
                 if evidence_id in json.loads(state["evidence"]):
                     db.execute("UPDATE assessments SET note = ? WHERE state = ?", (DELETED, state["id"]))
-        self._erase_wording(db, quotes)
 
     def _delete_claim(self, db, claim: int, reason: str, actor: str) -> None:
-        """Delete a claim's content (text, source reference, review notes, link notes, its wording elsewhere);
-        a tombstone with the ground code stays."""
-        row = db.execute("SELECT text FROM claims WHERE id = ?", (claim,)).fetchone()
+        """Delete a claim's content (text, source reference, review notes, link notes); its wording elsewhere is
+        erased by the running erasure. A tombstone with the ground code stays."""
         if self._block(db, "claim", claim) != "deleted":
             db.execute("INSERT INTO blocks (target_kind, target_id, mode, reason, at, actor) VALUES (?, ?, ?, ?, ?, ?)",
                        ("claim", claim, "deleted", reason, _now(), actor))
         self._forget(db, [r["id"] for r in db.execute("SELECT id FROM evidence WHERE claim = ?", (claim,))])
-        self._erase_wording(db, [row["text"]] if row else [])
         db.execute("UPDATE claims SET text = '', attribution = NULL WHERE id = ?", (claim,))
         db.execute("UPDATE assessments SET note = ? WHERE claim = ?", (DELETED, claim))
         db.execute("UPDATE text_releases SET note = ? WHERE claim = ?", (DELETED, claim))
@@ -3131,12 +3187,20 @@ class KnowledgeStore:
         db.execute("UPDATE basis_releases SET reason = ? WHERE claim = ?", (DELETED, claim))
         self._forget_link_texts(db, "claim", str(claim))
 
-    def block(self, kind: str, target: int, *, reason: str, actor: str, delete: bool = False) -> dict:
+    def block(self, kind: str, target: int, *, reason: str, actor: str, delete: bool = False,
+              original: str | None = None) -> dict:
         """Block (or delete) a claim, a piece of evidence, a text version, a history reference or an
         entry for a stated reason. Blocked content is shown nowhere and evidence resting on it is no
         longer active, so affected claims get a new evidence state and must be reviewed again. A
-        deletion also removes the content (texts, quotes, snapshots, review notes that may quote it);
-        the block row stays as a tombstone with a ground code (``REASONS``), never free text.
+        deletion also removes the content (texts, quotes, snapshots, review notes that may quote it)
+        and erases its wording everywhere in the database through erasure records (K2); the block row stays
+        as a tombstone with a ground code (``REASONS``), never free text.
+
+        A deletion runs under the exclusive deletion lock of the store. Within the deletion of an original
+        (``original``: its SHA-256) that lock is held already and the erasure is bound to the deletion's journal
+        entry. A deletion by a person (CLI, Redaktion) takes the lock here and writes a new deletion identifier
+        first, so every output and model run that began before it is refused (as after a deletion of an
+        original); a caller that holds the lock only shared is refused (the lock cannot be raised).
 
         Limit: the deletion is logical plus ``secure_delete`` in this database file. Copies outside it
         (backups, Time Machine, a crashed transaction's journal, file-system or SSD remnants) are not
@@ -3145,6 +3209,118 @@ class KnowledgeStore:
             raise KnowledgeError(f"kind must be one of {', '.join(BLOCK_TARGETS)}")
         if reason not in REASONS:
             raise KnowledgeError(f"reason must be one of {', '.join(REASONS)} (a code, never content)")
+        if delete and original is None:            # a deletion of a knowledge object (by a person, or a prune)
+            if scopes.holds_deletion_lock(self.ctx.root, exclusive=True):
+                return self._delete_object(kind, target, reason, actor)
+            if scopes.holds_deletion_lock(self.ctx.root):
+                raise KnowledgeError("a deletion cannot run while this thread holds the deletion lock shared")
+            with deletion_lock(self.ctx.root, exclusive=True):
+                return self._delete_object(kind, target, reason, actor)
+        if delete and not scopes.holds_deletion_lock(self.ctx.root, exclusive=True):
+            raise KnowledgeError("the deletion of an original erases only under its exclusive deletion lock")
+        return self._block_now(kind, target, reason, actor, delete, original)
+
+    def _delete_object(self, kind: str, target: int, reason: str, actor: str) -> dict:
+        """A deletion of a knowledge object, under the exclusive deletion lock (P3-R1 of check point 3): on every
+        path, also when the caller holds the lock already, a new deletion identifier is written before anything
+        is deleted, so every output and model run that began before it is refused. It never runs while a
+        deletion of an original is open (that one's journal entry names the identifier it wrote). What an
+        earlier one left unfinished is finished first (``finish_deletions``)."""
+        if scopes.deletions_open(self.ctx.root):
+            raise KnowledgeError("a deletion of an original is not finished; finish it first "
+                                 "('originals purge-derived --confirm')")
+        # The claim index is not checked entry by entry here (that reads every entry, review of 90a5263): this
+        # deletion removes it after its commit (``_block_rows``), and if it fails, it removes it here. So a leftover of
+        # an earlier deletion goes with every later deletion, whatever it meets; the index is built again when needed.
+        self.finish_deletions(index=False)
+        scopes.renew_deletion_identity(self.ctx.root)
+        try:
+            return self._block_now(kind, target, reason, actor, True, None)
+        except Exception:
+            self.ctx.claim_index().clear()
+            raise
+
+    def unfinished_deletions(self, *, index: bool = True) -> list[str]:
+        """What a block or a deletion committed in this database left unfinished outside it (a deletion of a
+        knowledge object has no journal entry, D1): an erasure of a proof of a model run not finished, a text file
+        that only deleted text versions name, a claim index that holds an entry the store would not index now.
+
+        The claim index holds, by its invariant, only claims that are usable now, each with its current text (the
+        set ``rebuild_claim_index`` writes). An entry of a deleted, blocked or otherwise unusable claim, or with
+        another text (an erasure), is a leftover; so is an index that cannot be read as one (P3 review, both
+        cases). Readers are fail-closed anyway: the own scope rebuilds an index that is not current, and every
+        hit is checked by ``usable_claims``. ``index=False``: without the claim index (for a caller that removes it
+        anyway)."""
+        if not self.path.is_file():
+            return []
+        found, indexed = [], None
+        if index:
+            try:
+                indexed = self.ctx.claim_index().texts()
+            except (sqlite3.DatabaseError, ValueError, OSError):
+                found.append("the claim index cannot be read (damaged, or not a claim index of this version)")
+        with self._db() as db:
+            planned = [r[0] for r in db.execute("SELECT run FROM erasure_orders WHERE state = 'planned'")]
+            needed = {r["sha256"] for r in db.execute("SELECT id, sha256 FROM text_versions").fetchall()
+                      if self._block(db, "text_version", r["id"]) != "deleted"}
+        found += [f"the erasure of the proof of run {run} is not finished" for run in planned]
+        if self.texts.is_dir():
+            found += [f"text file {p.name} belongs only to deleted text versions" for p in sorted(self.texts.iterdir())
+                      if p.suffix == ".txt" and p.stem not in needed]
+        if indexed:
+            # Every entry, always: an equal fingerprint does not show that the index is current, because the
+            # usability of a claim also depends on what this database does not hold (a source's rules, a block of
+            # the public area, the state of a share a claim rests on; ``claim_fingerprint``). The check is the one
+            # ``usable_claims`` makes for a search hit, for the claims of the index only (review of 90a5263). Its
+            # cost grows with the index like a rebuild; only ``knowledge verify`` and ``purge-derived`` pay it.
+            indexable = {c["id"]: c["text"] for c in self.usable_claims(sorted(indexed))}
+            behind = sorted(c for c, text in indexed.items() if indexable.get(c) != text)
+            if behind:
+                found.append(f"the claim index still holds a text that is not indexed now ({len(behind)} "
+                             "claim(s): deleted, blocked, not usable or erased)")
+        return found
+
+    def finish_deletions(self, *, index: bool = True) -> list[str]:
+        """Finish what ``unfinished_deletions`` reports, from the database alone (every step is repeatable): the
+        planned erasures of proofs, the text files without a non-deleted text version, a claim index holding a
+        deleted claim (removed; built again when needed). Only under the exclusive deletion lock. Returns what was
+        found unfinished."""
+        if not scopes.holds_deletion_lock(self.ctx.root, exclusive=True):
+            raise KnowledgeError("unfinished deletions are finished only under the exclusive deletion lock")
+        found = self.unfinished_deletions(index=index)
+        if not self.path.is_file():
+            return found
+        self.complete_run_proofs()
+        self._remove_unneeded_texts()
+        if any("claim index" in item for item in found):
+            self.ctx.claim_index().clear()
+        return found
+
+    def _block_now(self, kind: str, target: int, reason: str, actor: str, delete: bool,
+                   original: str | None) -> dict:
+        if delete:          # an erasure of a proof left unfinished by an earlier run is finished first
+            self.complete_run_proofs()
+        result = self._block_rows(kind, target, reason, actor, delete, original)
+        if delete:          # steps 3 to 5 of the orders this deletion stored (#192 6.4, 6.5)
+            self.complete_run_proofs()
+        return result
+
+    def complete_run_proofs(self) -> list[str]:
+        """Finish every planned erasure of a proof of a model run of this scope (``erasure.complete_run_proofs``):
+        only under the exclusive deletion lock. Returns what was found damaged (reported, no proof any more)."""
+        if not scopes.holds_deletion_lock(self.ctx.root, exclusive=True):
+            raise KnowledgeError("the erasure of proofs of model runs runs only under the exclusive deletion lock")
+        if not self.path.is_file():
+            return []
+        with self._db() as db:
+            found = erasure.complete_run_proofs(db, self.ctx.directory, _now())
+            left = [r[0] for r in db.execute("SELECT run FROM erasure_orders WHERE state = 'planned'")]
+        if left:      # the step is proven only when no erasure of a proof is under way any more
+            raise KnowledgeError(f"the erasure of the proof of run {left[0]} is not finished")
+        return found
+
+    def _block_rows(self, kind: str, target: int, reason: str, actor: str, delete: bool,
+                    original: str | None) -> dict:
         table = {"claim": "claims", "evidence": "evidence", "text_version": "text_versions",
                  "history_ref": "history_refs", "entry": "entries"}[kind]
         with self._transaction() as db:
@@ -3153,8 +3329,6 @@ class KnowledgeStore:
                 raise KnowledgeError(f"no {kind} {target}")
             if self._block(db, kind, target) == "deleted":
                 raise KnowledgeError(f"{kind} {target} is already deleted")
-            db.execute("INSERT INTO blocks (target_kind, target_id, mode, reason, at, actor) VALUES (?, ?, ?, ?, ?, ?)",
-                       (kind, target, "deleted" if delete else "blocked", reason, _now(), actor))
             column = {"evidence": "id", "text_version": "text_version", "history_ref": "history_ref",
                       "claim": "claim"}.get(kind)
             evidence = [r["id"] for r in db.execute(f"SELECT id FROM evidence WHERE {column} = ?", (target,))] \
@@ -3163,20 +3337,30 @@ class KnowledgeStore:
                 f"SELECT claim FROM evidence WHERE id IN ({','.join('?' * len(evidence))})", evidence)}) \
                 if evidence and kind != "claim" else []
             if delete:
-                self._forget(db, evidence)
-                if kind == "claim":
-                    self._delete_claim(db, target, reason, actor)
-                # A verbatim claim is the system's source reference and quote and nothing else: when the evidence
-                # it rests on is deleted, it is deleted too (with the document title in its reference).
-                for claim in affected:
-                    verbatim = db.execute("SELECT 1 FROM claims WHERE id = ? AND rendering = 'woertlich' AND "
-                                          "attribution IS NOT NULL", (claim,)).fetchone()
-                    if verbatim:
-                        self._delete_claim(db, claim, reason, actor)
-                if kind == "entry":
-                    db.execute("UPDATE entries SET title = '' WHERE id = ?", (target,))
-                if kind in ("entry", "history_ref"):  # what was noted at its relationships was about it
-                    self._forget_link_texts(db, kind, str(target))
+                with erasure.erasing(db, root=self.ctx.root, scope=self.ctx.scope, kind=kind, target=target,
+                                     reason=reason, actor=actor, at=_now(), original=original) as running:
+                    self._forget(db, evidence)
+                    if kind == "claim":
+                        self._delete_claim(db, target, reason, actor)
+                    # A verbatim claim is the system's source reference and quote and nothing else: when the
+                    # evidence it rests on is deleted, it is deleted too (with the document title in its reference).
+                    for claim in affected:
+                        verbatim = db.execute("SELECT 1 FROM claims WHERE id = ? AND rendering = 'woertlich' AND "
+                                              "attribution IS NOT NULL", (claim,)).fetchone()
+                        if verbatim:
+                            self._delete_claim(db, claim, reason, actor)
+                    if kind == "entry":
+                        db.execute("UPDATE entries SET title = '' WHERE id = ?", (target,))
+                    if kind in ("entry", "history_ref"):  # what was noted at its relationships was about it
+                        self._forget_link_texts(db, kind, str(target))
+                    self._erase_wording(db, running)
+                    # the same wordings in the other databases of this scope, committed before this one (K2)
+                    running.erase_elsewhere(self.ctx)
+                    # and in the proofs of model runs: intermediate files written, orders stored with this commit
+                    erasure._plan_run_proofs(running, db, self.ctx.directory, _now())
+            else:
+                db.execute("INSERT INTO blocks (target_kind, target_id, mode, reason, at, actor) "
+                           "VALUES (?, ?, ?, ?, ?, ?)", (kind, target, "blocked", reason, _now(), actor))
             for claim in affected:
                 self._new_state(db, claim, f"{kind} {target} {'deleted' if delete else 'blocked'}")
         # The claim index is derived from the texts of usable claims: after a block or a deletion it is removed
@@ -3186,17 +3370,34 @@ class KnowledgeStore:
             path = self._text_path(row["sha256"])
             if not self._text_users(row["sha256"], target) and path.is_file() and not path.is_symlink():
                 path.unlink()
+                _fsync_directory(path.parent)
         return {"kind": kind, "id": target, "mode": "deleted" if delete else "blocked", "claims": affected}
 
-    def _remove_unnamed_texts(self) -> None:
-        """Remove text files no text version names (left by a process that stopped before its commit)."""
+    def _remove_unneeded_texts(self, *, temporaries: bool = False) -> list[str]:
+        """Remove every text file that no **non-deleted** text version names (B-02, ADR-080 section 1): left by a
+        process that stopped before its commit, or by a deletion that stopped between the commit of its block
+        and the removal of the file. A file several text versions share stays while one of them is not deleted.
+        With ``temporaries`` (only under the exclusive deletion lock, when no text version can be written),
+        also the temporary files of writes that ended (``.tmp-*``). The directory is synchronised after a
+        removal; a file that cannot be removed raises, so the deletion stays pending. Returns the names removed."""
         if not self.texts.is_dir():
-            return
+            return []
+        if self.texts.is_symlink():
+            raise KnowledgeError("the folder of text versions is a symbolic link")
+        removed = []
         with self._transaction() as db:  # under the write lock, so no text version is being written meanwhile
-            named = {r[0] for r in db.execute("SELECT sha256 FROM text_versions")}
-            for path in self.texts.glob("*.txt"):
-                if path.stem not in named and not path.is_symlink():
+            needed = {r["sha256"] for r in db.execute("SELECT id, sha256 FROM text_versions").fetchall()
+                      if self._block(db, "text_version", r["id"]) != "deleted"}
+            for path in sorted(self.texts.iterdir()):
+                stale_text = path.suffix == ".txt" and path.stem not in needed
+                stale_temp = temporaries and path.name.startswith(".tmp-")
+                if (stale_text or stale_temp) and (path.is_file() or path.is_symlink()):
                     path.unlink()
+                    removed.append(path.name)
+        # Always, also when nothing was left to remove: a removal of an earlier run whose synchronisation failed
+        # is made durable now, before this step counts (R3 of check point 2).
+        _fsync_directory(self.texts)
+        return removed
 
     def _text_users(self, sha: str, except_id: int) -> list[int]:
         with self._db() as db:
@@ -3204,7 +3405,7 @@ class KnowledgeStore:
             return [r["id"] for r in rows if self._block(db, "text_version", r["id"]) != "deleted"]
 
     def prune(self, *, actor: str, apply: bool = False, original: str | None = None,
-              withdrawn: bool = False) -> list[dict]:
+              withdrawn: bool = False, temporaries: bool = False) -> list[dict]:
         """Text versions and history references resting on an original that is gone from this scope or
         may no longer be read or kept (ADR-040). Reading already withdraws the evidence; with
         ``apply`` the derived content (text files, snapshots, quotes) is deleted as well. ``original``
@@ -3239,7 +3440,7 @@ class KnowledgeStore:
                     found.append({"kind": "history_ref", "id": ref["id"], "original": item["sha256"], "reason": detail})
                     break
         if apply:
-            self._remove_unnamed_texts()
+            self._remove_unneeded_texts(temporaries=temporaries)
             if original is not None and withdrawn:
                 # A note of a relationship of this original (its assignment to a topic, C1.3) is about it and
                 # may repeat it: it goes with the original. The relationship row stays, naming only the SHA-256.
@@ -3259,7 +3460,8 @@ class KnowledgeStore:
             for item in found:
                 self.block(item["kind"], item["id"], actor=actor, delete=True,
                            reason="source_withdrawn" if ("no longer stored" in item["reason"]
-                                                         or "deleted" in item["reason"]) else "terms_changed")
+                                                         or "deleted" in item["reason"]) else "terms_changed",
+                           original=original if (original is not None and withdrawn) else None)
         return found
 
     # -- reading a claim in full ----------------------------------------------------------------

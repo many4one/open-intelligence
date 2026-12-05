@@ -16,7 +16,7 @@ import shutil
 
 from open_intelligence.cli_common import operator_authority
 from open_intelligence.core.foundation import Operation
-from open_intelligence.data.scope import ScopeContext
+from open_intelligence.data.scope import ScopeContext, fsync_directory
 from open_intelligence.documents.service import _Authorizer
 
 REQUIRED = (Operation.READ, Operation.REFERENCE, Operation.PROCESS, Operation.PERSIST)
@@ -99,5 +99,6 @@ def prune(ctx: ScopeContext, actor: str, *, sha256: str | None = None, deleted: 
             temp.write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
             os.chmod(temp, 0o600)
             os.replace(temp, path)
+            fsync_directory(folder)
         result["kept"] += 1
     return result

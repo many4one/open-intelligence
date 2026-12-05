@@ -38,6 +38,19 @@ transaction has committed. The journal entry is removed only when every step is 
 again (`originals purge-derived`) checks every step again, also those already recorded, and changes nothing when all
 hold.
 
+**Journal format 2: the decision on backing copies** (owner's decision of 2 December 2026, on 72c46bd). When a
+deletion begins, under its exclusive lock, before its journal entry is written and before the bytes are removed, it
+decides per affected workspace which permitted copies of the same bytes back the original (`_backing_copies`), and
+writes that decision into the entry with it: `"format": 2` and `"backing": {scope id: [retrieval ids]}`, ids only, no
+free text. Every run of the deletion, also a resumed one, keeps derived content in a scope only on a copy named there
+that is still stored and still permits reading, processing and keeping it now (`_backed`). So a copy imported after
+the decision never backs the original, whenever it arrives (between the entry and the removal of the bytes, after
+the removal, after the marks of D3, between stopped runs), and a recorded copy that lost its permission no longer
+does. A scope without a valid decision (an entry written before format 2, a damaged or unknown decision, a scope
+missing from it, a store that could not be read when the deletion began) is cleaned as not backed; the result says
+so per scope (`decision`). The decision is a snapshot: a concurrent import cannot change it afterwards, because it is
+written before anything is deleted and never taken again.
+
 A text file is removed when no **non-deleted** text version names it (today any row counts, also a deleted one). The
 same rule applies to object files without a row. Copies that may still be used (a permitted copy of the same bytes
 in the same partition, ADR-036) keep what rests on them, as today.
@@ -148,3 +161,62 @@ WAL, deleted content stays in the `-wal` file until a checkpoint; that decision 
 - Deleting the paraphrased content of claims written in a person's own words (`docs/plan.md`, security strand).
 - Physical deletion beyond the database file, backups and the backup format (D).
 - Recalling exported folders, case packages or content sent to model providers.
+
+## Amendment K2 (accepted by the owner on 30 November 2026)
+
+Decided with correction step K2 (implementation order #192, version 4 with supplement A; amendments E-2, E-3 and
+E-4). Sections 1 to 6 stand.
+
+**E-2: erasure records beyond the database, enforced by triggers.**
+1. Erasure records also cover fields outside the database (`model-run-proof`, `model-run-proof-v1`), but are kept
+   **in** `wissen.sqlite3` with the same triggers. Every change of such a file is bound beforehand to an **erasure
+   order** (`erasure_orders`) stored and committed before the file changes: cause (a block with mode `deleted`),
+   run, core digest, fields with their commitments, SHA-256 of the old and of the new file, predecessor order,
+   name of the intermediate file. The intermediate file and its directory are synchronised before that commit.
+   States: `planned → done` (by inserting its records) or `planned → abandoned` (only while the file is unchanged);
+   never deleted or replaced. Without an order there is never a record.
+2. The orders of one run form one chain (each order's old digest is its predecessor's new digest); a later erasure
+   never invalidates an earlier one. A missing intermediate file is derived again deterministically from the
+   unchanged file and the deletion; a file that matches neither the old nor the new digest of its order is damaged or
+   manipulated and never becomes a valid erasure.
+3. Proofs of format v1 hold free text in their core. Before the core is overwritten, the order stores its old
+   digest and identity (device, inode, number of names, size, time of change), also for proofs no stored run uses.
+   The core is overwritten **in place** (same inode, all names kept), so an unconfirmed core stays unconfirmed; the
+   overwritten core has the format `…/v1-bereinigt` and is never a proof again. An intermediate file without a stored
+   order is never adopted: the erased bytes are derived again from the unchanged core and the authorised deletion.
+4. Triggers enforce the rules for direct SQL as well: a BEFORE UPDATE trigger on each protected table admits a
+   change only for an open record of exactly that table, row, column and new value; records are inserted only
+   `open` with a deletion as cause, change only `open → applied` with every other field equal and the target cell
+   already holding the fixed value, and are never deleted; a deferred foreign key makes a commit with an open record
+   fail; every protected table and both record tables have a BEFORE INSERT trigger against replacement (SQLite fires
+   no DELETE trigger when `REPLACE` resolves a conflict without `recursive_triggers`); the assignment of a uid by
+   `*_uid_given` stays possible. Every connection sets `foreign_keys=ON`; `knowledge verify` checks that the
+   triggers are present and unchanged and that no record is open. Against someone who edits the file with the
+   operator's rights this protects nothing (trust model, ADR-079 section 9).
+
+**E-3** (deletion identifier, order of outputs, removal of stagings) is recorded in ADR-079, amendment K2; for this
+ADR it means that the staging of outputs and the deletion identifier are part of the content contract (section 4).
+
+**E-4: the operator's name is wording.** Section 4 classified "names of the operator" as without content.
+`--actor` has no format limit, so wording can technically stand there. `actor` is therefore classified as
+**wording** in every table and file and erased with a record; `--actor` keeps no format limit.
+
+## Determinations of check point 3 of K2 (owner's decisions of 1 December 2026)
+
+Determinations made while building work package 3 of K2 and put to the owner at check point 3 (PR #195). They are
+decisions about the design, recorded here apart from the approval of the code, which is given at the end of K2.
+**State of 2 December 2026:** the owner's final independent code review of `d56b91e`
+(`d56b91ef35dc048f90dffdca4667f0bb4f7a9483`) is passed; D1 and D3 are accepted, every earlier remaining condition
+is closed, and K2 is released for the binding acceptance on the MacBook
+([guide](../../audits/k2-abnahme-macbook.md)); that acceptance was passed on 5 December 2026 (all criteria A1 to A10,
+protocol in the same file). ADR-080 moves to "aktiv" in **Geltungsstatus heute** with the
+merge of PR #195, which follows only after that acceptance and the owner's explicit release.
+
+| | Determination | Status |
+|---|---|---|
+| D1 | A deletion of a **knowledge object** by a person (`knowledge block --delete`, the Redaktion, `knowledge prune --apply`) has no journal entry. Its erasure context is bound to the exclusive deletion lock (taken by `block`, or held by the caller), it writes a new deletion identifier on every path before anything is deleted, it never runs while a deletion of an original is open, and its cause is the block the context inserts itself. What it leaves unfinished after its commit (a text file, the claim index, an erasure of a proof of a model run) is found from the stored state alone (the claim index entry by entry against what the store would index now, whatever its fingerprint says; review of 90a5263): `knowledge verify` reports it, `originals purge-derived --confirm` and every later deletion finish it (finding P3-R1). | **accepted** (owner, 2 December 2026, after the independent code review of `d56b91e`) |
+| D2 | In a proof of a model run, a field that holds deleted wording is erased **whole** (its text becomes `[gelöscht]`, its random value goes); in a v1 core every text. The new bytes follow from the file and the order alone, so a lost intermediate file can be derived again after the commit without the deleted wording. | **accepted** |
+| D3 | A proof of a run that processed the deleted original itself is erased whole and is no proof from then on, without an order and without a record in a database, also where the scope has no knowledge database. Before its texts are erased the run gets the mark `<run>.geloescht` beside its proof (the run's id, nothing else): it stays no proof when the same original is imported again and earlier proof files are put back. A proof over an original deleted without that mark (before K2) is reported by `knowledge verify` and marked and erased by `originals purge-derived --confirm` (review of 90a5263). Copies that back the original (owner's decisions on 894aa96 and 72c46bd): only a permitted copy that the deletion recorded when it began (journal format 2, section 1) and that still permits it backs the original; its derived data and proofs stay. A new import during an open deletion never backs it; a set mark binds the whole erasure of that proof, whatever is imported later (every run of the deletion erases marked proofs, also where a recorded copy backs the original). While any deletion of the store is open, `read_run` (and so `use_run`) reads no proof at all: between the removal of the bytes and the marks a new import would otherwise make the old proof one again (owner's counter-check on 313504c); the deletion's own steps read no proof. | **accepted** (owner, 2 December 2026, after the independent code review of `d56b91e`) |
+| D4 | An erasure record of a database cell has its `expected` cleared when it becomes `applied` (amendment E-2 point 4 says "every other field equal"); a cell with a stored hash keeps `before` and `after`. Otherwise the record would keep the erased text, and with it wording of a later deletion. | **accepted** |
+| D5 | (core of a proof: `operation` as an identifier of the caller's choice, `permit` 16–64 hex characters) | **withdrawn** after finding P3-R2: `operation` and `permit` are 32 hexadecimal characters as the system makes them; a model request with another operation is refused when it is decided, a core with another value is no proof |
+| D6 | (`KnowledgeStore.propose` with an optional `since`) | **withdrawn** after finding P3-R3: `since` is required; a result of a run with a proof is also bound to the deletion identifier its proof recorded, on the path of success and on the path of a failed run |

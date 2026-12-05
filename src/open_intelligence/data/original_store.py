@@ -217,6 +217,15 @@ class OriginalStore:
         """Whether this store holds anything yet (its index was created). Callers ask this, never for files."""
         return self.index.exists()
 
+    def has_bytes(self, digest: str) -> bool:
+        """Whether the bytes with this SHA-256 are stored here (an object file). Says nothing about permission;
+        for checks that must fail closed once an original is gone (the proof of a model run, K2)."""
+        try:
+            path = self._object_path(digest)
+        except StoreError:
+            return False
+        return path.is_file() and not path.is_symlink()
+
     def _object_path(self, digest: str) -> Path:
         if not _HEX.match(digest):
             raise StoreError("invalid_digest")
@@ -229,8 +238,11 @@ class OriginalStore:
         if not self.index.exists() and not create:
             raise StoreError("missing_store", "no store at this location")
         if create:
+            new_store = self.scope == scopes.PUBLIC and not self.directory.exists()
             self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
             self.objects.mkdir(mode=0o700, exist_ok=True)
+            if new_store:              # the store's root is created now: its first deletion identifier (E-3)
+                scopes.initialize_deletion_identity(self.directory)
 
     @contextmanager
     def _db(self, *, create=False):
@@ -405,16 +417,28 @@ class OriginalStore:
             except BaseException:
                 db.execute("ROLLBACK")
                 raise
-            db.execute("INSERT OR IGNORE INTO objects(sha256, byte_length, first_stored_at) VALUES (?,?,?)",
-                       (digest, len(record.content), stored_at))
-            db.execute("INSERT INTO retrievals (retrieval_id, sha256, provider, record_kind, record_id, "
-                       "source_url, final_url, retrieved_at, stored_at, content_type, http_status, restrictions, "
-                       "metadata, actor, purpose, scope) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                       (rid, digest, record.provider, record.record_kind, record.record_id, record.source_url,
-                        record.final_url, record.retrieved_at, stored_at, record.content_type,
-                        record.http_status, _restrictions_json(restrictions), metadata,
-                        authority.actor, authority.purpose, self.scope))
-            db.execute("COMMIT")  # durable commit point (synchronous=FULL)
+            try:
+                db.execute("INSERT OR IGNORE INTO objects(sha256, byte_length, first_stored_at) VALUES (?,?,?)",
+                           (digest, len(record.content), stored_at))
+                db.execute("INSERT INTO retrievals (retrieval_id, sha256, provider, record_kind, record_id, "
+                           "source_url, final_url, retrieved_at, stored_at, content_type, http_status, "
+                           "restrictions, metadata, actor, purpose, scope) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                           (rid, digest, record.provider, record.record_kind, record.record_id, record.source_url,
+                            record.final_url, record.retrieved_at, stored_at, record.content_type,
+                            record.http_status, _restrictions_json(restrictions), metadata,
+                            authority.actor, authority.purpose, self.scope))
+                db.execute("COMMIT")  # durable commit point (synchronous=FULL)
+            except BaseException:
+                # No row refers to the bytes just written: they go again, so no object file is left that no
+                # command finds (B-25). Bytes that were stored before for another retrieval stay.
+                if db.in_transaction:
+                    db.execute("ROLLBACK")
+                if not already:
+                    try:
+                        self.remove_unreferenced(digest)
+                    except (StoreError, OSError, sqlite3.Error):
+                        pass                       # left for ``orphans`` and ``originals verify`` to report
+                raise
             row = db.execute(self._SELECT + " WHERE r.retrieval_id = ?", (rid,)).fetchone()
         return PutResult(self._row_to_retrieval(row), already and not repaired, repaired)
 
@@ -492,6 +516,20 @@ class OriginalStore:
                 results.append((item, error.code))
         return results
 
+    def orphans(self) -> list[str]:
+        """Object files no retrieval of this partition references (left by a write that failed after the bytes
+        were made durable, or by a deletion that stopped before removing them), and leftover temporary files of
+        writes (``.tmp-*``). Paths relative to the partition; reported by ``originals verify`` (B-25)."""
+        if not self.objects.is_dir():
+            return []
+        with self._db(create=True) as db:
+            referenced = {row[0] for row in db.execute("SELECT DISTINCT sha256 FROM retrievals")}
+        found = []
+        for path in sorted(self.objects.rglob("*")):
+            if path.is_file() and (path.name.startswith(".tmp-") or path.name not in referenced):
+                found.append(str(path.relative_to(self.directory)))
+        return found
+
     def delete(self, retrieval_id: str, *, authority: OperatorAuthority) -> bool:
         """Delete one retrieval record; returns True if the object file was removed too."""
         authority.require(Operation.DELETE)
@@ -529,6 +567,8 @@ class OriginalStore:
                     raise StoreError("integrity_failed", "the object file is a symbolic link; not removed")
                 if path.is_file():
                     path.unlink()
+                if path.parent.is_dir():
+                    # always: also a removal of an earlier run whose synchronisation failed is durable now (R3)
                     self._fsync_dir(path.parent)
                 db.execute("COMMIT")
             except BaseException:

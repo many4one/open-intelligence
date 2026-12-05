@@ -8,6 +8,8 @@ import sqlite3
 
 import pytest
 
+from open_intelligence.data import output  # K2: the deletion identity taken before a run
+
 from fixed_rules import FixedRules
 from open_intelligence.documents import source_text
 from open_intelligence.acquisition.common import (LOCAL_FILE, RESEARCH_PURPOSE, private_file_restrictions,
@@ -197,12 +199,12 @@ def test_a_model_may_not_write_an_einordnung_and_a_failed_run_stores_nothing(sto
                  {"text": "Damit setzt sich die Branche durch.", "kind": "einordnung"}]
     # K1 (ADR-079, way 15): a run that names originals is stored only with the proof of the run
     run = proven(store.ctx, store.authority, run, [original.sha256], proposals=proposals)
-    result = store.propose(run, proposals, actor="tester")
+    result = store.propose(run, proposals, actor="tester", since=output.begin(store.ctx))
     assert result["outcome"] == "failed" and store.claims() == []
     assert "Einordnung" in store.model_run(result["run"])["detail"]
-    result = store.propose({**run, "outcome": "failed", "detail": "timeout"}, proposals[:1], actor="tester")
+    result = store.propose({**run, "outcome": "failed", "detail": "timeout"}, proposals[:1], actor="tester", since=output.begin(store.ctx))
     assert result["outcome"] == "failed" and store.claims() == []
-    result = store.propose(run, proposals[:1], actor="tester")
+    result = store.propose(run, proposals[:1], actor="tester", since=output.begin(store.ctx))
     claim = store.claims()[0]
     assert result["claims"] == [claim["id"]] and claim["origin"] == "model" and claim["model_run"] == result["run"]
     assert store.status(claim["id"])["support"] == "open"  # never confirmed by the run
@@ -582,21 +584,21 @@ def test_an_external_model_run_is_stored_only_where_every_original_and_the_opera
     # request is not decided (no proof), and without a proof nothing is stored. What it shows is unchanged.
     with pytest.raises(StoreError, match="external-process"):
         proven(store.ctx, external, run, [private.sha256], kind="external")
-    result = store.propose({**run, "inputs": [private.sha256]}, proposal(private.sha256), actor="tester")
+    result = store.propose({**run, "inputs": [private.sha256]}, proposal(private.sha256), actor="tester", since=output.begin(store.ctx))
     assert result["outcome"] == "failed" and store.claims() == []
     assert "proof of the run" in store.model_run(result["run"])["detail"]
     # The operator did not opt in to external processing for this run.
     local_only = KnowledgeStore(context(root, "fall"), AUTHORITY)
     with pytest.raises(StoreError):
         proven(local_only.ctx, AUTHORITY, run, [public.sha256], kind="external")
-    result = local_only.propose({**run, "inputs": [public.sha256]}, proposal(public.sha256), actor="tester")
+    result = local_only.propose({**run, "inputs": [public.sha256]}, proposal(public.sha256), actor="tester", since=output.begin(local_only.ctx))
     assert result["outcome"] == "failed" and local_only.claims() == []
     # Whether a run left this machine is taken from its proof, never from what the caller states.
-    result = store.propose({"provider": "x", "model": "y", "inputs": []}, proposal(public.sha256), actor="tester")
+    result = store.propose({"provider": "x", "model": "y", "inputs": []}, proposal(public.sha256), actor="tester", since=output.begin(store.ctx))
     assert result["outcome"] == "failed"
     sent = proven(store.ctx, external, {**run, "external": False, "inputs": [public.sha256]}, [public.sha256],
                   kind="external", proposals=proposal(public.sha256))
-    result = store.propose(sent, proposal(public.sha256), actor="tester")
+    result = store.propose(sent, proposal(public.sha256), actor="tester", since=output.begin(store.ctx))
     assert result["outcome"] == "ok" and store.model_run(result["run"])["external"] == 1
 
 

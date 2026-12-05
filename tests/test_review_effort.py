@@ -8,6 +8,8 @@ import sqlite3
 
 import pytest
 
+from open_intelligence.data import output  # K2: the deletion identity taken before a run
+
 from fixed_rules import FixedRules
 from open_intelligence.data.scope import ScopeContext, WorkspaceRegistry
 from open_intelligence.knowledge.articles import Articles
@@ -104,7 +106,7 @@ def test_a_verbatim_claim_cannot_be_written_by_a_person_or_a_model(store, root):
     result = store.propose({"provider": "local", "model": "m", "external": False, "inputs": [original.sha256]},
                            [{"text": "Laut x: „y“", "kind": "quellenaussage", "rendering": "woertlich",
                              "evidence": [{"sha256": original.sha256, "quote": "Positivliste um Aktienfonds"}]}],
-                           actor="tester")
+                           actor="tester", since=output.begin(store.ctx))
     assert result["outcome"] == "failed" and store.claims() == []
     made, _ = verbatim(store, root)
     with store._db() as db, pytest.raises(sqlite3.IntegrityError):

@@ -77,19 +77,33 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import stat
 import uuid
 
 from open_intelligence.data import protection
 from open_intelligence.data.protection import Output, refused
+from open_intelligence.data.scope import ScopeError, deletion_identity as _scope_identity, deletion_lock, deletions_open
 
 STAGING = "ausgaben"          # <store>/ausgaben/<uid>/: inside the store, never in the system's temporary directory
+EPOCH = "epoche"              # <store>/ausgaben/<uid>.epoche: the deletion identity the staging was made under (E-3)
+_UID_NAME = re.compile(r"([0-9a-f]{32})(?:\.(lock|ziel|epoche))?")
+_RECORD_TEMP = re.compile(r"\.([0-9a-f]{32})\.(?:ziel|epoche)\.[0-9a-f]{32}\.neu")
 TARGET_LOCKS = 64             # lock files for targets: created once, never removed
 _CHUNK = 1024 * 1024
 _NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 _DIRECTORY = getattr(os, "O_DIRECTORY", 0)
 _READ_DIR = os.O_RDONLY | _DIRECTORY | _NOFOLLOW
 _LOG = logging.getLogger("open_intelligence.output")     # paths and reasons only, never content
+
+
+def deletion_identity(root) -> tuple:
+    """The identity of the deletion identifier (``data.scope``); a missing or invalid one refuses the output
+    like every other obstacle of a way out (code ``protection``)."""
+    try:
+        return _scope_identity(root)
+    except ScopeError as error:
+        raise refused(str(error)) from None
 
 
 def _root(ctx) -> Path:
@@ -289,11 +303,24 @@ class Staging:
         self._target = None         # (folder, its device and inode, name, device and inode of what is placed)
         self._in_target = False     # the placing call returned: what was placed stands (or stood) at the name
         self._modes: dict = {}
+        self._identity = None       # the deletion identity this staging was made under (E-3)
+        self._held = None           # the resolved target while ``locked`` holds its locks
         try:
             fcntl.flock(self._lock, fcntl.LOCK_EX)
             os.rename(pending, root / f"{self.uid}.lock")   # visible to ``sweep`` only once it is held
+            # Before there is anywhere to write content (ADR-079 amendment K2, E-3): under the shared deletion
+            # lock, no deletion may be open, and the identity of the deletion identifier is taken and recorded
+            # beside the staging. A deletion that runs after this point changes the identity, so the release
+            # refuses; one that ran before it is finished, so nothing read from here on holds its wording.
+            with deletion_lock(ctx.root, exclusive=False):
+                if deletions_open(ctx.root):
+                    raise refused("a deletion of an original is not finished; nothing is put out until it is "
+                                  "('originals purge-derived --confirm')")
+                self._identity = deletion_identity(ctx.root)
+                _write_synced(root / f"{self.uid}.{EPOCH}", json.dumps(list(self._identity)))
             self.directory.mkdir(mode=0o700)
             self.path.mkdir(mode=0o700)
+            _sync(root)
         except BaseException:
             pending.unlink(missing_ok=True)
             self.discard()
@@ -319,6 +346,31 @@ class Staging:
                               + ("" if single else " or an empty folder") + ")")
         info = os.stat(parent)
         return parent, target.name, (info.st_dev, info.st_ino)
+
+    @contextmanager
+    def locked(self, target, *, single: bool = False):
+        """Hold what a release needs, in the fixed order (#192, 5.3): the lock of the target (rank 2), then the
+        shared deletion lock (rank 3). For a caller that records its output in a database transaction (rank 4):
+        it takes these first and releases inside its transaction, so that no lock of a lower rank is ever waited
+        for while a higher one is held. Within it, the identity of the deletion identifier must still be the
+        one this staging was made under, and no deletion may be open."""
+        if self._held is not None:
+            raise refused("this staging holds its locks already")
+        parent, name, _ = self._resolve(target, single)
+        resolved = parent / name
+        with self._target_lock(resolved), deletion_lock(self.ctx.root, exclusive=False):
+            self._unchanged_since_made()
+            self._held = resolved
+            try:
+                yield
+            finally:
+                self._held = None
+
+    def _unchanged_since_made(self) -> None:
+        if deletions_open(self.ctx.root) or self._identity is None \
+                or deletion_identity(self.ctx.root) != self._identity:
+            raise _failed("an original of this store was deleted while this output was being made; nothing was "
+                          "put out; make it again", NOT_PLACED)
 
     @contextmanager
     def _target_lock(self, resolved: Path):
@@ -348,6 +400,9 @@ class Staging:
         ``IN_TARGET`` (it lies in the target: either complete, with a last step that failed, or changed and not
         removable; the message says which)."""
         try:
+            if self._held is None:
+                with self.locked(target, single=single is not None):
+                    return self._release(authority, subject, way, purpose, target, single)
             return self._release(authority, subject, way, purpose, target, single)
         except Exception as error:
             if not hasattr(error, "output"):
@@ -360,56 +415,59 @@ class Staging:
         if self.released:
             raise refused("this staging was released already")
         parent, name, identity = self._resolve(target, single is not None)
+        if self._held != parent / name:
+            raise refused("an output is released only for the target its locks are held for")
+        self._unchanged_since_made()     # under the shared deletion lock, held by ``locked`` until the end
+        # the target lock is held (``locked``): resolved once more now that it is
+        parent, name, identity = self._resolve(target, single is not None)
         resolved = parent / name
-        with self._target_lock(resolved):
-            parent, name, identity = self._resolve(target, single is not None)   # again, now that we hold the target
-            own_fd = os.open(self.directory, _READ_DIR)
-            sealed_fd, permit = None, None
+        own_fd = os.open(self.directory, _READ_DIR)
+        sealed_fd, permit = None, None
+        try:
+            # 1. seal: new files that only this writer created; the caller's files stay behind
+            stage_fd = os.open(self.path.name, _READ_DIR, dir_fd=own_fd)
             try:
-                # 1. seal: new files that only this writer created; the caller's files stay behind
-                stage_fd = os.open(self.path.name, _READ_DIR, dir_fd=own_fd)
-                try:
-                    # the permissions the caller gave its files (0600 for a report, say) are what the placed
-                    # files get in the end; nothing else of the caller's files is taken over
-                    self._modes = {path: (stat.S_IMODE(info.st_mode) & 0o755) | 0o600
-                                   for path, _, _, info in _walk(stage_fd) if stat.S_ISREG(info.st_mode)}
-                    os.mkdir("geprueft", 0o700, dir_fd=own_fd)
-                    sealed_fd = os.open("geprueft", _READ_DIR, dir_fd=own_fd)
-                    files = _copy_tree(stage_fd, sealed_fd, file_mode=0o400)
-                finally:
-                    os.close(stage_fd)
-                if single is not None and [path for path, _, _ in files] != [single]:
-                    raise refused("a single-file output stages exactly that one file")
-                if not files:
-                    raise refused("nothing was staged")
-                os.fsync(sealed_fd)
-                sealed = _snapshot(sealed_fd)
-                # 2. decide, for exactly these files
-                permit = protection.decide_output(self.ctx, authority, subject, way, purpose, files=files,
-                                                  target=str(resolved), operation=self.uid)
-                # 3. the sealed files are still the ones that were hashed; then the permit is used and they move
-                if _snapshot(sealed_fd) != sealed:
-                    raise refused("a checked file changed after the decision; nothing was put out")
-                protection.redeem(permit, ctx=self.ctx, authority=authority, way=way, operation=self.uid,
-                                  content_sha256=protection.content_digest(files), target=str(resolved))
-                self._move(own_fd, sealed_fd, sealed, parent, name, identity, permit, single)
-                self.released = self._placed = True
-            except Exception as error:
-                if getattr(error, "output", None) == IN_TARGET:
-                    self.released = True             # it lies in the target: this staging is not released again
-                elif getattr(error, "output", None) == TAKEN_BACK:
-                    self._in_target = False          # the writer removed it itself: nothing of it stands there
-                raise
+                # the permissions the caller gave its files (0600 for a report, say) are what the placed
+                # files get in the end; nothing else of the caller's files is taken over
+                self._modes = {path: (stat.S_IMODE(info.st_mode) & 0o755) | 0o600
+                               for path, _, _, info in _walk(stage_fd) if stat.S_ISREG(info.st_mode)}
+                os.mkdir("geprueft", 0o700, dir_fd=own_fd)
+                sealed_fd = os.open("geprueft", _READ_DIR, dir_fd=own_fd)
+                files = _copy_tree(stage_fd, sealed_fd, file_mode=0o400)
             finally:
-                protection.withdraw(permit)
-                if sealed_fd is not None:
-                    os.close(sealed_fd)
-                if not self.released:                    # a refused release leaves no sealed copy behind
-                    try:
-                        _remove_tree(own_fd, "geprueft")
-                    except NotRemoved as left:
-                        _LOG.warning("sealed copy of output %s not removed: %s", self.uid, left)
-                os.close(own_fd)
+                os.close(stage_fd)
+            if single is not None and [path for path, _, _ in files] != [single]:
+                raise refused("a single-file output stages exactly that one file")
+            if not files:
+                raise refused("nothing was staged")
+            os.fsync(sealed_fd)
+            sealed = _snapshot(sealed_fd)
+            # 2. decide, for exactly these files
+            permit = protection.decide_output(self.ctx, authority, subject, way, purpose, files=files,
+                                              target=str(resolved), operation=self.uid)
+            # 3. the sealed files are still the ones that were hashed; then the permit is used and they move
+            if _snapshot(sealed_fd) != sealed:
+                raise refused("a checked file changed after the decision; nothing was put out")
+            protection.redeem(permit, ctx=self.ctx, authority=authority, way=way, operation=self.uid,
+                              content_sha256=protection.content_digest(files), target=str(resolved))
+            self._move(own_fd, sealed_fd, sealed, parent, name, identity, permit, single)
+            self.released = self._placed = True
+        except Exception as error:
+            if getattr(error, "output", None) == IN_TARGET:
+                self.released = True             # it lies in the target: this staging is not released again
+            elif getattr(error, "output", None) == TAKEN_BACK:
+                self._in_target = False          # the writer removed it itself: nothing of it stands there
+            raise
+        finally:
+            protection.withdraw(permit)
+            if sealed_fd is not None:
+                os.close(sealed_fd)
+            if not self.released:                    # a refused release leaves no sealed copy behind
+                try:
+                    _remove_tree(own_fd, "geprueft")
+                except NotRemoved as left:
+                    _LOG.warning("sealed copy of output %s not removed: %s", self.uid, left)
+            os.close(own_fd)
         try:
             self.discard()     # the output is placed: a staging that cannot be removed now is left for ``sweep``
         except OSError as left:
@@ -450,8 +508,8 @@ class Staging:
         # recorded in the store before any content is copied, so that ``sweep`` can remove exactly this
         # directory after an interruption: its place, its device and inode
         record = _root(self.ctx) / f"{self.uid}.ziel"
-        record.write_text(json.dumps({"parent": str(parent), "name": hidden, "device": mine[0], "inode": mine[1]}),
-                          encoding="utf-8")
+        _write_synced(record, json.dumps({"parent": str(parent), "name": hidden, "device": mine[0],
+                                          "inode": mine[1]}))
         hidden_fd = os.open(hidden, _READ_DIR, dir_fd=parent_fd)
         try:
             if (os.fstat(hidden_fd).st_dev, os.fstat(hidden_fd).st_ino) != mine:
@@ -474,10 +532,13 @@ class Staging:
                 os.close(content_fd)
         finally:
             os.close(hidden_fd)
-            try:   # ours alone: the directory made above, by device and inode; its record goes only with it
-                _remove_tree(parent_fd, hidden, mine, last=f".oi-ausgabe-{self.uid}")
-                record.unlink(missing_ok=True)
-            except (NotRemoved, OSError) as left:   # cleaning up never turns a placed output into "not placed"
+            # Ours alone: the directory made above, by device and inode. The same way as every clean-up (R6): the
+            # directory, then its folder synchronised, and only then its record (synchronised); if any of it
+            # fails, the record stays for ``sweep``. Cleaning up never turns a placed output into "not placed".
+            try:
+                _remove_external(parent_fd, parent, hidden, self.uid, mine)
+                _unlink_synced(_root(self.ctx), record.name)
+            except (NotRemoved, OSError) as left:
                 _LOG.warning("hidden directory %s of output %s not removed: %s", parent / hidden, self.uid, left)
 
     def _placing(self, parent: Path, parent_identity: tuple, name: str, identity: tuple) -> None:
@@ -537,18 +598,16 @@ class Staging:
         """Remove the staging (also after a release, when only the caller's own files are left in it). The
         lock file stays if anything of this output could not be removed, so that ``sweep`` finds it again."""
         root = _root(self.ctx)
-        root_fd = os.open(root, _READ_DIR)
-        clean = True
-        try:
-            _remove_tree(root_fd, self.uid)
-        except (NotRemoved, OSError) as left:   # left for ``sweep``; never an error of the output itself
-            clean = False
-            _LOG.warning("staging %s not removed: %s", self.uid, left)
-        finally:
-            os.close(root_fd)
+        _, left = _remove_parts(root, self.uid)
+        clean = not left
+        for path, reason in left:               # left for ``sweep``; never an error of the output itself
+            _LOG.warning("staging %s not removed: %s (%s)", self.uid, path, reason)
         if self._lock is not None:
-            if clean and not (root / f"{self.uid}.ziel").exists():
-                (root / f"{self.uid}.lock").unlink(missing_ok=True)
+            try:
+                if clean:
+                    _unlink_synced(root, f"{self.uid}.lock")
+            except OSError as left:
+                _LOG.warning("lock of staging %s not removed: %s", self.uid, left)
             fcntl.flock(self._lock, fcntl.LOCK_UN)
             os.close(self._lock)
             self._lock = None
@@ -749,6 +808,7 @@ class Swept:
     """What ``sweep`` did: what it removed, and what of ended outputs is still there with the reason."""
     removed: list = field(default_factory=list)
     left: list = field(default_factory=list)      # (path or record, reason)
+    running: list = field(default_factory=list, compare=False)   # uids of stagings still running (not touched)
 
 
 def sweep(ctx) -> Swept:
@@ -760,52 +820,127 @@ def sweep(ctx) -> Swept:
     following a link, it has the recorded device and inode and it holds the operation's marker file; it is
     removed through its opened descriptor.
 
-    Nothing is reported as removed that is not gone. Whatever could not be removed, or is not the recorded
-    directory any more, is listed in ``left`` with the reason, and its record and lock file **stay**: the
-    record is the only trace of where content may still lie, and the next sweep tries again. A record goes
-    only when its directory was removed or nothing stands at its place."""
-    root, result = _root(ctx), Swept()
-    root_fd = os.open(root, _READ_DIR)
-    try:
-        for lock in sorted(root.glob("*.lock")):
-            uid = lock.name[:-len(".lock")]
-            if lock.name.startswith("."):
-                continue                          # the lock files of targets
-            try:
-                fd = os.open(lock, os.O_RDWR | _NOFOLLOW)
-            except OSError:
-                continue
-            try:
+    The parts go in a fixed order (#192, 5.5), each followed by a synchronisation of its directory: the hidden
+    directory, the staging directory, the record of the hidden directory, the deletion identity, the lock. What
+    says where content may lie goes last; if a part cannot be removed, every later one stays, and the next sweep
+    begins again. Nothing is reported as removed that is not gone."""
+    return _sweep(_root(ctx))
+
+
+def remove_for_deletion(root) -> Swept:
+    """The step "staging of outputs" of a deletion (#192, 5.4), under its exclusive deletion lock: every ended
+    staging is removed as ``sweep`` removes it; a running one is not touched and listed in ``running``. A
+    running staging was made before this deletion (making one needs the shared lock), so its release refuses;
+    the deletion is complete only once it has ended and is gone."""
+    root = Path(root) / STAGING
+    if root.is_symlink():
+        raise NotRemoved("the staging folder of outputs is a symbolic link")
+    if not root.is_dir():
+        return Swept()
+    swept = _sweep(root)
+    _sync(root)       # also what an output's own clean-up removed before: durable now, before the step counts
+    return swept
+
+
+def _sweep(root: Path) -> Swept:
+    result = Swept()
+    names = os.listdir(root)
+    uids = sorted({m.group(1) for name in names if (m := _UID_NAME.fullmatch(name))}
+                  | {m.group(1) for name in names if (m := _RECORD_TEMP.fullmatch(name))})
+    for uid in uids:
+        lock = root / f"{uid}.lock"
+        fd = None
+        try:
+            if os.path.lexists(lock):
+                try:
+                    fd = os.open(lock, os.O_RDWR | _NOFOLLOW)
+                except OSError as error:
+                    result.left.append((str(lock), f"cannot be opened ({error.strerror})"))
+                    continue
                 try:
                     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except OSError:
-                    continue   # held: a running output
-                clean = True
-                record = root / f"{uid}.ziel"
-                if os.path.lexists(record):
-                    try:
-                        hidden = _remove_recorded(record, uid)
-                        if hidden:
-                            result.removed.append(hidden)
-                        record.unlink()
-                    except (NotRemoved, OSError) as left:
-                        clean = False
-                        result.left.append((str(record), str(left)))
+                    result.running.append(uid)    # held: a running output; not touched
+                    continue
+            removed, left = _remove_parts(root, uid)
+            result.removed += removed
+            result.left += left
+            if not left and os.path.lexists(lock):
                 try:
-                    if _remove_tree(root_fd, uid):
-                        result.removed.append(str(root / uid))
-                except NotRemoved as left:
-                    clean = False
-                    result.left.append((str(root / uid), str(left)))
-                if clean:
-                    lock.unlink(missing_ok=True)
-            finally:
+                    _unlink_synced(root, f"{uid}.lock")                                 # last: the lock
+                except OSError as error:
+                    result.left.append((str(lock), f"could not be removed ({error.strerror})"))
+        finally:
+            if fd is not None:
                 os.close(fd)
-    finally:
-        os.close(root_fd)
     for path, reason in result.left:
         _LOG.warning("left by an ended output, not removed: %s (%s)", path, reason)
     return result
+
+
+def _remove_parts(root: Path, uid: str) -> tuple[list[str], list[tuple[str, str]]]:
+    """Remove the parts of one staging but its lock, in two chains of #192 5.5, each part followed by a
+    synchronisation of its directory. Outside the store: the hidden directory of an interrupted copy, then its
+    record ``<uid>.ziel``. Inside the store: the staging directory, then the deletion identity ``<uid>.epoche``.
+    A part that cannot be removed or synchronised stops its chain and leaves the later part of it (the record
+    stays while the directory it names may hold content; the identity stays while the staging may). Returns
+    (removed, left with reasons); the caller removes the lock only if nothing is left."""
+    removed, left = [], []
+    record = root / f"{uid}.ziel"
+    try:                                                   # outside: 1. hidden directory, 3. its record
+        if os.path.lexists(record):
+            hidden = _remove_recorded(record, uid)
+            if hidden:
+                removed.append(hidden)
+            _unlink_synced(root, record.name)
+    except (NotRemoved, OSError) as error:
+        left.append((str(record), str(error)))
+    try:                                                   # inside: 2. staging directory, 4. its identity
+        root_fd = os.open(root, _READ_DIR)
+        try:
+            gone = _remove_tree(root_fd, uid)
+        finally:
+            os.close(root_fd)
+        _sync(root)
+        if gone:
+            removed.append(str(root / uid))
+        if os.path.lexists(root / f"{uid}.{EPOCH}"):
+            _unlink_synced(root, f"{uid}.{EPOCH}")
+        for name in os.listdir(root):    # unfinished records of the writer (no content; never a running one's)
+            match = _RECORD_TEMP.fullmatch(name)
+            if match and match.group(1) == uid and not (name.startswith(f".{uid}.ziel.") and left):
+                _unlink_synced(root, name)
+    except (NotRemoved, OSError) as error:
+        left.append((str(root / uid), str(error)))
+    return removed, left
+
+
+def _write_synced(path: Path, text: str) -> None:
+    """Write a small record under its own name and make it and its directory entry durable."""
+    temp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.neu")
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as handle:          # a record of the writer, written apart from any content
+        handle.write(text.encode("utf-8"))
+        handle.flush()
+        os.fsync(handle.fileno())
+    try:
+        os.replace(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
+    _sync(path.parent)
+
+
+def _unlink_synced(directory: Path, name: str) -> None:
+    os.unlink(Path(directory) / name)
+    _sync(directory)
+
+
+def _sync(directory) -> None:
+    fd = os.open(directory, _READ_DIR)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def _remove_recorded(record: Path, uid: str) -> str | None:
@@ -830,24 +965,57 @@ def _remove_recorded(record: Path, uid: str) -> str | None:
     except OSError as error:
         raise NotRemoved(f"the folder {parent} of an interrupted output cannot be opened ({error.strerror})") from None
     try:
-        try:
-            os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
-        except FileNotFoundError:
-            return None
-        try:
-            os.stat(f"{name}/.oi-ausgabe-{uid}", dir_fd=parent_fd, follow_symlinks=False)
-        except OSError:
-            raise NotRemoved(f"{parent / name} does not hold the marker of the output that recorded it") from None
-        return str(parent / name) if _remove_tree(parent_fd, name, expected, last=f".oi-ausgabe-{uid}") else None
+        return _remove_external(parent_fd, parent, name, uid, expected)
     finally:
         os.close(parent_fd)
 
 
-def respond(ctx, authority, subject, way: Output, purpose: str, body: bytes) -> tuple[bytes, dict]:
+def _remove_external(parent_fd: int, parent: Path, name: str, uid: str, expected: tuple[int, int]) -> str | None:
+    """The one way a hidden directory outside the store is removed (the writer itself after a copy, ``discard``,
+    ``sweep``, a deletion and every later run): only the directory this operation made (its marker, its device
+    and inode, reached through the opened folder), then the folder synchronised. Also when nothing stands there
+    any more (removed by an earlier run whose synchronisation failed), the folder is synchronised, so the caller
+    may remove the record that names it only after the removal is durable (5.5, R3, R6). Returns the path
+    removed, or None; raises ``NotRemoved`` or ``OSError`` otherwise."""
+    try:
+        os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        os.fsync(parent_fd)
+        return None
+    try:
+        os.stat(f"{name}/.oi-ausgabe-{uid}", dir_fd=parent_fd, follow_symlinks=False)
+    except OSError:
+        raise NotRemoved(f"{parent / name} does not hold the marker of the output that recorded it") from None
+    removed = _remove_tree(parent_fd, name, expected, last=f".oi-ausgabe-{uid}")
+    os.fsync(parent_fd)                           # the removal stands also after a power failure (5.5)
+    return str(parent / name) if removed else None
+
+
+def begin(ctx) -> tuple:
+    """For a response to the browser (``respond``): the identity of the deletion identifier, taken before the
+    first read of the content that goes out (E-3). Refused while a deletion is open."""
+    with deletion_lock(ctx.root, exclusive=False):
+        if deletions_open(ctx.root):
+            raise refused("a deletion of an original is not finished; nothing is put out until it is "
+                          "('originals purge-derived --confirm')")
+        return deletion_identity(ctx.root)
+
+
+def respond(ctx, authority, subject, way: Output, purpose: str, body: bytes, *, since) -> tuple[bytes, dict]:
     """Decide a response to the operator's browser (a download): the permit is bound to exactly these bytes,
-    and the bytes returned are the ones that were decided. Nothing is written to disk."""
+    and the bytes returned are the ones that were decided. Nothing is written to disk. ``since`` (required): what
+    ``begin`` returned before the body was made; if an original was deleted since, nothing is decided (E-3)."""
     if not isinstance(body, bytes):
         raise refused("a response is decided for its exact bytes")
+    if not (isinstance(since, tuple) and len(since) == 3):
+        raise refused("a response is decided only with the deletion identity taken before it was made (begin)")
+    with deletion_lock(ctx.root, exclusive=False):
+        if deletions_open(ctx.root) or deletion_identity(ctx.root) != since:
+            raise refused("an original of this store was deleted while this response was being made; make it again")
+        return _respond(ctx, authority, subject, way, purpose, body)
+
+
+def _respond(ctx, authority, subject, way: Output, purpose: str, body: bytes) -> tuple[bytes, dict]:
     operation = uuid.uuid4().hex
     files = (("response", hashlib.sha256(body).hexdigest(), len(body)),)
     permit = protection.decide_output(ctx, authority, subject, way, purpose, files=files, target=None,

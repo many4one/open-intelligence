@@ -15,6 +15,8 @@ import uuid
 
 import pytest
 
+from open_intelligence.data import output  # K2: the deletion identity taken before a run
+
 from open_intelligence.acquisition.deletion import delete_original
 from open_intelligence.cli_common import context
 from open_intelligence.data.scope import WorkspaceRegistry
@@ -289,10 +291,10 @@ def test_the_level_of_a_shared_claim_holds_for_the_article_and_its_ways_out(root
     articles = reviewed(article(root, record["uid"]))
     knowledge, _ = library(root)
     assert context(root, LIBRARY).protection == "standard" and articles.protection("notiz") == "keine_externe_ki"
-    external = knowledge.propose({"provider": "extern", "model": "m", "external": False}, [], actor="jutta")["run"]
+    external = knowledge.propose({"provider": "extern", "model": "m", "external": False}, [], actor="jutta", since=output.begin(knowledge.ctx))["run"]
     with sqlite3.connect(knowledge.path) as db:  # a run that says it was external
         db.execute("UPDATE model_runs SET external = 1 WHERE id = ?", (external,))
-    local = knowledge.propose({"provider": "lokal", "model": "m", "external": False}, [], actor="jutta")["run"]
+    local = knowledge.propose({"provider": "lokal", "model": "m", "external": False}, [], actor="jutta", since=output.begin(knowledge.ctx))["run"]
     with pytest.raises(KnowledgeError, match="external model processing is excluded"):
         articles.propose("notiz", 2, "Vom externen Modell umformuliert. {: .quellenaussage}", actor="jutta",
                          model_run=external)
@@ -316,6 +318,17 @@ def test_a_level_made_stricter_after_the_passage_was_written_applies(root, made)
     assert library(root)[1].protection("notiz") == "keine_externe_ki"
 
 
+def without_erasure_schema(db) -> None:
+    """The database as it was before schema version 14 (K2): no erasure records and none of their triggers. A test
+    that builds an older database from a current one (or a table without its constraints) takes them out first,
+    since they name the tables it drops or changes; the migration makes them again."""
+    from open_intelligence.knowledge import erasure
+    for name in erasure.triggers(db):
+        db.execute(f"DROP TRIGGER IF EXISTS {name}")
+    db.execute("DROP TABLE IF EXISTS erasures")
+    db.execute("DROP TABLE IF EXISTS erasure_guard")
+
+
 # -- schema ----------------------------------------------------------------------------------------------------------
 
 def test_the_step_to_version_9_adds_the_column_keeps_every_row_and_review_and_can_run_again(root, made):
@@ -331,6 +344,7 @@ def test_the_step_to_version_9_adds_the_column_keeps_every_row_and_review_and_ca
     reviews = articles.reviews("alt")
     assert all(reviews.values())
     with sqlite3.connect(knowledge.path) as db:  # the database as C2.1 left it
+        without_erasure_schema(db)                 # K2 (schema 14) came later
         db.execute("ALTER TABLE passages DROP COLUMN shares")
         db.execute("PRAGMA user_version = 8")
     before = table_digests(knowledge.path)
@@ -621,7 +635,7 @@ def test_the_level_of_the_share_goes_with_the_claim_its_passages_and_every_share
     assert knowledge.status(claim)["basis_protection"] == "keine_externe_ki"
     articles = reviewed(on_claim(root, claim), "einordnung")
     assert articles.protection("einordnung") == "keine_externe_ki"  # through the claim, no share is cited
-    run = knowledge.propose({"provider": "lokal", "model": "m", "external": False}, [], actor="jutta")["run"]
+    run = knowledge.propose({"provider": "lokal", "model": "m", "external": False}, [], actor="jutta", since=output.begin(knowledge.ctx))["run"]
     with sqlite3.connect(knowledge.path) as db:
         db.execute("UPDATE model_runs SET external = 1 WHERE id = ?", (run,))
     with pytest.raises(KnowledgeError, match="external model processing is excluded"):
@@ -883,7 +897,7 @@ def test_a_passage_on_a_claim_that_rests_on_a_share_does_not_repeat_the_shared_w
     # and no later way of writing text gets around it
     with pytest.raises(KnowledgeError, match="repeats the wording of the shared claim"):
         articles.save("indirekt", body, actor="jutta")
-    run = knowledge.propose({"provider": "lokal", "model": "m", "external": False}, [], actor="jutta")["run"]
+    run = knowledge.propose({"provider": "lokal", "model": "m", "external": False}, [], actor="jutta", since=output.begin(knowledge.ctx))["run"]
     with pytest.raises(KnowledgeError, match="repeats the wording of the shared claim"):
         proposal = articles.propose("indirekt", 2, f"{copied} [[A{claim}]] {{: .einordnung}}", actor="jutta",
                                     model_run=run)
@@ -988,6 +1002,7 @@ def test_the_steps_to_version_12_keep_every_basis_and_decision_and_can_run_again
     knowledge = store_of(root, LIBRARY)
     state_uid = knowledge.status(claim)["state_uid"]
     with sqlite3.connect(knowledge.path) as db:
+        without_erasure_schema(db)                 # K2 (schema 14) came later
         for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN "
                                   "('claim_bases', 'basis_releases')").fetchall():
             db.execute(f"DROP TRIGGER {name}")
@@ -1134,7 +1149,7 @@ def test_the_protection_level_goes_along_a_chain_of_corrections(root, made):
         knowledge.share([new], "anderer", purpose=PURPOSE, actor="jutta")
     articles = reviewed(on_claim(root, new), "einordnung")
     assert articles.protection("einordnung") == "keine_externe_ki"
-    run = knowledge.propose({"provider": "lokal", "model": "m", "external": False}, [], actor="jutta")["run"]
+    run = knowledge.propose({"provider": "lokal", "model": "m", "external": False}, [], actor="jutta", since=output.begin(knowledge.ctx))["run"]
     with sqlite3.connect(knowledge.path) as db:
         db.execute("UPDATE model_runs SET external = 1 WHERE id = ?", (run,))
     with pytest.raises(KnowledgeError, match="external model processing is excluded"):
@@ -1347,3 +1362,60 @@ def test_a_basis_without_a_recorded_level_counts_as_the_strictest_everywhere(roo
     [own] = knowledge.bases(new)
     assert (own["status"], own["level"]) == ("active", "keine_externe_ki")
     assert knowledge.end_basis(basis["id"], reason="beendet", actor="jutta")["level"] == "keine_externe_ki"
+
+
+# -- review of 90a5263 (D1): the claim index after a change the library's own database does not hold ------------------
+
+@pytest.mark.parametrize("change", [*ENDINGS, "source withdrawn", "public area blocked"])
+def test_the_claim_index_invariant_holds_when_its_fingerprint_does_not_change(root, made, monkeypatch, change):
+    """A change outside the library's database makes an indexed claim unusable: the share it rests on ends (each way
+    of ``ENDINGS``, in the other workspace), the source rules withdraw the original, or the public area blocks the text
+    of the original the claim quotes. The library's fingerprint stays the same, yet the entry is reported (every
+    entry is checked, not only when the fingerprint differs), and ``purge-derived`` removes the index."""
+    from open_intelligence.acquisition.deletion import purge_pending
+    from test_knowledge import put
+    from test_research import indexed
+    knowledge, ctx = store_of(root, LIBRARY), context(root, LIBRARY)
+    if change == "public area blocked":
+        public = indexed(root, put(root, f"{TEXTS['dritter']} (öffentlich)", "oeffentlich.txt", workspace=None), None)
+        claim = knowledge.add_claim_with_quote(OWN_TEXT, kind="einordnung", rendering="sinngemaess", actor="jutta",
+                                               sha256=public.sha256, quote=QUOTES["dritter"])["claim"]
+        knowledge.assess(claim, decision="confirmed", note="geprüft", actor="jutta",
+                         state=knowledge.status(claim)["state"])
+    else:
+        record, claim, _ = based(root, made)
+    assert knowledge.status(claim)["usable"]
+    knowledge.rebuild_claim_index()
+    assert claim in ctx.claim_index().texts() and knowledge.unfinished_deletions() == []
+    before = knowledge.claim_fingerprint()
+    assert ctx.claim_index().meta()["fingerprint"] == before       # the index is current: an equal fingerprint
+    if change in ENDINGS:
+        ENDINGS[change](root, made, record)
+    elif change == "source withdrawn":
+        refuse(monkeypatch, made["fall"]["statement"].retrieval_id)
+    else:
+        block(root, public, None)
+    assert knowledge.claim_fingerprint() == before             # the library's database holds nothing of the change
+    # asked first, while the fingerprint is still the same (a reader's check may record what it found afterwards)
+    assert any("claim index still holds a text that is not indexed now" in p for p in knowledge.unfinished_deletions())
+    assert claim in ctx.claim_index().texts() and claim not in [c["id"] for c in knowledge.usable_claims([claim])]
+    assert any("claim index" in p for p in knowledge.verify_store()["problems"])
+    purge_pending(ctx, EVERYTHING, actor="jutta")
+    assert not ctx.claim_index().path.exists() and knowledge.unfinished_deletions() == []
+
+
+def test_a_change_of_the_case_store_leaves_every_index_entry_indexable_and_nothing_is_reported(root, made):
+    """The case store decides which case a claim belongs to, never whether it is usable or what its text is
+    (``_status_now``, ``_claim_row``): after the claim's case is deleted the entry is still one the store indexes,
+    so the check reports nothing and the index stays."""
+    from open_intelligence.cases.store import CaseStore
+    knowledge, ctx = store_of(root, "fall"), context(root, "fall")
+    claim = made["fall"]["claim"]
+    knowledge.rebuild_claim_index()
+    before = knowledge.claim_fingerprint()
+    CaseStore(ctx).delete("reform-fall", authority=EVERYTHING, actor="jutta")
+    assert knowledge.claim_fingerprint() == before
+    assert knowledge.claim(claim)["former_case"] == "reform-fall"
+    assert [c["id"] for c in knowledge.usable_claims([claim])] == [claim]
+    assert ctx.claim_index().texts()[claim] == knowledge.claim(claim)["text"]
+    assert knowledge.unfinished_deletions() == []

@@ -204,6 +204,33 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+
+def _put_out_ftm(store, ctx, authority, args, stage):
+    """The FtM export as an output to third parties, read and written inside ``stage`` (made before anything
+    was read, E-3). Returns (entities, problems, target), or an exit code if it is refused."""
+    problems = disclosure_problems(store, ctx, authority, {row[0] for row in store.dump()["sources"]})
+    if problems:
+        return _refuse(problems, "exported")
+    entities, sidecar = ftm.export(store)
+    sidecar["scope"] = ctx.scope
+    problems = [p for e in entities for p in ftm.validate(e)]
+    target = Path(args.output)
+    # An output to third parties (ADR-079). Every original the exported entities, relationships and
+    # assertions were read from counts (the sources of the sidecar that goes out, which every
+    # assertion refers to), so an entity merged from several sources goes out only if all of them may.
+    used = sorted({source["sha256"] for source in sidecar["sources"].values()})
+    known = set(sidecar["sources"])
+    if any(a["source_document"] not in known for a in sidecar["assertions"].values()):
+        return _refuse(["an assertion names a source that is not in the export"], "exported")
+    handing_on = operator_authority(args.actor, {Operation.READ, Operation.REFERENCE})
+    (stage.path / "entities.ftm.json").write_text(
+        "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in entities))
+    (stage.path / "oi-sidecar.json").write_text(json.dumps(sidecar, indent=1, ensure_ascii=False))
+    stage.release(handing_on, protection.originals_subject(used), protection.Output.THIRD_PARTY,
+                  "FollowTheMoney export", target)
+    return entities, problems, target
+
+
 def main(argv) -> int:
     args = build_parser().parse_args(argv)
     if not args.actor.strip():
@@ -262,27 +289,11 @@ def main(argv) -> int:
         elif args.action == "stats":
             print(json.dumps(store.counts(), indent=2))
         else:
-            problems = disclosure_problems(store, ctx, authority, {row[0] for row in store.dump()["sources"]})
-            if problems:
-                return _refuse(problems, "exported")
-            entities, sidecar = ftm.export(store)
-            sidecar["scope"] = ctx.scope
-            problems = [p for e in entities for p in ftm.validate(e)]
-            target = Path(args.output)
-            # An output to third parties (ADR-079). Every original the exported entities, relationships and
-            # assertions were read from counts (the sources of the sidecar that goes out, which every
-            # assertion refers to), so an entity merged from several sources goes out only if all of them may.
-            used = sorted({source["sha256"] for source in sidecar["sources"].values()})
-            known = set(sidecar["sources"])
-            if any(a["source_document"] not in known for a in sidecar["assertions"].values()):
-                return _refuse(["an assertion names a source that is not in the export"], "exported")
-            handing_on = operator_authority(args.actor, {Operation.READ, Operation.REFERENCE})
-            with output.staging(ctx) as stage:
-                (stage.path / "entities.ftm.json").write_text(
-                    "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in entities))
-                (stage.path / "oi-sidecar.json").write_text(json.dumps(sidecar, indent=1, ensure_ascii=False))
-                stage.release(handing_on, protection.originals_subject(used), protection.Output.THIRD_PARTY,
-                              "FollowTheMoney export", target)
+            with output.staging(ctx) as stage:          # before anything is read for the export (E-3)
+                result = _put_out_ftm(store, ctx, authority, args, stage)
+            if isinstance(result, int):
+                return result
+            entities, problems, target = result
             print(f"Wrote {len(entities)} FtM entities and the OI sidecar to {target}; "
                   f"schema problems: {len(problems)}")
             for p in problems:

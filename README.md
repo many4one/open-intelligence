@@ -184,6 +184,13 @@ uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
      but a paraphrase or summary of the source is still stored. Deleting such claims too is planned in
      the security strand (`docs/plan.md`). The cleanup is therefore not a complete deletion of
      everything that was ever said about the source.
+     **Identifiers are never erased:** the short names of articles and collections (slugs) and the names of
+     cases consist only of lowercase letters, digits and hyphens and are keys of links, addresses, exports and
+     the case checks. The recognition of deleted wording needs spaces between words and never matches them, so
+     nothing in them is erased, whatever they say. Put nothing confidential into these names (a project's
+     secret name, a sentence from a source). A case name stays even after its case is deleted (in the record
+     of deleted cases, which keeps a later case of the same name apart), and an article or a collection keeps
+     its slug (`data/content_contract.py`, `EXCEPTIONS`).
      Derived content stays only where another copy of the same bytes *backs* it: a copy in the same
      partition (for an original of the public area also another public one) that permits reading,
      processing and keeping it. A public copy never backs a workspace's own deletion. Deletions and every write of
@@ -219,6 +226,28 @@ uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
 
   This metadata is no content, but it can confirm that a known document was used. Quotes shorter than 20
   characters are deleted with their evidence but not searched for elsewhere.
+
+  **Erasure of historical rows (K2, ADR-080).** Article versions, passages, reviews, approvals and recorded
+  exports (of articles and collections) never change, except that deleted wording is erased from them, and each
+  such change is bound to an erasure record in `wissen.sqlite3`: the deletion as its cause, the one cell, and for
+  a cell with a stored hash the hash before and after (computed by the table's one hash rule). Triggers refuse
+  every other change, also by direct SQL. An approval whose version or record was erased afterwards no longer
+  counts (listed as lapsed, with the deletion as cause); an export whose record was erased is reported as
+  "affected by a deletion". The wording erased is the one the deletion removes from the knowledge layer (the
+  quotes of the deleted original and the verbatim claims on it); the same wording is erased from every wording
+  column of every database of the workspace (cases, document index, entity store, index of originals).
+  `knowledge verify` checks that the triggers are present and unchanged, that no record is open and that every
+  erased hash follows its rule.
+
+  **Proofs of model runs (K2, ADR-079 E-1).** A proof is a core without free text (`<run>.json`) and its texts
+  (`<run>.texte.json`); the core holds each text only as a commitment. A deletion erases a text that holds the
+  deleted wording **whole** (bound to an erasure order and records in `wissen.sqlite3`; the proof stays valid);
+  a proof of a run that processed the deleted original is erased whole and is no proof any more. Proofs written
+  before K2 (format v1) are overwritten in place when they hold deleted wording and are no proof from then on.
+
+  **After updating to K2, once:** `originals verify --repair --actor "your-name"` writes the store's first
+  deletion identifier; until then no output starts and no model run is recorded. Do the same after every
+  restore of a backup (`docs/deployment.md`, "Backups and restores").
 - A name can match several companies. Candidates are listed, never chosen
   automatically; you acquire by LEI or CIK.
 - GLEIF: the LEI record plus direct and ultimate parent information. A

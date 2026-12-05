@@ -33,8 +33,8 @@ from open_intelligence.cli_common import (
 )
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
-from open_intelligence.data.scope import deletion_lock
-from open_intelligence.data import protection
+from open_intelligence.data.scope import deletion_lock, fsync_directory
+from open_intelligence.data import output, protection
 from open_intelligence.data.scope import ScopeError
 
 FORMAT = "open-intelligence/analysis/v3"
@@ -195,6 +195,7 @@ def _save(path: Path, record: dict, ctx=None, retrieval=None, authority=None) ->
         temp.write_text(json.dumps(record, indent=2, ensure_ascii=False))
         os.chmod(temp, 0o600)
         os.replace(temp, path)
+        fsync_directory(path.parent)
     return True
 
 
@@ -277,6 +278,9 @@ def main(argv) -> int:
     except ScopeError as error:
         return _fail(f"Workspace: {error}", USAGE)
     try:
+        # The identity of the deletion identifier before the first read that enters the run (E-1 point 4, A2 of
+        # #192): if an original is deleted from here on, the proof of this run is not recorded.
+        since = output.begin(ctx) if config is not None and not args.dry_run else None
         store, retrieval = ctx.find_original(args.id, authority=authority)
         retrieval, content = store.read(retrieval.retrieval_id, authority=authority)
         store.check(retrieval, Operation.PROCESS, authority=authority)
@@ -285,7 +289,7 @@ def main(argv) -> int:
             # One guard for the run (ADR-079): every request, also to a listed endpoint and also a repeated
             # one, is decided for its bytes and its endpoint. Asked here once before the work begins, so a
             # refusal comes before anything is prepared; this permits nothing.
-            guard = ModelGuard(ctx, authority, protection.originals_subject([retrieval.sha256]),
+            guard = ModelGuard(ctx, authority, protection.originals_subject([retrieval.sha256]), since=since,
                                purpose="analysis of a stored original")
             for asked in {c.base_url for c in (config, support_config) if c is not None}:
                 if (model_module.endpoint_kind(ctx, asked) == protection.Endpoint.EXTERNAL.value

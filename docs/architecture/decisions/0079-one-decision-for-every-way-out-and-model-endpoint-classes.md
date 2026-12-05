@@ -407,3 +407,68 @@ implementation order said differently.
   A second documented limit: if the process that prints a report is killed, Chrome goes on running, and the
   port its page requests are pointed at is no longer held.
 - A shared writer module for all export manifests (K7, step F); this ADR only defines staging, permit and move.
+
+## Amendment K2 (accepted by the owner on 30 November 2026)
+
+Decided with correction step K2 (implementation order #192, version 4 with supplement A; amendments E-1 and E-3).
+It changes how proofs of model runs and outputs meet deletions. The decision of sections 1 to 15 stands.
+
+**E-1: proof of a model run.**
+1. A proof consists of a **core** (`<run>.json`) and a **text file** (`<run>.texte.json`). The core has a fixed
+   schema: every field is a constant, a value from a closed set, a hexadecimal identifier or digest of fixed
+   length, a number, a truth value or `null`. Free text cannot enter it; `record_run` and `read_run` check the
+   schema. Every field that can technically hold free text (purpose, permissions for full texts, operator, subject
+   reference, endpoint address, check details, local verification, `after`) stands in the core only as a
+   **commitment** `SHA-256(random ‖ text)` with 32 random bytes per field; text and random value stand in the text
+   file. After an erasure the random value is gone: the commitment can neither be opened nor confirmed by guessing.
+2. `read_run` accepts a field without text only if the erasure ledger of the knowledge layer confirms it: a
+   **chain** of completed erasure orders of this run (each naming its predecessor), whose last order names the
+   present text file, and one of which names the field (ADR-080, amendment E-2). `data/` defines the ledger as a
+   protocol and imports nothing from `knowledge/`; without a ledger such a field is no proof.
+3. `read_run` and `use_run` run only while **the calling thread** holds the deletion lock of **this store**
+   (shared, or exclusive within a deletion). They never take it themselves. The proof of holding is a holding object
+   created per acquisition and bound to the store's lock file (path, device, inode), process, thread and the opened
+   descriptor; it is marked inactive before the lock is released, which also holds for every copied context. A
+   child process inherits no proof.
+4. The identity of the deletion identifier (ADR-079 amendment E-3) is taken **before the first read** that enters
+   a run (in the analysis command before the original is read). `record_run` writes only under the shared deletion
+   lock, with no deletion open, the identity unchanged and every original still held; otherwise nothing is written.
+5. `propose` holds the shared deletion lock from the first `read_run` to the commit. Its path for failed runs
+   writes under the same lock; if a deletion lay in between, it stores a record of constants only (no provider,
+   model, configuration, inputs, detail or operator of the caller).
+
+The commit of the core, its confirmation and the residual risk of the multiple failure (section 15, owner's
+decision of 30 November 2026) are unchanged; the residual risk stays with step D.
+
+**E-3: outputs and the deletion identifier.**
+1. `<store>/deletion_identifier/kennung` holds a **random identifier of 128 bits** (in a folder of its own beside
+   the journal `deletions/`; implementation detail fixed at check point 2 of K2). Every deletion writes a new one before its
+   first deleting step (journal entry first, then a new file, `fsync`, `os.replace`, `fsync` of the directory). An
+   operation keeps the identity (identifier, device, inode) read under the shared deletion lock and compares the
+   whole identity later. The identifier is never recomputed; the inode is only an additional mark. A missing or
+   invalid file stops every operation until a new identifier is written under the exclusive lock
+   (`originals verify --repair`, every deletion, every `purge-derived`); every supported restore of a store ends
+   with a new identifier.
+2. No output starts while a deletion is open. Every output creates its staging (or, for a response, reads the
+   identity) **before its first read of content**; its release compares the identity under the shared deletion
+   lock and holds the lock through sealing, decision and placing. An output during which any original of the store
+   was deleted is refused, also when the deleted original was not part of it (accepted as conservative). The limit
+   "a block, a revocation or a stricter level after the last decision applies to the next output" (section 7)
+   narrows for deletions to "after the placing".
+3. Lock order: own staging lock, then target lock, then deletion lock, then database transactions; whoever holds a
+   lock waits only for a lock of higher rank; a deletion touches stagings only without waiting.
+4. Removing a staging (precised at check point 2 of K2, accepted by the owner on 1 December 2026): two chains, each
+   part followed by `fsync` of its directory. Outside the store: the external hidden directory, then its record
+   `<uid>.ziel`. Inside the store: the staging directory, then `<uid>.epoche`. The lock `<uid>.lock` goes last, only
+   when both chains are done. A part that cannot be removed or synchronised stops its chain and leaves the later
+   part; the record stays while the directory it names may hold content. Every clean-up (the writer after a copy,
+   `discard`, `sweep`, a deletion, every later run) uses the same removal, and synchronises the folder also when
+   nothing is left to remove. A deletion's step for the staging stays open while either chain is not completely
+   and durably done. Active stagings and foreign external directories are never touched by a deletion; orphaned
+   internal stagings are removed after the ownership checks of section 7.
+
+**Determinations of check point 3 (1 December 2026).** The determinations D1 to D6 of check point 3 of K2 and their
+status are recorded in ADR-080 ("Determinations of check point 3 of K2"). For this ADR: the core of a proof records the
+deletion identifier its run took before its first read (`deletion_identifier`, 32 hexadecimal characters, no content),
+and `operation` and `permit` are 32 hexadecimal characters as the system makes them (D5 withdrawn); `propose` takes
+`since` as a required argument and compares the identifier of the run's proof as well (D6 withdrawn).

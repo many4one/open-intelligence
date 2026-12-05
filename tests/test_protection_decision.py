@@ -352,7 +352,7 @@ CHECKED = (("connected address", "passed", "127.0.0.1:11434"), ("process at the 
            ("model identity", "passed", "a" * 64))
 
 
-def ask(root, workspace, shas, endpoint, *, authority=AUTHORITY, env=ENV, checks=CHECKED, body=BODY, operation="req-1"):
+def ask(root, workspace, shas, endpoint, *, authority=AUTHORITY, env=ENV, checks=CHECKED, body=BODY, operation="1" * 32):
     return decide_model_request(context(root, workspace), authority, originals_subject(shas), endpoint, body,
                                 operation=operation, checks=checks, env=env)
 
@@ -533,10 +533,10 @@ def test_a_blocked_or_deleted_original_stops_a_model_request_at_every_class(root
 def test_a_model_permit_names_one_body_one_endpoint_and_one_request(root):
     r = original(root, "offen", TEXT)
     binding = {"ctx": context(root, "offen"), "authority": WITH_CONSENT, "way": "model request (external)",
-               "operation": "req-1", "content_sha256": BODY, "endpoint": REMOTE}
+               "operation": "1" * 32, "content_sha256": BODY, "endpoint": REMOTE}
     for changed in ({"content_sha256": sha256(b"another body").hexdigest()}, {"endpoint": RENTED},
                     {"endpoint": ModelEndpoint("https://api.example.test/v1", ("203.0.113.99",))},   # resolves elsewhere now
-                    {"operation": "req-2"}):
+                    {"operation": "2" * 32}):
         permit = ask(root, "offen", [r.sha256], REMOTE, authority=WITH_CONSENT)
         assert "issued for another" in refusal(lambda permit=permit, changed=changed: redeem(permit, **{**binding, **changed}))
     permit = ask(root, "offen", [r.sha256], REMOTE, authority=WITH_CONSENT)
@@ -548,4 +548,4 @@ def test_a_level_made_stricter_between_two_requests_stops_the_next_one(root):
     r = original(root, "offen", TEXT)
     protection.withdraw(ask(root, "offen", [r.sha256], RENTED))
     set_manifest(root, workspace_id(root, "offen"), protection="keine_externe_ki")
-    assert "excludes" in refusal(lambda: ask(root, "offen", [r.sha256], RENTED, operation="req-2"))
+    assert "excludes" in refusal(lambda: ask(root, "offen", [r.sha256], RENTED, operation="2" * 32))

@@ -9,7 +9,7 @@ there is nothing to store."""
 import hashlib
 import uuid
 
-from open_intelligence.data import protection
+from open_intelligence.data import output, protection
 from open_intelligence.data.scope import WorkspaceRegistry
 
 LOCAL_URL = "http://127.0.0.1:11434/v1"
@@ -24,6 +24,7 @@ def proven(ctx, authority, run: dict, originals, *, kind: str = "local", proposa
     if result is None:
         result = json.dumps({"proposals": list(proposals)}, ensure_ascii=False)
     subject = protection.originals_subject(list(originals))
+    since = output.begin(ctx)                 # the deletion identity before the run, as the guard takes it (K2)
     if kind == "local":
         WorkspaceRegistry(ctx.root).register_local_runtime(ctx.scope.split(":", 1)[1], base_url=LOCAL_URL,
                                                            runtime="ollama", model="m", actor="tester")
@@ -39,5 +40,5 @@ def proven(ctx, authority, run: dict, originals, *, kind: str = "local", proposa
     answer = hashlib.sha256(result.encode()).hexdigest()
     proof = protection.record_run(ctx, authority, uuid.uuid4().hex, [{
         "permit": permit, "transmission": protection.ANSWERED, "answer_sha256": answer,
-        "response_sha256": hashlib.sha256(b"response " + result.encode()).hexdigest()}])
+        "response_sha256": hashlib.sha256(b"response " + result.encode()).hexdigest()}], since=since)
     return {**run, "proof": proof["run"], "result": result}

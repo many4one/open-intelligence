@@ -25,7 +25,11 @@ elsewhere permits. The result says per scope whether a copy backs it.
 
 Before the original is deleted, a **journal entry** (``<store>/deletions/<retrieval id>.json``: retrieval id,
 SHA-256, scope, time, actor; no content) is written, and it is removed only once every affected scope is
-cleaned. A deletion that stops halfway (an error, or the process ends) therefore stays pending, and
+cleaned. Since journal format 2 it also holds **the decision on backing copies**, taken when the deletion
+begins, under the exclusive lock and before the bytes are removed: per affected scope the retrieval ids of the
+permitted copies that back the original then (``backing``). Every run of the deletion, also a later one, keeps
+content only on a copy named there that still permits it; a copy stored after that decision never backs it, and
+a scope without a valid decision (an entry written before format 2, or damaged) is cleaned as not backed. A deletion that stops halfway (an error, or the process ends) therefore stays pending, and
 ``purge_pending`` (``originals purge-derived --confirm``) finishes it, also after a restart.
 
 Every store is tried, and every failure is reported, never swallowed: ``errors`` lists
@@ -57,7 +61,8 @@ import sqlite3
 
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
-from open_intelligence.data.scope import ScopeContext, ScopeError, WorkspaceRegistry, deletion_lock, validate
+from open_intelligence.data.scope import (ScopeContext, ScopeError, WorkspaceRegistry, deletion_lock, fsync_directory,
+                                         renew_deletion_identity, validate)
 
 KEPT = ("claims a person wrote in their own words on it: quoted wording erased, hidden until a person releases "
         "their text, but a paraphrase stays stored (deleting them is planned, docs/plan.md security strand)",)
@@ -79,6 +84,9 @@ class ScopeCleanup:
     graph: dict = field(default_factory=dict)
     reports: list = field(default_factory=list)
     analyses: list = field(default_factory=list)
+    temporaries: list = field(default_factory=list)
+    run_proofs: list = field(default_factory=list)      # proofs found damaged (reported; no proof any more)
+    decision: str = "recorded"          # the decision on backing copies this run used (journal format 2)
     errors: list = field(default_factory=list)
 
     def as_dict(self) -> dict:
@@ -124,11 +132,29 @@ def _affected(ctx: ScopeContext, scope: str, result: Deletion) -> list[ScopeCont
     return contexts
 
 
-def _backed(scope_ctx: ScopeContext, authority, sha256: str, retrieval_id: str, deleted_scope: str) -> bool:
-    """Whether another stored copy of the bytes backs derived content in this scope: in the scope's own
-    partition, or (for an original deleted from the public area) also in the public area. The copy must be
-    permitted for reading, processing and keeping by the store's own check (``OriginalStore.check``: the
+JOURNAL_FORMAT = 2       # a journal entry with the decision on backing copies (``backing``)
+NO_DECISION = ("no decision on backing copies recorded (an entry written before journal format 2, or damaged): "
+               "cleaned as not backed")
+
+
+def _backed(scope_ctx: ScopeContext, authority, sha256: str, retrieval_id: str, deleted_scope: str,
+            recorded: list[str] | None) -> bool:
+    """Whether a copy the deletion recorded when it began (``recorded``: the retrieval ids its journal entry names
+    for this scope) still backs derived content here: it is still stored and still permits it now. A copy stored
+    later never counts, and a copy that lost its permission no longer does. ``None`` (no valid decision) is never
+    a permission to keep: not backed. The store is read in every case, so one that cannot be read is an error of
+    this step (the deletion stays pending), never passed over."""
+    now = _backing_copies(scope_ctx, authority, sha256, retrieval_id, deleted_scope)
+    return recorded is not None and any(copy in recorded for copy in now)
+
+
+def _backing_copies(scope_ctx: ScopeContext, authority, sha256: str, retrieval_id: str,
+                    deleted_scope: str) -> list[str]:
+    """The retrieval ids of the other stored copies of the bytes that back derived content in this scope now: in
+    the scope's own partition, or (for an original deleted from the public area) also in the public area. A copy
+    must be permitted for reading, processing and keeping by the store's own check (``OriginalStore.check``: the
     operator's authority, the copy's stored restrictions and the source's current rules)."""
+    found = []
     stores = [scope_ctx.originals()]
     if deleted_scope == "public" and scope_ctx.is_private:
         stores += [s for s in scope_ctx.readable() if s.scope == "public"]
@@ -143,8 +169,35 @@ def _backed(scope_ctx: ScopeContext, authority, sha256: str, retrieval_id: str, 
                     store.check(copy, operation, authority=authority, configured=True)
             except StoreError:
                 continue
-            return True
-    return False
+            found.append(copy.retrieval_id)
+    return sorted(found)
+
+
+def _decide_backing(ctx: ScopeContext, authority, retrieval) -> dict[str, list[str]]:
+    """The decision on backing copies, taken when a deletion begins (under its exclusive lock, before its journal
+    entry is written and before anything is deleted): per affected scope the copies that back the original now.
+    A copy stored later is not in it, whatever runs concurrently. A scope for which it cannot be taken (a store
+    that cannot be read, a workspace that cannot be opened) gets none: it is cleaned as not backed, never kept."""
+    probe = Deletion(retrieval.retrieval_id, retrieval.sha256, None)
+    decision = {}
+    for scope_ctx in _affected(ctx, ctx.scope, probe):
+        try:
+            decision[scope_ctx.scope] = _backing_copies(scope_ctx, authority, retrieval.sha256,
+                                                        retrieval.retrieval_id, ctx.scope)
+        except Exception:  # noqa: BLE001 - no decision for this scope: not backed (its cleanup reports the store)
+            continue
+    return decision
+
+
+def _recorded(entry: dict, scope: str) -> list[str] | None:
+    """The copies the journal entry names for ``scope``, or None if it holds no valid decision for it."""
+    backing = entry.get("backing")
+    if entry.get("format") != JOURNAL_FORMAT or not isinstance(backing, dict):
+        return None
+    copies = backing.get(scope)
+    if not isinstance(copies, list) or not all(isinstance(c, str) and _RETRIEVAL_ID.match(c) for c in copies):
+        return None
+    return copies
 
 
 def _step(cleanup, what: str, action):
@@ -176,8 +229,32 @@ def _analyses(ctx: ScopeContext, sha256: str) -> list[str]:
         if isinstance(source, dict) and source.get("sha256") == sha256:
             path.unlink()
             removed.append(path.name)
+    fsync_directory(base)          # always: the removals of this and of an earlier run are durable (R3)
     if unreadable:
         raise ValueError(f"analysis files not checked: {', '.join(unreadable)}")
+    return removed
+
+
+def _temporaries(scope_ctx: ScopeContext) -> list[str]:
+    """Remove the temporary files that writes of analyses and reports left when their process ended (R8 of K1,
+    B-25). Only under the exclusive deletion lock: every such write holds the lock shared, so none runs now and
+    every temporary file is a leftover. Each directory is synchronised after a removal."""
+    from open_intelligence.reports import store as reports
+    removed = []
+    places = [(scope_ctx.analyses_dir, ".*.tmp")]
+    base = reports.directory(scope_ctx)
+    if base.is_dir() and not base.is_symlink():
+        places += [(folder, ".report.json.*.tmp") for folder in sorted(base.iterdir())
+                   if folder.is_dir() and not folder.is_symlink()]
+    for folder, pattern in places:
+        if folder.is_symlink() or not folder.is_dir():
+            continue
+        gone = []
+        for path in sorted(folder.glob(pattern)):
+            path.unlink()
+            gone.append(path.name)
+        fsync_directory(folder)    # always: also what an earlier run removed without a durable entry (R3)
+        removed += [f"{folder.name}/{name}" for name in gone]
     return removed
 
 
@@ -186,8 +263,12 @@ def _case_members(scope_ctx: ScopeContext, sha256: str) -> list[str]:
     path = scope_ctx.directory / "cases.sqlite3"
     if not path.is_file():
         return []
-    with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as db:
+    from open_intelligence.data.sqlite_schema import open_read_only
+    db = open_read_only(path)
+    try:
         return sorted({r[0] for r in db.execute("SELECT case_name FROM members WHERE sha256 = ?", (sha256,))})
+    finally:
+        db.close()
 
 
 def _case_removal_reasons(scope_ctx: ScopeContext, sha256: str) -> int:
@@ -199,7 +280,37 @@ def _knowledge(scope_ctx: ScopeContext, authority, actor: str, sha256: str) -> l
     if not (scope_ctx.directory / "wissen.sqlite3").is_file():
         return []
     from open_intelligence.knowledge.store import KnowledgeStore
-    return KnowledgeStore(scope_ctx, authority).prune(actor=actor, apply=True, original=sha256, withdrawn=True)
+    return KnowledgeStore(scope_ctx, authority).prune(actor=actor, apply=True, original=sha256, withdrawn=True,
+                                                      temporaries=True)
+
+
+def _run_proofs(scope_ctx: ScopeContext, authority, sha256: str) -> list[str]:
+    """Erasures of proofs the knowledge step began are finished first (#192 6.4, 6.5); then every proof of a run
+    over the deleted original is erased whole and is no proof any more (``erasure.clean_run_proofs``). Returns
+    what was found damaged and the runs whose proofs were erased whole."""
+    from open_intelligence.knowledge import erasure
+    found = []
+    if (scope_ctx.directory / "wissen.sqlite3").is_file():
+        from open_intelligence.knowledge.store import KnowledgeStore
+        found += KnowledgeStore(scope_ctx, authority).complete_run_proofs()
+    found += [f"the proof of run {run} named the deleted original; it was erased and is no proof any more"
+              for run in erasure.clean_run_proofs(scope_ctx.directory, sha256)]
+    return found
+
+
+def _marked_run_proofs(scope_ctx: ScopeContext) -> list[str]:
+    """Erase whole the proofs that carry the mark of D3, and nothing else (``erasure.clean_run_proofs`` without an
+    original)."""
+    from open_intelligence.knowledge import erasure
+    return erasure.clean_run_proofs(scope_ctx.directory, None)
+
+
+def _claim_index(scope_ctx: ScopeContext) -> None:
+    """Every run: also when the index is gone already, ``clear`` synchronises its directory, so a removal of an
+    earlier run whose synchronisation failed is durable before the step counts (R3)."""
+    index = scope_ctx.claim_index()
+    if index.path.parent.is_dir():
+        index.clear()
 
 
 def _graph(scope_ctx: ScopeContext, sha256: str, retrieval_id: str, backed: bool) -> dict:
@@ -213,17 +324,22 @@ def _graph(scope_ctx: ScopeContext, sha256: str, retrieval_id: str, backed: bool
 def _reports(scope_ctx: ScopeContext, cleanup: ScopeCleanup, actor: str, sha256: str, retrieval_id: str) -> list[str]:
     from open_intelligence.reports import store as reports
     part = reports.prune(scope_ctx, actor, sha256=sha256, deleted=retrieval_id)
+    base = reports.directory(scope_ctx)
+    if base.is_dir() and not base.is_symlink():
+        fsync_directory(base)      # a report folder removed now or by an earlier run stays removed (R3)
     for name, reason in part["skipped"]:
         cleanup.errors.append(f"report {name} not checked: {reason}")
     return [name for name, _ in part["removed"]]
 
 
 def _clean(scope_ctx: ScopeContext, authority, actor: str, sha256: str, retrieval_id: str,
-           deleted_scope: str) -> ScopeCleanup:
+           deleted_scope: str, recorded: list[str] | None) -> ScopeCleanup:
     """Every store of one scope, each step on its own; whatever fails is in ``errors``."""
     cleanup = ScopeCleanup(scope_ctx.label)
+    if recorded is None:
+        cleanup.decision = NO_DECISION
     backed = _step(cleanup, "original store", lambda: _backed(scope_ctx, authority, sha256, retrieval_id,
-                                                              deleted_scope))
+                                                              deleted_scope, recorded))
     cleanup.still_stored = bool(backed)
     cleanup.document_index = _step(cleanup, "document index",
                                    lambda: scope_ctx.document_index().remove_capture(retrieval_id)) or {}
@@ -235,11 +351,26 @@ def _clean(scope_ctx: ScopeContext, authority, actor: str, sha256: str, retrieva
         _step(cleanup, "case removal notes", lambda: _case_removal_reasons(scope_ctx, sha256))
     if not backed:
         cleanup.knowledge = _step(cleanup, "knowledge", lambda: _knowledge(scope_ctx, authority, actor, sha256)) or []
+        # The proofs of model runs: an erasure the knowledge step began is finished (also after a stop), texts
+        # without a core and intermediate files without an order go (#192 6.4, 6.5)
+        cleanup.run_proofs = _step(cleanup, "proofs of model runs",
+                                   lambda: _run_proofs(scope_ctx, authority, sha256)) or []
+        # The claim index is emptied by the block itself; a run that stopped while emptying it would never empty
+        # it again (the text versions are deleted already, so no block runs). So every run empties it (L1).
+        _step(cleanup, "claim index", lambda: _claim_index(scope_ctx))
+    else:
+        # A copy backs the original (one stored before the deletion, or the same bytes imported again while it was
+        # open): derived data stays. Proofs an earlier run of this deletion marked (``<run>.geloescht``) are still
+        # erased whole: the mark binds the erasure, a new import does not stop or undo it (review of 894aa96).
+        cleanup.run_proofs = _step(cleanup, "proofs of model runs", lambda: [
+            f"the proof of run {run} carried the mark of D3; it was erased and is no proof any more"
+            for run in _marked_run_proofs(scope_ctx)]) or []
     cleanup.graph = _step(cleanup, "entity store", lambda: _graph(scope_ctx, sha256, retrieval_id, backed)) or {}
     cleanup.reports = _step(cleanup, "reports", lambda: _reports(scope_ctx, cleanup, actor, sha256,
                                                                  retrieval_id)) or []
     if not backed:
         cleanup.analyses = _step(cleanup, "analyses", lambda: _analyses(scope_ctx, sha256)) or []
+    cleanup.temporaries = _step(cleanup, "temporary files", lambda: _temporaries(scope_ctx)) or []
     return cleanup
 
 
@@ -266,11 +397,44 @@ def _purge(ctx: ScopeContext, authority, entry: dict, actor: str, bytes_removed:
     except Exception as error:  # noqa: BLE001 - not knowing the affected scopes is itself an error to show
         result.errors.append(f"affected workspaces unknown: {error.__class__.__name__}: {error}")
         contexts = [ctx]
+    if gone is not None:
+        _step(result, "journal", lambda: _mark(ctx.root, retrieval_id, "original store file"))
     for scope_ctx in contexts:
-        result.scopes.append(_clean(scope_ctx, authority, actor, sha256, retrieval_id, scope))
+        cleanup = _clean(scope_ctx, authority, actor, sha256, retrieval_id, scope, _recorded(entry, scope_ctx.scope))
+        result.scopes.append(cleanup)
+        if not cleanup.errors:   # every step of this scope ran and proved its result: recorded as done
+            _step(result, "journal", lambda: _mark(ctx.root, retrieval_id, f"scope {scope_ctx.scope}"))
+    # The staging of outputs (#192, 5.4): every ended staging goes; a running one was made before this deletion,
+    # its release refuses, and the deletion is complete only once it has ended and is gone.
+    if _step(result, "staging of outputs", lambda: _staging(ctx.root)) is not None:
+        _step(result, "journal", lambda: _mark(ctx.root, retrieval_id, "staging of outputs"))
+    # A file of a kind the content contract does not know may hold anything; it is not checked by any step, so
+    # the deletion is not complete while one exists (L22). It is named, never removed.
+    if _step(result, "files of an unknown kind", lambda: _unknown_files(ctx.root)) is not None:
+        _step(result, "journal", lambda: _mark(ctx.root, retrieval_id, "files of an unknown kind"))
     if result.complete:
         _step(result, "journal", lambda: _settle(ctx.root, retrieval_id))
     return result
+
+
+def _unknown_files(root) -> list[str]:
+    from open_intelligence.data import content_contract
+    unknown = content_contract.unclassified_files(root)
+    if unknown:
+        listed = ", ".join(unknown[:5]) + (f" and {len(unknown) - 5} more" if len(unknown) > 5 else "")
+        raise RuntimeError(f"not checked: {len(unknown)} file(s) of a kind the content contract does not know "
+                           f"({listed}); look at them, remove or classify them, then run purge-derived")
+    return []
+
+
+def _staging(root) -> list[str]:
+    from open_intelligence.data import output
+    swept = output.remove_for_deletion(root)
+    problems = [f"running output {uid} (made before this deletion; run purge-derived once it has ended)"
+                for uid in swept.running] + [f"{path}: {reason}" for path, reason in swept.left]
+    if problems:
+        raise RuntimeError("; ".join(problems))
+    return swept.removed
 
 
 def purge_derived(ctx: ScopeContext, authority, *, retrieval_id: str, actor: str,
@@ -281,6 +445,9 @@ def purge_derived(ctx: ScopeContext, authority, *, retrieval_id: str, actor: str
     for operation in PURGE_OPERATIONS:  # the caller's authority decides; it is never widened here
         authority.require(operation)
     with deletion_lock(ctx.root, exclusive=True):
+        entry = next((e for e in pending(ctx.root) if e.get("retrieval_id") == retrieval_id), None)
+        if entry is not None:
+            _renew(ctx.root, [entry])           # continuing this deletion: a new identifier, in its entry first
         return _purge_one(ctx, authority, retrieval_id=retrieval_id, actor=actor, sha256=sha256)
 
 
@@ -317,21 +484,58 @@ def _fsync_dir(directory: Path) -> None:
         os.close(fd)
 
 
-def _record(ctx: ScopeContext, retrieval, actor: str) -> dict:
-    """Write the journal entry durably before anything is deleted (no content: ids, scope, time, actor): the
-    file and its directory entry are synced, so the entry survives a crash right after the deletion."""
+def _record(ctx: ScopeContext, retrieval, actor: str, identifier: str, backing: dict[str, list[str]]) -> dict:
+    """Write the journal entry durably before anything is deleted (no content: ids, scope, time, actor, the
+    new deletion identifier, the steps done so far, and the decision on backing copies: scope ids and retrieval
+    ids only): the file and its directory entry are synced, so the entry survives a crash right after the
+    deletion."""
     directory = _journal(ctx.root)
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     entry = {"retrieval_id": retrieval.retrieval_id, "sha256": retrieval.sha256, "scope": ctx.scope,
-             "at": datetime.now(timezone.utc).isoformat(), "actor": actor}
-    temp = directory / f".{retrieval.retrieval_id}.{os.getpid()}.tmp"
-    with open(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as handle:
-        json.dump(entry, handle)
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(temp, directory / f"{retrieval.retrieval_id}.json")
-    _fsync_dir(directory)
+             "at": datetime.now(timezone.utc).isoformat(), "actor": actor, "identifier": identifier, "steps": [],
+             "format": JOURNAL_FORMAT, "backing": backing}
+    _write_entry(directory, entry)
     return entry
+
+
+def _write_entry(directory: Path, entry: dict) -> None:
+    temp = directory / f".{entry['retrieval_id']}.{os.getpid()}.tmp"
+    try:
+        with open(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as handle:
+            json.dump(entry, handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, directory / f"{entry['retrieval_id']}.json")
+    finally:
+        temp.unlink(missing_ok=True)
+    _fsync_dir(directory)
+
+
+def _renew(root, entries: list[dict]) -> str:
+    """A new deletion identifier for deletions that are continued (E-3, L32b of #192): written into each of their
+    journal entries first, then into the identifier's file, as a deletion does when it begins. So the entry of an
+    open deletion always names the identifier the run that continues it wrote; a run stopped in between leaves
+    entries naming an identifier that was never written, and the next run writes yet another new one into all
+    of them. Only under the exclusive deletion lock."""
+    import secrets
+    identifier = secrets.token_hex(16)
+    directory = _journal(root)
+    for entry in entries:
+        current = _valid(directory / f"{entry['retrieval_id']}.json")
+        _write_entry(directory, {**current, "identifier": identifier})
+    renew_deletion_identity(root, identifier)
+    return identifier
+
+
+def _mark(root, retrieval_id: str, step: str) -> None:
+    """Record in the journal entry that ``step`` ran and proved its result (ADR-080 section 1). Only steps whose
+    files are removed and synchronised, or whose transaction has committed, are marked. A later run still checks
+    every step again; the marks say what was done, they never let a step be skipped."""
+    path = _journal(root) / f"{retrieval_id}.json"
+    entry = _valid(path)
+    if step not in entry["steps"]:
+        entry["steps"] = [*entry["steps"], step]
+        _write_entry(path.parent, entry)
 
 
 def _settle(root, retrieval_id: str) -> None:
@@ -339,9 +543,27 @@ def _settle(root, retrieval_id: str) -> None:
     path = _journal(root) / f"{retrieval_id}.json"
     if path.is_symlink():
         raise StoreError("journal", f"journal entry {path.name} is a symbolic link; not removed")
-    if path.is_file():
-        path.unlink()
+    if not path.is_file():
+        if path.parent.is_dir():
+            _fsync_dir(path.parent)
+        return
+    entry = _valid(path)
+    path.unlink()
+    try:
         _fsync_dir(path.parent)
+    except OSError as failed:
+        # The removal of the entry is not known to be durable. Every step was proven before (only a complete
+        # deletion is settled), so no content is at stake, but the deletion is not reported complete: the entry
+        # is written back the way every entry is written (file and folder synchronised), the deletion stays
+        # pending, and the next run checks every step again and settles it (R3, review of check point 2).
+        try:
+            _write_entry(path.parent, entry)
+        except OSError as again:
+            raise OSError(failed.errno, f"the journal entry {path.name} was removed, its removal could not be "
+                          f"made durable ({failed.strerror}), and putting it back failed too ({again.strerror}). "
+                          "Every step of this deletion was proven before; if the entry appears again after a "
+                          "restart, 'purge-derived' settles it") from None
+        raise
 
 
 def pending(root) -> list[dict]:
@@ -363,10 +585,14 @@ def _valid(path: Path) -> dict:
     if path.is_symlink() or not path.is_file():
         raise ValueError("not a regular file")
     entry = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(entry, dict) or set(entry) != {"retrieval_id", "sha256", "scope", "at", "actor"}:
+    base = {"retrieval_id", "sha256", "scope", "at", "actor"}
+    if not isinstance(entry, dict) or not base <= set(entry) <= base | {"identifier", "steps", "format", "backing"}:
         raise ValueError("not a journal entry")
-    if not all(isinstance(entry[k], str) for k in entry):
+    if not all(isinstance(entry[k], str) for k in base | ({"identifier"} & set(entry))):
         raise ValueError("fields must be text")
+    entry.setdefault("steps", [])           # an entry written before K2 has none
+    if not isinstance(entry["steps"], list) or not all(isinstance(s, str) for s in entry["steps"]):
+        raise ValueError("steps must be a list of text")
     if not _RETRIEVAL_ID.match(entry["retrieval_id"]) or path.name != f"{entry['retrieval_id']}.json":
         raise ValueError("retrieval id is not canonical or does not match the file name")
     if not _SHA256.match(entry["sha256"]):
@@ -391,7 +617,36 @@ def purge_pending(ctx: ScopeContext, authority, *, actor: str) -> list[Deletion]
     for operation in PURGE_OPERATIONS:
         authority.require(operation)
     with deletion_lock(ctx.root, exclusive=True):
-        return _purge_all(ctx, authority, actor)
+        entries = [e for e in pending(ctx.root) if "unreadable" not in e]
+        if entries:
+            _renew(ctx.root, entries)           # continuing deletions: a new identifier, in their entries first
+        results = _purge_all(ctx, authority, actor)
+        finished = _finish_knowledge_deletions(ctx, authority)
+        return results + ([finished] if finished.errors or finished.scopes else [])
+
+
+def _finish_knowledge_deletions(ctx: ScopeContext, authority) -> Deletion:
+    """Deletions of knowledge objects have no journal entry (D1, P3-R1): what one left unfinished after its commit
+    (an erasure of a proof, a text file, the claim index) is found in each scope's database and finished here, in
+    every scope of the store. So are proofs of runs over deleted originals that have no mark yet (D3). Reported as
+    one result; nothing to do gives none."""
+    from open_intelligence.knowledge import erasure
+    from open_intelligence.knowledge.store import KnowledgeStore
+    result = Deletion("knowledge objects", "-", None)
+    contexts = _affected(ctx, "public", result)
+    for scope_ctx in contexts:
+        cleanup = ScopeCleanup(scope_ctx.label)
+        # A proof of a run over an original deleted before its mark existed (before K2, or a stop before the
+        # marks): marked and erased whole now, so a new import of the same original makes it no proof again (D3).
+        found = _step(cleanup, "proofs of model runs over deleted originals",
+                      lambda: erasure.mark_over_deleted(scope_ctx)) or []
+        if (scope_ctx.directory / "wissen.sqlite3").is_file():
+            found += _step(cleanup, "unfinished deletions of knowledge objects",
+                           lambda: KnowledgeStore(scope_ctx, authority).finish_deletions()) or []
+        if found or cleanup.errors:
+            cleanup.knowledge = found
+            result.scopes.append(cleanup)
+    return result
 
 
 def _purge_all(ctx: ScopeContext, authority, actor: str) -> list[Deletion]:
@@ -429,7 +684,15 @@ def delete_original(ctx: ScopeContext, authority, retrieval_id: str, *, actor: s
 def _delete(ctx: ScopeContext, authority, retrieval_id: str, actor: str) -> Deletion:
     store = ctx.originals()
     retrieval = store.resolve(retrieval_id, authority=authority)
-    entry = _record(ctx, retrieval, actor)  # from here on the deletion is pending until every scope is cleaned
+    import secrets
+    identifier = secrets.token_hex(16)
+    # The decision on backing copies, before the entry and before anything is deleted: what backs the original now.
+    # It is written with the entry and binds every later run; a copy stored after it never backs the original.
+    backing = _decide_backing(ctx, authority, retrieval)
+    entry = _record(ctx, retrieval, actor, identifier, backing)  # pending from here on, until every scope is cleaned
+    # A new deletion identifier before the first deleting step (E-3): every output or model run that began
+    # before this deletion fails its comparison from now on, whether or not it touched this original.
+    renew_deletion_identity(ctx.root, identifier)
     try:
         removed = store.delete(retrieval.retrieval_id, authority=authority)
     except BaseException as error:

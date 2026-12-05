@@ -27,18 +27,25 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def execute(order: dict, out: Path, *, store: str, actor: str, workspace: str | None, as_json: bool,
+def execute(order, out: Path, *, store: str, actor: str, workspace: str | None, as_json: bool,
             subject=None, order_bytes: bytes | None = None) -> int:
     """Run ``order`` and put its pages out into ``out`` as the local view (``pages.put_out``: decided as an
-    internal working output, then moved). ``subject``: a case's subject, made before its order was read."""
+    internal working output, then moved). ``order`` is the order itself, or a function that reads it and
+    returns ``(order, order_bytes, subject)`` (a case's order, its bytes and the case's subject); it is called
+    only once the staging exists, so that nothing is read before (E-3)."""
     try:
         # The context is the one of the command line (B-16). The pages are the operator's local view: an
         # internal working output, decided by ``data/protection`` for the level and the blocks.
         ctx = cli_common.context(store, workspace)
         authority = cli_common.operator_authority(actor, {Operation.READ, Operation.PROCESS})
-        result = run.run(order, actor=actor, ctx=ctx, authority=authority)
-        written = pages.put_out(ctx, authority, result, out, purpose=f"local compare view: {result.record['title']}",
-                                subject=subject, order=order_bytes)
+        from open_intelligence.data import output
+        with output.staging(ctx) as stage:             # before the comparison reads anything (E-3)
+            if callable(order):
+                order, order_bytes, subject = order()
+            result = run.run(order, actor=actor, ctx=ctx, authority=authority)
+            written = pages.put_out(ctx, authority, result, out,
+                                    purpose=f"local compare view: {result.record['title']}",
+                                    subject=subject, order=order_bytes, stage=stage)
     except (OriginalError, StoreError, ScopeError, OSError) as error:   # also an original that cannot be read
         print(f"Comparison not possible: {error}", file=sys.stderr)
         return cli_common.USAGE if isinstance(error, (run.OrderError, ScopeError)) else cli_common.FAILED

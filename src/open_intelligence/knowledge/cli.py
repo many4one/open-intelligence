@@ -294,6 +294,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("migrate", help="bring the knowledge database to the current schema and check that "
                                        "no row or value was lost (row counts and checksums before and after)")
     _common(p)
+    p = sub.add_parser("verify", help="check the erasure records of the knowledge database: triggers present "
+                                      "and unchanged, no open record, every erased hash by its table's rule")
+    _common(p)
     text = sub.add_parser("text", help="text versions: the stored text a quote from an original is checked in") \
         .add_subparsers(dest="what", required=True)
     p = text.add_parser("list", help="the text versions of an original (superseded: made the way no longer used, "
@@ -902,6 +905,13 @@ def main(argv=None) -> int:
             return _article(Articles(store), action.split()[1], args)
         if args.action == "collection":
             return _collection(Collections(Articles(store)), action.split()[1], args)
+        if action == "verify":
+            report = store.verify_store()
+            lines = [f"{ctx.label}: {report['erasures']} Bereinigungsvermerke, "
+                     + ("keine Probleme" if not report["problems"] else "PROBLEME:")]
+            lines += [f"  {p}" for p in report["problems"]]
+            _print(args, report, lines)
+            return cli_common.OK if not report["problems"] else cli_common.PARTIAL
         if action == "migrate":
             report = store.migrate()
             if not report["exists"]:

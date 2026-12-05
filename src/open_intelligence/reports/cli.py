@@ -22,6 +22,7 @@ not pruned. Exit codes as in ``cli_common``.
 from __future__ import annotations
 
 import argparse
+import contextlib
 from datetime import datetime, timezone
 import json
 import os
@@ -156,6 +157,12 @@ def _encoder(args, mode: str):
 
 
 def main(argv) -> int:
+    """See ``_run``; whatever staging it made for an export is removed when it ends, whatever happens."""
+    with contextlib.ExitStack() as exits:
+        return _run(argv, exits)
+
+
+def _run(argv, exits) -> int:
     args = build_parser().parse_args(argv)
     if not args.actor.strip():
         return _fail("--actor must name the local operator", USAGE)
@@ -184,6 +191,9 @@ def main(argv) -> int:
     external, endpoint_kind = False, None
     try:
         ctx = context(args.store, args.workspace)
+        # An export is an output: its staging is made before anything is collected (E-3), so that an original
+        # deleted while the report is made refuses its release, and one deleted before is gone from the search.
+        stage = exits.enter_context(output.staging(ctx)) if args.out_dir and not args.dry_run else None
         if config is not None:
             # The class of the endpoint is derived once, as the decision derives it (a registered local runtime
             # of this workspace is local, a listed endpoint is trusted, everything else external). The check
@@ -199,6 +209,9 @@ def main(argv) -> int:
             # the level of the workspace against that class, before anything is collected
             protection.require_level(ctx, protection.Endpoint(endpoint_kind))
         mode, match, encoder = _encoder(args, args.mode)
+        # The identity of the deletion identifier before the first read that enters the run (E-1 point 4): if an
+        # original is deleted from here on, the proof of this run is not recorded.
+        since = output.begin(ctx) if config is not None and not args.dry_run else None
         passages, search = pipeline.collect(ctx, args.question, authority=authority, mode=mode, match=match,
                                             limit=args.limit, provider=args.provider, encoder=encoder,
                                             external=external)
@@ -221,7 +234,7 @@ def main(argv) -> int:
     # also a repeated one, is decided for its bytes and its endpoint. What a request may hold is every
     # passage that was collected, cited later or not: the originals of all of them are the subject.
     guard = ModelGuard(ctx, authority, protection.originals_subject(sorted({p.sha256 for p in passages})),
-                       purpose="research report")
+                       since=since, purpose="research report")
     try:
         guard.examine(config.base_url)
     except StoreError as error:
@@ -309,16 +322,17 @@ def main(argv) -> int:
                 return _fail("an original the report used was deleted or restricted while it was written; "
                              "nothing was written", FAILED)
             if args.out_dir:
-                # An output to third parties (ADR-079): made in a staging inside the store, decided for exactly
-                # its files, moved by the writer. Every original a collected passage came from counts, also
-                # of passages no statement of the report cites: the record that goes out holds them all.
-                with output.staging(ctx) as stage:
-                    staged = _write(stage.path, record, only_record=not published, staged=True)
-                    stage.release(authority, protection.originals_subject([p.sha256 for p in passages]),
-                                  protection.Output.THIRD_PARTY, "report export", directory)
-                paths = {file: str(directory / file) for file in staged}
+                staged = _write(stage.path, record, only_record=not published, staged=True)
             else:
                 paths = _write(directory, record, only_record=not published)
+        if args.out_dir:
+            # An output to third parties (ADR-079): made in the staging, decided for exactly its files, moved by
+            # the writer. Every original a collected passage came from counts, also of passages no statement of
+            # the report cites: the record that goes out holds them all. Released after the deletion lock above
+            # is left: the release takes the target lock and then the deletion lock itself (#192, 5.3).
+            stage.release(authority, protection.originals_subject([p.sha256 for p in passages]),
+                          protection.Output.THIRD_PARTY, "report export", directory)
+            paths = {file: str(directory / file) for file in staged}
     except StoreError as error:
         return _fail(f"Could not write the report: {error}", FAILED)
     except OSError as error:
