@@ -46,7 +46,7 @@ import uuid
 
 from open_intelligence.comparison import run as comparison
 from open_intelligence.core.foundation import Operation, digest
-from open_intelligence.data import sqlite_schema
+from open_intelligence.data import sqlite_busy, sqlite_schema
 from open_intelligence.data import blocks
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data import protection
@@ -81,6 +81,11 @@ REASONS = {"source_withdrawn": "Quelle zurückgezogen", "permission_revoked": "B
 DELETED = "[gelöscht]"
 # the note of a relationship that ended because its case was deleted
 CASE_DELETED = "case deleted"
+# A newly entered quote (evidence of a claim, a verbatim claim; command line, Redaktion and model proposals) has
+# at most this many characters, counted as it is stored, with white space collapsed (K3a, #198 decision E-3). The
+# limit is for new input only: a stored quote is verified, a quote in an article is resolved and a deleted wording
+# is erased whatever its length.
+MAX_QUOTE_CHARS = 2000
 # Hidden or deleted wording is searched for verbatim only from this length on (shorter texts give too many false
 # hits); the same bound decides what is hidden as repeated wording and what is erased on a deletion.
 MIN_REUSE_CHARS = 20
@@ -541,11 +546,35 @@ def _collections(db) -> None:
     db.execute("PRAGMA user_version = 13")
 
 
+# Version 15 (K3a, #198 section 4.2): indexes for the lookups by a key that had none, so a single check does not go
+# through a whole table that grows with the holdings. Indexes only: no table, column, trigger or row changes.
+LOOKUP_INDEXES = """
+CREATE INDEX IF NOT EXISTS blocks_target ON blocks(target_kind, target_id);
+CREATE INDEX IF NOT EXISTS text_releases_claim ON text_releases(claim);
+CREATE INDEX IF NOT EXISTS verifications_evidence ON verifications(evidence);
+CREATE INDEX IF NOT EXISTS claims_supersedes ON claims(supersedes);
+CREATE INDEX IF NOT EXISTS text_versions_original ON text_versions(original_sha256);
+CREATE INDEX IF NOT EXISTS article_events_version ON article_events(version);
+CREATE INDEX IF NOT EXISTS collection_events_version ON collection_events(version);
+CREATE INDEX IF NOT EXISTS shares_claim ON shares(claim);
+CREATE INDEX IF NOT EXISTS claims_case ON claims(case_name);
+"""
+
+
+def _lookup_indexes(db) -> None:
+    """Version 14 to 15: the indexes of ``LOOKUP_INDEXES``, created only where missing. The step must be able to
+    run again on a database that has them: ``erasure.install`` (13 to 14) is repeatable and always leaves the
+    version at 14, so wherever it is run again on a current database this step follows at the next opening."""
+    for statement in sqlite_schema.statements(LOOKUP_INDEXES):
+        db.execute(statement)
+    db.execute("PRAGMA user_version = 15")
+
+
 # What ``status()["basis"]`` may be for a usable claim: no basis ever, every basis holds, or every basis ended
 # and a person released the claim from it. ``affected`` (a basis may not be used) and ``ended`` (a basis was
 # ended and no person decided yet) are not.
 BASIS_HOLDS = ("none", "ok", "released")
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 
 
 # The record of a failed model run during which an original was deleted (#192 6.10, A2): values of the code only,
@@ -590,6 +619,29 @@ def table_digests(path: Path, columns: dict[str, list[str]] | None = None) -> di
         db.close()
 
 
+class TextMissing(KnowledgeError):
+    """No text version of an original is stored, and the call that asked for its text makes none (K3a, #198 4.8
+    and 4.9): the store is only read, the call is a check inside a write transaction, or the store gains text
+    only when it is told to (``gain_text`` false: the Redaktion). Nothing was gained and nothing stored.
+
+    The message names the way to make the text version: the job „Text gewinnen“ of the Redaktion (started with
+    „Textfassung und Suchindex nachholen“ on the page of the document) and ``knowledge text prepare`` with the
+    SHA-256 of the original."""
+
+
+# What the text of an original is asked for (``KnowledgeStore.stored_text``). A stored text version is used for
+# every purpose alike. The purpose says what happens when **none** is stored (K3a, #198 4.8 and 4.9):
+# whether the text may be gained ("always", "allowed": where the store may gain, "never"), and whether what was
+# gained is stored as the text version of the original.
+TEXT_PREPARE = "prepare"    # ``prepare_text``: the job „Text gewinnen“, ``knowledge text prepare``
+TEXT_QUOTE = "quote"        # a newly entered quote: evidence, a verbatim claim, a proposal of a model run
+TEXT_MARK = "mark"          # a quote mark of an article (``marks.resolve``)
+TEXT_RECHECK = "recheck"    # today's check of a quote on an older HTML text version (``status``)
+TEXT_CHECK = "check"        # the same inside a write transaction (the last check of an approval): reads only
+TEXT_PURPOSES = {TEXT_PREPARE: ("always", True), TEXT_QUOTE: ("allowed", True), TEXT_MARK: ("allowed", False),
+                 TEXT_RECHECK: ("allowed", False), TEXT_CHECK: ("never", False)}
+
+
 class FassungChanged(KnowledgeError):
     """The document key chosen for a history reference names another original than the one expected."""
 
@@ -614,16 +666,17 @@ def _workspace_of(ctx) -> str | None:
     return ctx.scope.split(":", 1)[1] if ctx.is_private else None
 
 
-def recompute_case(ctx, case: str, actor: str) -> dict:
+def recompute_case(ctx, case: str, actor: str, *, text=None) -> dict:
     """The comparison result of ``case`` computed now from the stored originals, as ``case compare``
-    computes it (same order, validated and hashed the same way)."""
+    computes it (same order, validated and hashed the same way). ``text``: where the text of a document comes
+    from (``comparison.load``); without it every text is gained from the bytes."""
     from open_intelligence.cases.store import CaseStore
     workspace = _workspace_of(ctx)
     order = CaseStore(ctx).order(case, workspace=workspace)
     # Checked from bytes as ``case compare`` checks its file; no temporary file outside the workspace.
     raw = (json.dumps(order, indent=1, ensure_ascii=False) + "\n").encode("utf-8")
     order = comparison.load_order_bytes(raw, "auftrag.json")
-    return comparison.run(order, store=str(ctx.root), actor=actor, workspace=workspace).record
+    return comparison.run(order, store=str(ctx.root), actor=actor, workspace=workspace, text=text).record
 
 
 def _answer_proposals(result: str) -> list[dict]:
@@ -688,9 +741,10 @@ class KnowledgeStore:
     opens the database for one operation; changes that belong together are one transaction.
 
     ``compute(case, actor)`` returns the comparison result of a case computed now; by default
-    ``recompute_case``. It is code, never data: no file can stand in for it."""
+    ``recompute_case`` with the stored text versions of this store (``_verlauf_text``). It is code, never
+    data: no file can stand in for it."""
 
-    def __init__(self, ctx, authority, *, compute=None, read_only: bool = False):
+    def __init__(self, ctx, authority, *, compute=None, read_only: bool = False, gain_text: bool = True):
         for operation in READ_OPERATIONS:
             authority.require(operation)
         self.ctx, self.authority = ctx, authority
@@ -700,7 +754,13 @@ class KnowledgeStore:
         # no longer permitted, ``_sweep``) is only held in memory for this object, with the same effect on
         # what is shown: such evidence counts as not checkable, its claim is not usable and has no text.
         self.read_only = read_only
-        self.compute = compute or (lambda case, actor: recompute_case(ctx, case, actor))
+        # ``gain_text``: whether a call that needs the text of an original of which **no** text version is stored
+        # may gain it on the spot (a new quote, a quote mark, today's check of an older quote, a Verlauf). The
+        # command line does, as before. The Redaktion does not (K3a, #198 4.9): there such a call ends with
+        # ``TextMissing``, and the text version is made by the job „Text gewinnen“ (``prepare_text``, which
+        # gains whatever this says). A store that is only read never gains.
+        self.gain_text = gain_text
+        self.compute = compute or (lambda case, actor: recompute_case(ctx, case, actor, text=self._verlauf_text))
         self.path = ctx.directory / "wissen.sqlite3"
         self.texts = ctx.directory / "wissen" / "texte"
         # Evidence whose originals' permission could not be checked at the last read: shown nowhere and
@@ -738,7 +798,7 @@ class KnowledgeStore:
 
     def _upgrade(self, db) -> None:
         """Bring the database to SCHEMA_VERSION in one transaction (``data.sqlite_schema.upgrade``). Each step adds
-        tables or columns; existing rows keep every value (v5 only adds and fills ``uid``). The version read
+        tables, columns or indexes; existing rows keep every value (v5 only adds and fills ``uid``). The version read
         before is only a hint: another process may be upgrading at the same moment, so it is read again once
         the write lock is held, and only the steps still missing run. An interruption leaves the database
         as it was."""
@@ -755,7 +815,8 @@ class KnowledgeStore:
                  10: _bases_gain_level,                                   # 10 -> 11: the level that stays
                  11: _bases_gain_releases,                                # 11 -> 12: decisions after a basis ended
                  12: _collections,                                        # 12 -> 13: collections (C2.3)
-                 13: erasure.install}                                     # 13 -> 14: erasure records (K2)
+                 13: erasure.install,                                     # 13 -> 14: erasure records (K2)
+                 14: _lookup_indexes}                                     # 14 -> 15: indexes of lookups (K3a)
         sqlite_schema.upgrade(db, SCHEMA_VERSION, steps, unknown=lambda version: KnowledgeError(
             f"{self.path} has an unknown schema version {version}"))
 
@@ -796,29 +857,73 @@ class KnowledgeStore:
     def verify_store(self) -> dict:
         """What ``knowledge verify`` reports (K2, ADR-080 section 2, amendment E-2): the triggers of the erasure
         records present and unchanged, no open record, every erased hash by its table's rule
-        (``erasure.check``). Read under the shared deletion lock, so no erasure is seen half done."""
+        (``erasure.check``). Read under the shared deletion lock, so no erasure is seen half done.
+
+        Also every text version whose file is missing, a link, or has another SHA-256 than the text version
+        names (K3a, #198 4.8: a damaged file is reported; ``_text_file_problems``). Reported only: nothing is
+        repaired, written or gained here."""
         if not self.path.exists():
             with self._shared_lock():
                 return {"path": str(self.path), "erasures": 0, "problems": erasure.unmarked_problems(self.ctx)}
         with self._shared_lock(), self._db() as db:
             count = db.execute("SELECT count(*) FROM erasures").fetchone()[0]
             problems = erasure.check(db) + erasure.check_run_proofs(db, self.ctx) + erasure.unmarked_problems(self.ctx)
+            problems += self._text_file_problems(db)
         problems += [f"unfinished deletion: {item} ('originals purge-derived --confirm' finishes it)"
                      for item in self.unfinished_deletions() if "proof of run" not in item]
         return {"path": str(self.path), "erasures": count, "problems": sorted(problems)}
 
+    def _text_file_problems(self, db) -> list[str]:
+        """One line for every text version whose file is not what the text version names: missing, a link, not
+        readable, or with another SHA-256 (the rule of ``_text_file``, for all of them at once). A text version
+        that is blocked or deleted, here or by the public area (``_block``), is left out: the file of a deleted
+        one was removed on purpose, and the text of a blocked one is not read. The files are read and nothing
+        else: no repair, no write, no text gained. A line names the text version, its original and the reason,
+        never anything of the text."""
+        problems = []
+        for row in db.execute("SELECT id, sha256, original_sha256 FROM text_versions ORDER BY id").fetchall():
+            if self._block(db, "text_version", row["id"]):
+                continue
+            path = self._text_path(row["sha256"])
+            if path.is_symlink():
+                reason = "its text file is a link, not a regular file"
+            elif not path.is_file():
+                reason = "its text file is missing"
+            else:
+                try:
+                    same = digest(path.read_bytes()) == row["sha256"]
+                except OSError as error:
+                    same, reason = None, f"its text file cannot be read ({type(error).__name__})"
+                if same:
+                    continue
+                if same is False:
+                    reason = "its text file does not match its SHA-256"
+            problems.append(f"text version {row['id']} of original {row['original_sha256'][:12]}: {reason}")
+        return problems
+
     @contextmanager
     def _transaction(self):
+        """One write transaction. Its boundaries are what they were; it also tells the running call
+        (``data.sqlite_busy``) how it ended, so that a busy database later in the same call is never reported as
+        „nichts gespeichert“ after a ``COMMIT`` (K3a, #198 4.11). A ``COMMIT`` that fails counts as not known until
+        the ``ROLLBACK`` has succeeded: only then has the database confirmed that the transaction is undone."""
         if self.read_only:
             raise KnowledgeError(f"{self.ctx.label} is only read here; nothing is stored in it")
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
+            committing = False
             try:
                 yield db
+                committing = True
                 db.execute("COMMIT")
             except BaseException:
+                if committing:
+                    sqlite_busy.commit_failed()
                 db.execute("ROLLBACK")
+                if committing:
+                    sqlite_busy.commit_undone()
                 raise
+            sqlite_busy.committed()
 
     @staticmethod
     def _own_block(db, kind: str, target) -> str | None:
@@ -2142,6 +2247,17 @@ class KnowledgeStore:
                 raise KnowledgeError(f"no text version {version_id}")
             return {**dict(row), "blocked": self._block(db, "text_version", version_id)}
 
+    def _text_file(self, version: dict) -> str:
+        """The text of a text version from its file: a regular file, no link, with the SHA-256 the text version
+        names. Anything else is an error that says so; the file is never written again here."""
+        path = self._text_path(version["sha256"])
+        if path.is_symlink() or not path.is_file():
+            raise KnowledgeError(f"the text of text version {version['id']} is missing")
+        data = path.read_bytes()
+        if digest(data) != version["sha256"]:
+            raise KnowledgeError(f"the text of text version {version['id']} does not match its SHA-256")
+        return data.decode("utf-8")
+
     def read_text(self, version_id: int) -> str:
         """The stored text of a text version, only while it is not blocked and its original is still
         stored and permitted now; checked against its SHA-256."""
@@ -2151,17 +2267,109 @@ class KnowledgeStore:
         outcome, detail = self._permission(version["original_sha256"])
         if outcome != "ok":
             raise KnowledgeError(f"text version {version_id}: {detail}")
-        path = self._text_path(version["sha256"])
-        if path.is_symlink() or not path.is_file():
-            raise KnowledgeError(f"the text of text version {version_id} is missing")
-        data = path.read_bytes()
-        if digest(data) != version["sha256"]:
-            raise KnowledgeError(f"the text of text version {version_id} does not match its SHA-256")
-        return data.decode("utf-8")
+        return self._text_file(version)
 
-    def _text_version(self, sha256: str, pointer: str, *, actor: str) -> tuple[dict, str]:
-        """(text version row, text) for an original, creating and storing it the first time."""
+    def _chosen(self, retrieval, content: bytes, pointer: str) -> dict | None:
+        """The stored text version that counts for an original and a field of it, or None if none is stored.
+
+        The key is the original (SHA-256), the field (``pointer``, empty: the default) and the representation
+        its text would have if it were gained today, decided without gaining it by the function that decides
+        it for ``text_of`` (``source_text.form_of``; a PDF is known by its bytes too). Of several text versions
+        with this key (other versions of the tool) the one made last counts. An older text version of an HTML
+        original (its page source) has another representation and is never chosen; it stays valid for its own
+        quotes. If the one that counts is blocked or deleted, that is an error: no earlier one stands in."""
+        if not self.path.is_file():
+            return None  # no knowledge database yet: nothing is stored, and asking creates none
+        representation = source_text.form_of(retrieval, content, pointer or None)[1]
+        with self._db() as db:
+            row = db.execute("SELECT * FROM text_versions WHERE original_sha256 = ? AND pointer = ? AND "
+                             "representation = ? ORDER BY id DESC LIMIT 1",
+                             (retrieval.sha256, pointer, representation)).fetchone()
+            if row is not None and self._block(db, "text_version", row["id"]):
+                raise KnowledgeError(f"text version {row['id']} of this original is blocked")
+        return dict(row) if row is not None else None
+
+    def _missing(self, retrieval, pointer: str, purpose: str) -> TextMissing:
+        if self.read_only:
+            why = "this scope is only read here"
+        elif purpose == TEXT_CHECK:
+            why = "a check inside a write transaction gains no text"
+        else:
+            why = "here text is gained only by the job „Text gewinnen“"
+        return TextMissing(f"no text version of original {retrieval.sha256[:12]}"
+                           + (f", field {pointer}," if pointer else "") + f" is stored in {self.ctx.label} ({why}); "
+                           "make it first: in the Redaktion „Textfassung und Suchindex nachholen“ on the page of the "
+                           "document (the job „Text gewinnen“), or on the command line "
+                           f"'knowledge text prepare {retrieval.sha256}" + (f" --pointer {pointer}" if pointer else "")
+                           + "'")
+
+    def stored_text(self, sha256: str, pointer: str = "", purpose: str = TEXT_CHECK, *,
+                    actor: str | None = None) -> tuple[dict, str]:
+        """(text version, text) of an original for a new quote, a verbatim claim, a quote mark of an article and
+        today's check of an older quote (K3a, #198 4.8): the **stored** text version if there is one, so the
+        text is not gained again at every use.
+
+        Checked at every use, stored or not:
+
+        - the original is read as before (``_original``): still held, not blocked for this scope, and every
+          copy of its bytes in the partition permits reading, processing and keeping derived text;
+        - the text version that counts (``_chosen``) is not blocked or deleted, here or by the public area;
+        - its file is a regular file, no link, and has the SHA-256 the text version names (``_text_file``).
+
+        Never made anew in silence: a text version that counts and is blocked, deleted, without its file or
+        with another SHA-256 is an error that names the reason. No new one is made beside it.
+
+        Only if **no** text version with the key is stored, ``purpose`` decides (``TEXT_PURPOSES``):
+
+        - ``TEXT_PREPARE``: the text is gained and stored as the text version;
+        - ``TEXT_QUOTE``: the same where this store may gain (``gain_text``);
+        - ``TEXT_MARK``, ``TEXT_RECHECK``: gained where this store may gain, and **not** stored (a mark and a
+          check are no place to make a text version); the text version returned then has no ``id``;
+        - ``TEXT_CHECK``: never gained.
+
+        Where nothing may be gained (this purpose, a store without ``gain_text``, a store that is only read),
+        the answer is ``TextMissing``: nothing was gained, no text version made, no write transaction begun.
+        ``actor``: who is recorded as having made a text version (default: the operator of this store)."""
+        if purpose not in TEXT_PURPOSES:
+            raise KnowledgeError(f"the purpose of a text must be one of {', '.join(TEXT_PURPOSES)}")
         retrieval, content = self._original(sha256)
+        pointer = pointer or ""
+        version = self._chosen(retrieval, content, pointer)
+        if version is not None:
+            return version, self._text_file(version)
+        gains, stores = TEXT_PURPOSES[purpose]
+        if self.read_only or gains == "never" or (gains == "allowed" and not self.gain_text):
+            raise self._missing(retrieval, pointer, purpose)
+        if stores:
+            return self._make_text_version(retrieval, content, pointer, actor or self.authority.actor)
+        # Gained for this one use, as before K3a; what keeps it from being gained is the caller's to judge.
+        extracted = texts.extract(retrieval, content, pointer or None)
+        text = extracted["text"]
+        return {"id": None, "sha256": digest(text.encode("utf-8")), "original_sha256": retrieval.sha256,
+                "retrieval_id": retrieval.retrieval_id, "pointer": pointer,
+                "representation": extracted["representation"], "tool": extracted["tool"],
+                "tool_version": extracted["tool_version"], "chars": len(text),
+                "pages": text.count("\f") + 1 if "\f" in text else None}, text
+
+    def _verlauf_text(self, retrieval, content: bytes, pointer: str | None):
+        """The text source of this store's own Verlauf computation (``comparison.load``): (text, representation)
+        of the stored text version of a document the comparison has read, by the rules of ``stored_text``
+        (the one that counts, not blocked, its file intact, and the original permitted for the knowledge layer
+        now). None if none is stored and this store may gain: the comparison gains it then, as before.
+        ``TextMissing`` where it may not (the Redaktion, a store that is only read)."""
+        version = self._chosen(retrieval, content, pointer or "")
+        if version is None:
+            if self.read_only or not self.gain_text:
+                raise self._missing(retrieval, pointer or "", TEXT_MARK)
+            return None
+        outcome, detail = self._permission(retrieval.sha256)
+        if outcome != "ok":
+            raise KnowledgeError(f"text version {version['id']}: {detail}")
+        return self._text_file(version), version["representation"]
+
+    def _make_text_version(self, retrieval, content: bytes, pointer: str, actor: str) -> tuple[dict, str]:
+        """(text version row, text) of an original of which no text version is stored: gained now and stored.
+        Outside every check and write transaction, in the scope that may write."""
         try:
             extracted = texts.extract(retrieval, content, pointer or None)
         except (source_text.OriginalError, ValueError, OSError, subprocess.TimeoutExpired) as error:
@@ -2174,7 +2382,7 @@ class KnowledgeStore:
             if not self.ctx.holds(retrieval.retrieval_id, authority=self.authority):
                 raise KnowledgeError("the original was deleted while its text was read; nothing of it was kept")
             self._write_text(text, sha)
-            key = (sha, retrieval.sha256, pointer or "")
+            key = (sha, retrieval.sha256, pointer)
             row = db.execute("SELECT * FROM text_versions WHERE sha256 = ? AND original_sha256 = ? AND pointer = ?",
                              key).fetchone()
             if row is None:
@@ -2191,9 +2399,12 @@ class KnowledgeStore:
         return dict(row), text
 
     def prepare_text(self, sha256: str, *, actor: str, pointer: str = "") -> dict:
-        """Create (or find) the stored text version of an original, as the first quote would (C1.1: after an
-        import, so a quote can be verified at once). Returns the text version without its text."""
-        version, _ = self._text_version(sha256, pointer, actor=actor)
+        """The stored text version of an original (C1.1: after an import, so a quote can be verified at once):
+        the one that counts if one is stored (``stored_text``; a blocked or damaged one is an error and is not
+        replaced), else gained now and stored. The one call that makes a text version wherever the store may
+        write: the job „Text gewinnen“ of the Redaktion and ``knowledge text prepare``. Returns the text
+        version without its text."""
+        version, _ = self.stored_text(sha256, pointer, TEXT_PREPARE, actor=actor)
         return version
 
     def text_versions_of(self, sha256: str) -> list[dict]:
@@ -2236,8 +2447,16 @@ class KnowledgeStore:
                           + (f"; first of {len(found)} occurrences" if len(found) > 1 else "")}
 
     def _prepare_quote(self, item: dict, *, actor: str) -> tuple[dict, dict]:
-        version, text = self._text_version(_text(item.get("sha256", ""), "sha256"), item.get("pointer", ""),
-                                           actor=actor)
+        """(text version, check) of a newly entered quote: evidence of a claim, the quote of a verbatim claim,
+        evidence a model run proposes. Only here a quote has an upper length (``MAX_QUOTE_CHARS``), refused
+        before anything is read or stored. The quote is looked up in the stored text version of the original
+        (``stored_text``); where none is stored and this store does not gain text, ``TextMissing`` is raised
+        before anything of the quote is stored."""
+        length = len(" ".join(str(item.get("quote") or "").split()))
+        if length > MAX_QUOTE_CHARS:
+            raise KnowledgeError(f"a new quote may have at most {MAX_QUOTE_CHARS} characters; this one has {length}")
+        version, text = self.stored_text(_text(item.get("sha256", ""), "sha256"), item.get("pointer", ""),
+                                         TEXT_QUOTE, actor=actor)
         check = self._check_quote(text, item.get("quote", ""), version["representation"])
         if check["status"] == "verified":
             check["byte_start"] = len(text[:check["start"]].encode("utf-8"))
@@ -2562,13 +2781,19 @@ class KnowledgeStore:
             ref[key] = json.loads(ref[key])
         return ref
 
-    def _recheck(self, quotes: list[dict]) -> dict[int, dict]:
+    def _recheck(self, quotes: list[dict], purpose: str = TEXT_CHECK) -> dict[int, dict]:
         """Whether quotes that rest on a superseded text version (the page source of an HTML original) still
-        stand in the text the original gives today. Per evidence id that does not:
+        stand in the text the original gives today: its stored text version of today's form (``stored_text``).
+        Per evidence id that does not:
 
         - ``recheck``: the quote is not in today's text (only in the page source, the head or hidden content);
-        - ``unavailable``: today's text could not be made or read (original not readable, extraction failed),
-          so whether the quote still stands is not known.
+        - ``unavailable``: today's text could not be read (original not readable, its text version blocked or
+          damaged, or none stored where none may be gained: ``purpose`` ``TEXT_CHECK`` inside a write
+          transaction, the Redaktion, a store that is only read), so whether the quote still stands is not
+          known. With ``TEXT_RECHECK`` a store that may gain text gains it for this check when none is stored,
+          as before, and stores nothing. If the reason is that today's text version is not stored
+          (``TextMissing``), the entry says so under ``text_missing``: the message that names the way to make
+          it, for the entry points that tell this state from every other failure.
 
         Both keep the claim from being used for a new publication until a person quotes again from the current
         text (``replaces``) or, for ``unavailable``, the check works again. Fail closed: any failure of the
@@ -2576,17 +2801,16 @@ class KnowledgeStore:
         (``verify``); nothing is stored or changed here."""
         states, current = {}, {}
 
-        def today(version: dict) -> dict | None:
-            """Today's extraction of the version's original if it is an HTML original, else None; raises
-            whatever keeps it from being made (once per original, also for its other quotes)."""
+        def today(version: dict) -> tuple[dict, str] | None:
+            """(text version, text) of today's form of the version's original if it is an HTML original, else
+            None; raises whatever keeps it from being read (once per original, also for its other quotes)."""
             sha = version["original_sha256"]
             if sha not in current:
                 try:
                     _, retrieval = source_text.find_by_sha(self.ctx, self.authority, sha)
                     current[sha] = None
                     if source_text.superseded(version["representation"], retrieval.content_type):
-                        retrieval, content = self._original(sha)
-                        current[sha] = texts.extract(retrieval, content, version["pointer"] or None)
+                        current[sha] = self.stored_text(sha, version["pointer"], purpose)
                 except Exception as error:  # noqa: BLE001 - kept, and raised for every quote of this original
                     current[sha] = error
             if isinstance(current[sha], Exception):
@@ -2598,14 +2822,16 @@ class KnowledgeStore:
                 version = self.text_version(item["text_version"])
                 if version["representation"] != source_text.PAGE_SOURCE:
                     continue  # only an older HTML text version can be superseded; nothing is read for the others
-                extracted = today(version)
-                if extracted is not None and not source_text.quote_pattern(
-                        item["quote"], extracted["representation"]).search(extracted["text"]):
+                found = today(version)
+                if found is not None and not source_text.quote_pattern(
+                        item["quote"], found[0]["representation"]).search(found[1]):
                     states[item["id"]] = {"state": "recheck", "detail": "the quote is not in today's text of the "
                                                                         "original, only in its earlier text version"}
             except Exception as error:  # noqa: BLE001 - whatever fails, the quote is never passed as usable
                 states[item["id"]] = {"state": "unavailable",
                                       "detail": f"today's check is not possible ({type(error).__name__}: {error})"}
+                if isinstance(error, TextMissing):
+                    states[item["id"]]["text_missing"] = str(error)
         return states
 
     def _verify_quote(self, row: dict) -> tuple[str, str]:
@@ -2629,11 +2855,18 @@ class KnowledgeStore:
         texts, ``finding`` computed findings of a Verlauf; ``support`` and ``corroboration`` are
         people's assessments."""
         self._sweep([claim_id])
-        return self._status_now(claim_id)
+        return self._status_for(claim_id, TEXT_RECHECK)
 
     def _status_now(self, claim_id: int) -> dict:
         """``status`` from what is recorded now, without bringing the evidence up to date first (``_sweep``,
-        which may write). For a check inside a write transaction of this store: it only reads."""
+        which may write). For a check inside a write transaction of this store: it only reads, and it gains no
+        text (``TEXT_CHECK``, see ``_recheck``): a quote on an older HTML text version whose text of today is
+        not stored is ``unavailable`` there, so the claim is not usable (K3a, #198 4.8)."""
+        return self._status_for(claim_id, TEXT_CHECK)
+
+    def _status_for(self, claim_id: int, purpose: str) -> dict:
+        """The checks of a claim from what is recorded now; ``purpose`` says whether today's text of an older
+        HTML quote may be gained when it is not stored (``_recheck``)."""
         with self._db() as db:
             claim = self._claim_row(db, claim_id)
             state = self._current_state(db, claim_id)
@@ -2647,7 +2880,7 @@ class KnowledgeStore:
             superseded_by = [r["id"] for r in db.execute("SELECT id FROM claims WHERE supersedes = ?", (claim_id,))]
         supporting = [e for e in evidence if e["direction"] == "supports"]
         today = self._recheck([e for e in supporting if e["kind"] == "quote" and e["quote_status"] == "verified"
-                               and e["id"] not in self._unverifiable])
+                               and e["id"] not in self._unverifiable], purpose)
 
         def quote_state(e):
             if e["quote_status"] != "verified":

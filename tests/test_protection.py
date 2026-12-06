@@ -146,16 +146,17 @@ def test_the_import_refuses_an_external_ai_opt_in_in_a_strict_workspace(root, tm
 
 def test_no_temporary_file_outside_the_workspace_while_reading_a_pdf_or_computing_a_case(root, monkeypatch):
     import tempfile
+    import shutil
     calls = []
-    original_run = subprocess.run
+    original_popen = subprocess.Popen
 
-    def recording(args, **kwargs):
-        calls.append((args, kwargs.get("input") is not None))
-        return original_run(args, **kwargs)
+    def recording(args, **kwargs):                    # the call the extraction really makes since K3a (Popen)
+        calls.append((list(args), kwargs.get("stdin") == subprocess.PIPE))
+        return original_popen(args, **kwargs)
 
     def forbidden(*args, **kwargs):
         raise AssertionError("a temporary file or folder was created")
-    monkeypatch.setattr(subprocess, "run", recording)
+    monkeypatch.setattr(subprocess, "Popen", recording)
     monkeypatch.setattr(tempfile, "TemporaryDirectory", forbidden)
     monkeypatch.setattr(tempfile, "NamedTemporaryFile", forbidden)
     monkeypatch.setattr(tempfile, "mkdtemp", forbidden)
@@ -167,8 +168,13 @@ def test_no_temporary_file_outside_the_workspace_while_reading_a_pdf_or_computin
         source_text.text_of(Pdf(), b"%PDF-1.4 not really a pdf")
     except source_text.OriginalError:
         pass  # no text layer, or pdftotext missing: either way nothing was written to a temporary file
+    # With pdftotext installed the child was started, and exactly so: the PDF on standard input ("-"), the text
+    # on standard output, no file named. (The arguments before the program set the limits of the child.)
+    assert calls or shutil.which("pdftotext") is None, "the extraction did not start pdftotext through Popen"
     if calls:
-        assert calls[-1][0][:4] == ["pdftotext", "-enc", "UTF-8", "-"] and calls[-1][1]
+        assert len(calls) == 1
+        argv, on_standard_input = calls[-1]
+        assert argv[-5:] == [shutil.which("pdftotext"), "-enc", "UTF-8", "-", "-"] and on_standard_input
     t1, t2 = put(root, LAW_V1, "v1.txt", None), put(root, LAW_V2, "v2.txt", None)
     case_with_versions_in(root, "offen", t1, t2)
     assert recompute_case(context(root, "offen"), "f", "tester")["format"] == comparison.RESULT_FORMAT

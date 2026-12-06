@@ -468,7 +468,8 @@ def test_not_there_any_more_and_not_checkable_are_told_apart(root, monkeypatch):
 def test_the_claim_page_and_the_command_line_show_why_a_historical_quote_waits(root, monkeypatch, capsys):
     from test_redaktion import client
     content = page("<p>Sichtbar.</p>", head="<title>Nur im Kopf</title>")
-    knowledge, claim, _, old = _old_quote(root, monkeypatch, content, "Nur im Kopf")
+    knowledge, claim, retrieval, old = _old_quote(root, monkeypatch, content, "Nur im Kopf")
+    knowledge.prepare_text(retrieval.sha256, actor="jutta")  # today's text version, as the job „Text gewinnen“ makes it
     show = ["show", str(claim), "--workspace", "fall", "--actor", "jutta", "--store", str(root)]
     shown = client(root).get(f"/aussage/{claim}").text
     assert "neu zu belegen" in shown and "nicht im heutigen Text" in shown

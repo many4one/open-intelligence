@@ -3,6 +3,7 @@
 {% block body %}
 <h1>Das ging nicht</h1>
 <p class="fehler" role="alert">{{ error }}</p>
+{% if way %}<p><a href="{{ way.href }}">{{ way.label }}</a></p>{% endif %}
 <p>{% if back %}<a href="{{ back }}">Zurück zur Seite</a> (mit der Zurück-Taste des Browsers bleiben dort auch die Eingaben stehen) · {% endif %}<a href="/">Zur Übersicht</a></p>
 {% if kept %}
 <h2>Eingaben</h2>

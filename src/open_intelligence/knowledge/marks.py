@@ -20,6 +20,7 @@ from open_intelligence.data.original_store import StoreError
 from open_intelligence.documents import source_text
 from open_intelligence.knowledge import texts
 from open_intelligence.knowledge.history_refs import canonical
+from open_intelligence.knowledge.store import TEXT_MARK
 
 MARK = re.compile(r"\[\[(.+?)\]\]")
 QUOTE = re.compile(r'^(\w+)\s*>\s*["„“](.+?)["“”]$', re.S)
@@ -73,9 +74,12 @@ def _finding(record: dict, spec: str) -> dict | None:
 
 
 def resolve(knowledge, body: str, case: str | None) -> tuple[dict[str, dict], list[str]]:
-    """({spec: what it means now}, obstacles). Quotes are looked up in the document's text read now;
-    Vorschriften in the case's Verlauf computed now (``knowledge.compute``, so a caller may reuse one
-    computation)."""
+    """({spec: what it means now}, obstacles). Quotes are looked up in the stored text version of the
+    document (``knowledge.stored_text``: the original is read and checked now, its text is not gained again),
+    and ``text_sha256``, ``tool``, ``tool_version`` and ``chars`` are those of that text version. A document
+    without a stored text version is an obstacle where the store gains no text (the Redaktion), like a
+    document that cannot be read. Vorschriften are looked up in the case's Verlauf computed now
+    (``knowledge.compute``, so a caller may reuse one computation)."""
     wanted, obstacles, resolved = specs(body), [], {}
     if not wanted:
         return {}, []
@@ -85,7 +89,7 @@ def resolve(knowledge, body: str, case: str | None) -> tuple[dict[str, dict], li
         docs = documents(knowledge.ctx, case)
     except CaseError as error:
         return {}, [f"case {case}: {error}"]
-    extracted_by_key, record = {}, None
+    text_by_key, record = {}, None
     for spec in wanted:
         quote = QUOTE.match(spec)
         key = quote.group(1) if quote else spec if DOC.match(spec) else None
@@ -97,23 +101,21 @@ def resolve(knowledge, body: str, case: str | None) -> tuple[dict[str, dict], li
             entry = {"kind": "document", "key": key, "label": doc["label"], "sha256": doc["sha256"],
                      "pointer": doc.get("json_pointer", ""), "link": doc.get("link", "")}
             if quote:
-                if key not in extracted_by_key:
+                if key not in text_by_key:
                     try:
-                        retrieval, content = knowledge._original(doc["sha256"])
-                        extracted_by_key[key] = texts.extract(retrieval, content, entry["pointer"] or None)
+                        text_by_key[key] = knowledge.stored_text(doc["sha256"], entry["pointer"], TEXT_MARK)
                     except (source_text.OriginalError, StoreError, ValueError, OSError) as error:
                         obstacles.append(f"[[{spec}]]: document {key} cannot be read now: {error}")
                         continue
-                extracted = extracted_by_key[key]
+                version, whole = text_by_key[key]
                 text = " ".join(quote.group(2).split())
-                found = source_text.quote_pattern(text, extracted["representation"]).search(extracted["text"])
+                found = source_text.quote_pattern(text, version["representation"]).search(whole)
                 if found is None:
                     obstacles.append(f"[[{spec}]]: the quote is not in the text of {key}")
                     continue
                 entry.update(kind="quote", quote=text, chars=list(found.span()),
-                             page=texts.page_of(extracted["text"], found.start()),
-                             text_sha256=digest(extracted["text"].encode("utf-8")),
-                             tool=extracted["tool"], tool_version=extracted["tool_version"])
+                             page=texts.page_of(whole, found.start()), text_sha256=version["sha256"],
+                             tool=version["tool"], tool_version=version["tool_version"])
             resolved[spec] = entry
             continue
         if record is None:

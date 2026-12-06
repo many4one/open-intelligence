@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import re
+import sqlite3
 
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
@@ -19,7 +20,8 @@ from starlette.routing import Route
 from open_intelligence.knowledge.articles import BASES, KINDS, Articles, front_matter
 from open_intelligence.knowledge.export import ExportError, Exporter
 from open_intelligence.knowledge.store import ARTICLE_LABELS, KnowledgeError
-from open_intelligence.redaktion.app import (Config, InputError, _back, _guarded, _number, _page, _secure, _stores)
+from open_intelligence.redaktion.app import (Config, InputError, _back, _busy, _guarded, _number, _page, _secure,
+                                             _stores)
 from open_intelligence.redaktion.messages import german
 
 MAX_IMPORT_BYTES = 2_000_000
@@ -467,6 +469,8 @@ async def job_page(request: Request):
     if isinstance(error, (KnowledgeError, ValueError, OSError)):
         return _page(request, "error.html.j2", code=400, error=f"{german(str(error))} (nach {job.seconds} s)",
                      back=f"/artikel/{slug}/export", kept=[])
+    if isinstance(error, sqlite3.OperationalError):   # busy: by what the job had stored; else the error it is
+        return await _busy(request, error)
     if error is not None:
         raise error
     if job.kind == "preflight":

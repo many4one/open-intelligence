@@ -1,36 +1,33 @@
 #!/usr/bin/env python3
-"""Candidates for the quote matching of K3a (#198, 4.7): do they find what today's pattern finds, and how long
-do they take?
+"""The quote matching of K3a (#198, 4.7): does the product's matcher find what the regular expression it replaced
+found, and how long does it take?
 
-An investigation, not product code. Nothing of the package is changed; the candidates live in this file only.
-Today's pattern (``documents/source_text.quote_pattern``) is the specification: a candidate is right when it
-gives the same spans for ``search``, ``finditer``, ``fullmatch`` and ``sub``, also with ``re.IGNORECASE`` (the
-deletion) and in the HTML text extraction.
+The regular expression ``documents/source_text.quote_pattern`` returned before K3a is the specification (``TODAY``
+below, kept here word for word; the product no longer compiles it): the matcher is right when it gives the same
+spans for ``search``, ``finditer``, ``fullmatch`` and ``sub``, also with ``re.IGNORECASE`` (the deletion) and in
+the HTML text extraction. The matcher itself is the product's (``documents/quote_match.py``, reached as the
+product reaches it, through ``source_text.quote_pattern``); this file holds no second copy of it, only the
+specification, two other candidates of the investigation, the comparison and the timings.
 
     uv run python scripts/audit/quote_candidates.py case                 # the case rules of ``re``, every code point
     uv run python scripts/audit/quote_candidates.py check [--rounds N] [--seed S]
     uv run python scripts/audit/quote_candidates.py time  [--json FILE] [--limit SECONDS] [--only FAMILY,…]
-    PYTHONPATH=scripts/audit uv run pytest -p quote_candidates -q …      # the existing suite with the candidate
-                                                                         # checked against the pattern on every call
+    PYTHONPATH=scripts/audit uv run pytest -p quote_candidates -q …      # the existing suite, every call of the
+                                                                         # matcher compared with the specification
 
-The candidates:
+What is compared:
 
-- ``spec``       today's pattern (exponential with runs of hyphens; the reference for what is found).
-- ``regex``      (a) the same pattern with possessive quantifiers wherever the next character of the quote is
-                 not a hyphen character, so that nothing competes there. Still ``re``, still backtracking.
-- ``reference``  (b) the pattern's automaton walked state by state in the pattern's own order of preference,
-                 every state at most once per start. Independent of the others; the second reference.
-- ``bits``       (b) the same automaton for all starts at once, the sets of states as bits of an integer.
-- ``hybrid``     (c) two stages: places where the quote can begin are found by a short piece of the pattern
-                 (a superset), each is confirmed by the exact rules; when that costs more than a fixed multiple
-                 of the lengths, the exact set of starts is computed instead (for a quote without hyphen
-                 characters by normalising text and quote and an exact search, else by ``bits``).
+- ``spec``       the regular expression used before (exponential with runs of hyphens; what is to be found).
+- ``regex``      candidate (a), not taken: the same expression with possessive quantifiers wherever the next
+                 character of the quote is not a hyphen character. Still ``re``, still backtracking.
+- ``reference``  candidate (b), not taken: the expression's automaton walked state by state in the expression's
+                 own order of preference, every state at most once per start. Independent of the others; the
+                 second reference.
+- ``bits``       the product's matcher forced to its general way (all starts at once, the open readings as bits
+                 of an integer), without the first stage.
+- ``hybrid``     the product's matcher as the product uses it (candidate (c), taken by decision E-A).
 
-How the quote is read (all candidates): the quote is split at white space into words, the words into
-characters („symbols“). Between two symbols of a word may stand one hyphen character followed by white space
-(PDF text: ``-``, U+00AD, U+0002; HTML text: only U+00AD and no white space); between two words stands white
-space (PDF) or exactly one space or line break (HTML). A symbol that is itself a hyphen character is
-required, not optional: this is where the pattern has two ways to read the same text.
+How the quote is read: see ``documents/quote_match.py``.
 """
 
 from __future__ import annotations
@@ -44,105 +41,42 @@ import sys
 import time
 
 import _sre                      # the case rules ``re`` itself uses; checked against ``re`` by ``case``
-from re import _casefix
 
-from open_intelligence.documents import source_text
+from open_intelligence.documents import quote_match, source_text
+from open_intelligence.documents.quote_match import case_key as _case_key
 
 HTML_TEXT = source_text.HTML_TEXT
-TODAY = source_text.quote_pattern      # kept here: as a pytest plugin this file puts ``Shadow`` in its place
+PRODUCT = source_text.quote_pattern    # kept here: as a pytest plugin this file puts ``Shadow`` in its place
 PDF_HYPHENS = "-­\x02"
 EMPTY = re.compile("")
 
 
+def TODAY(quote: str, representation: str = "") -> re.Pattern:
+    """``source_text.quote_pattern`` as it was before K3a (``e65bf29``), word for word: the specification."""
+    words = quote.split()
+    if representation == HTML_TEXT:
+        return re.compile("[ \n]".join("\u00ad?".join(re.escape(ch) for ch in word) for word in words))
+    parts = ["(?:[-\\u00ad\\x02]\\s*)?".join(re.escape(ch) for ch in word) for word in words]
+    return re.compile(r"\s+".join(parts))
+
+
 def spec(quote: str, representation: str = "", ignorecase: bool = False) -> re.Pattern:
-    """Today's pattern, as the callers build it (the deletion compiles it again with ``re.IGNORECASE``)."""
+    """The specification, as the callers built it (the deletion compiled it again with ``re.IGNORECASE``)."""
     pattern = TODAY(quote, representation)
     return re.compile(pattern.pattern, re.IGNORECASE) if ignorecase else pattern
 
 
-class Parsed:
-    def __init__(self, quote: str, representation: str = "", ignorecase: bool = False):
-        self.html = representation == HTML_TEXT
-        self.ignorecase = ignorecase
-        self.hyphens = "­" if self.html else PDF_HYPHENS
-        self.words = quote.split()
-        self.symbols = [ch for word in self.words for ch in word]
-        self.word_gap = [last for word in self.words for last in [False] * (len(word) - 1) + [True]]
-        self.m = len(self.symbols)
-        self.flags = re.IGNORECASE if ignorecase else 0
-        # gaps before a symbol that is not a hyphen character: nothing competes, so they may be possessive
-        self.inner = "­?+" if self.html else "(?:[-­\\x02]\\s*+)?+"
-        self.between = "[ \n]" if self.html else "\\s++"
-
-    def source(self, start: int, stop: int) -> str:
-        """The pattern of the symbols start..stop-1, none of them (after the first) a hyphen character."""
-        parts = []
-        for index in range(start, stop):
-            parts.append(re.escape(self.symbols[index]))
-            if index < stop - 1:
-                parts.append(self.between if self.word_gap[index] else self.inner)
-        return "".join(parts)
+def Parsed(quote: str, representation: str = "", ignorecase: bool = False) -> quote_match.Parsed:
+    """The product's reading of a quote, for the two candidates of this file."""
+    return quote_match.Parsed(quote, representation == HTML_TEXT, ignorecase)
 
 
-_SPACES = re.compile(r"\s+")
-_KEYS: dict = {}
-
-
-def _same(symbol: str, char: str) -> bool:
-    """Whether ``re.IGNORECASE`` takes ``char`` for ``symbol`` (they differ): a cased symbol stands for every
-    character with its case key, any other symbol only for itself (checked for every code point by ``case``)."""
-    for one in (symbol, char):
-        if one not in _KEYS:
-            _KEYS[one] = _case_key(one)
-    return _KEYS[symbol] == _KEYS[char] and _sre.unicode_iscased(ord(symbol))
-
-
-class _Ord:
-    """A stretch of the quote without hyphen characters. From a place it can be read in one way only: a
-    character of the text that is a hyphen character is never one of its symbols, so it is skipped where the
-    pattern allows it and ends the reading elsewhere. Nothing is compiled: a word (or the part of a word that
-    belongs to the stretch) is compared as a whole where it stands unbroken, character by character where it
-    does not; the characters read are counted."""
-
-    def __init__(self, parsed: Parsed, start: int, stop: int):
-        self.parsed, self.size = parsed, stop - start
-        self.parts, low = [], start
-        for index in range(start, stop):
-            if index == stop - 1 or parsed.word_gap[index]:
-                self.parts.append("".join(parsed.symbols[low:index + 1]))
-                low = index + 1
-
-    def walk(self, text: str, place: int, n: int) -> tuple[int, int]:
-        """(the end of the stretch or -1, characters read)."""
-        began, html, hyphens, ignorecase = place, self.parsed.html, self.parsed.hyphens, self.parsed.ignorecase
-        for number, part in enumerate(self.parts):
-            if number:                                   # between two words
-                if html:
-                    if place >= n or (text[place] != " " and text[place] != "\n"):
-                        return -1, place - began + 1
-                    place += 1
-                else:
-                    found = _SPACES.match(text, place, n)
-                    if found is None:
-                        return -1, place - began + 1
-                    place = found.end()
-            if text.startswith(part, place, n):
-                place += len(part)
-                continue
-            for index, symbol in enumerate(part):
-                if index and place < n and text[place] in hyphens:      # one hyphen character, then white space
-                    place += 1
-                    if not html:
-                        found = _SPACES.match(text, place, n)
-                        if found is not None:
-                            place = found.end()
-                if place >= n:
-                    return -1, place - began + 1
-                char = text[place]
-                if char != symbol and not (ignorecase and _same(symbol, char)):
-                    return -1, place - began + 1
-                place += 1
-        return place, place - began
+def Matcher(quote: str, representation: str = "", ignorecase: bool = False, **forced) -> quote_match.Matcher:
+    """The product's matcher: as the product makes it (``source_text.quote_pattern``), or with ``mode`` or
+    ``budget`` forced to one of its ways."""
+    if not forced:
+        return PRODUCT(quote, representation, ignorecase=ignorecase)
+    return quote_match.Matcher(quote, html=representation == HTML_TEXT, ignorecase=ignorecase, **forced)
 
 
 # -- (a) the same pattern, possessive where nothing competes ------------------------------------------------------
@@ -237,15 +171,7 @@ class Reference:
         return (not text) if not self.parsed.m else self.end_at(text, 0, whole=True) == len(text)
 
 
-# -- (b) with sets of states as bits, and (c) the two stages -------------------------------------------------------
-
-def _case_key(char: str) -> str:
-    """The character ``re.IGNORECASE`` compares by: the simple lower case, and one member for the few groups
-    of characters ``re`` treats as the same letter (``i``/``ı``, ``s``/``ſ``, ``σ``/``ς`` …)."""
-    low = _sre.unicode_tolower(ord(char))
-    extra = _casefix._EXTRA_CASES.get(low)
-    return chr(min(low, *extra)) if extra else chr(low)
-
+# -- the case rules, for every code point (``case`` only; the product looks at the characters of a text) -----------
 
 _FOLD: dict = {}
 
@@ -261,314 +187,13 @@ def fold_table() -> dict:
     return _FOLD
 
 
-def bits(places, size: int) -> int:
-    """The integer with these bits set, built in one step (setting them one by one costs the square)."""
-    out = bytearray(size // 8 + 1)
-    for place in places:
-        out[place >> 3] |= 1 << (place & 7)
-    return int.from_bytes(out, "little")
-
-
-class _Run:
-    """A stretch of the quote made of hyphen characters, with the gap before its first and after its last
-    symbol. Only here the pattern can read a text in more than one way; the states are bits of an integer:
-    bit i of ``A`` = the first i symbols of the run are read, bit i of ``B`` = and a gap after them is open."""
-
-    def __init__(self, parsed: Parsed, start: int, stop: int):
-        self.html, self.hyphens = parsed.html, parsed.hyphens
-        self.size = stop - start
-        self.has_before, self.has_after = start > 0, stop < parsed.m
-        direct, optional, word, literal = [], [], [], {}
-        for gap in range(self.size + 1):
-            if gap == 0 and not self.has_before:
-                direct.append(0)                       # the run begins the quote: its first symbol stands at the start
-            elif gap == self.size and not self.has_after:
-                pass                                   # the run ends the quote: nothing follows
-            elif parsed.word_gap[start - 1 + gap]:
-                word.append(gap)
-            else:
-                direct.append(gap)
-                optional.append(gap)
-        for number in range(1, self.size + 1):
-            literal.setdefault(parsed.symbols[start + number - 1], []).append(number)
-        self.direct, self.optional, self.word = bits(direct, self.size + 1), bits(optional, self.size + 1), \
-            bits(word, self.size + 1)
-        self.literal = {char: bits(numbers, self.size + 1) for char, numbers in literal.items()}
-        self.accept = 1 << self.size
-        self.cost = self.size // 30 + 1
-
-    def walk(self, text: str, place: int, n: int) -> tuple[int, int, int]:
-        """(where the walk stopped, largest end of the run so far or -1, steps). With something after the run,
-        the second value is the place of the next symbol, or -1."""
-        a, b, best, started = 1, 0, -1, place
-        direct, optional, word, literal, accept = self.direct, self.optional, self.word, self.literal, self.accept
-        hyphens, html = self.hyphens, self.html
-        while place < n:
-            char = text[place]
-            if char in hyphens:
-                a, b = (((a & direct) | b) << 1) & literal.get(char, 0), a & optional
-            elif html:
-                if char != " " and char != "\n":
-                    break
-                a, b = 0, a & word
-            elif char.isspace():
-                a, b = 0, b | (a & word)
-            else:
-                break
-            if not (a | b):
-                return place, best if not self.has_after else -1, place - started + 1
-            place += 1
-            if a & accept:
-                best = place
-        if not self.has_after:
-            return place, best, place - started + 1
-        if place < n and ((a & accept & direct) | (b & accept)):
-            return place, place, place - started + 1
-        return place, -1, place - started + 1
-
-
-class Matcher:
-    """Candidates ``hybrid`` (c) and ``bits`` (b): the same spans as today's pattern.
-
-    A match is described by where it starts; from a start, the pattern's choice is the longest match (shown for
-    the pattern in the report, checked here against the pattern itself). So: find the starts from the left,
-    and for each the largest end."""
-
-    ANCHOR = 12       # symbols of the piece that finds candidate starts (first stage)
-
-    def __init__(self, quote: str, representation: str = "", ignorecase: bool = False, *, mode: str = "hybrid",
-                 budget: float = 4.0):
-        parsed = self.parsed = Parsed(quote, representation, ignorecase)
-        self.mode, self.budget, self.m = mode, budget, parsed.m
-        self.work = 0
-        self.fallbacks = 0
-        self.pattern = None
-        if not parsed.m:
-            return
-        symbols, hyphens = parsed.symbols, parsed.hyphens
-        self.segments, index = [], 0
-        while index < parsed.m:
-            stop, run = index, symbols[index] in hyphens
-            while stop < parsed.m and (symbols[stop] in hyphens) == run:
-                stop += 1
-            self.segments.append(_Run(parsed, index, stop) if run else _Ord(parsed, index, stop))
-            index = stop
-        first = self.segments[0]
-        self.anchor = re.compile(re.escape(symbols[0]) if isinstance(first, _Run)
-                                 else parsed.source(0, min(first.size, self.ANCHOR)), parsed.flags)
-        self.plain = len(self.segments) == 1 and not isinstance(first, _Run)   # no hyphen character in the quote
-
-    # -- from one start ---------------------------------------------------------------------------------------
-
-    def end_at(self, text: str, start: int, n: int, whole: bool = False) -> int:
-        """The largest end of a match that starts at ``start``, or -1. ``whole``: n if some match ends at n."""
-        place = start
-        for segment in self.segments:
-            if isinstance(segment, _Run):
-                stopped, best, steps = segment.walk(text, place, n)
-                self.work += steps * segment.cost
-                if not segment.has_after:
-                    return best if not whole or best == n else -1
-                if best < 0:
-                    return -1
-                place = best
-            else:
-                place, read = segment.walk(text, place, n)
-                self.work += read
-                if place < 0:
-                    return -1
-        return place if not whole or place == n else -1
-
-    # -- all matches from the left ----------------------------------------------------------------------------
-
-    def finditer(self, text: str):
-        if not self.m:
-            yield from (found.span() for found in EMPTY.finditer(text))
-            return
-        n, place = len(text), 0
-        limit = self.budget * (n + self.m) + 64
-        self.work = 0
-        if self.mode == "hybrid":
-            while self.work <= limit:
-                found = self.anchor.search(text, place)
-                if found is None:
-                    return
-                start = found.start()
-                self.work += 1
-                end = self.end_at(text, start, n)
-                if end < 0:
-                    place = start + 1
-                else:
-                    yield start, end
-                    place = end
-            self.fallbacks += 1
-        if self.plain and self.mode != "bits" and self._foldable():
-            yield from self._normalised(text, place, n)
-            return
-        for start in self._starts(text, place, n):
-            if start >= place:
-                end = self.end_at(text, start, n)
-                if end < 0:
-                    raise AssertionError(f"exact start {start} has no match")
-                yield start, end
-                place = end
-
-    def search(self, text: str):
-        return next(self.finditer(text), None)
-
-    def fullmatch(self, text: str) -> bool:
-        if not self.m:
-            return not text
-        return self.end_at(text, 0, len(text), whole=True) == len(text)
-
-    def sub(self, replacement: str, text: str) -> str:
-        out, last = [], 0
-        for start, end in self.finditer(text):
-            out += [text[last:start], replacement]
-            last = end
-        out.append(text[last:])
-        return "".join(out)
-
-    # -- the exact starts for a quote without hyphen characters: normalise and search (linear) -----------------
-
-    def _foldable(self) -> bool:
-        """Under IGNORECASE the normalised search compares case keys; that is the same as ``re`` only for
-        symbols ``re`` compares by their key (see ``case``). The others go the general way."""
-        if not self.parsed.ignorecase:
-            return True
-        return all(_sre.unicode_iscased(ord(symbol)) or _case_key(symbol) == symbol and symbol not in _TRAPS()
-                   for symbol in set(self.parsed.symbols))
-
-    def _normalised(self, text: str, place: int, n: int):
-        """The text with everything removed that the pattern skips between two symbols of a quote without
-        hyphen characters (one hyphen character with its white space between two other characters), and
-        white space as one space; the quote is then found as it stands. Places are mapped back."""
-        parsed = self.parsed
-        separator = _SEPARATOR_HTML if parsed.html else _SEPARATOR_PDF
-        parts, normal_at, original_at, last, length = [], [], [], place, 0
-        for found in separator.finditer(text, place):
-            at = found.start()
-            if at > last:
-                parts.append(text[last:at])
-                normal_at.append(length)
-                original_at.append(last)
-                length += at - last
-            if found.lastgroup == "space":
-                parts.append(" ")
-                normal_at.append(length)
-                original_at.append(at)
-                length += 1
-            last = found.end()
-        if n > last:
-            parts.append(text[last:n])
-            normal_at.append(length)
-            original_at.append(last)
-        normal, wanted = "".join(parts), " ".join(parsed.words)
-        if parsed.html:
-            normal = normal.replace("\n", " ")
-        if parsed.ignorecase:
-            normal, wanted = normal.translate(fold_table()), wanted.translate(fold_table())
-        self.work += n - place
-
-        piece = 0
-
-        def original(position: int) -> int:     # asked for rising positions only: one walk over the pieces
-            nonlocal piece
-            while piece + 1 < len(normal_at) and normal_at[piece + 1] <= position:
-                piece += 1
-            return original_at[piece] + position - normal_at[piece]
-        at = normal.find(wanted)
-        while at >= 0:
-            yield original(at), original(at + len(wanted) - 1) + 1
-            at = normal.find(wanted, at + len(wanted))
-
-    # -- the exact starts in general: the automaton from the right, all ends at once ---------------------------
-
-    def _mask(self, char: str) -> int:
-        try:
-            return self._masks[char]
-        except KeyError:
-            mask = self._exact.get(char, 0)
-            if self.parsed.ignorecase:
-                mask |= self._folded.get(_case_key(char), 0)
-            self._masks[char] = mask
-            return mask
-
-    def _prepare_bits(self) -> None:
-        parsed = self.parsed
-        self._masks, exact, folded = {}, {}, {}
-        for index, symbol in enumerate(parsed.symbols):
-            if parsed.ignorecase and _sre.unicode_iscased(ord(symbol)):
-                folded.setdefault(_case_key(symbol), []).append(index)
-            else:
-                exact.setdefault(symbol, []).append(index)
-        self._exact = {symbol: bits(places, parsed.m) for symbol, places in exact.items()}
-        self._folded = {key: bits(places, parsed.m) for key, places in folded.items()}
-        self._inner = bits((index for index in range(parsed.m - 1) if not parsed.word_gap[index]), parsed.m)
-        self._between = bits((index for index in range(parsed.m - 1) if parsed.word_gap[index]), parsed.m)
-        last = self.segments[-1]
-        if isinstance(last, _Run):      # the quote ends with a hyphen character: every such character may end it
-            self._inject = (re.compile(re.escape(parsed.symbols[-1])), parsed.m - 1)
-        else:                           # the quote ends with other symbols: their last few must stand there
-            size = min(last.size, self.ANCHOR)
-            self._inject = (re.compile("(?=" + parsed.source(parsed.m - size, parsed.m) + ")", parsed.flags),
-                            parsed.m - size)
-
-    def _starts(self, text: str, low: int, n: int) -> list[int]:
-        """Every place >= low where a match starts. The automaton is walked from the right: bit i of ``a`` =
-        the symbols i.. are read and symbol i stands at the current place; ``w`` = white space was read to
-        the left of symbol i+1; ``c`` = a hyphen character (and white space) was read to the left of it."""
-        if not hasattr(self, "_masks"):
-            self._prepare_bits()
-        parsed, inner, between, html, hyphens = self.parsed, self._inner, self._between, self.parsed.html, \
-            self.parsed.hyphens
-        injector, bit = self._inject
-        places = [found.start() for found in injector.finditer(text, low)]
-        cost = self.m // 30 + 1
-        a = w = c = 0
-        place, at, starts = n, len(places) - 1, []
-        while True:
-            if not (a | w | c):
-                if at < 0:
-                    break
-                place, a = places[at], 1 << bit
-                at -= 1
-                if a & 1:
-                    starts.append(place)
-                continue
-            place -= 1
-            if place < low:
-                break
-            char = text[place]
-            previous = a >> 1
-            new_a = self._mask(char) & ((previous & inner) | c | (w & between))
-            if char in hyphens:
-                new_c, new_w = (previous if html else (previous | w)) & inner, 0
-            elif html:
-                new_c, new_w = 0, (previous & between) if char == " " or char == "\n" else 0
-            elif char.isspace():
-                new_c, new_w = 0, w | previous
-            else:
-                new_c = new_w = 0
-            if at >= 0 and places[at] == place:
-                new_a |= 1 << bit
-                at -= 1
-            a, w, c = new_a, new_w, new_c
-            self.work += cost
-            if a & 1:
-                starts.append(place)
-        starts.reverse()
-        return starts
-
-
-_SEPARATOR_PDF = re.compile("(?P<skip>(?<=[^\\s\\-­\\x02])[-­\\x02]\\s*+(?=[^\\s\\-­\\x02]))|(?P<space>\\s+)")
-_SEPARATOR_HTML = re.compile("(?P<skip>(?<=[^\\s­])­(?=[^\\s­]))")
 _TRAP: set = set()
 
 
 def _TRAPS() -> set:
     """Characters ``re`` does not treat as cased although another character has them as its case key: a
-    quote with one of them is compared exactly, while its key would also find the other character."""
+    quote with one of them is compared exactly, while its key would also find the other character. The
+    product's normalised search steps aside when a text holds such a character (``Matcher._normalised``)."""
     if not _TRAP:
         for code in range(sys.maxunicode + 1):
             key = _case_key(chr(code))
@@ -690,6 +315,7 @@ def compare(quote: str, text: str, representation: str, ignorecase: bool, rng=No
             out.append(f"{name}: byte offsets or pages differ")
         if name != "reference" and name != "regex":
             first = candidate.search(text)
+            first = first.span() if first else None
             if first != (wanted[0] if wanted else None):
                 out.append(f"{name}: search {first} instead of {wanted[:1]}")
             if with_spec and candidate.sub("[X]", text) != pattern.sub("[X]", text):
@@ -818,29 +444,21 @@ def check(args) -> None:
 
 # -- the existing suite with the candidate, compared with the pattern on every call -------------------------------
 
-class _Found:
-    def __init__(self, span):
-        self._span = span
-
-    def span(self):
-        return self._span
-
-    def start(self):
-        return self._span[0]
-
-    def end(self):
-        return self._span[1]
+def _span(found):
+    return found.span() if found else None
 
 
 class Shadow:
-    """Stands where the pattern stands. Every call is answered by the candidate and compared with the
-    pattern; a difference fails the call."""
+    """Stands where the product's matcher stands. Every call is answered by the matcher (as the product makes
+    it, and forced past its first stage) and compared with the specification; a difference fails the call."""
     calls = {"search": 0, "finditer": 0, "fullmatch": 0, "sub": 0, "fundstellen": 0}
 
     def __init__(self, quote, representation="", ignorecase=False):
         self.spec = spec(quote, representation, ignorecase)
-        self.pattern = self.spec.pattern
         self.candidate = Matcher(quote, representation, ignorecase)
+        self.pattern = self.candidate.pattern
+        if self.pattern != self.spec.pattern or self.candidate.flags != self.spec.flags:
+            raise AssertionError("the matcher names another expression or other flags than the specification")
         self.forced = Matcher(quote, representation, ignorecase, budget=-1e9)
 
     def _same(self, what, got, wanted):
@@ -851,26 +469,26 @@ class Shadow:
 
     def finditer(self, text):
         wanted = [found.span() for found in self.spec.finditer(text)]
-        self._same("finditer", list(self.candidate.finditer(text)), wanted)
-        if list(self.forced.finditer(text)) != wanted:
+        self._same("finditer", spans_of(self.candidate, text), wanted)
+        if spans_of(self.forced, text) != wanted:
             raise AssertionError("quote candidate (exact starts) differs from the pattern in finditer")
         Shadow.calls["fundstellen"] += len(wanted)
-        return iter([_Found(span) for span in wanted])
+        return iter([quote_match.Found(text, span) for span in wanted])
 
     def search(self, text):
         found = self.spec.search(text)
         wanted = found.span() if found else None
-        self._same("search", self.candidate.search(text), wanted)
-        if self.forced.search(text) != wanted:
+        self._same("search", _span(self.candidate.search(text)), wanted)
+        if _span(self.forced.search(text)) != wanted:
             raise AssertionError("quote candidate (exact starts) differs from the pattern in search")
         Shadow.calls["fundstellen"] += found is not None
-        return _Found(wanted) if found else None
+        return quote_match.Found(text, wanted) if found else None
 
     def fullmatch(self, text):
         wanted = self.spec.fullmatch(text) is not None
-        self._same("fullmatch", self.candidate.fullmatch(text), wanted)
+        self._same("fullmatch", self.candidate.fullmatch(text) is not None, wanted)
         Shadow.calls["fundstellen"] += wanted
-        return _Found((0, len(text))) if wanted else None
+        return quote_match.Found(text, (0, len(text))) if wanted else None
 
     def sub(self, replacement, text):
         wanted = self.spec.sub(replacement, text)
@@ -888,7 +506,8 @@ def pytest_configure(config):
     def patterns(wordings):
         return [Shadow(wording, "", True) for wording in sorted({" ".join((w or "").split()) for w in wordings})
                 if len(wording) >= erasure.MIN_REUSE_CHARS]
-    source_text.quote_pattern = lambda quote, representation="": Shadow(quote, representation)
+    source_text.quote_pattern = lambda quote, representation="", *, ignorecase=False: \
+        Shadow(quote, representation, ignorecase)
     from open_intelligence.cases import report
     report.quote_pattern = source_text.quote_pattern
     erasure.patterns = patterns
@@ -911,14 +530,15 @@ class TooLong(Exception):
 
 def timed(work, limit: float, repeat: int = 3):
     """Median seconds of ``work()``, or None when one run takes longer than ``limit`` (the run is stopped).
-    Every run builds its matcher anew and starts without compiled patterns."""
+    Every run builds its matcher anew and starts without compiled patterns and without remembered case keys."""
     def stop(*_):
         raise TooLong
     previous = signal.signal(signal.SIGALRM, stop)
     times = []
     try:
         for _ in range(repeat):
-            re.purge()                 # a first use: no compiled pattern is kept between the runs
+            re.purge()                 # a first use: no compiled pattern is kept between the runs,
+            _case_key.cache_clear()    # and no case key the matcher looked up
             signal.setitimer(signal.ITIMER_REAL, limit)
             started = time.perf_counter()
             work()
@@ -1010,7 +630,7 @@ def operations(kind: str, quote: str, text: str):
             return regex_candidate(quote, "", ignorecase)
         if kind == "reference":
             return Reference(quote, "", ignorecase)
-        return Matcher(quote, "", ignorecase, mode=kind)
+        return Matcher(quote, "", ignorecase) if kind == "hybrid" else Matcher(quote, "", ignorecase, mode=kind)
 
     def new_quote():
         return spans_of(make(False), text)
@@ -1019,7 +639,7 @@ def operations(kind: str, quote: str, text: str):
         made = make(False)
         if hasattr(made, "search"):
             found = made.search(text)
-            return found.span() if hasattr(found, "span") else found
+            return found.span() if found is not None else None
         return next(iter(spans_of(made, text)), None)
 
     def deletion():
@@ -1068,10 +688,11 @@ def times(args) -> None:
                 # the stored quote: fullmatch of the first span found (by the hybrid candidate)
                 span = Matcher(quote).search(text)
                 if span:
-                    piece = text[span[0]:span[1]]
+                    piece = span.group()
                     def stored(kind):
                         made = (spec(quote) if kind == "spec" else regex_candidate(quote) if kind == "regex"
-                                else Reference(quote) if kind == "reference" else Matcher(quote, mode=kind))
+                                else Reference(quote) if kind == "reference" else Matcher(quote) if kind == "hybrid"
+                                else Matcher(quote, mode=kind))
                         return made.fullmatch(piece)
                     for kind in kinds:
                         row[f"{kind}: Bestand (fullmatch)"] = timed(lambda kind=kind: stored(kind), args.limit)

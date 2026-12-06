@@ -37,7 +37,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
 
 from open_intelligence.acquisition.common import LOCAL_FILE
-from open_intelligence.cases.report import markdown_blocks
+from open_intelligence.cases.report import emphasis, markdown_blocks
 from open_intelligence.cases.store import CaseError
 from open_intelligence.comparison import pages
 from open_intelligence.core.foundation import Operation, digest
@@ -387,7 +387,7 @@ class Exporter:
                 return f"\x00{len(stash) - 1}\x00"
             escaped = html.escape(_TOKEN.sub(keep, text), quote=False)
             escaped = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", escaped)
-            escaped = re.sub(r"(?<![*\w])\*(?![\s*])(.+?)(?<![\s*])\*(?![*\w])", r"<em>\1</em>", escaped)
+            escaped = emphasis(escaped)
             escaped = re.sub(r"\x00(\d+)\x00", lambda m: stash[int(m.group(1))], escaped)
             if label:
                 escaped += f' <span class="kennung kennung-{_e(label)}">{_e(LABEL_NAMES.get(label, label))}</span>'

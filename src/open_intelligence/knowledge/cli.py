@@ -295,7 +295,9 @@ def build_parser() -> argparse.ArgumentParser:
                                        "no row or value was lost (row counts and checksums before and after)")
     _common(p)
     p = sub.add_parser("verify", help="check the erasure records of the knowledge database: triggers present "
-                                      "and unchanged, no open record, every erased hash by its table's rule")
+                                      "and unchanged, no open record, every erased hash by its table's rule; "
+                                      "and the file of every text version (missing, a link, another SHA-256). "
+                                      "Reports only, repairs nothing")
     _common(p)
     text = sub.add_parser("text", help="text versions: the stored text a quote from an original is checked in") \
         .add_subparsers(dest="what", required=True)
@@ -875,6 +877,10 @@ def _article(articles: Articles, what: str, args) -> int:
 
 
 def main(argv=None) -> int:
+    return cli_common.run(_main, argv)
+
+
+def _main(argv) -> int:
     args = build_parser().parse_args(argv)
     try:
         operations = set(READ_OPERATIONS)

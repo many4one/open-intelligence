@@ -2,8 +2,9 @@
 
 import dataclasses
 import json
+import os
 import sqlite3
-import subprocess
+import time
 
 import pytest
 
@@ -171,11 +172,14 @@ def test_a_member_is_read_through_the_case_store(cases):
     assert error.value.member is missing
 
 
-@pytest.mark.parametrize("failure", [subprocess.TimeoutExpired(["pdftotext"], 300), PermissionError("no access")],
-                         ids=["timeout", "oserror"])
-def test_a_text_extraction_that_fails_is_unreadable(cases, monkeypatch, failure):
+@pytest.mark.parametrize("failure", ["timeout", "oserror"])
+def test_a_text_extraction_that_fails_is_unreadable(cases, monkeypatch, tmp_path, failure):
     """pdftotext running out of time, or the operating system refusing, makes the member Unreadable
-    instead of escaping as a TimeoutExpired or an OSError."""
+    instead of escaping as a TimeoutExpired or an OSError.
+
+    Since K3a the extraction starts its child with ``subprocess.Popen`` and watches it itself, so the two
+    failures are made where they really happen: a program in the place of pdftotext that does not end, with
+    the time limit lowered; and the start of the child refused by the operating system."""
     from open_intelligence.cases.store import Unreadable
     record = OriginalRecord(b"%PDF-1.4 ein Entwurf", "dip", "document", "e.pdf", "https://x.test/e.pdf",
                             "https://x.test/e.pdf", "2026-11-24T10:00:00+00:00", "application/pdf", 200, {})
@@ -184,8 +188,25 @@ def test_a_text_extraction_that_fails_is_unreadable(cases, monkeypatch, failure)
     member = cases.add("f", stored.sha256, role="target", label="Entwurf", authority=AUTHORITY, actor="tester",
                        found_by=FoundBy.of(Method.MANUAL))
 
-    def fail(*args, **kwargs):
-        raise failure
-    monkeypatch.setattr(source_text.subprocess, "run", fail)
+    program = tmp_path / "bin" / "pdftotext"         # stands in for pdftotext: reads nothing, does not end
+    program.parent.mkdir()
+    program.write_text("#!/bin/sh\nexec sleep 30\n", encoding="utf-8")
+    program.chmod(0o700)
+    monkeypatch.setenv("PATH", f"{program.parent}{os.pathsep}{os.environ.get('PATH', '')}")
+    started = []
+    start = source_text.subprocess.Popen
+
+    def recorded(args, **kwargs):
+        started.append(list(args))
+        if failure == "oserror":
+            raise PermissionError("no access")
+        return start(args, **kwargs)
+    monkeypatch.setattr(source_text.subprocess, "Popen", recorded)
+    if failure == "timeout":
+        monkeypatch.setattr(source_text, "TIME_LIMIT_SECONDS", 0.5)
+    began = time.monotonic()
     with pytest.raises(Unreadable, match="no text"):
         cases.text(member, authority=AUTHORITY)
+    # the failure came from the call the extraction really makes, and (timeout) from the limit, not the program
+    assert len(started) == 1 and str(program) in started[0], started
+    assert time.monotonic() - began < 20

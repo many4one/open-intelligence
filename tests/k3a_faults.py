@@ -8,7 +8,10 @@ the place the test names:
 - ``at_begin=n``: the n-th ``BEGIN IMMEDIATE`` itself fails (the transaction never begins);
 - ``in_transaction=n``: the first statement after the n-th ``BEGIN IMMEDIATE`` fails (inside the transaction);
 - ``after_commit=n``: the first statement that reads or writes after the n-th successful ``COMMIT`` fails
-  (``0``: the first statement that reads or writes at all, before any transaction of the code).
+  (``0``: the first statement that reads or writes at all, before any transaction of the code);
+- ``at_commit=n``: the n-th ``COMMIT`` itself fails and is not carried out. With ``rollback_too`` the
+  ``ROLLBACK`` that follows fails as well (the one place where the error is raised twice): the code under test
+  then has no answer from the database about how its transaction ended. Closing the connection ends it.
 
 The error is what SQLite gives through Python: the class, the message and ``sqlite_errorcode`` /
 ``sqlite_errorname`` (the **extended** result code, as ``sqlite3`` reports it since Python 3.11). Nothing of the
@@ -32,6 +35,8 @@ CORRUPT = (11, "SQLITE_CORRUPT", "database disk image is malformed")
 READONLY = (8, "SQLITE_READONLY", "attempt to write a readonly database")
 IOERR = (10, "SQLITE_IOERR", "disk I/O error")
 FULL = (13, "SQLITE_FULL", "database or disk is full")
+# Not busy, although its text is the text of ``SQLITE_BUSY``: what counts is the result code, never the wording.
+ERROR_WORDED_AS_LOCKED = (1, "SQLITE_ERROR", "database is locked")
 
 _TOUCHES = re.compile(r"^\s*(SELECT|INSERT|UPDATE|DELETE|WITH|BEGIN)\b", re.I)
 
@@ -47,11 +52,13 @@ def error_of(fault: tuple) -> sqlite3.Error:
 
 class Plan:
     def __init__(self, path, fault: tuple | None = None, *, at_begin: int | None = None,
-                 in_transaction: int | None = None, after_commit: int | None = None, wait: float | None = None):
+                 in_transaction: int | None = None, after_commit: int | None = None, at_commit: int | None = None,
+                 rollback_too: bool = False, wait: float | None = None):
         self.path, self.fault, self.wait = str(path), fault, wait
         self.at_begin, self.in_transaction, self.after_commit = at_begin, in_transaction, after_commit
+        self.at_commit, self.rollback_too = at_commit, rollback_too
         self.begun = self.committed = self.rolled_back = 0
-        self.raised: list[str] = []          # the statement the fault was raised at (at most one)
+        self.raised: list[str] = []          # the statements the fault was raised at (two only with rollback_too)
         self.threads: list[str] = []         # the thread it was raised in
         self._armed = fault is not None and after_commit == 0
         self._lock = threading.Lock()
@@ -67,9 +74,15 @@ class Plan:
 
     def before(self, sql: str) -> None:
         with self._lock:
-            if self.fault is None or self.raised:
+            if self.fault is None:
                 return
             word = sql.lstrip().upper()
+            if self.raised:
+                if self.rollback_too and len(self.raised) == 1 and word.startswith("ROLLBACK"):
+                    self._fail(sql)
+                return
+            if word.startswith("COMMIT") and self.at_commit == self.committed + 1:
+                self._fail(sql)
             if word.startswith("BEGIN IMMEDIATE") and self.at_begin == self.begun + 1:
                 self._fail(sql)
             if self._armed and _TOUCHES.match(sql):

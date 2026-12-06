@@ -69,7 +69,10 @@ FACTUAL = frozenset({"tatsache", "quellenaussage"})
 BASES = ("belegt", "allgemein_bekannt", "keine_tatsache")
 HIDDEN = "[gesperrt]"
 INTERNAL_EXPORT = "interne Arbeitsfassung (keine Freigabe, nicht zur Weitergabe)"
-LABEL = re.compile(r"\s*\{:\s*\.([a-zäöü_]+)\s*\}\s*$")
+# The label at the end of a passage, with the white space before it. ``(?<!\s)``: a match begins at the first
+# white space before the label, as the leftmost match always did; without it every later white space of a long
+# run was tried as a start too (time with the square of the run).
+LABEL = re.compile(r"(?<!\s)\s*\{:\s*\.([a-zäöü_]+)\s*\}\s*$")
 CLAIM_MARK = re.compile(r"\[\[A(\d+)(?:\|[^\]]*)?\]\]")
 # A passage that rests on a claim another workspace shared with this one cites the **share**, by its permanent
 # uid (C2.2, ADR-077): ``[[G:<uid of the share>]]``. The passage itself is written by the person; nothing of the
@@ -228,6 +231,14 @@ def foreign_text_obstacles(ctx, authority, text: str) -> list[str]:
         found.append("the shares addressed to this workspace cannot be read now, so the text cannot be checked "
                      "against them")
     return list(dict.fromkeys(found))
+
+
+def _text_missing(status: dict) -> str | None:
+    """Of the status of a claim: the message of a quote whose check of today is not possible because today's
+    text version of its original is not stored (``KnowledgeStore._recheck``), or None. It names the original and
+    the way to make the text version, nothing of the quote."""
+    return next((today["text_missing"] for _, today in sorted(status["quote_today"].items())
+                 if today.get("text_missing")), None)
 
 
 class VersionConflict(KnowledgeError):
@@ -710,9 +721,12 @@ class Articles:
             except KnowledgeError:
                 return f"claim A{claim} is not usable now"
             if not status["usable"]:
+                # No text is gained inside the write transaction (K3a, #198 4.8): if today's text version of an
+                # older HTML quote is not stored, the refusal names the way to make it.
+                missing = _text_missing(status)
                 return f"claim A{claim} is not usable now" + (
                     " (the share it rests on may not be used here now, or a basis was ended)"
-                    if status["basis"] not in BASIS_HOLDS else "")
+                    if status["basis"] not in BASIS_HOLDS else "") + (f": {missing}" if missing else "")
         now = self._valid_reviews(version, recorded=True)
         for position, review in now.items():  # every passage needs a review that holds now, the one seen before
             if review is None or review["id"] != (reviews.get(position) or {}).get("id"):
@@ -1053,6 +1067,12 @@ class Articles:
                                   + (", the share it rests on may not be used" if status["basis"] == "affected"
                                      else ", a basis was ended and no person decided that the claim stands "
                                      "without it" if status["basis"] == "ended" else "") + ")"})
+                    # Today's text version of an older HTML quote is not stored (K3a, #198 4.9): the obstacle
+                    # names the way to make it, here and in every message built from it.
+                    missing = _text_missing(status)
+                    if missing:
+                        found[-1]["text_missing"] = missing
+                        found[-1]["problem"] += f": {missing}"
             review = valid[where]
             if review is None:
                 lapsed = p["text_sha256"] in reviewed

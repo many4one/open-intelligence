@@ -150,7 +150,12 @@ def _state(request, ctx, knowledge, retrieval) -> dict:
     running = request.app.state.jobs.running(_slug(retrieval)) is not None
     index = _index_state(ctx.document_index().current(retrieval.sha256), running)
     current = [v for v in versions if not v["superseded"]]
-    return {"versions": versions, "index": index,
+    # Why the last job „Text gewinnen“ of this original made no text version, while this process still knows the
+    # job (``Jobs.last``): the German message it ended with. Nothing is stored for it; without one the page
+    # names no cause.
+    last = None if running or versions else request.app.state.jobs.last(_slug(retrieval))
+    text_error = (last.result or {}).get("text_error") if last is not None and last.kind == "import" else None
+    return {"versions": versions, "index": index, "text_error": text_error,
             "missing": not running and (not current or index["code"] in ("pending", "failed", "unsupported"))}
 
 

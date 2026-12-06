@@ -13,7 +13,9 @@ STATES = {"verified": "verifiziert", "not_found": "nicht gefunden", "none": "kei
           "unchecked": "ungeprüft", "unavailable": "derzeit nicht prüfbar", "changed": "geändert",
           "research": "weitere Recherche verlangt",
           "recheck": "neu zu belegen (Zitat steht nur in einer früheren Textfassung, nicht im heutigen Text)"}
-# A historical quote (``status()["quote_today"]``): why it waits, said the same way in every entry point.
+# A historical quote (``status()["quote_today"]``): why it waits, as the command line says it. The page of a
+# claim in the Redaktion words the same states from these sentences and tells one more apart: today's text
+# version is not stored (``redaktion/messages.py``, ``TODAY_PAGE``).
 TODAY = {
     "recheck": "Neu zu belegen: Das Zitat steht nur in der früheren Textfassung, nicht im heutigen Text des "
                "Originals. Es bleibt dort nachprüfbar, ist aber für eine neue Veröffentlichung nicht verwendbar, "

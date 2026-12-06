@@ -31,7 +31,10 @@ INSIDE = {
     "data/scope.py": "workspace directories, manifests and locks, and the deletion identifier, inside the store",
     "data/sqlite_schema.py": "opens a store's database read-only (K2: the one way to do that outside a store)",
     "documents/index.py": "the document index, inside the store",
-    "documents/source_text.py": "pdftotext reads a PDF from standard input and answers on standard output",
+    "documents/source_text.py": "pdftotext reads a PDF from standard input and answers on standard output. The two "
+                                "dynamic calls (K3a): the macOS system library at its fixed path "
+                                "(/usr/lib/libproc.dylib), used only to ask locally how much memory the child holds "
+                                "(proc_pid_rusage); no content of a document is passed on",
     "graph/store.py": "the graph database, inside the store",
     "knowledge/store.py": "text versions and the knowledge database, inside the store",
     "knowledge/texts.py": "asks pdftotext for its version",
@@ -63,7 +66,7 @@ INVENTORY = {
     "data/scope.py": {"write": 18},
     "data/sqlite_schema.py": {"database": 1},
     "documents/index.py": {"database": 1, "write": 1},
-    "documents/source_text.py": {"process": 1},
+    "documents/source_text.py": {"dynamic": 2, "process": 1},
     "evaluation/__main__.py": {"write": 1},
     "evaluation/comparable.py": {"database": 1},
     "graph/cli.py": {"write": 2},

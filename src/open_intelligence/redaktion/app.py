@@ -26,7 +26,9 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
 import secrets
+import sqlite3
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -44,15 +46,16 @@ from open_intelligence import cli_common
 from open_intelligence.cases.store import CaseError, CaseStore
 from open_intelligence.comparison import pages
 from open_intelligence.core.foundation import Operation
+from open_intelligence.data import sqlite_busy
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import PROTECTION_LEVELS, ScopeError, WorkspaceRegistry
 from open_intelligence.documents import source_text
-from open_intelligence.knowledge import marks
-from open_intelligence.knowledge.labels import TODAY, state_name
+from open_intelligence.knowledge import library, marks
+from open_intelligence.knowledge.labels import state_name
 from open_intelligence.knowledge.store import (CLAIM_KINDS, PERSON_RENDERINGS, READ_OPERATIONS, REASONS, FassungChanged,
                                               KnowledgeError, KnowledgeStore)
 from open_intelligence.redaktion.jobs import Jobs
-from open_intelligence.redaktion.messages import german, problem_text
+from open_intelligence.redaktion.messages import TEXT_JOB, german, problem_text, today_text
 
 COOKIE = "oi_redaktion"
 HOSTS = ("127.0.0.1", "localhost")
@@ -88,7 +91,7 @@ NAV = (("Übersicht", "/", ("/",)), ("Fälle", "/faelle", ("/faelle", "/fall/", 
 _ENV = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"),
                    autoescape=select_autoescape(["html", "j2"]))
 _ENV.filters["label"] = state_name
-_ENV.globals["today_names"] = TODAY
+_ENV.filters["heute"] = today_text
 _ENV.filters["kind"] = lambda value: KIND_NAMES.get(value, value)
 _ENV.filters["de"] = german
 _ENV.filters["aussagen"] = lambda ids: [f"A{i}" for i in ids]
@@ -119,12 +122,16 @@ class Config:
 
 
 def _stores(config: Config, *, reference: bool = False):
-    """The scope context, case store and knowledge store of one request, built anew. ``reference``
-    adds the permission to pass excerpts on (for preflight, export and the list of exports only)."""
+    """The scope context, case store and knowledge store of one request or job, built anew. ``reference``
+    adds the permission to pass excerpts on (for preflight, export and the list of exports only).
+
+    The knowledge store gains no text on the spot (``gain_text`` false; K3a, #198 4.9): a request or job that
+    needs the text of an original reads its stored text version, and without one it ends with a message that
+    names the job „Text gewinnen“ (``sources._start``), which alone makes text versions here."""
     ctx = cli_common.context(config.store, config.workspace)
     operations = set(READ_OPERATIONS) | ({Operation.REFERENCE} if reference else set())
     authority = cli_common.operator_authority(config.actor, operations)
-    return ctx, CaseStore(ctx), KnowledgeStore(ctx, authority)
+    return ctx, CaseStore(ctx), KnowledgeStore(ctx, authority, gain_text=False)
 
 
 def _secure(response: Response) -> Response:
@@ -169,8 +176,31 @@ def _page(request: Request, name: str, code: int = 200, **values) -> Response:
 
 
 def _error(request: Request, text: str, code: int = 400, *, back: str | None = None,
-           kept: list | None = None) -> Response:
-    return _page(request, "error.html.j2", code=code, error=text, back=back, kept=kept or [])
+           kept: list | None = None, way: dict | None = None) -> Response:
+    return _page(request, "error.html.j2", code=code, error=text, back=back, kept=kept or [], way=way)
+
+
+# The original a message about a missing text version names (``KnowledgeStore._missing``), by its SHA-256.
+_TEXT_MISSING = re.compile(r"no text version of original \w{12}.*?'knowledge text prepare ([0-9a-f]{64})\b")
+
+
+def _way_to_text_job(request: Request, message: str) -> dict | None:
+    """For a request that ended because a text version is not stored (K3a, #198 4.9): the address of the page
+    of that document, where the job „Text gewinnen“ is started. The page is the one the library shows for these
+    bytes (``library.of_sha``: the same gate as the page itself); None if the message is about nothing of the
+    kind or the document has no page here. The address is built here from the stored retrieval id and given to
+    the template as a value: nothing of the message becomes markup."""
+    named = _TEXT_MISSING.search(message)
+    if named is None:
+        return None
+    try:
+        found = library.of_sha(_stores(request.app.state.config)[2], named.group(1))
+    except (KnowledgeError, StoreError, ScopeError, OSError, sqlite3.Error):
+        return None
+    if found is None or not re.fullmatch(r"[0-9A-Za-z_-]+", found[1].retrieval_id):
+        return None
+    return {"href": f"/quelle/{found[1].retrieval_id}",
+            "label": f"Zur Seite des Dokuments (dort „{TEXT_JOB}“ wählen)"}
 
 
 # Free text a refused form carried, shown again on the error page so that nothing typed is lost.
@@ -187,7 +217,7 @@ def _back_path(request: Request) -> str | None:
     return parts.path
 
 
-async def _refused(request: Request, text: str, code: int = 400) -> Response:
+async def _refused(request: Request, text: str, code: int = 400, *, way: dict | None = None) -> Response:
     kept = []
     if request.method == "POST":
         try:
@@ -198,7 +228,19 @@ async def _refused(request: Request, text: str, code: int = 400) -> Response:
             value = form.get(name)
             if isinstance(value, str) and value.strip():
                 kept.append({"label": label, "value": value[:200_000]})
-    return _error(request, text, code, back=_back_path(request), kept=kept)
+    return _error(request, text, code, back=_back_path(request), kept=kept, way=way)
+
+
+async def _busy(request: Request, error: sqlite3.OperationalError) -> Response:
+    """The answer to a database error a request or a job ended with. A busy database is reported by what the
+    call had stored by then (``data.sqlite_busy``, #198 4.11); every other database error stays the error it is.
+    Only when nothing was stored is the form shown again: the page that shows it says „Nichts wurde gespeichert“."""
+    told = sqlite_busy.message(error)
+    if told is None:
+        raise error
+    if told == sqlite_busy.NOTHING_STORED:
+        return await _refused(request, told, 503)
+    return _error(request, told, 503, back=_back_path(request))
 
 
 FORM = "open_intelligence.form"  # scope key of the form checked by the guard
@@ -289,9 +331,12 @@ def _guarded(handler):
         if FORM in request.scope:  # the form the guard read and checked (Starlette keeps it on the request)
             request._form = request.scope[FORM]
         try:
-            return await handler(request)
+            with sqlite_busy.call():   # this request is one call: what it committed words a busy database (4.11)
+                return await handler(request)
+        except sqlite3.OperationalError as error:
+            return await _busy(request, error)
         except (KnowledgeError, CaseError, source_text.OriginalError, ScopeError) as error:
-            return await _refused(request, german(str(error)))
+            return await _refused(request, german(str(error)), way=_way_to_text_job(request, str(error)))
         except InputError as error:
             return await _refused(request, f"Eingabe ungültig: {error}")
         except ValueError as error:  # any other malformed input is the user's, not a server error

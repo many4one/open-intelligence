@@ -258,6 +258,8 @@ def decisions(c, root, retrieval, page) -> dict:
 
 def test_two_copies_of_the_same_bytes_are_decided_alike_everywhere(root, data, monkeypatch):
     first, second = stored_twice(root)
+    # the text version of these bytes, as the job „Text gewinnen“ makes it: a request of the Redaktion makes none
+    KnowledgeStore(context(root, "fall"), EVERYTHING).prepare_text(first.sha256, actor="jutta")
     c = client(root)
     page = c.get("/quellen").text
     allowed = dict.fromkeys(("list", "page", "original", "function", "write", "search"), True)

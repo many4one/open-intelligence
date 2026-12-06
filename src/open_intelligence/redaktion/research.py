@@ -66,7 +66,8 @@ async def research_page(request: Request):
     try:
         view = research.view(ctx, knowledge.authority, person=config.actor,
                              what={"dokumente": "documents", "aussagen": "claims"}[what], query=query,
-                             topic=topic, mode=MODES[mode], encoder=encoder if mode != "worte" else None)
+                             topic=topic, mode=MODES[mode], encoder=encoder if mode != "worte" else None,
+                             gain_text=knowledge.gain_text)
     except QueryError as error:
         raise InputError(f"Suche: {german(str(error))}") from None
     return _page(request, "research.html.j2", label=ctx.label, private=ctx.is_private, query=query, what=what,
@@ -110,7 +111,7 @@ async def create_release(request: Request):
         raise InputError("mindestens einen weiteren Arbeitsbereich wählen")
     release_admin.create(ctx, knowledge.authority, [ctx.scope.split(":", 1)[1], *chosen],
                          purpose=str(form.get("zweck", "")), valid_until=str(form.get("gueltig_bis", "")),
-                         actor=config.actor)
+                         actor=config.actor, gain_text=knowledge.gain_text)
     return _back("/recherche/freigaben", "Recherchefreigabe angelegt; sie erlaubt nur die Rechercheansicht")
 
 

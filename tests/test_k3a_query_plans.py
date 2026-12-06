@@ -250,7 +250,6 @@ LOOKUPS = {
 }
 
 
-@not_yet
 @pytest.mark.parametrize("lookup", list(LOOKUPS))
 def test_t3a_a_lookup_by_this_key_goes_through_an_index_not_through_the_table(store, monkeypatch, lookup):
     table, columns, entry_point = LOOKUPS[lookup]
@@ -264,7 +263,6 @@ def test_t3a_a_lookup_by_this_key_goes_through_an_index_not_through_the_table(st
     assert not whole, f"{lookup}: the lookup goes through the whole table\n{shown(whole)}"
 
 
-@not_yet
 @pytest.mark.parametrize("key", ["own_free", "public_free"])
 def test_t3a_find_by_sha_with_a_full_sha256_does_not_go_through_all_retrievals(store, monkeypatch, key):
     """B-04: the stored retrievals of an original are found through the index on their SHA-256, in the
@@ -279,7 +277,6 @@ def test_t3a_find_by_sha_with_a_full_sha256_does_not_go_through_all_retrievals(s
     assert not whole, f"find_by_sha goes through every retrieval of a partition\n{shown(whole)}"
 
 
-@not_yet
 def test_t3a_find_by_sha_with_a_full_sha256_never_lists_a_partition_without_the_sha256(store, monkeypatch):
     """B-04: no ``OriginalStore.list()`` over every retrieval of a partition (and no comparison in Python)
     when the whole SHA-256 is given."""
@@ -329,6 +326,40 @@ def test_t3a_a_prefix_that_matches_several_originals_is_still_refused(store):
         source_text.find_by_sha(store.ctx(WORKSPACE), AUTHORITY, sha256[0])
     _, found = source_text.find_by_sha(store.ctx(WORKSPACE), AUTHORITY, sha256)   # the full SHA-256 is one original
     assert found.sha256 == sha256
+
+
+def test_t1_the_newest_retrieval_of_all_readable_partitions_is_chosen_whichever_holds_it(store):
+    """T1, same selection as today: the copies of one original in the workspace's own partition and in the
+    public one are compared by the time of their retrieval, for a prefix and for the full SHA-256 alike."""
+    content = b"Ein Papier, das im Arbeitsbereich und im oeffentlichen Bereich gespeichert ist."
+    own = original(store.root, WORKSPACE, content, name="beides.txt", provider=LOCAL_FILE,
+                   retrieved_at="2026-11-01T10:00:00+00:00")
+    public = original(store.root, None, content, name="beides.txt", retrieved_at="2026-11-02T10:00:00+00:00")
+    assert own.sha256 == public.sha256 and own.retrieval_id != public.retrieval_id
+    for digest in (own.sha256[:12], own.sha256):
+        holder, found = source_text.find_by_sha(store.ctx(WORKSPACE), AUTHORITY, digest)
+        assert (found.retrieval_id, holder.scope) == (public.retrieval_id, "public")
+    newest = original(store.root, WORKSPACE, content, name="beides-erneut.txt", provider=LOCAL_FILE,
+                      retrieved_at="2026-11-03T10:00:00+00:00")
+    for digest in (own.sha256[:12], own.sha256):
+        holder, found = source_text.find_by_sha(store.ctx(WORKSPACE), AUTHORITY, digest)
+        assert (found.retrieval_id, holder.scope) == (newest.retrieval_id, store.ctx(WORKSPACE).scope)
+    # the public area reads its own partition only: its copy, not the newer one of the workspace
+    for digest in (own.sha256[:12], own.sha256):
+        _, found = source_text.find_by_sha(store.ctx("public"), AUTHORITY, digest)
+        assert found.retrieval_id == public.retrieval_id
+
+
+def test_t1_a_full_sha256_finds_nothing_outside_the_readable_partitions_and_other_digests_are_answered_as_today(store):
+    """T1: the full SHA-256 of an original of another workspace is not found; and 64 characters that are no
+    SHA-256 as the store writes it (upper case, no hex digits) go the way of a prefix and find nothing,
+    with the same error as today."""
+    sha256 = store.made["own_free"]["sha256"]
+    for ctx, digest in ((store.ctx(LIBRARY), sha256), (store.ctx(LIBRARY), sha256[:12]),
+                        (store.ctx(WORKSPACE), sha256.upper()), (store.ctx(WORKSPACE), "g" * 64),
+                        (store.ctx(WORKSPACE), sha256 + "0")):
+        with pytest.raises(source_text.OriginalError, match="no stored original"):
+            source_text.find_by_sha(ctx, AUTHORITY, digest)
 
 
 # == T3b: every single check, with real blocks of text versions =========================================
@@ -442,8 +473,20 @@ CHECKS = {
 NO_WHOLE_TABLE_ALREADY = ({("share-in-its-workspace", scene) for scene in FROM_WORKSPACE}
                           | {("passing-an-original-on", scene) for scene in SCENES}
                           | {("share-content-for-its-target", "own-blocked")})
-# The same cases hold the second assertion today: what they read, they read by a key.
-SAME_EFFORT_ALREADY = NO_WHOLE_TABLE_ALREADY
+# The same cases held the second assertion on ``e65bf29``: what they read, they read by a key.
+SAME_EFFORT_ALREADY = set(NO_WHOLE_TABLE_ALREADY)
+# What holds since the indexes of schema step 15 (work package 2), without any change of the reading ways: with
+# the index on ``blocks(target_kind, target_id)`` SQLite plans the join of all blocks with all text versions as
+# a search of that index, so these checks go through no whole table any more. Their **effort** still grows with
+# the holdings in all but three cases (the second assertion), which is what the key-based queries of work
+# package 3 are for.
+NO_WHOLE_TABLE_ALREADY |= (
+    {("status", scene) for scene in ("own-free", "public-free-from-workspace", "public-free-in-public")}
+    | {(check, scene) for check in ("original-blocked-read_permitted", "original-blocked-read_original",
+                                    "original-blocked-knowledge", "block-of-a-text-version") for scene in SCENES}
+    | {("share-seen-by-its-target", scene) for scene in ("own-blocked", "public-blocked-from-workspace")})
+SAME_EFFORT_ALREADY |= {("block-of-a-text-version", scene)
+                        for scene in ("own-blocked", "public-free-in-public", "public-blocked-in-public")}
 
 
 def single_checks(holds_already):

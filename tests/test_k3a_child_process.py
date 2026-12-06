@@ -1,35 +1,30 @@
 """K3a (audit II, finding B-19; implementation order #198 version 2.1, section 4.10): acceptance test T8, the limits
-of the child process that reads a PDF. Regression tests, red on the starting point ``e65bf29``.
+of the child process that reads a PDF. Regression tests: each was red on the starting point ``e65bf29`` (an
+assertion or ``DID NOT RAISE``, never an import or set-up error), except the three that held there already and must
+keep holding (a failed child gives no text; the original reaches the child on standard input only).
 
 A test program stands in the place of ``pdftotext``: an executable of that name in a folder put first in ``PATH``,
 so the real call of the production code starts it (``documents.source_text.text_of``, reached through
 ``KnowledgeStore.prepare_text`` on a real store with a stored PDF original). The program writes what it is and
 what it sees (process id, process group, CPU limit, arguments, the bytes it got on standard input) into a report
 file whose path is written into the program itself, not handed over in the environment, and it ends itself after
-``LIFETIME`` seconds whatever happens, so no test can leave a process behind for long.
+``LIFETIME`` seconds whatever happens, so no test can leave a process behind for long. A stand-in that takes
+memory never takes more than the test names (a few hundred MiB).
 
-On ``e65bf29`` every test marked ``not_yet`` fails because the guarantee does not hold (an assertion or
-``DID NOT RAISE``, never an import or set-up error); ``xfail(strict=True)`` records that until work package 2
-builds the limits, and a mark goes with the commit that makes its test pass. The tests without the mark hold
-already and must keep holding (a failed child gives no text; the original reaches the child on standard input
-only).
+The limits are module values of ``source_text`` that are read when the child is started; the tests of memory,
+time and CPU lower them (``monkeypatch``).
 
-**Open:** not tested here, and why (each stands at the end of this file as a skipped test, „Open proofs“, and
-is written before the limits of the child process are built):
+**Memory** (decision E-B at checkpoint 1, 6.12.2026). Two tests, and neither stands in for the other:
 
-- **Memory.** Decided at checkpoint 1 (E-B, 6.12.2026): macOS is exempt from the **hard** memory limit, because
-  none of the means examined enforced one on the device examined (``scripts/audit/child_memory_limit.py``);
-  watching the child's memory and ending it after the fact stays obligatory there. Under Linux the hard limit
-  stays intended and has to be tested there. Two tests follow from that, both still to be written: what the
-  watch does (it proves no hard limit and no bound of the memory taken), and the hard limit under Linux. The
-  memory budget and the interval of the watch are set in work package 2.
-- **Time limit running out** and **CPU limit being enforced** (a child that sleeps, or burns CPU, until the limit
-  ends it). Today's time limit is a literal in ``text_of`` (``timeout=300``) and there is no CPU limit, so neither
-  can be reached by a test in less than minutes, and nothing the test could set today will still apply to the
-  ``Popen`` of work package 2. These two tests need the limits as values a test can lower (read when the child is
-  started); they are written with work package 2, which provides them. What can be observed today without them is
-  tested: the CPU limit the child sees, its process group, what becomes of its descendants and of a child that
-  ignores SIGTERM when the output limit ends the extraction.
+- the **watch** (every system; on macOS it is all there is): the child's memory is looked at, and a child that
+  holds more than the budget is ended after the fact. The test proves that, and it proves **no** hard limit and
+  no bound of the memory the child holds before it is ended;
+- the **hard limit under Linux** (``RLIMIT_AS``): the system itself refuses the memory. This test runs only on
+  Linux and is skipped elsewhere with that reason; a skipped test proves nothing. On macOS no hard limit is
+  enforced or claimed (``scripts/audit/child_memory_limit.py``).
+
+**Open:** nothing of T8 is left as a placeholder. Not tested here: the limits against real ``pdftotext`` on large
+real originals (the tests use the stand-in), and a child that leaves its process group.
 """
 
 import hashlib
@@ -55,8 +50,6 @@ from open_intelligence.documents import source_text
 from open_intelligence.knowledge import texts
 from open_intelligence.knowledge.store import KnowledgeError, KnowledgeStore
 from protection_fixtures import AUTHORITY
-
-not_yet = pytest.mark.xfail(strict=True, reason="K3a: this guarantee does not hold yet")
 
 MIB = 1024 * 1024
 LIFETIME = 40          # seconds after which the stand-in and its descendant end themselves, whatever happens
@@ -130,6 +123,24 @@ much = CONFIG.get("stdout_bytes", 0)
 if much:
     unbroken = write(1, (CONFIG["text_mark"] + " " + "y" * 200 + "\n").encode() * 256, much) and unbroken
 note(event="written", unbroken=unbroken)
+wanted = CONFIG.get("hold_mib", 0)
+if wanted:                                    # never more than ``hold_mib``: the safety net of a memory test
+    held, refused = [], False
+    try:
+        while len(held) * 8 < wanted:
+            held.append(bytearray(8 * 2**20))  # zero-filled: every page is written
+            time.sleep(0.02)
+    except MemoryError:
+        refused = True
+    note(event="memory", held_mib=len(held) * 8, refused=refused)
+    if refused:
+        os._exit(3)
+if CONFIG.get("burn"):
+    while True:                               # CPU time until somebody ends this process (or the alarm does)
+        pass
+if CONFIG.get("stay"):
+    while True:                               # does not end by itself (the alarm ends it at last)
+        time.sleep(0.2)
 if CONFIG.get("ignore_sigterm") and (asked or not unbroken):
     while True:                               # the caller wants this process gone; only SIGKILL ends it now
         time.sleep(0.2)
@@ -153,7 +164,9 @@ class StandIn:
         marked output; ``stderr_bytes``: that much marked output on standard error before the input is read;
         ``exit``: its return code; ``die_by``: the signal it ends itself with; ``descendant``: it starts a process
         of its group first; ``ignore_sigterm``: it does not end when asked to, and stays once the caller stopped
-        reading or asked."""
+        reading or asked; ``hold_mib``: after its output it takes that much memory, 8 MiB every 20 ms, and never
+        more (it reports how much it got and whether the system refused, and ends with 3 if it did); ``burn``:
+        then it uses CPU time without end; ``stay``: then it sleeps without end."""
         config = {"report": str(self.report), "lifetime": LIFETIME, "text_mark": TEXT_MARK,
                   "stderr_mark": STDERR_MARK, **behaviour}
         self.script.write_text(STAND_IN.replace("__CONFIG__", repr(json.dumps(config))), encoding="utf-8")
@@ -285,7 +298,6 @@ def assert_nothing_kept(scene, sha256: str, message: str) -> None:
 
 # -- too much output ----------------------------------------------------------------------------------
 
-@not_yet
 def test_t8_more_output_than_the_limit_is_refused_and_nothing_of_it_is_kept(scene):
     """The child writes more text than any original may be large. The extraction is an error (fail closed), no
     part of the text is stored, the child is gone, and the message names no content. On ``e65bf29`` standard
@@ -298,7 +310,6 @@ def test_t8_more_output_than_the_limit_is_refused_and_nothing_of_it_is_kept(scen
     assert_nothing_kept(scene, sha256, str(refused.value))
 
 
-@not_yet
 def test_t8_a_flood_on_standard_error_neither_blocks_the_extraction_nor_is_held_in_memory(scene):
     """The child writes 32 MiB to standard error **before** it reads its input (an original larger than a pipe
     takes), then a good text. The caller has to write the input while it reads both outputs, or the two wait for
@@ -341,7 +352,6 @@ def test_t8_a_flood_on_standard_error_neither_blocks_the_extraction_nor_is_held_
 
 # -- ending the child and what it started ---------------------------------------------------------------
 
-@not_yet
 def test_t8_the_child_runs_in_a_process_group_of_its_own(scene):
     """So that the child and whatever it starts can be ended together, without the caller's own group being
     signalled. On ``e65bf29`` the child is in the process group of the process that extracts."""
@@ -354,7 +364,6 @@ def test_t8_the_child_runs_in_a_process_group_of_its_own(scene):
     assert "version" in outcome, outcome         # a well-behaved child still gives a text version
 
 
-@not_yet
 def test_t8_no_process_the_child_started_survives_an_extraction_that_is_ended(scene):
     """The child starts a process of its own (same process group, none of the caller's pipes, SIGTERM ignored) and
     then writes more than the limit. Ending the extraction ends the whole process group, with SIGKILL where
@@ -373,7 +382,6 @@ def test_t8_no_process_the_child_started_survives_an_extraction_that_is_ended(sc
     assert_nothing_kept(scene, sha256, outcome["refused"])
 
 
-@not_yet
 def test_t8_a_child_that_ignores_sigterm_is_killed_and_waited_for(scene):
     """The child writes more than the limit, does not end when asked to (SIGTERM) and stays once its output is no
     longer read. The extraction still ends within a bound: the child is asked first (SIGTERM), then killed
@@ -390,11 +398,10 @@ def test_t8_a_child_that_ignores_sigterm_is_killed_and_waited_for(scene):
     assert_nothing_kept(scene, sha256, outcome["refused"])
 
 
-@not_yet
 def test_t8_the_child_has_a_cpu_limit(scene):
     """The child sees a finite soft ``RLIMIT_CPU``, set for it and not inherited. On ``e65bf29`` it has the
-    caller's, which is unlimited. (That the limit ends a child that burns CPU is tested with work package 2, see
-    the module's note: it needs a limit a test can lower.)"""
+    caller's, which is unlimited. (That the limit ends a child that burns CPU is tested below, with a limit the test
+    lowers.)"""
     own = resource.getrlimit(resource.RLIMIT_CPU)[0]
     if own != resource.RLIM_INFINITY:
         pytest.skip("this process has a CPU limit itself; a limit set for the child cannot be told from it")
@@ -424,7 +431,6 @@ def test_t8_a_child_that_fails_gives_no_text(scene, ending):
     assert_nothing_kept(scene, sha256, str(refused.value))
 
 
-@not_yet
 def test_t8_the_message_names_the_reason_of_a_failed_child(scene):
     """"The message names the reason" (section 4.10): a child that failed is not reported as a PDF without a text
     layer. On ``e65bf29`` both read alike ("the PDF has no usable text layer (scanned?)"), so a crashed
@@ -459,44 +465,159 @@ def test_t8_the_original_reaches_the_child_on_standard_input_only(scene):
     assert hashlib.sha256(GOOD_TEXT.encode()).hexdigest() == version["sha256"]
 
 
-# == Open proofs ============================================================================================
-# Acceptance tests of #198 that are **not written yet**. Each stands here as a skipped test so that every run of
-# the suite names it; it is written, red first, before the part of K3a it guards is built, and the skip goes
-# with it. A skipped test proves nothing.
+# -- limits a test lowers: memory, time, CPU -------------------------------------------------------------
+# The limits are module values of ``source_text`` that are read when the child is started. On ``e65bf29`` they
+# do not exist (``raising=False``), nothing reads them, and each of these tests fails at its own assertion: the
+# child is not ended.
 
-def open_proof(what: str, before: str):
-    return pytest.mark.skip(reason=f"K3a, Nachweis offen ({what}); zu schreiben vor: {before}")
+def test_t8_a_child_that_holds_more_memory_than_the_budget_is_noticed_and_ended(scene, monkeypatch):
+    """The watch (decision E-B): the child writes a text, then takes memory beyond the budget and stays (itself
+    never more than 256 MiB, the safety net of this test). The excess is noticed, the whole process group of the
+    child is ended and waited for (also a process the child started that ignores SIGTERM), nothing of the
+    unfinished result reaches the caller or is stored, and the message says in plain words that the memory budget
+    was exceeded.
 
-
-@open_proof("T8: Speicherüberwachung mit nachträglichem Abbruch (macOS, Entscheidung E-B)",
-            "Grenzen des Kindprozesses (4.10, Arbeitspaket 2)")
-def test_t8_open_a_child_that_takes_more_memory_than_the_budget_is_noticed_and_ended():
-    """The watch notices that the child holds more memory than the budget, the whole process group of the
-    child is ended and waited for, nothing of an unfinished result is kept or stored, and the message says in
-    plain words that the memory budget was exceeded. This is an end after the fact: the test asserts **no**
-    hard limit and no largest amount by which the budget may be exceeded (no figure observed in work package 1
-    is a bound). The limits of output, CPU and time are tested apart and hold whatever the watch does."""
-    raise NotImplementedError
-
-
-@open_proof("T8: harte Speichergrenze unter Linux (Entscheidung E-B)",
-            "Grenzen des Kindprozesses (4.10, Arbeitspaket 2); auf einem Linux-System auszuführen")
-def test_t8_open_under_linux_the_system_refuses_memory_beyond_the_limit():
-    """Under Linux the hard limit (``RLIMIT_AS``) is set for the child and the system itself refuses memory
-    beyond it; the extraction fails, nothing is kept. Not examined in work package 1 (no Linux device): the
-    test has to run on Linux and is skipped elsewhere with that reason, never counted as passed."""
-    raise NotImplementedError
-
-
-@open_proof("T8: Zeitablauf", "Grenzen des Kindprozesses (4.10, Arbeitspaket 2)")
-def test_t8_open_a_child_that_runs_out_of_time_is_ended():
-    """A child that does not end is ended at the time limit (SIGTERM, then SIGKILL), waited for, and gives no
-    text. Needs the time limit as a value a test can lower; today it is the literal ``timeout=300``."""
-    raise NotImplementedError
+    This is an end after the fact. The test asserts **no** hard limit and nothing about how much memory the
+    child held before it was ended: no such figure is a bound. On ``e65bf29`` nobody watches: the child stays
+    with its memory until its own alarm ends it."""
+    monkeypatch.setattr(source_text, "MEMORY_BUDGET_BYTES", 48 * MIB, raising=False)
+    sha256 = scene.pdf()
+    scene.stand_in.install(text=GOOD_TEXT, descendant=True, hold_mib=256, stay=True)
+    outcome = scene.attempt(sha256)
+    child = scene.stand_in.child()
+    descendant = next(n for n in scene.stand_in.notes() if n.get("role") == "descendant")
+    assert outcome["seconds"] < BOUND, "the child held more memory than the budget and nobody ended it"
+    assert "refused" in outcome, outcome
+    assert "memory budget" in outcome["refused"], outcome["refused"]
+    assert scene.stand_in.event("written") == {"event": "written", "unbroken": True}   # a text was there to keep
+    assert descendant["pgid"] == child["pgid"]
+    assert left_behind(descendant["pid"], within=2.0) is None, "a process the child started is still running"
+    assert left_behind(child["pid"]) is None
+    assert_nothing_kept(scene, sha256, outcome["refused"])
 
 
-@open_proof("T8: CPU-Grenze wird durchgesetzt", "Grenzen des Kindprozesses (4.10, Arbeitspaket 2)")
-def test_t8_open_a_child_that_burns_cpu_is_ended_by_the_cpu_limit():
-    """A child that burns CPU is ended by ``RLIMIT_CPU`` and gives no text. (That the child **has** a CPU limit
-    is tested above, red; that the limit ends it needs a limit a test can lower.)"""
-    raise NotImplementedError
+def unreadable_for_others(monkeypatch, until=None) -> list[int]:
+    """From now on the memory of every process but this one cannot be read (``source_text._memory_of`` gives
+    None for it, as it does when the system refuses the answer); the check before the child is started (this
+    process's own memory) goes on answering. ``until``: called with the process id before each such answer, to
+    wait for something first. Returns the list of process ids asked about."""
+    real, asked = source_text._memory_of, []
+
+    def memory_of(pid: int):
+        if pid == os.getpid():
+            return real(pid)
+        if until is not None:
+            until(pid)
+        asked.append(pid)
+        return None
+    monkeypatch.setattr(source_text, "_memory_of", memory_of)
+    return asked
+
+
+def test_t8_a_watch_that_fails_while_the_child_runs_ends_the_extraction(scene, monkeypatch):
+    """The watch fails after the check before the start succeeded: the child runs, and what it holds can no
+    longer be read. That is not "no memory held": the child is unwatched, so the extraction is ended, the whole
+    process group is ended and waited for, nothing of the text the child wrote reaches the caller or is stored,
+    and the message says that the memory could not be read. Red before the correction: an answer of None was
+    taken as 0 bytes, and the child stayed unwatched until its own alarm ended it. (The answers fail from the
+    moment the child has written its text, so that there is a text to discard.)"""
+    def written(pid: int) -> None:
+        deadline = time.monotonic() + BOUND
+        while scene.stand_in.event("written") is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+    asked = unreadable_for_others(monkeypatch, until=written)
+    sha256 = scene.pdf()
+    scene.stand_in.install(text=GOOD_TEXT, descendant=True, stay=True)
+    outcome = scene.attempt(sha256)
+    child = scene.stand_in.child()
+    descendant = next(n for n in scene.stand_in.notes() if n.get("role") == "descendant")
+    assert asked and set(asked) == {child["pid"]}, "the watch never asked about the child"
+    assert outcome["seconds"] < BOUND, "the child ran on although its memory could not be read"
+    assert "refused" in outcome, outcome
+    assert "could not be read" in outcome["refused"] and "memory" in outcome["refused"], outcome["refused"]
+    assert "memory budget" not in outcome["refused"]          # nobody saw it exceed anything
+    assert scene.stand_in.event("written") == {"event": "written", "unbroken": True}   # a text was there to keep
+    assert left_behind(descendant["pid"], within=2.0) is None, "a process the child started is still running"
+    assert left_behind(child["pid"]) is None
+    assert_nothing_kept(scene, sha256, outcome["refused"])
+
+
+def test_t8_memory_that_cannot_be_read_because_the_child_has_ended_is_no_failure(scene, monkeypatch):
+    """The other reason for no answer: the child has ended in the meantime (here every look waits until it has,
+    and is then refused). Its text is complete and its return code 0: the extraction succeeds, as it does
+    without the watch ever getting an answer."""
+    def ended(pid: int) -> None:
+        import subprocess
+        deadline = time.monotonic() + BOUND
+        while time.monotonic() < deadline:
+            state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout
+            if not state.strip() or state.strip().startswith("Z"):
+                return
+            time.sleep(0.01)
+    asked = unreadable_for_others(monkeypatch, until=ended)
+    sha256 = scene.pdf()
+    scene.stand_in.install(text=GOOD_TEXT)
+    outcome = scene.attempt(sha256)
+    assert asked, "the watch never asked about the child"
+    assert "version" in outcome, outcome
+    assert hashlib.sha256(GOOD_TEXT.encode()).hexdigest() == outcome["version"]["sha256"]
+
+
+@pytest.mark.skipif(sys.platform != "linux",
+                    reason="K3a, Entscheidung E-B: die harte Speichergrenze (RLIMIT_AS) gilt und wird geprüft "
+                           "unter Linux; dieses System ist keines (kein Nachweis hier)")
+def test_t8_under_linux_the_system_refuses_memory_beyond_the_hard_limit(scene, monkeypatch):
+    """Under Linux the child has a hard limit of its address space (``RLIMIT_AS``), and the **system** refuses
+    memory beyond it: the child itself meets the refusal (``MemoryError``) below what it wanted; nobody had to
+    end it. The budget of the watch is put out of reach here, so that it is the hard limit that is seen. The
+    extraction fails, and nothing of the text the child wrote before is kept. (The child never asks for more
+    than 384 MiB.) On ``e65bf29`` the child has no such limit and gets all it asks for."""
+    monkeypatch.setattr(source_text, "ADDRESS_SPACE_LIMIT_BYTES", 256 * MIB, raising=False)
+    monkeypatch.setattr(source_text, "MEMORY_BUDGET_BYTES", 4096 * MIB, raising=False)
+    sha256 = scene.pdf()
+    scene.stand_in.install(text=GOOD_TEXT, hold_mib=384)
+    outcome = scene.attempt(sha256)
+    child = scene.stand_in.child()
+    memory = scene.stand_in.event("memory")
+    assert memory is not None and memory["refused"], f"the system refused the child no memory: {memory}"
+    assert memory["held_mib"] < 384
+    assert "refused" in outcome, outcome
+    assert "memory budget" not in outcome["refused"]          # the watch did not end it: the system refused
+    assert left_behind(child["pid"]) is None
+    assert_nothing_kept(scene, sha256, outcome["refused"])
+
+
+def test_t8_a_child_that_runs_out_of_time_is_ended(scene, monkeypatch):
+    """A child that does not end and ignores SIGTERM is ended at the time limit: asked first (SIGTERM), then
+    killed (SIGKILL) and waited for. The text it wrote before is not kept, and the message names the time
+    limit. On ``e65bf29`` the limit is the literal 300 s: the child stays until its own alarm ends it."""
+    monkeypatch.setattr(source_text, "TIME_LIMIT_SECONDS", 1.0, raising=False)
+    sha256 = scene.pdf()
+    scene.stand_in.install(text=GOOD_TEXT, ignore_sigterm=True, stay=True)
+    outcome = scene.attempt(sha256)
+    child = scene.stand_in.child()
+    assert outcome["seconds"] < BOUND, "the child ran past the time limit and nobody ended it"
+    assert "refused" in outcome, outcome
+    assert "time limit" in outcome["refused"], outcome["refused"]
+    assert scene.stand_in.event("sigterm") is not None, "the child was killed without being asked to end first"
+    assert left_behind(child["pid"]) is None
+    assert_nothing_kept(scene, sha256, outcome["refused"])
+
+
+def test_t8_a_child_that_burns_cpu_is_ended_by_the_cpu_limit(scene, monkeypatch):
+    """A child that uses CPU time without end is ended by the CPU limit the system holds it to (``RLIMIT_CPU``;
+    the time limit stays far away here). The text it wrote before is not kept, and the message names the CPU
+    limit. On ``e65bf29`` the child has no CPU limit: it burns CPU until its own alarm ends it."""
+    if resource.getrlimit(resource.RLIMIT_CPU)[0] != resource.RLIM_INFINITY:
+        pytest.skip("this process has a CPU limit itself; a limit set for the child cannot be told from it")
+    monkeypatch.setattr(source_text, "CPU_LIMIT_SECONDS", 1, raising=False)
+    sha256 = scene.pdf()
+    scene.stand_in.install(text=GOOD_TEXT, burn=True)
+    outcome = scene.attempt(sha256)
+    child = scene.stand_in.child()
+    assert outcome["seconds"] < BOUND, "the child burned CPU past the limit and nothing ended it"
+    assert child["cpu"][0] == 1
+    assert "refused" in outcome, outcome
+    assert "CPU" in outcome["refused"], outcome["refused"]
+    assert left_behind(child["pid"]) is None
+    assert_nothing_kept(scene, sha256, outcome["refused"])

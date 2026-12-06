@@ -6,8 +6,11 @@ authorization error, 3 partial success, 4 failed, 5 integrity verification faile
 """
 
 import os
+import sqlite3
+import sys
 
 from open_intelligence.acquisition.common import RESEARCH_PURPOSE
+from open_intelligence.data import sqlite_busy
 from open_intelligence.data.original_store import OperatorAuthority
 from open_intelligence.data.scope import ScopeContext
 
@@ -25,6 +28,22 @@ def add_common(parser, *, json: bool = True, workspace: bool = True, store_help:
         parser.add_argument("--workspace", help="private workspace (label or id) to work in; default: public area")
     if json:
         parser.add_argument("--json", action="store_true", help="machine-readable output")
+
+
+def run(command, argv) -> int:
+    """Run ``command(argv)`` as one call. If it ends with a busy database, the person is told what the call had
+    stored by then instead of a traceback (``data.sqlite_busy``, #198 4.11): nothing stored or result uncertain
+    is exit code 4, stored with a later step not carried out is 3. Every other database error stays the error
+    it is."""
+    try:
+        with sqlite_busy.call():
+            return command(argv)
+    except sqlite3.OperationalError as error:
+        told = sqlite_busy.message(error)
+        if told is None:
+            raise
+        print(told, file=sys.stderr)
+        return PARTIAL if told == sqlite_busy.STORED else FAILED
 
 
 def operator_authority(actor: str, operations) -> OperatorAuthority:

@@ -51,6 +51,11 @@ _TOKEN = re.compile(r"\[\[.+?\]\]|\[[^\]\n]+\]\([^)\s]+\)|`[^`\n]+`")
 _QUOTE = re.compile(r'^(\w+)\s*>\s*["„“](.+?)["“”]$', re.S)
 _ITEM = re.compile(r"^(\s*)(?:[-*]|(\d+)\.)\s+(.*)$")
 _LOCAL_PAGE = re.compile(r"^[\w.-]+\.html(#[\w-]+)?$")
+# The line under the header of a table: only white space, ``:``, ``|`` and ``-`` (possessive: read once).
+_TABLE_RULE = re.compile(r"[\s:|-]++")
+# A star that may open and one that may close an emphasis (``emphasis``).
+_OPENING = re.compile(r"(?<![*\w])\*(?![\s*])")
+_CLOSING = re.compile(r"(?<![\s*])\*(?![*\w])")
 REPORT_STYLE = """
 .report{max-width:48rem}.report p,.report li{hyphens:auto}.report blockquote{margin:16px 0;padding:4px 16px;
 border-left:4px solid var(--line);color:var(--muted)}.report table{margin:16px 0}.toc ol{padding-left:1.4em}
@@ -154,6 +159,50 @@ def _interrupts(line: str) -> bool:
     return bool(m) and not line.startswith(" ") and (m.group(2) is None or m.group(2) == "1")
 
 
+def _heading(stripped: str) -> tuple[int, str] | None:
+    """(level, text) of a heading line without white space around it, else None: one to four ``#``, white space,
+    the text, and after it white space and ``#`` that close the line but do not belong to the text. What the
+    expression ``^(#{1,4})\\s+(.+?)\\s*#*\\s*$`` gives, read in one pass from each end (the expression took
+    time with the cube of a run of white space in the line)."""
+    level = len(stripped) - len(stripped.lstrip("#"))
+    if not 1 <= level <= 4 or level == len(stripped) or not stripped[level].isspace():
+        return None
+    start = len(stripped) - len(stripped[level:].lstrip())      # the first character of the text
+    without_marks = stripped.rstrip("#")
+    end = max(len(without_marks.rstrip()), start + 1)           # the text has at least one character
+    text = stripped[start:end]
+    return None if "\n" in text else (level, text)
+
+
+def emphasis(text: str) -> str:
+    """``text`` with every ``*…*`` as ``<em>…</em>``: from the left, each opening star with the nearest closing
+    star at least one character after it on the same line. An opening star has no ``*`` or word character
+    before it and no white space or ``*`` after it; a closing star no white space or ``*`` before it and no
+    ``*`` or word character after it. What ``re.sub`` gives for
+    ``(?<![*\\w])\\*(?![\\s*])(.+?)(?<![\\s*])\\*(?![*\\w])``, in one pass (that expression read the rest of the
+    line again for every opening star without a closing one)."""
+    closings = [found.start() for found in _CLOSING.finditer(text)]
+    out, last, at, line_end = [], 0, 0, -1
+    for opening in _OPENING.finditer(text):
+        start = opening.start()
+        if start < last:                             # inside the emphasis before it, or its closing star
+            continue
+        while at < len(closings) and closings[at] < start + 2:
+            at += 1
+        if at == len(closings):
+            break
+        if line_end < start:
+            line_end = text.find("\n", start)
+            line_end = len(text) if line_end < 0 else line_end
+        end = closings[at]
+        if end > line_end:                           # an emphasis does not cross a line break
+            continue
+        out += [text[last:start], "<em>", text[start + 1:end], "</em>"]
+        last = end + 1
+    out.append(text[last:])
+    return "".join(out)
+
+
 def markdown_blocks(lines: list[str], first: int) -> list:
     """The Markdown blocks of ``lines`` (``first`` is the line number of the first line): headings
     ("h", level, text, line), paragraphs ("p", text, line), lists ("ul"|"ol", items, line), tables
@@ -164,13 +213,13 @@ def markdown_blocks(lines: list[str], first: int) -> list:
         stripped = line.strip()
         if not stripped:
             i += 1
-        elif m := re.match(r"^(#{1,4})\s+(.+?)\s*#*\s*$", stripped):
-            blocks.append(("h", len(m.group(1)), m.group(2), number))
+        elif heading := _heading(stripped):
+            blocks.append(("h", *heading, number))
             i += 1
         elif re.fullmatch(r"(-{3,}|\*{3,}|_{3,})", stripped):
             blocks.append(("hr", number))
             i += 1
-        elif stripped.startswith("|") and i + 1 < len(lines) and re.fullmatch(r"\|?[\s:|-]+\|?", lines[i + 1].strip()) \
+        elif stripped.startswith("|") and i + 1 < len(lines) and _TABLE_RULE.fullmatch(lines[i + 1].strip()) \
                 and "-" in lines[i + 1]:
             header = _cells(stripped)
             rows, i = [], i + 2
@@ -304,7 +353,7 @@ class Renderer:
 
         escaped = html.escape(_TOKEN.sub(keep, text), quote=False)
         escaped = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", escaped)
-        escaped = re.sub(r"(?<![*\w])\*(?![\s*])(.+?)(?<![\s*])\*(?![*\w])", r"<em>\1</em>", escaped)
+        escaped = emphasis(escaped)
         return re.sub(r"\x00(\d+)\x00", lambda m: stash[int(m.group(1))], escaped)
 
     def _token(self, token: str, line: int) -> str:

@@ -238,6 +238,8 @@ def test_a_history_finding_and_a_corrected_claim_can_be_added_in_the_browser(roo
         original = put(root, text, name, None)
         cases.add("altersvorsorge", original.sha256, role="target", label=kind, authority=AUTHORITY, actor="jutta",
                   found_by=FoundBy.of("manual", kind=kind, date=date))
+        # its text version, as the job „Text gewinnen“ makes it: a request of the Redaktion makes none
+        data["knowledge"].prepare_text(original.sha256, actor="jutta")
     c = client(root)
     page = c.get("/fall/altersvorsorge").text
     created = post(c, "/fall/altersvorsorge/aussage", page, text="§ 1 bleibt im Beschluss unverändert.", kind="tatsache", rendering="sinngemaess")
