@@ -71,6 +71,7 @@ from open_intelligence.documents.index import QueryError
 from open_intelligence.knowledge.articles import BASES, KINDS, Articles, front_matter
 from open_intelligence.knowledge.collections import Collections
 from open_intelligence.knowledge.export import ExportError, Exporter
+from open_intelligence.knowledge import texts
 from open_intelligence.knowledge.labels import TODAY, state_name
 from open_intelligence.knowledge.store import (BLOCK_TARGETS, CLAIM_KINDS, COLLECTION_KINDS, DIRECTIONS, ENTRY_KINDS,
                                                READ_OPERATIONS,
@@ -791,8 +792,12 @@ def _article(articles: Articles, what: str, args) -> int:
                             for p in rows])
     elif what == "problems":
         problems = articles.problems(args.slug, args.version)
-        _print(args, problems, [f"Passage {p['position'] or '–'}: {p['problem']}" for p in problems]
-               or ["keine Hindernisse für die Freigabe"])
+        # notices are no obstacles (B-21: a cited text that may be incomplete); the JSON output stays the list
+        # of obstacles, the notices are in the text output and in 'article preflight --json'
+        notices = articles.notices(args.slug, args.version)
+        _print(args, problems, ([f"Passage {p['position'] or '–'}: {p['problem']}" for p in problems]
+                                or ["keine Hindernisse für die Freigabe"])
+               + [f"Hinweis: Passage {n['position'] or '–'}: {n['note']}" for n in notices])
     elif what == "comments":
         rows = articles.comments(args.slug, args.version)
         _print(args, rows, [f"{c['id']}: Version {c['number']}, Passage {c['position'] or '–'}, {c['actor']}: {c['text']}"
@@ -851,8 +856,9 @@ def _article(articles: Articles, what: str, args) -> int:
         check = Exporter(articles).preflight(args.slug, purpose=args.purpose, number=args.version, case=args.case)
         _print(args, {"obstacles": check["obstacles"], "version": check["version"]["number"],
                       "claims": [c["id"] for c in check["claims"]], "marks": sorted(check["marks"]),
-                      "sources": len(check["sources"])},
-               [f"Hindernis: {o}" for o in check["obstacles"]] or ["keine Hindernisse: freigegebener Export möglich"])
+                      "sources": len(check["sources"]), "notices": check["notices"]},
+               ([f"Hindernis: {o}" for o in check["obstacles"]] or ["keine Hindernisse: freigegebener Export möglich"])
+               + [f"Hinweis: {n['note']}" for n in check["notices"]])
         return cli_common.OK if not check["obstacles"] else cli_common.PARTIAL
     elif what == "release":
         try:
@@ -959,8 +965,11 @@ def _main(argv) -> int:
                 source_text.find_by_sha(ctx, authority, args.sha256)[1].sha256
             versions = store.text_versions_of(sha256)
             lines = [f"Textfassung T{prepared['id']} bereit ({prepared['representation']})"] if prepared else []
+            # what the parser reported, for every text version in its own words (B-21): reported nothing (no
+            # proof of completeness), reported something (possibly incomplete), or nothing recorded
             lines += [f"  T{v['id']}: {v['chars']} Zeichen, {v['tool']} {v['tool_version']}"
                       + (" – frühere Aufbereitung; ihre Zitate bleiben gültig" if v["superseded"] else "")
+                      + f" – {texts.diagnostics_note(v, every_state=True)}"
                       for v in versions] or [f"keine Textfassung von {sha256[:12]}"]
             _print(args, {"prepared": prepared, "versions": versions} if prepared else versions, lines)
         elif action == "claim list":

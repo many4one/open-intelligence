@@ -73,6 +73,23 @@ Owner decision of 25 November 2026. The goal is an efficient one-person editoria
     - Label, length or kind of passage (heading, opinion) is never such a rule.
 - **The final editorial approval of the whole article stays required.** Before every export the machine checks all quotes, sources and rules again (unchanged).
 
+## Amendment K3a: identity of a text version and parser diagnostics (6 December 2026, issue #198; written with schema step 16, the owner's acceptance of K3a is open)
+
+This amendment makes „Evidence in a PDF points to a stored text version“ precise. It changes no other rule above.
+
+- **Identity.** A text version is identified by four values together: the SHA-256 of its text, the SHA-256 of its original, the pointer into the original (empty for the whole document) and the **representation** (how the text was gained: PDF text layer, HTML text extraction, page source, plain text). Two representations of one original are two text versions, also when their text is byte for byte the same. Before schema step 16 the representation was not part of the identity, so a later representation with identical text was never stored and its absence was reported forever.
+- **Shared file.** The text is stored once per content (`wissen/texte/<SHA-256>.txt`). Several text versions may point to the same file. The file is kept as long as one of them needs it and is removed with the last one (the K2 rule of ADR-080, unchanged).
+- **Protection is not per representation.** A block or an erasure of one text version holds for every other text version of the same original with the same text: it is not read, listed or used either, and no further representation of an original is made while one of its text versions is blocked or erased here. An additional representation never gets around a protection decision.
+- **Tool version is provenance, not identity.** Tool and tool version are recorded with every text version. A different tool version that gives the same text in the same representation is the same text version; the row made first stays as it is.
+- **Existing rows.** Step 16 rebuilds the table inside the migration transaction. No existing row changes any value (id, uid, hashes, sizes, times), and no quote, offset or matching rule changes.
+- **Parser diagnostics, per text version, three states that are never merged:**
+  1. *read, nothing reported*: the extraction program reported nothing on standard error;
+  2. *read, something reported*: counts of lines by class (Syntax Error, Internal Error, Syntax Warning, other) and the mark „possibly incomplete“. If standard error was longer than the bound or was not read to its end, the counts are lower bounds („at least N“);
+  3. *not available*: no value (text versions made before step 16, and every representation that has no such program). This is never shown as „no errors“.
+
+  Only numbers are stored. What the program wrote is never stored, shown or logged. The diagnostics are a statement of the child process, not a check result: state 1 is no proof that the text is complete (a page can be missing without any message), and state 2 does not say what or how much is missing, or that anything is. A marked text version stays stored and usable; the mark is shown where its text is read or cited and is a notice, never an obstacle, before approval and in the export manifest.
+- **Not part of step 16's `text_versions`:** failed extraction attempts. They are no text versions and get no row there.
+
 ## Consequences
 
 Statements, reviews and texts become individually traceable and reusable across cases without opening workspace boundaries. Reviews lapse more often (changed evidence or context), which costs review time but keeps confirmations honest. Text versions and snapshots use additional local storage. Public upload stays unavailable until compliance and legal review exist.

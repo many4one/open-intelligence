@@ -81,7 +81,11 @@ COLUMNS: dict[str, dict[str, dict[str, str]]] = {
         "text_proposals": "id o, version o, position o, text w, origin o, model_run o, at o, actor w, uid o",
         "text_releases": "id o, claim o, evidence o, at o, actor w, uid o, note w",
         "text_versions": "id o, sha256 o, original_sha256 o, retrieval_id o, pointer i, representation o, tool o, "
-                         "tool_version o, chars o, pages o, created_at o, created_by w, uid o",
+                         "tool_version o, chars o, pages o, created_at o, created_by w, uid o, "
+                         # schema 16 (B-21): counts of the parser's messages by class and two flags; numbers only
+                         # (a CHECK of the table holds that), never anything of standard error
+                         "diag_syntax_errors o, diag_internal_errors o, diag_syntax_warnings o, diag_other o, "
+                         "diag_complete o, possibly_incomplete o",
         "verifications": "id o, evidence o, method o, result o, detail w, at o, actor w, uid o",
     }.items()},
     "cases.sqlite3": {t: _table(s) for t, s in {

@@ -162,9 +162,13 @@ class Exporter:
         by computing the case again; a changed finding invalidates the evidence, so the claim and the
         passage need a new review), the source marks are resolved again and compared with what they
         meant at approval, and every contributing original must still permit passing excerpts on.
-        ``progress(step, done, total)``, if given, is told how far the check has come."""
+        ``progress(step, done, total)``, if given, is told how far the check has come.
+
+        ``notices`` lists what is no obstacle and is recorded with the export all the same: a cited claim whose
+        quote rests on a text version that may be incomplete (``KnowledgeStore.text_notices``, finding B-21).
+        A verified quote shows that the stored text holds it, never that the stored text is the whole source."""
         report = progress or (lambda step, done, total: None)
-        obstacles = []
+        obstacles, notices = [], []
         raw = self.articles._raw_version(slug, number)
         if raw is None:
             raise KnowledgeError(f"article {slug} has no version")
@@ -179,7 +183,7 @@ class Exporter:
                 # Nothing may leave this workspace: stop at once, without the costly verification of evidence
                 # (which also records checks); there is nothing an export could be built on.
                 return {"version": raw, "approval": None, "claims": [], "marks": {}, "sources": [], "shares": [],
-                        "obstacles": list(dict.fromkeys(obstacles + [error.detail]))}
+                        "notices": [], "obstacles": list(dict.fromkeys(obstacles + [error.detail]))}
         claims = sorted({int(c) for c in claim_marks(raw["body"])})
         with self._one_computation():
             for done, claim in enumerate(claims):  # verify first: a changed finding must reach the approval check
@@ -214,6 +218,7 @@ class Exporter:
                     obstacles.append(f"claim A{claim} is not usable (support {status['support']}, quote "
                                      f"{status['quote']}, finding {status['finding']})")
                     continue
+                notices += self.k.text_notices(claim)
                 items = []
                 for evidence in self.k.evidence(claim):
                     if not evidence["active"] or evidence["direction"] != "supports":
@@ -224,7 +229,10 @@ class Exporter:
                                       "text_version_uid": version["uid"], "quote": evidence["quote"],
                                       "page": evidence["page"], "chars": [evidence["char_start"], evidence["char_end"]],
                                       "original_sha256": version["original_sha256"], "text_sha256": version["sha256"],
-                                      "tool": version["tool"], "tool_version": version["tool_version"]})
+                                      "tool": version["tool"], "tool_version": version["tool_version"],
+                                      # true: the parser reported something; false: it reported nothing (no
+                                      # proof of completeness); null: nothing is recorded (B-21)
+                                      "possibly_incomplete": texts.diagnostics_of(version)["possibly_incomplete"]})
                         sources.setdefault(version["original_sha256"], set()).add(f"A{claim}")
                     else:
                         ref = self.k.history_ref(evidence["history_ref"])
@@ -295,7 +303,7 @@ class Exporter:
             shares.append({"share": uid, "claim_uid": state["claim_uid"], "state_uid": state["state_uid"],
                            "protection": state["protection"]})
         return {"version": raw, "approval": granted, "claims": cited, "marks": resolved, "sources": described,
-                "shares": shares, "obstacles": list(dict.fromkeys(obstacles))}
+                "shares": shares, "notices": notices, "obstacles": list(dict.fromkeys(obstacles))}
 
     # -- rendering ------------------------------------------------------------------------------
 
@@ -581,7 +589,15 @@ class Exporter:
                 "every source mark resolved against the case and unchanged since approval",
                 "every cited share usable in this workspace now (not revoked, same evidence state, its claim "
                 "usable where it lies); no content of a shared claim in this export"],
-                "bound_case": ((check["approval"] or {}).get("binding") or {}).get("case")},
+                "bound_case": ((check["approval"] or {}).get("binding") or {}).get("case"),
+                # no obstacles, and recorded so that nobody reads the checks above as more than they are (B-21)
+                "notices": [{key: notice[key] for key in ("code", "claim_uid", "evidence_uid", "text_version_uid",
+                                                           "diagnostics", "problem")}
+                            for notice in check.get("notices", [])],
+                "notices_mean": "The checks above verify quotes in the stored text versions. They are no proof "
+                                "that a stored text is the complete text of its original: a notice names a text "
+                                "version whose parser reported problems (it may be incomplete, by an unknown "
+                                "extent); no notice does not mean complete."},
             "claims": check["claims"], "marks": check["marks"], "sources": check["sources"],
             "shares": check["shares"],
             # the level this version is handed on under; compared again whenever the export is looked at

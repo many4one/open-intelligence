@@ -50,7 +50,7 @@ from open_intelligence.data import sqlite_busy
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import PROTECTION_LEVELS, ScopeError, WorkspaceRegistry
 from open_intelligence.documents import source_text
-from open_intelligence.knowledge import library, marks
+from open_intelligence.knowledge import library, marks, texts
 from open_intelligence.knowledge.labels import state_name
 from open_intelligence.knowledge.store import (CLAIM_KINDS, PERSON_RENDERINGS, READ_OPERATIONS, REASONS, FassungChanged,
                                               KnowledgeError, KnowledgeStore)
@@ -96,6 +96,10 @@ _ENV.filters["kind"] = lambda value: KIND_NAMES.get(value, value)
 _ENV.filters["de"] = german
 _ENV.filters["aussagen"] = lambda ids: [f"A{i}" for i in ids]
 _ENV.filters["hindernis"] = problem_text
+# What the parser reported while a text version was made (B-21): the sentence only where the text may be
+# incomplete (``lesefehler``), or for each of the three states in its own words (``lesestand``).
+_ENV.filters["lesefehler"] = texts.diagnostics_note
+_ENV.filters["lesestand"] = lambda version: texts.diagnostics_note(version, every_state=True)
 
 
 class Config:

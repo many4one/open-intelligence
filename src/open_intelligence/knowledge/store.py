@@ -278,7 +278,10 @@ VALID_UID = f"(typeof({{v}}) = 'text' AND {{v}} GLOB '{UID_GLOB}')"
 UNIQUE_KEYS = {t: [("id",)] for t in UID_TABLES} | {
     "invalidations": [("evidence",)], "link_removals": [("link",)], "comment_resolutions": [("comment",)],
     "proposal_decisions": [("proposal",)]}
-for _table, _keys in (("entries", [("identity",)]), ("text_versions", [("sha256", "original_sha256", "pointer")]),
+# ``text_versions``: the key of schema 16 (ADR-068, addendum of 6 December 2026). The table of schema 1 above
+# still has the key without the representation; the step to 16 rebuilds it (``_text_versions_16``).
+for _table, _keys in (("entries", [("identity",)]),
+                      ("text_versions", [("sha256", "original_sha256", "pointer", "representation")]),
                       ("evidence_states", [("claim", "number")]), ("articles", [("slug",)]),
                       ("article_versions", [("article", "number")]), ("passages", [("version", "position")])):
     UNIQUE_KEYS[_table] = UNIQUE_KEYS[_table] + _keys
@@ -570,11 +573,122 @@ def _lookup_indexes(db) -> None:
     db.execute("PRAGMA user_version = 15")
 
 
+# Version 16 (K3a, #198; ADR-068, addendum of 6 December 2026). The step is a list of parts (``SCHEMA_16``), each of
+# which looks at the database first and does nothing where its work is done: so the step can run again on a
+# database that has it (``erasure.install`` sets the version back to 14), and a part added later runs on a
+# database that already has the earlier parts.
+#
+# Part 1, ``text_versions``: the representation becomes part of a text version's identity, and each text version
+# says what the program that read the PDF reported (finding B-21).
+#
+# - Identity: (text SHA-256, original SHA-256, field, representation). An HTML original without markup has the
+#   same text as its page source; with the key of schema 1 its older page-source version stood in the way of
+#   today's HTML text version for ever. Text versions of different representations may name one text file
+#   (``wissen/texte/<sha>.txt``), as text versions of different originals with the same text always could.
+# - Diagnostics of the parser, counted by class and never kept as text (``documents.source_text``): three
+#   states that are never merged. All six columns NULL: nothing is known (every text version made before this
+#   step, every one not read by pdftotext). Otherwise every one is a number, and ``possibly_incomplete`` is 1
+#   exactly when a diagnostic line was counted or the stream was not read whole (``diag_complete`` 0: the counts
+#   are lower bounds). The CHECK holds that; no column takes free text. None of the states shows that the text is
+#   complete. What failed attempts to gain a text leave is not kept here (a table of its own, a later part).
+#
+# SQLite cannot change a table's UNIQUE rule, so the table is made anew inside the migration's transaction. The
+# columns of schema 15 keep their order, the new ones follow ``uid``.
+TEXT_VERSION_COLUMNS = ("id", "sha256", "original_sha256", "retrieval_id", "pointer", "representation", "tool",
+                        "tool_version", "chars", "pages", "created_at", "created_by", "uid")
+DIAGNOSTIC_COUNTS = tuple(texts.DIAGNOSTIC_COUNTS.values())
+DIAGNOSTIC_COLUMNS = texts.DIAGNOSTIC_COLUMNS
+_COUNTED = " AND ".join(f"typeof({c}) = 'integer' AND {c} >= 0" for c in DIAGNOSTIC_COUNTS)
+TEXT_VERSIONS_16 = f"""
+CREATE TABLE text_versions (
+    id INTEGER PRIMARY KEY, sha256 TEXT NOT NULL, original_sha256 TEXT NOT NULL, retrieval_id TEXT NOT NULL,
+    pointer TEXT NOT NULL DEFAULT '', representation TEXT NOT NULL, tool TEXT NOT NULL, tool_version TEXT NOT NULL,
+    chars INTEGER NOT NULL, pages INTEGER, created_at TEXT NOT NULL, created_by TEXT NOT NULL, uid TEXT,
+    diag_syntax_errors INTEGER, diag_internal_errors INTEGER, diag_syntax_warnings INTEGER, diag_other INTEGER,
+    diag_complete INTEGER, possibly_incomplete INTEGER,
+    UNIQUE (sha256, original_sha256, pointer, representation),
+    CHECK (({" AND ".join(f"{c} IS NULL" for c in DIAGNOSTIC_COLUMNS)})
+        OR ({_COUNTED}
+            AND typeof(diag_complete) = 'integer' AND diag_complete IN (0, 1)
+            AND typeof(possibly_incomplete) = 'integer'
+            AND possibly_incomplete = ({" + ".join(DIAGNOSTIC_COUNTS)} > 0 OR diag_complete = 0))));
+"""
+# Everything that hangs on the table and goes with it when it is dropped: the unique index of the uid (schema 5),
+# the lookup index of schema 15, and the four triggers of ``_uid_triggers`` with the key of ``UNIQUE_KEYS``.
+TEXT_VERSIONS_16_AROUND = ("CREATE UNIQUE INDEX text_versions_uid ON text_versions(uid);\n"
+                           "CREATE INDEX text_versions_original ON text_versions(original_sha256);"
+                           + _uid_triggers("text_versions"))
+_TEXT_VERSIONS_COPY = "text_versions_before_16"
+
+
+def _flat(sql: str | None) -> str:
+    return " ".join((sql or "").split()).rstrip(";").rstrip()
+
+
+def _text_versions_16(db) -> None:
+    """Part 1 of the step to 16: ``text_versions`` in the shape of ``TEXT_VERSIONS_16`` with every row it held,
+    no value changed (id, uid, checksums, representation, tool and times as they were; the new columns NULL:
+    nothing is known about a text version made before), and its indexes and triggers as a database made from
+    nothing has them.
+
+    Nothing is done to a table that has the shape already; what is missing around it is made, what differs is
+    made again. Otherwise, in the transaction of the migration: the rows are copied aside, the table is dropped
+    and made anew, the rows are put back and compared with the copy, the copy is dropped. ``evidence`` refers to
+    the table by a foreign key, and foreign keys cannot be switched off inside a transaction; they are deferred
+    for this transaction instead (``defer_foreign_keys``, which SQLite sets back at its end): dropping the table
+    counts every reference to it as open, putting each row back closes them again, and the ``COMMIT`` fails if
+    one stayed open. ``foreign_key_check`` is asked here as well. Any error rolls the whole migration back."""
+    def stored(kind: str, name: str):
+        row = db.execute("SELECT sql FROM sqlite_master WHERE type = ? AND name = ?", (kind, name)).fetchone()
+        return row[0] if row else None
+
+    if _flat(stored("table", "text_versions")) != _flat(TEXT_VERSIONS_16):
+        present = [r[1] for r in db.execute("PRAGMA table_info(text_versions)")]
+        if tuple(present) != TEXT_VERSION_COLUMNS:
+            raise RuntimeError(f"text_versions has unexpected columns ({', '.join(present)}); it is not rebuilt")
+        if stored("table", _TEXT_VERSIONS_COPY) is not None:
+            raise RuntimeError(f"a table {_TEXT_VERSIONS_COPY} exists; text_versions is not rebuilt")
+        columns = ", ".join(TEXT_VERSION_COLUMNS)
+        db.execute("PRAGMA defer_foreign_keys = ON")
+        db.execute(f"CREATE TABLE {_TEXT_VERSIONS_COPY} AS SELECT {columns} FROM text_versions ORDER BY id")
+        db.execute("DROP TABLE text_versions")          # its indexes and triggers go with it
+        db.execute(TEXT_VERSIONS_16)
+        db.execute(f"INSERT INTO text_versions ({columns}) SELECT {columns} FROM {_TEXT_VERSIONS_COPY} ORDER BY id")
+        lost = db.execute(f"SELECT (SELECT count(*) FROM {_TEXT_VERSIONS_COPY}) - (SELECT count(*) FROM text_versions), "
+                          f"(SELECT count(*) FROM (SELECT {columns} FROM {_TEXT_VERSIONS_COPY} EXCEPT "
+                          f"SELECT {columns} FROM text_versions))").fetchone()
+        if tuple(lost) != (0, 0):
+            raise RuntimeError("text_versions: the rebuilt table does not hold every row as it was")
+        db.execute(f"DROP TABLE {_TEXT_VERSIONS_COPY}")
+    for statement in sqlite_schema.statements(TEXT_VERSIONS_16_AROUND):
+        kind, name = re.match(r"\s*CREATE (?:UNIQUE )?(INDEX|TRIGGER) (\w+)", statement).groups()
+        found = stored(kind.lower(), name)
+        if found is not None and _flat(found) != _flat(statement):
+            db.execute(f"DROP {kind} {name}")
+            found = None
+        if found is None:
+            db.execute(statement)
+    broken = db.execute("PRAGMA foreign_key_check").fetchall()
+    if broken:
+        raise RuntimeError(f"text_versions: {len(broken)} reference(s) to a row that is missing after the rebuild")
+
+
+# The parts of the step to 16, in their order. Each can run on a database that has it.
+SCHEMA_16 = (_text_versions_16,)
+
+
+def _schema_16(db) -> None:
+    """Version 15 to 16: every part of ``SCHEMA_16``, then the version."""
+    for part in SCHEMA_16:
+        part(db)
+    db.execute("PRAGMA user_version = 16")
+
+
 # What ``status()["basis"]`` may be for a usable claim: no basis ever, every basis holds, or every basis ended
 # and a person released the claim from it. ``affected`` (a basis may not be used) and ``ended`` (a basis was
 # ended and no person decided yet) are not.
 BASIS_HOLDS = ("none", "ok", "released")
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 
 
 # The record of a failed model run during which an original was deleted (#192 6.10, A2): values of the code only,
@@ -586,6 +700,15 @@ DISCARDED_RUN = {"provider": "verworfen", "model": "verworfen", "model_version":
 
 class KnowledgeError(ValueError):
     pass
+
+
+# Whether another text version of the same original with the same text (the same content-addressed file, another
+# representation; schema 16) is blocked or deleted. By the table's unique key and ``blocks_target``: one
+# lookup, whatever the holdings.
+_TWIN_BLOCKED = ("SELECT 1 FROM text_versions o WHERE o.sha256 = (SELECT sha256 FROM text_versions WHERE id = ?1) "
+                 "AND o.original_sha256 = (SELECT original_sha256 FROM text_versions WHERE id = ?1) AND o.id != ?1 "
+                 "AND EXISTS (SELECT 1 FROM blocks b WHERE b.target_kind = 'text_version' AND b.target_id = o.id) "
+                 "LIMIT 1")
 
 
 _statements = sqlite_schema.statements  # the statements of a schema script one by one (now shared, #169)
@@ -798,7 +921,8 @@ class KnowledgeStore:
 
     def _upgrade(self, db) -> None:
         """Bring the database to SCHEMA_VERSION in one transaction (``data.sqlite_schema.upgrade``). Each step adds
-        tables, columns or indexes; existing rows keep every value (v5 only adds and fills ``uid``). The version read
+        tables, columns or indexes; existing rows keep every value (v5 only adds and fills ``uid``; v16 makes
+        ``text_versions`` anew with every row as it was). The version read
         before is only a hint: another process may be upgrading at the same moment, so it is read again once
         the write lock is held, and only the steps still missing run. An interruption leaves the database
         as it was."""
@@ -816,7 +940,8 @@ class KnowledgeStore:
                  11: _bases_gain_releases,                                # 11 -> 12: decisions after a basis ended
                  12: _collections,                                        # 12 -> 13: collections (C2.3)
                  13: erasure.install,                                     # 13 -> 14: erasure records (K2)
-                 14: _lookup_indexes}                                     # 14 -> 15: indexes of lookups (K3a)
+                 14: _lookup_indexes,                                     # 14 -> 15: indexes of lookups (K3a)
+                 15: _schema_16}                                          # 15 -> 16: identity of text versions
         sqlite_schema.upgrade(db, SCHEMA_VERSION, steps, unknown=lambda version: KnowledgeError(
             f"{self.path} has an unknown schema version {version}"))
 
@@ -935,10 +1060,20 @@ class KnowledgeStore:
         """The mode of the block on a target (``blocked`` or ``deleted``), or None. A text version also counts
         as blocked when the public area has blocked the text of its original: for a workspace that is exactly
         as if it had blocked its own text version, in every view and check that asks here (text, evidence,
-        claims that rest on it). The workspace's own rows stay as they are."""
+        claims that rest on it). The workspace's own rows stay as they are. The same holds when another text
+        version of the same original with the same text (another representation, one text file) is blocked or
+        deleted here (``_TWIN_BLOCKED``)."""
         own = self._own_block(db, kind, target)
-        if own or kind != "text_version" or not self.ctx.is_private:
+        if own or kind != "text_version":
             return own
+        # Text versions of one original that name the same text file are the same content in another
+        # representation (schema 16). A block or a deletion of one of them holds for the others as a block: the
+        # content is not read through the other row. (As a block, also where the twin is deleted: this row is
+        # not deleted, and its file stays while a row that is not deleted names it.)
+        if db.execute(_TWIN_BLOCKED, (target,)).fetchone() is not None:
+            return "blocked"
+        if not self.ctx.is_private:
+            return None
         outside = blocks.blocked_in(self.ctx.root)
         if not outside:
             return None
@@ -2349,7 +2484,8 @@ class KnowledgeStore:
                 "retrieval_id": retrieval.retrieval_id, "pointer": pointer,
                 "representation": extracted["representation"], "tool": extracted["tool"],
                 "tool_version": extracted["tool_version"], "chars": len(text),
-                "pages": text.count("\f") + 1 if "\f" in text else None}, text
+                "pages": text.count("\f") + 1 if "\f" in text else None,
+                **texts.diagnostic_values(extracted.get("diagnostics"))}, text
 
     def _verlauf_text(self, retrieval, content: bytes, pointer: str | None):
         """The text source of this store's own Verlauf computation (``comparison.load``): (text, representation)
@@ -2368,8 +2504,11 @@ class KnowledgeStore:
         return self._text_file(version), version["representation"]
 
     def _make_text_version(self, retrieval, content: bytes, pointer: str, actor: str) -> tuple[dict, str]:
-        """(text version row, text) of an original of which no text version is stored: gained now and stored.
-        Outside every check and write transaction, in the scope that may write."""
+        """(text version row, text) of an original of which no text version of today's representation is stored:
+        gained now and stored, with what the parser reported (``texts.extract``: counted by class, never as
+        text; NULL where nothing is known). Outside every check and write transaction, in the scope that may
+        write. A text version is identified by text, original, field **and representation** (schema 16): one of
+        another representation with the same text is another row and shares the content-addressed file."""
         try:
             extracted = texts.extract(retrieval, content, pointer or None)
         except (source_text.OriginalError, ValueError, OSError, subprocess.TimeoutExpired) as error:
@@ -2381,19 +2520,29 @@ class KnowledgeStore:
             # file and before the commit leaves a file no row names; ``prune`` removes such files.
             if not self.ctx.holds(retrieval.retrieval_id, authority=self.authority):
                 raise KnowledgeError("the original was deleted while its text was read; nothing of it was kept")
+            # A text version is one of a representation (schema 16), and several may name one text file. So a
+            # block or a deletion of **any** text version of this original stops here, before the file is
+            # written and before a row is made: a text version of another representation would make the same
+            # content readable again. Read in this transaction, so a block set since ``_original`` looked counts.
+            if retrieval.sha256 in self._blocked_here(db):
+                raise KnowledgeError(f"the text of original {retrieval.sha256[:12]} is blocked here; no text "
+                                     "version of it is made")
             self._write_text(text, sha)
-            key = (sha, retrieval.sha256, pointer)
-            row = db.execute("SELECT * FROM text_versions WHERE sha256 = ? AND original_sha256 = ? AND pointer = ?",
-                             key).fetchone()
+            key = (sha, retrieval.sha256, pointer, extracted["representation"])
+            same = ("SELECT * FROM text_versions WHERE sha256 = ? AND original_sha256 = ? AND pointer = ? "
+                    "AND representation = ?")
+            row = db.execute(same, key).fetchone()
             if row is None:
                 pages = text.count("\f") + 1 if "\f" in text else None
-                db.execute("INSERT INTO text_versions (sha256, original_sha256, retrieval_id, pointer, representation, "
-                           "tool, tool_version, chars, pages, created_at, created_by) "
-                           "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                           (*key[:2], retrieval.retrieval_id, key[2], extracted["representation"],
-                            extracted["tool"], extracted["tool_version"], len(text), pages, _now(), actor))
-                row = db.execute("SELECT * FROM text_versions WHERE sha256 = ? AND original_sha256 = ? AND pointer = ?",
-                                 key).fetchone()
+                found = texts.diagnostic_values(extracted.get("diagnostics"))
+                columns = ("sha256", "original_sha256", "retrieval_id", "pointer", "representation", "tool",
+                           "tool_version", "chars", "pages", "created_at", "created_by", *DIAGNOSTIC_COLUMNS)
+                db.execute(f"INSERT INTO text_versions ({', '.join(columns)}) "
+                           f"VALUES ({', '.join('?' * len(columns))})",
+                           (*key[:2], retrieval.retrieval_id, key[2], key[3], extracted["tool"],
+                            extracted["tool_version"], len(text), pages, _now(), actor,
+                            *(found[c] for c in DIAGNOSTIC_COLUMNS)))
+                row = db.execute(same, key).fetchone()
             if self._block(db, "text_version", row["id"]):
                 raise KnowledgeError(f"text version {row['id']} of this original is blocked")
         return dict(row), text
@@ -3718,6 +3867,39 @@ class KnowledgeStore:
                 if row["hidden"]:
                     row["quote"] = None
         return rows
+
+    def text_notices(self, claim: int) -> list[dict]:
+        """One notice for every active quote of a claim that rests on a text version marked as possibly
+        incomplete (finding B-21: the parser reported something while the text was gained, or its messages were
+        not read whole). A notice is no obstacle: such a text may be used, and the claim stays as usable as it
+        is. It is there so that whoever judges, approves or passes on an analysis that rests on the text knows
+        it; nothing here confirms a source as completely checked. A text version without a message and one
+        without a record give no notice, and neither is a statement that the text is complete.
+
+        ``problem`` is the English wording (command line, manifest), ``note`` the German one; ``diagnostics``
+        the counts by class and whether they are whole, never anything the parser wrote."""
+        found = []
+        row = None
+        for item in self.evidence(claim):
+            if item["kind"] != "quote" or not item["active"] or item["hidden"]:
+                continue
+            version = self.text_version(item["text_version"])
+            state = texts.diagnostics_of(version)
+            if not state["possibly_incomplete"]:
+                continue
+            row = row or self.claim(claim)
+            lines = (f"{'at least ' if state['at_least'] else ''}{state['total']} diagnostic line(s)"
+                     if state["total"] else "its messages were not read whole")
+            found.append({
+                "code": "text_possibly_incomplete", "claim": claim, "claim_uid": row["uid"],
+                "evidence": item["id"], "evidence_uid": item["uid"], "text_version": version["id"],
+                "text_version_uid": version["uid"], "original_sha256": version["original_sha256"],
+                "diagnostics": {**{name: state[name] for name in texts.DIAGNOSTIC_COUNTS},
+                                "complete": not state["at_least"]},
+                "problem": f"claim A{claim}: the text of text version T{version['id']} may be incomplete (pdftotext "
+                           f"reported {lines} while reading the PDF; how much is missing cannot be told)",
+                "note": f"A{claim} stützt sich auf Textfassung T{version['id']}: {texts.diagnostics_note(version)}"})
+        return found
 
     def evidence_view(self, claim: int, *, context_chars: int = 600) -> list[dict]:
         """What a reviewer needs beside a claim, for every piece of its evidence (C1.0d): the document's

@@ -25,6 +25,7 @@ verify different things and are kept apart (C1.0e). Neither shows that a claim f
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 import ctypes
 import json
 import os
@@ -58,8 +59,9 @@ MIB = 1024 * 1024
 # Text the child may write. As large as the largest original the store takes (64 MiB): a text PDF of 20,000 pages
 # gave 95 MiB of text, about 4.7 KiB a page, so this is room for some 13,000 such pages.
 MAX_TEXT_BYTES = 64 * MIB
-# Standard error is never shown or stored. This much of it is held while the child runs, the rest is dropped as
-# it comes; much of it is no error by itself (pdftotext complains about a damaged PDF it can still read).
+# Standard error is never shown, stored or logged, and since B-21 none of it is held either: its lines are
+# counted by class as they come (``Diagnostics``). Up to this much of it the counts are taken as whole; a child
+# that wrote more is read to its end all the same, and its counts are lower bounds ("at least").
 MAX_STDERR_BYTES = 64 * 1024
 # Wall time, as before K3a. The slowest run measured (60,000 pages, 72 MiB) took 18 s.
 TIME_LIMIT_SECONDS = 300.0
@@ -220,6 +222,96 @@ def _drain(stream, limit: int, kept: bytearray, done: threading.Event, overrun: 
         done.set()
 
 
+# -- what the parser reported (finding B-21) ---------------------------------------------------------------------------
+# The classes a line of pdftotext's standard error is counted in, by how the line begins (Poppler writes
+# "Syntax Error (1234): …", "Syntax Warning: …", "Internal Error: …"). Every other line that is not empty counts
+# as ``other`` ("Command Line Error", "I/O Error", anything a later version writes).
+DIAGNOSTIC_CLASSES = (("syntax_errors", b"Syntax Error"), ("internal_errors", b"Internal Error"),
+                      ("syntax_warnings", b"Syntax Warning"))
+_LINE_HEAD = 32      # bytes of a line that are looked at; nothing more of a line is ever held
+
+
+class Diagnostics:
+    """Counts the lines a child wrote to standard error, by class, while they are read. Nothing of the stream
+    is kept: of each line only its first ``_LINE_HEAD`` bytes are held until the line ends, to tell its class,
+    and then dropped. The text of standard error is therefore never stored, shown or logged, here or by a caller.
+
+    What this gives is **a statement of the child process, not the result of a check**. The child decides what
+    it writes: a damaged PDF can lose text without any line here (measured: a page tree that names fewer pages
+    than it has), lines can come without any loss (an unknown operator), their number says nothing about how
+    much is missing, and a program that was subverted writes what it likes. So:
+
+    - no line counted is **not** a proof that the text is complete;
+    - a line counted marks the text as possibly incomplete, and nothing here can say by how much;
+    - where nothing was observed (a text version made before schema 16, an original that is not a PDF, a text
+      gained by other code than ``_pdf_text``) nothing is known, and that is a third state, never "no errors"."""
+
+    def __init__(self) -> None:
+        self.counts = {name: 0 for name, _ in DIAGNOSTIC_CLASSES} | {"other": 0}
+        self.size = 0                 # bytes read
+        self.ended = False            # the stream was read to its end
+        self._head = bytearray()
+
+    def _line(self) -> None:
+        head = bytes(self._head).strip()
+        self._head.clear()
+        if head:
+            self.counts[next((name for name, begins in DIAGNOSTIC_CLASSES if head.startswith(begins)), "other")] += 1
+
+    def feed(self, block: bytes) -> None:
+        self.size += len(block)
+        start = 0
+        while True:
+            end = block.find(b"\n", start)
+            part = block[start:len(block) if end < 0 else end]
+            if not self._head:
+                part = part.lstrip(b" \t\r")
+            self._head += part[:_LINE_HEAD - len(self._head)]
+            if end < 0:
+                return
+            self._line()
+            start = end + 1
+
+    def end(self) -> None:
+        self._line()                  # a last line without a line end
+        self.ended = True
+
+    def result(self, limit: int) -> dict:
+        """The counts by class, and ``complete``: the stream was read to its end and was no longer than ``limit``
+        bytes. Without ``complete`` the counts are lower bounds."""
+        return {**self.counts, "complete": self.ended and self.size <= limit}
+
+
+# Where ``_pdf_text`` leaves what it counted, for the one caller that asked (``observed``). Not an argument and
+# not a return value: ``text_of`` and ``_pdf_text`` keep the form every caller and every test knows.
+_OBSERVER: ContextVar[dict | None] = ContextVar("pdf_text_diagnostics", default=None)
+
+
+def observed(retrieval, content: bytes, pointer: str | None = None) -> tuple[str, str, dict | None]:
+    """``text_of``, and with it what the parser reported while this text was gained: the dictionary of
+    ``Diagnostics.result`` for a PDF read by ``_pdf_text``, None where nothing was observed (every other form;
+    see ``Diagnostics`` for what it does and does not show)."""
+    report: dict = {}
+    token = _OBSERVER.set(report)
+    try:
+        text, representation = text_of(retrieval, content, pointer)
+    finally:
+        _OBSERVER.reset(token)
+    return text, representation, (dict(report) or None)
+
+
+def _count(stream, found: Diagnostics, done: threading.Event) -> None:
+    """Read the child's standard error to its end and count its lines (``Diagnostics``); nothing is kept."""
+    try:
+        while block := stream.read(65536):
+            found.feed(block)
+        found.end()
+    except (OSError, ValueError):
+        pass
+    finally:
+        done.set()
+
+
 def _end(child, grace: float) -> None:
     """End the child and its process group and wait for the child: SIGTERM, then after ``grace`` seconds (at
     once if the child has ended already) SIGKILL for whatever of the group is left."""
@@ -253,7 +345,12 @@ def _pdf_text(name: str, content: bytes) -> bytearray:
     Fail closed: a limit passed, an exception here, or a return code other than 0 ends the whole process group
     (SIGTERM, then SIGKILL), the child is waited for, and nothing of the text it wrote is returned. A message
     never repeats what the child wrote to standard error; for a return code other than 0 it says what that code
-    means (``_FAILED``)."""
+    means (``_FAILED``).
+
+    Return code 0 is not "read without error": pdftotext answers a PDF that is damaged inside with 0 and the
+    text it could still read (B-21). The lines it wrote to standard error are counted by class while they are
+    read (``Diagnostics``: never kept, and a statement of the child, not a check) and handed to the caller that
+    asked for them (``observed``). They refuse nothing here."""
     program = shutil.which("pdftotext")
     if program is None:
         raise OriginalError("pdftotext (Poppler) is not installed")
@@ -272,12 +369,11 @@ def _pdf_text(name: str, content: bytes) -> bytearray:
                               program, "-enc", "UTF-8", "-", "-"],
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
                              process_group=0)
-    text, complaints = bytearray(), bytearray()
+    text, complaints = bytearray(), Diagnostics()
     text_done, complaints_done, too_much = threading.Event(), threading.Event(), threading.Event()
     workers = [threading.Thread(target=_feed, args=(child.stdin, content), daemon=True),
                threading.Thread(target=_drain, args=(child.stdout, max_text, text, text_done, too_much), daemon=True),
-               threading.Thread(target=_drain, args=(child.stderr, max_stderr, complaints, complaints_done),
-                                daemon=True)]
+               threading.Thread(target=_count, args=(child.stderr, complaints, complaints_done), daemon=True)]
     reason, advice, good = None, "", False
     try:
         for worker in workers:
@@ -334,6 +430,9 @@ def _pdf_text(name: str, content: bytes) -> bytearray:
                 pass
     if reason:
         raise OriginalError(f"{name}: pdftotext {reason}; nothing of its text is used{advice}")
+    report = _OBSERVER.get()
+    if report is not None:
+        report.update(complaints.result(max_stderr))
     return text
 
 

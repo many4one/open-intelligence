@@ -893,6 +893,29 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   - Not detected: `pdftotext` can end with return code 0 for a damaged PDF and leave out pages; that text is
     stored as it came. A PDF that gives fewer than 100 characters of text is reported as having no usable
     text layer, whatever the cause.
+- **What `pdftotext` reported is recorded with the text version** (schema version 16), as numbers only: how
+  many lines it wrote to standard error, by class (Syntax Error, Internal Error, Syntax Warning, other), and
+  whether standard error was read whole. The lines themselves are never stored, shown or logged. A text version
+  is in exactly one of three states:
+  - *nothing reported*: „pdftotext meldete keine Fehler; das ist kein Nachweis der Vollständigkeit.“ A page can
+    be missing without any message.
+  - *something reported*: the text version is marked as possibly incomplete: „pdftotext meldete beim Lesen N
+    Fehler; der Text kann unvollständig sein (Umfang nicht feststellbar).“ („Meldungen“ when warnings or other
+    lines are among them; „mindestens N“ when standard error was longer than 64 KiB or was not read to its
+    end.) The mark does not say what is missing, how much, or that anything is; it is what the program said,
+    not a check. The text version stays stored and usable, and quotes are verified in it as before.
+  - *not recorded*: text versions made before schema version 16 and every text that does not come from
+    `pdftotext` (HTML, plain text). Shown as „Meldungen des Leseprogramms sind für diese Textfassung nicht
+    erfasst; das sagt nichts über Fehler oder Vollständigkeit.“, never as „keine Fehler“. Nothing is read
+    again to fill it in.
+
+  Where the mark is shown: on the page of the document (at the text version) and of the text version, on the
+  page of a claim at each quote that rests on such a text, in `knowledge text list` and `knowledge text
+  prepare` (all three states), and as a **notice that is no obstacle** („Hinweis“) on the article page before
+  the approval, in `knowledge article problems` and `knowledge article preflight`, on the export page and in
+  the manifest of an export (`preflight.notices`). It is not shown in lists, search results, the research
+  view, collections pages, shares or packages, and quotes written into an article as a source mark
+  (`[[S1 > "…"]]`) are not covered by the notice.
 - **A busy database** is reported by what the call had stored by then, in the Redaktion and by the `knowledge`
   commands: „Der Speicher ist gerade belegt; nichts wurde gespeichert, bitte erneut versuchen“ (exit code 4),
   „Gespeichert; ein Folgeschritt konnte nicht ausgeführt werden (Speicher belegt). Bitte den Stand prüfen und den
@@ -971,6 +994,16 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   `knowledge migrate` applies it on request and shows that no row or value was lost (row counts and
   checksums before and after, every row with a valid uid, no uid changed). A uid opens nothing: every
   read is checked as before.
+- **Schema version 16** (K3a) makes the representation (PDF text layer, HTML text extraction, page source,
+  plain text) part of what identifies a text version, next to the SHA-256 of the text, the SHA-256 of the
+  original and the pointer. Before, a page whose HTML text extraction was byte for byte the same as its older
+  page-source text never got today's text version, and the Redaktion kept reporting it as missing; now
+  „Textfassung und Suchindex nachholen“ stores it as a text version of its own. Text versions with the same
+  text share one file under `wissen/texte/`, which is removed with the last of them. A block or a deletion of
+  one of them holds for the others of the same original with the same text, and no further text version of an
+  original is made while one of its text versions is blocked or deleted there. The step rebuilds the table
+  `text_versions` in one transaction and adds the six columns for what `pdftotext` reported (see above); no
+  existing row changes a value, and an interrupted migration leaves the database at its earlier version.
 - **Schema version 15** (K3a) adds indexes only: no table, column, trigger or row changes. It is applied like
   every step, when the workspace is opened for writing in its own scope or by `knowledge migrate`. A store that
   is only read (a share, the research across workspaces, the check of a package) refuses a database on another

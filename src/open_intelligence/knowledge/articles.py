@@ -1152,6 +1152,28 @@ class Articles:
                               + (f": {review['finding']}" if review["finding"] else "")})
         return found
 
+    def notices(self, slug: str, number: int | None = None) -> list[dict]:
+        """What a person should know before approving a version and what is **no** obstacle (``problems`` lists
+        those): today, every cited claim whose quote rests on a text version that may be incomplete
+        (``KnowledgeStore.text_notices``, finding B-21), with the passage that cites it. The approval stays
+        possible; it is then given knowing this. Nothing is listed for a version that is not shown."""
+        version = self._raw_version(slug, number)
+        if version is None:
+            return []
+        shown, passages = self._shown(version)
+        if shown["body"] is None:
+            return []
+        found = []
+        for p in passages:
+            if p["hidden"]:
+                continue
+            for claim in p["claims"]:
+                try:
+                    found += [{**notice, "position": p["position"]} for notice in self.k.text_notices(claim)]
+                except KnowledgeError:
+                    continue      # a claim that cannot be read is an obstacle already (``problems``)
+        return found
+
     def case_of(self, body: str, case: str | None = None) -> str | None:
         """The case source marks refer to: ``case`` if given, else the one case of the cited claims."""
         if case:

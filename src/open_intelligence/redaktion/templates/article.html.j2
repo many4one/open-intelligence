@@ -81,6 +81,8 @@
 <h2>Prüfstand</h2>
 {% set valid = reviews.values()|select|selectattr("result", "equalto", "ok")|list %}
 <p>{{ valid|length }} von {{ passages|length }} Passagen gültig geprüft · {{ problems|length }} Hindernisse vor der Freigabe{% if approval and approval.approvals %} · freigegeben für: {% for a in approval.approvals %}{{ a.purpose }}{% if not loop.last %}, {% endif %}{% endfor %} ({{ "gilt" if approval.holds else "gilt nicht mehr" }}){% endif %}</p>
+{% if notices %}<p class="fehler">Hinweis vor der Freigabe (kein Hindernis): Diese Version stützt sich auf Text, der unvollständig sein kann. Eine Freigabe gilt den geprüften Passagen und Zitaten; die Quelle ist damit nicht als vollständig geprüft bestätigt.</p>
+<ul>{% for n in notices %}<li>Passage {{ n.position }}: <a href="/aussage/{{ n.claim }}">A{{ n.claim }}</a> stützt sich auf <a href="/textfassung/{{ n.text_version }}">Textfassung T{{ n.text_version }}</a>: {{ n.note.split(": ", 1)[1] }}</li>{% endfor %}</ul>{% endif %}
 
 <h2>Kommentare</h2>
 {% for c in comments %}

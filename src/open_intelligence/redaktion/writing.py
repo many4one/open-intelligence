@@ -153,6 +153,7 @@ async def article_page(request: Request):
     return _page(request, "article.html.j2", article=article, version=version, passages=passages, reviews=reviews,
                  exported=exported, hit=hit, usable=usable, batch=batch,
                  comments=comments, earlier=earlier, problems=problems, by_position=by_position,
+                 notices=articles.notices(slug) if version else [],
                  approval=articles.approval(slug) if version else None,
                  proposals=[p for p in articles.proposals(slug) if not p["decision"]], **_names())
 
@@ -401,7 +402,7 @@ async def export_page(request: Request):
 
 def _check(found: dict, number: int) -> dict:
     return {"obstacles": found["obstacles"], "sources": found["sources"], "claims": found["claims"],
-            "marks": found["marks"], "version": number}
+            "marks": found["marks"], "version": number, "notices": found.get("notices", [])}
 
 
 @_guarded
