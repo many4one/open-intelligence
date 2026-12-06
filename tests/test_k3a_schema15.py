@@ -58,6 +58,11 @@ NEVER_REPLACED_BEFORE_16 = (
     "original_sha256 = NEW.original_sha256 AND pointer = NEW.pointer) OR EXISTS (SELECT 1 FROM text_versions WHERE "
     "uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END")
 CHANGED_BY_16 = {("table", "text_versions"), ("trigger", "text_versions_never_replaced")}
+# What the second part of the step to 16 adds (the table of failed text extractions; ``test_k3a_text_failures``).
+TABLES_ADDED_BY_16 = {"text_failures"}
+ADDED_BY_16 = {("table", "text_failures"), ("index", "sqlite_autoindex_text_failures_1"),
+               ("trigger", "text_failures_not_beside_a_text_version"), ("trigger", "text_failures_key_kept"),
+               ("trigger", "text_versions_end_failure")}
 
 
 @contextmanager
@@ -91,15 +96,16 @@ def as_before_16(path) -> None:
 
 
 def unchanged_but_16(entries: set) -> set:
-    """The entries of a schema catalogue without the two the step to 16 words anew."""
-    return {entry for entry in entries if (entry[0], entry[1]) not in CHANGED_BY_16}
+    """The entries of a schema catalogue without the two the step to 16 words anew and without those it adds."""
+    return {entry for entry in entries if (entry[0], entry[1]) not in CHANGED_BY_16 | ADDED_BY_16}
 
 
 def kept(path, rows_before: dict) -> bool:
     """Whether every table still has every row with every value and uid it had (``rows_before``: ``rows_of``),
     looked at in the columns it had then; columns a later step added are not compared."""
     now = table_digests(path, {name: table["columns"] for name, table in rows_before.items()})["tables"]
-    return set(now) == set(rows_before) and all(
+    added = {name: now.pop(name) for name in TABLES_ADDED_BY_16 if name in now and name not in rows_before}
+    return set(now) == set(rows_before) and all(table["rows"] == 0 for table in added.values()) and all(
         (now[name]["rows"], now[name]["content"], now[name]["uids"]) == (table["rows"], table["content"], table["uids"])
         for name, table in rows_before.items())
 

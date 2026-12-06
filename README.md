@@ -1004,6 +1004,35 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   original is made while one of its text versions is blocked or deleted there. The step rebuilds the table
   `text_versions` in one transaction and adds the six columns for what `pdftotext` reported (see above); no
   existing row changes a value, and an interrupted migration leaves the database at its earlier version.
+- **Why no text version was made is kept** (schema version 16, table `text_failures`). When „Textfassung und
+  Suchindex nachholen“ or `knowledge text prepare` gains no text, the knowledge database of the workspace keeps
+  the reason for the document: one entry for the original, the field and the kind of text that was tried,
+  holding a reason code of a fixed set, the one figure that belongs to it (the limit that was passed, the return
+  code, the signal), the tool and its version, the time and who asked. Nothing the document or `pdftotext`
+  wrote is kept, no message and no path.
+  - The reason is shown on the page of the document („Letzter Versuch: …“), also after the Redaktion
+    was started again, and by `knowledge text list` and a failing `knowledge text prepare`. The German sentence
+    follows from the code and is the one the failing job or command reports. `knowledge text list --json`
+    still lists the text versions only.
+  - The next attempt replaces the entry; a text version of the same original, field and kind of text removes
+    it in the same transaction. An entry never stands beside such a text version: an attempt that fails while
+    another one succeeded is not kept, and a failed attempt at today's kind of text leaves an older text
+    version and its quotes as they are.
+  - The entry is shown only while the original may be read and its text is not blocked here, and none is
+    written for a blocked original. Deleting the original removes its entries in every workspace that tried,
+    also when the deletion was interrupted and is finished later; a workspace that keeps a copy of the same
+    bytes keeps its entry, like everything else it derived from them. `knowledge prune --apply` removes the
+    entries of originals that are gone or no longer permitted, and `knowledge verify` reports an entry
+    without its original or beside a text version.
+  - If the reason cannot be kept (the database is busy, for example), the job or command still reports the
+    error of the extraction; on the command line with the note „Der Grund wurde nicht gespeichert.“
+  - Reason codes: `pdf_not_opened` (return code 1 of `pdftotext`), `pdf_text_not_permitted` (return code 3;
+    its meaning is taken from the manual and not confirmed by a run), `pdftotext_failed` (any other return
+    code), `time_limit`, `text_limit`, `cpu_limit`, `memory_budget`, `watch_lost`, `signal`, `output_held`,
+    `limits_not_set`, `memory_unreadable`, `pdftotext_missing`, `no_text_layer`, `no_json_text`,
+    `text_not_decodable`, `other`.
+  - A knowledge database that reached version 16 before this table existed gets it when its workspace is next
+    opened for writing; a store that is only read refuses it until then.
 - **Schema version 15** (K3a) adds indexes only: no table, column, trigger or row changes. It is applied like
   every step, when the workspace is opened for writing in its own scope or by `knowledge migrate`. A store that
   is only read (a share, the research across workspaces, the check of a package) refuses a database on another
@@ -1321,7 +1350,8 @@ article versions of one workspace; it holds no text of its own and never has mor
   section was found), format not supported (a PDF without Docling, see [docs/documents.md](docs/documents.md)).
 - Whatever is missing for a stored original (the job did not start, the Redaktion was restarted, the
   case assignment failed, a text version without index) is shown on its page and caught up there with
-  „Textfassung und Suchindex nachholen“; both steps are repeatable. Jobs are not kept across a restart.
+  „Textfassung und Suchindex nachholen“; both steps are repeatable. Jobs are not kept across a restart; why
+  the last attempt made no text version is kept with the document and shown on its page.
 - Uploads stay in memory within the limit; a larger request is refused before it is read, and nothing is
   written to a temporary file outside the workspace.
 - OCR is not offered: a scanned PDF without a text layer gets no text version, and the message of the job

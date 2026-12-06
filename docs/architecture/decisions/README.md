@@ -74,7 +74,7 @@ Keine Entscheidung ist vollständig abgelöst (Stand mit ADR-075). Teilweise abg
 | 065 | Engine und Pack | zurückgestellt | keine Packs | – |
 | 066 | Externe KI bei Webquellen | **aktiv** (Volltextverbote, Opt-in je Lauf) | | Prüfung je Website durch 067 |
 | 067 | Öffentliche Quellen, interne Uploads | **aktiv** (Dokumente, die ein Connector abruft; Opt-in für interne Uploads) | `acquisition/common.py`, `acquisition/sources.py` | für importierte Dateien mit angegebener Adresse durch 072 |
-| 068 | Wissensebene und Redaktion | **aktiv** | `knowledge/`, `redaktion/`; Prüfgrundsatz (C1.0d); Nachtrag K3a: Identität einer Textfassung (Text-SHA-256, Original-SHA-256, Verweis, Darstellung) und Meldungen des Leseprogramms in drei Zuständen (Schema 16) | – |
+| 068 | Wissensebene und Redaktion | **aktiv** | `knowledge/`, `redaktion/`; Prüfgrundsatz (C1.0d); Nachtrag K3a: Identität einer Textfassung (Text-SHA-256, Original-SHA-256, Verweis, Darstellung) und Meldungen des Leseprogramms in drei Zuständen; Grund einer gescheiterten Textgewinnung als eigener Zustand in `text_failures` (Schema 16) | – |
 | 069 | Jinja2 und HTMX; Denkgut.eu getrennt | **aktiv** (Redaktion) / geplant (JSON-API `/api/v1`, Denkgut.eu mit Astro) | Die öffentliche Seite liest nur einen freigegebenen Export und teilt keinen Code mit der Redaktion. | – |
 | 070 | Dauerhafte Kennungen | **aktiv** | Schema v5+, `uid` | – |
 | 071 | Schutzstufen, eine Prüfstelle | **abgelöst (in Teilen)** | weiter gültig: die Stufen, ihr Lesen bei jeder Entscheidung, „nur strenger“, Ablehnung ohne bekannte Stufe. Abgelöst durch 079: die Signatur `authorize(ctx, authority, way, originals)` und der Wrapper `GuardedModel`; beide sind mit K1 entfernt | 079 |

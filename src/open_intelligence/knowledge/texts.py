@@ -105,17 +105,127 @@ def extract(retrieval, content: bytes, pointer: str | None) -> dict:
     ``diagnostics``: what the parser reported while the text was gained (``source_text.observed``), None where
     nothing was observed."""
     text, representation, diagnostics = source_text.observed(retrieval, content, pointer or None)
-    if representation.startswith("pdftotext"):
-        tool, version = "pdftotext", pdftotext_version()
-    elif representation.startswith("JSON field"):
-        tool, version = "json-pointer", software_version()
-    elif representation == source_text.HTML_TEXT:
-        tool, version = "html-text-extraction", f"{software_version()}, HTML text extraction revision " \
-                                                f"{HTML_TEXT_REVISION}"
-    else:
-        tool, version = "utf-8", software_version()
+    tool, version = tool_of(representation)
     return {"text": text, "representation": representation, "tool": tool, "tool_version": version,
             "diagnostics": diagnostics}
+
+
+TOOLS = ("pdftotext", "json-pointer", "html-text-extraction", "utf-8")
+
+
+def tool_of(representation: str) -> tuple[str, str]:
+    """(tool, tool version) that gains a text of this representation today (one of ``TOOLS``)."""
+    if representation.startswith("pdftotext"):
+        return "pdftotext", pdftotext_version()
+    if representation.startswith("JSON field"):
+        return "json-pointer", software_version()
+    if representation == source_text.HTML_TEXT:
+        return "html-text-extraction", f"{software_version()}, HTML text extraction revision {HTML_TEXT_REVISION}"
+    return "utf-8", software_version()
+
+
+# -- a text extraction that failed (schema 16, table ``text_failures``) ---------------------------------------
+#
+# The reason of a failed extraction is one code of this closed set, and the German sentence a person reads is
+# derived from the code here, for the Redaktion and the command line alike (``redaktion/messages.py`` words the
+# message of a running call with the same sentences). ``{n}`` stands for the one figure a code has: the limit that
+# was passed, the return code, the signal. Nothing here repeats what an original or a child process wrote.
+#
+# To add a code: add it here with its sentence, raise it where the cause is known
+# (``source_text.ExtractionFailed``), and the table's CHECK follows (``knowledge.store.TEXT_FAILURES_16`` is
+# made from this set; ``_text_failures_16`` makes the table anew with its rows when its wording differs).
+TEXT_JOB = "Textfassung und Suchindex nachholen"
+_AGAIN = "Bitte erneut versuchen („" + TEXT_JOB + "“ auf der Seite des Dokuments)"
+_PARTS = "Bitte das Dokument in kleineren Teilen aufnehmen."
+_SETUP = "Das liegt an der Einrichtung des Rechners, nicht an der Datei; bitte die Einrichtung prüfen."
+FAILURE_OTHER = "other"
+FAILURES = {
+    # pdftotext ended with return code 1: error opening the PDF
+    "pdf_not_opened":
+        "Die Datei lässt sich nicht als PDF öffnen: Sie ist beschädigt, unvollständig oder mit einem Kennwort "
+        "geschützt. Es wurde kein Text gewonnen. Bitte die Datei prüfen oder neu beschaffen; eine OCR-Fassung hilft "
+        "hier nicht.",
+    # return code 3: error related to PDF permissions (by the manual; not confirmed by a run with a real PDF)
+    "pdf_text_not_permitted": "Das PDF erlaubt das Entnehmen von Text nicht. Es wurde kein Text gewonnen.",
+    # any other return code; {n}: the return code
+    "pdftotext_failed":
+        "pdftotext meldet einen Fehler (Code {n}), zum Beispiel ein PDF ohne Seiten. Es wurde kein Text gewonnen.",
+    # {n}: the wall time limit in seconds
+    "time_limit":
+        "Die Textgewinnung aus dem PDF dauerte länger als die Zeitgrenze von {n} s und wurde abgebrochen. Es wurde "
+        "kein Text gewonnen. " + _AGAIN + "; gelingt es wieder nicht, das Dokument in kleineren Teilen aufnehmen.",
+    # {n}: the limit of the text output in MiB
+    "text_limit":
+        "Das PDF ergibt mehr Text, als die Grenze von {n} MiB zulässt; die Textgewinnung wurde abgebrochen. Es wurde "
+        "kein Text gewonnen. " + _PARTS,
+    # {n}: the CPU limit in seconds
+    "cpu_limit":
+        "Die Textgewinnung aus dem PDF brauchte mehr Rechenzeit als die Grenze von {n} s und wurde beendet. Es wurde "
+        "kein Text gewonnen. " + _PARTS,
+    # {n}: the memory budget in MiB (watched, not a hard limit)
+    "memory_budget":
+        "Die Textgewinnung aus dem PDF belegte mehr Arbeitsspeicher als das Budget von {n} MiB und wurde abgebrochen. "
+        "Es wurde kein Text gewonnen. " + _PARTS,
+    # the watch got no answer while the child ran
+    "watch_lost":
+        "Der Arbeitsspeicher der Textgewinnung ließ sich nicht mehr überwachen; sie wurde deshalb abgebrochen. Es wurde "
+        "kein Text gewonnen. " + _AGAIN + ".",
+    # {n}: the signal that ended the child
+    "signal":
+        "Die Textgewinnung (pdftotext) wurde von außen beendet (Signal {n}). Es wurde kein Text gewonnen. " + _AGAIN
+        + "; gelingt es wieder nicht, die Datei prüfen.",
+    "output_held":
+        "Die Textgewinnung (pdftotext) ist beendet, ihre Ausgabe aber nicht: Ein Prozess, den sie gestartet hat, hält "
+        "sie offen. Es wurde kein Text gewonnen. " + _AGAIN + "; gelingt es wieder nicht, die Installation von "
+        "pdftotext (Poppler) prüfen.",
+    "limits_not_set":
+        "Die Textgewinnung wurde nicht gestartet, weil sich ihre Grenzen (Rechenzeit, Speicher) auf diesem Rechner "
+        "nicht setzen ließen. Es wurde kein Text gewonnen. " + _SETUP,
+    "memory_unreadable":
+        "Auf diesem Rechner lässt sich nicht lesen, wie viel Arbeitsspeicher ein Prozess belegt; pdftotext liefe "
+        "unüberwacht und wurde deshalb nicht gestartet. Es wurde kein Text gewonnen. " + _SETUP,
+    "pdftotext_missing":
+        "pdftotext (Poppler) ist auf diesem Rechner nicht installiert. Es wurde kein Text gewonnen. Bitte Poppler "
+        "installieren und danach auf der Seite des Dokuments „" + TEXT_JOB + "“ wählen.",
+    # pdftotext ended with 0 and gave next to no text
+    "no_text_layer":
+        "Das PDF hat keine verwertbare Textebene, zum Beispiel weil es ein gescanntes Dokument ist. Es wurde kein Text "
+        "gewonnen. Bitte eine Fassung mit Textebene (OCR-Fassung) aufnehmen und daraus zitieren.",
+    # a JSON original without a text at the field asked for
+    "no_json_text": "Im JSON-Dokument steht an der genannten Stelle kein Text. Es wurde kein Text gewonnen.",
+    # an HTML or plain-text original whose bytes are not text in its character encoding
+    "text_not_decodable":
+        "Die Datei lässt sich nicht als Text in ihrer Zeichenkodierung lesen. Es wurde kein Text gewonnen.",
+    # every cause without a code of its own (an error nobody foresaw)
+    FAILURE_OTHER: "Die Textgewinnung ist fehlgeschlagen; der Grund ist nicht näher erfasst. Es wurde kein Text "
+                   "gewonnen. " + _AGAIN + ".",
+}
+FAILURE_CODES = tuple(FAILURES)
+# For a code this version of the program does not know (a row written by a later one): no guess.
+FAILURE_UNKNOWN = ("Die Textgewinnung ist fehlgeschlagen; der gespeicherte Grund ist dieser Programmversion nicht "
+                   "bekannt. Es wurde kein Text gewonnen.")
+
+
+def failure_of(error: BaseException) -> tuple[str, int | float | None]:
+    """(code, number) of the error that ended a text extraction: what ``source_text.ExtractionFailed`` names, a
+    text that cannot be decoded, else ``FAILURE_OTHER``. Read from the type and the fields of the error, never
+    from its message."""
+    code, number = getattr(error, "code", None), getattr(error, "number", None)
+    if isinstance(error, source_text.ExtractionFailed) and code in FAILURES:
+        return code, number if isinstance(number, (int, float)) and not isinstance(number, bool) else None
+    if isinstance(error, UnicodeDecodeError):
+        return "text_not_decodable", None
+    return FAILURE_OTHER, None
+
+
+def failure_note(failure: dict) -> str:
+    """The German sentence for a failed text extraction (a row of ``text_failures``, or ``code`` and ``number``
+    alone), derived from its code; a general sentence for a code not known here."""
+    wording = FAILURES.get(failure.get("code"))
+    if wording is None:
+        return FAILURE_UNKNOWN
+    number = failure.get("number")
+    return wording.replace("{n}", f"{number:g}" if isinstance(number, (int, float)) else "?")
 
 
 def page_of(text: str, start: int) -> int | None:

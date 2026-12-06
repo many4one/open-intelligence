@@ -88,7 +88,7 @@ This amendment makes „Evidence in a PDF points to a stored text version“ pre
   3. *not available*: no value (text versions made before step 16, and every representation that has no such program). This is never shown as „no errors“.
 
   Only numbers are stored. What the program wrote is never stored, shown or logged. The diagnostics are a statement of the child process, not a check result: state 1 is no proof that the text is complete (a page can be missing without any message), and state 2 does not say what or how much is missing, or that anything is. A marked text version stays stored and usable; the mark is shown where its text is read or cited and is a notice, never an obstacle, before approval and in the export manifest.
-- **Not part of step 16's `text_versions`:** failed extraction attempts. They are no text versions and get no row there.
+- **Failed extraction attempts are no text versions** and get no row in `text_versions`. Why no text version was made is kept in a table of its own (`text_failures`, a second part of step 16): one row for an original, a field and the representation that was tried (it is decided before anything is gained), with a reason code of a closed set, the one figure of the code, tool, tool version, time and actor. No content, no standard error, no message, no path. It is a state, not a stored object: it has no uid, the next attempt replaces it, a text version of the same key removes it in the same transaction and is never devalued by it, it is shown and written only under the limits of the original's text versions, and it goes with its original.
 
 ## Consequences
 

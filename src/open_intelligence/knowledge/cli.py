@@ -959,8 +959,15 @@ def _main(argv) -> int:
             _print(args, released, [f"Text von Aussage {args.claim} wieder sichtbar (Belege "
                                     f"{', '.join(map(str, released['evidence'])) or '–'} bleiben gesperrt)"])
         elif action in ("text list", "text prepare"):
-            prepared = store.prepare_text(args.sha256, actor=args.actor, pointer=args.pointer) \
-                if action == "text prepare" else None
+            try:
+                prepared = store.prepare_text(args.sha256, actor=args.actor, pointer=args.pointer) \
+                    if action == "text prepare" else None
+            except KnowledgeError as error:
+                failure = getattr(error, "failure", None)
+                if failure:     # the reason of a failed extraction, worded from its code
+                    print(f"keine Textfassung: {texts.failure_note(failure)}"
+                          + ("" if failure["recorded"] else " (Der Grund wurde nicht gespeichert.)"), file=sys.stderr)
+                raise
             sha256 = prepared["original_sha256"] if prepared else \
                 source_text.find_by_sha(ctx, authority, args.sha256)[1].sha256
             versions = store.text_versions_of(sha256)
@@ -971,6 +978,9 @@ def _main(argv) -> int:
                       + (" – frühere Aufbereitung; ihre Zitate bleiben gültig" if v["superseded"] else "")
                       + f" – {texts.diagnostics_note(v, every_state=True)}"
                       for v in versions] or [f"keine Textfassung von {sha256[:12]}"]
+            # a text extraction that failed and was not followed by a text version: the stored reason
+            lines += [f"  kein Text ({f['representation']}), letzter Versuch {f['at'][:10]}: {texts.failure_note(f)}"
+                      for f in store.text_failures_of(sha256)]
             _print(args, {"prepared": prepared, "versions": versions} if prepared else versions, lines)
         elif action == "claim list":
             claims = [{**c, "status": store.status(c["id"])} for c in store.claims(case=args.case)]

@@ -673,8 +673,116 @@ def _text_versions_16(db) -> None:
         raise RuntimeError(f"text_versions: {len(broken)} reference(s) to a row that is missing after the rebuild")
 
 
-# The parts of the step to 16, in their order. Each can run on a database that has it.
-SCHEMA_16 = (_text_versions_16,)
+# Part 2 of the step to 16: text extractions that failed. One row for an original, a field of it and the
+# representation that was tried (known before anything is gained: ``source_text.form_of``), holding the reason as a
+# code of a closed set (``texts.FAILURES``) and structured values only: the one figure of the code (a limit, a
+# return code, a signal), the tool and its version, the time and who asked. Nothing an original or a child process
+# wrote, no message, no path. It is a state, not a stored object: the last attempt replaces the one before, a
+# text version of the same key ends it, and it goes with its original. So it has no uid and no triggers that keep
+# it; two triggers hold the one rule that a failure never stands beside a text version of its key:
+# ``text_failures_not_beside_a_text_version`` refuses such a row (an attempt that failed while another one
+# succeeded is not recorded), ``text_versions_end_failure`` removes the row with the INSERT of the text version,
+# in its transaction.
+_QUOTED = lambda values: ", ".join("'" + value.replace("'", "''") + "'" for value in values)  # noqa: E731
+_FAILURE_KEY = ("original_sha256 = NEW.original_sha256 AND pointer = NEW.pointer AND "
+                "representation = NEW.representation")
+TEXT_FAILURE_COLUMNS = ("id", "original_sha256", "pointer", "representation", "code", "number", "tool",
+                        "tool_version", "at", "actor")
+TEXT_FAILURES_16 = f"""
+CREATE TABLE text_failures (
+    id INTEGER PRIMARY KEY,
+    original_sha256 TEXT NOT NULL,
+    pointer TEXT NOT NULL DEFAULT '',
+    representation TEXT NOT NULL,
+    code TEXT NOT NULL,
+    number,
+    tool TEXT NOT NULL,
+    tool_version TEXT NOT NULL,
+    at TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    UNIQUE (original_sha256, pointer, representation),
+    CHECK (code IN ({_QUOTED(texts.FAILURE_CODES)})),
+    CHECK (number IS NULL OR typeof(number) IN ('integer', 'real')),
+    CHECK (tool IN ({_QUOTED(texts.TOOLS)})),
+    CHECK (typeof(original_sha256) = 'text' AND length(original_sha256) = 64
+           AND original_sha256 NOT GLOB '*[^0-9a-f]*'),
+    CHECK (typeof(pointer) = 'text' AND typeof(representation) = 'text' AND typeof(tool_version) = 'text'
+           AND typeof(at) = 'text' AND typeof(actor) = 'text'),
+    CHECK (representation IN ({_QUOTED((source_text.PDF_TEXT, source_text.HTML_TEXT, source_text.PAGE_SOURCE))})
+           OR representation = 'JSON field ' || CASE pointer WHEN '' THEN '/text' ELSE pointer END),
+    CHECK (at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]*'
+           AND length(at) <= 40),
+    CHECK (length(tool_version) <= 200 AND length(pointer) <= 1000)
+)"""
+TEXT_FAILURES_16_AROUND = f"""
+CREATE TRIGGER text_failures_not_beside_a_text_version BEFORE INSERT ON text_failures
+WHEN EXISTS (SELECT 1 FROM text_versions WHERE {_FAILURE_KEY})
+BEGIN SELECT RAISE(ABORT, 'a text version of this original, field and representation is stored'); END;
+CREATE TRIGGER text_failures_key_kept BEFORE UPDATE OF original_sha256, pointer, representation ON text_failures
+WHEN NEW.original_sha256 IS NOT OLD.original_sha256 OR NEW.pointer IS NOT OLD.pointer
+     OR NEW.representation IS NOT OLD.representation
+BEGIN SELECT RAISE(ABORT, 'the key of a failed text extraction is not changed'); END;
+CREATE TRIGGER text_versions_end_failure AFTER INSERT ON text_versions
+BEGIN DELETE FROM text_failures WHERE {_FAILURE_KEY}; END;
+"""
+_TEXT_FAILURES_COPY = "text_failures_before_16"
+# Asked at every opening (``sqlite_schema.complete``): one look-up by the primary key for a row that cannot
+# exist, so its cost does not depend on what is stored. It fails exactly when the table is missing; a later
+# change of the table's wording needs a question of its own here.
+_SCHEMA_16_PROBES = ("SELECT 1 FROM text_failures WHERE id = 0",)
+
+
+def _text_failures_16(db) -> None:
+    """Part 2 of the step to 16: the table ``text_failures`` in the wording of ``TEXT_FAILURES_16`` and its
+    triggers. Nothing is done to what is there in that wording. A table of another wording (an earlier set of
+    codes) is made anew with every row it held, inside the transaction of the caller; a row the new wording
+    refuses fails the step, which is then rolled back whole. No other table refers to this one."""
+    def stored(kind: str, name: str):
+        row = db.execute("SELECT sql FROM sqlite_master WHERE type = ? AND name = ?", (kind, name)).fetchone()
+        return row[0] if row else None
+
+    found = stored("table", "text_failures")
+    if found is None:
+        db.execute(TEXT_FAILURES_16)
+    elif _flat(found) != _flat(TEXT_FAILURES_16):
+        present = [r[1] for r in db.execute("PRAGMA table_info(text_failures)")]
+        if tuple(present) != TEXT_FAILURE_COLUMNS:
+            raise RuntimeError(f"text_failures has unexpected columns ({', '.join(present)}); it is not rebuilt")
+        if stored("table", _TEXT_FAILURES_COPY) is not None:
+            raise RuntimeError(f"a table {_TEXT_FAILURES_COPY} exists; text_failures is not rebuilt")
+        columns = ", ".join(TEXT_FAILURE_COLUMNS)
+        db.execute(f"CREATE TABLE {_TEXT_FAILURES_COPY} AS SELECT {columns} FROM text_failures ORDER BY id")
+        db.execute("DROP TABLE text_failures")          # its own triggers go with it
+        db.execute(TEXT_FAILURES_16)
+        db.execute(f"INSERT INTO text_failures ({columns}) SELECT {columns} FROM {_TEXT_FAILURES_COPY} ORDER BY id")
+        db.execute(f"DROP TABLE {_TEXT_FAILURES_COPY}")
+    for statement in sqlite_schema.statements(TEXT_FAILURES_16_AROUND):
+        name = re.match(r"\s*CREATE TRIGGER (\w+)", statement).group(1)
+        found = stored("trigger", name)
+        if found is not None and _flat(found) != _flat(statement):
+            db.execute(f"DROP TRIGGER {name}")
+            found = None
+        if found is None:
+            db.execute(statement)
+
+
+# The parts of the step to 16, in their order. Each can run on a database that has it. A database that reached
+# version 16 with fewer parts gets the others when it is next opened for writing (``_lacks_of_16``).
+SCHEMA_16 = (_text_versions_16, _text_failures_16)
+
+
+def _lacks_of_16(db) -> bool:
+    """Whether a database at version 16 lacks a part of the step (``_SCHEMA_16_PROBES``)."""
+    if SCHEMA_VERSION < 16:         # a store held at an earlier version (tests of the earlier steps)
+        return False
+    for probe in _SCHEMA_16_PROBES:
+        try:
+            db.execute(probe)
+        except sqlite3.OperationalError as error:
+            if "no such table" not in str(error):
+                raise
+            return True
+    return False
 
 
 def _schema_16(db) -> None:
@@ -906,7 +1014,7 @@ class KnowledgeStore:
             db.execute("PRAGMA foreign_keys=ON")
             db.execute("PRAGMA secure_delete=ON")       # every connection, reading ones too (ADR-080 section 5)
             if self.read_only:
-                if sqlite_schema.version(db) != SCHEMA_VERSION:
+                if sqlite_schema.version(db) != SCHEMA_VERSION or _lacks_of_16(db):
                     raise KnowledgeError(f"the knowledge database of {self.ctx.label} is not at the current "
                                          "schema version; it is not changed while only reading")
             else:
@@ -944,6 +1052,9 @@ class KnowledgeStore:
                  15: _schema_16}                                          # 15 -> 16: identity of text versions
         sqlite_schema.upgrade(db, SCHEMA_VERSION, steps, unknown=lambda version: KnowledgeError(
             f"{self.path} has an unknown schema version {version}"))
+        # The step to 16 got a second part (``text_failures``) after databases had reached 16 with the first:
+        # what such a database lacks is made now, in one transaction, by the parts of the step.
+        sqlite_schema.complete(db, _lacks_of_16, SCHEMA_16)
 
     def migrate(self) -> dict:
         """Bring this scope's knowledge database to the current schema and show that nothing was lost: row
@@ -994,6 +1105,7 @@ class KnowledgeStore:
             count = db.execute("SELECT count(*) FROM erasures").fetchone()[0]
             problems = erasure.check(db) + erasure.check_run_proofs(db, self.ctx) + erasure.unmarked_problems(self.ctx)
             problems += self._text_file_problems(db)
+            problems += self._text_failure_problems(db)
         problems += [f"unfinished deletion: {item} ('originals purge-derived --confirm' finishes it)"
                      for item in self.unfinished_deletions() if "proof of run" not in item]
         return {"path": str(self.path), "erasures": count, "problems": sorted(problems)}
@@ -2512,7 +2624,15 @@ class KnowledgeStore:
         try:
             extracted = texts.extract(retrieval, content, pointer or None)
         except (source_text.OriginalError, ValueError, OSError, subprocess.TimeoutExpired) as error:
-            raise KnowledgeError(f"no text for {retrieval.sha256[:12]}: {error}") from None
+            # The reason is kept for the document (``text_failures``), by every caller alike: this is the one
+            # place where a text version is made. Whatever happens while it is kept, the error of the extraction
+            # is what the caller gets, with what was kept as ``failure``.
+            # (``UnicodeDecodeError`` words itself with a byte of the original and its place: not repeated.)
+            reason = "its bytes are not text in its character encoding" if isinstance(error, UnicodeDecodeError) \
+                else str(error)
+            failed = KnowledgeError(f"no text for {retrieval.sha256[:12]}: {reason}")
+            failed.failure = self._note_failure(retrieval, content, pointer, actor, error)
+            raise failed from None
         text = extracted["text"]
         sha = digest(text.encode("utf-8"))
         with self._shared_lock(), self._transaction() as db:
@@ -2546,6 +2666,98 @@ class KnowledgeStore:
             if self._block(db, "text_version", row["id"]):
                 raise KnowledgeError(f"text version {row['id']} of this original is blocked")
         return dict(row), text
+
+    def _note_failure(self, retrieval, content: bytes, pointer: str, actor: str, error: BaseException) -> dict:
+        """Keep why no text version of an original was made: {code, number, recorded}. One row for the original,
+        the field and the representation that was tried (decided without gaining anything, as ``_chosen`` decides
+        it); a row of an earlier attempt is replaced. Code and number come from the error's type and fields
+        (``texts.failure_of``), never from its message.
+
+        Not recorded (``recorded`` false), and nothing else changed: the original was deleted meanwhile; its text
+        is blocked here (a block or a deletion of a text version of it, or a block of the public area); a text
+        version of the same key is stored (another attempt succeeded meanwhile: a failure never stands beside a
+        text version, and an attempt that failed does not devalue it); or the row could not be written (a busy or
+        damaged database, an error nobody foresaw). This never raises: the caller reports the extraction's own
+        error."""
+        code, number = texts.failure_of(error)
+        failure = {"code": code, "number": number, "recorded": False}
+
+        class NotRecorded(Exception):
+            """Ends the transaction without a row (rolled back, so nothing counts as stored)."""
+        try:
+            representation = source_text.form_of(retrieval, content, pointer or None)[1]
+            tool, tool_version = texts.tool_of(representation)
+            with self._shared_lock(), self._transaction() as db:
+                if not self.ctx.holds(retrieval.retrieval_id, authority=self.authority):
+                    raise NotRecorded
+                if retrieval.sha256 in self._blocked_here(db):
+                    raise NotRecorded
+                key = (retrieval.sha256, pointer, representation)
+                if db.execute("SELECT 1 FROM text_versions WHERE original_sha256 = ? AND pointer = ? AND "
+                              "representation = ? LIMIT 1", key).fetchone() is not None:
+                    raise NotRecorded
+                db.execute("INSERT INTO text_failures (original_sha256, pointer, representation, code, number, tool, "
+                           "tool_version, at, actor) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                           "ON CONFLICT (original_sha256, pointer, representation) DO UPDATE SET code = excluded.code, "
+                           "number = excluded.number, tool = excluded.tool, tool_version = excluded.tool_version, "
+                           "at = excluded.at, actor = excluded.actor",
+                           (*key, code, number, tool, tool_version[:200], _now(), actor))
+            failure["recorded"] = True
+        except Exception:  # noqa: BLE001 - see above: the extraction's error is the one that is reported
+            pass
+        return failure
+
+    def text_failures_of(self, sha256: str) -> list[dict]:
+        """The text extractions of an original that failed and were not followed by a text version: per field and
+        representation the last attempt (code, number, tool, tool version, time, actor; the German sentence is
+        ``texts.failure_note``). Shown under the limits of its text versions: nothing while the text of the
+        original is blocked here (also by the public area), and nothing unless the original may be read now."""
+        with self._db() as db:
+            if sha256 in self._blocked_here(db):
+                return []
+            rows = [dict(r) for r in db.execute("SELECT * FROM text_failures WHERE original_sha256 = ? "
+                                                "ORDER BY pointer, representation", (sha256,))]
+        if rows and self._permission(sha256)[0] != "ok":
+            return []
+        return rows
+
+    def _text_failure_problems(self, db) -> list[str]:
+        """One line for every row of ``text_failures`` that should not be there (``knowledge verify``): beside a
+        text version of its key, with a code this version does not know, or of an original that is no longer
+        stored or permitted here (an orphan; ``knowledge prune --apply`` removes it). A line names the row and its
+        original, nothing else. Reported only."""
+        problems, cache = [], {}
+        for row in db.execute(
+                "SELECT f.id, f.original_sha256, f.code, EXISTS (SELECT 1 FROM text_versions v WHERE "
+                "v.original_sha256 = f.original_sha256 AND v.pointer = f.pointer AND v.representation = "
+                "f.representation) AS beside FROM text_failures f ORDER BY f.id").fetchall():
+            name = f"failed text extraction {row['id']} of original {row['original_sha256'][:12]}"
+            if row["beside"]:
+                problems.append(f"{name}: a text version of the same original, field and representation is stored")
+            if row["code"] not in texts.FAILURES:
+                problems.append(f"{name}: its reason code is not known here")
+            if self._permission(row["original_sha256"], cache)[0] == "withdrawn":
+                problems.append(f"{name}: the original is no longer stored or permitted here "
+                                "('knowledge prune --apply' removes the row)")
+        return problems
+
+    def _forget_text_failures(self, original: str | None, gone: bool) -> int:
+        """Remove the rows of ``text_failures`` whose original is gone from this scope or may no longer be read
+        or kept (the rule of ``prune``); with ``original`` only those of that original, and with ``gone`` they go
+        whatever a copy permits (the deletion of an original decided that). Repeatable: a run that was
+        interrupted is finished by the next one. Returns the number of originals whose rows went."""
+        if not self.path.is_file():
+            return 0
+        with self._db() as db:
+            held = [r[0] for r in db.execute("SELECT DISTINCT original_sha256 FROM text_failures ORDER BY 1")]
+        cache: dict = {}
+        going = [sha for sha in held if original in (None, sha)
+                 and ((gone and sha == original) or self._permission(sha, cache)[0] == "withdrawn")]
+        if going:
+            with self._transaction() as db:
+                for sha in going:
+                    db.execute("DELETE FROM text_failures WHERE original_sha256 = ?", (sha,))
+        return len(going)
 
     def prepare_text(self, sha256: str, *, actor: str, pointer: str = "") -> dict:
         """The stored text version of an original (C1.1: after an import, so a quote can be verified at once):
@@ -3822,6 +4034,8 @@ class KnowledgeStore:
                     found.append({"kind": "history_ref", "id": ref["id"], "original": item["sha256"], "reason": detail})
                     break
         if apply:
+            # a text extraction that failed is about its original and goes with it (also on a repeated run)
+            self._forget_text_failures(original, original is not None and withdrawn)
             self._remove_unneeded_texts(temporaries=temporaries)
             if original is not None and withdrawn:
                 # A note of a relationship of this original (its assignment to a topic, C1.3) is about it and

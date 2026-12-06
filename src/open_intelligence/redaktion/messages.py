@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 
+from open_intelligence.knowledge import texts
 from open_intelligence.knowledge.labels import TODAY, state_name
 
 FINDINGS = {"relabelled_fact": "als Meinung, Hypothese oder Einordnung gekennzeichnete Tatsache: belegen oder "
@@ -21,7 +22,7 @@ _state = state_name
 
 # The job that makes the text version of a stored original, as the page of the document names it
 # (``templates/source.html.j2``, ``sources.catch_up``). Every message that sends a person there uses this name.
-TEXT_JOB = "Textfassung und Suchindex nachholen"
+TEXT_JOB = texts.TEXT_JOB      # „Textfassung und Suchindex nachholen“
 
 # A quote on an older HTML text version (``status()["quote_today"]``), as the page of a claim says it. Two states
 # are told apart there (K3a, #198 4.9): today's text version of the original is stored and does not hold the
@@ -73,11 +74,15 @@ def problem_text(problem: dict) -> str:
     return german(problem.get("problem", ""))
 
 
-# Parts of the German forms for the PDF child process (K3a, #198 4.10).
+# The German forms for a text extraction that failed (K3a, #198 4.10). The sentences are those of the reason
+# codes (``knowledge.texts.FAILURES``): the message of a running call and the reason stored for the document read
+# the same. The second group of a pattern is the figure of the code.
 _PDF = r"^(\S+): pdftotext "                       # "<id of the retrieval>: pdftotext <reason>…"
-_AGAIN = "Bitte erneut versuchen („" + TEXT_JOB + "“ auf der Seite des Dokuments)"
-_PARTS = "Bitte das Dokument in kleineren Teilen aufnehmen."
-_SETUP = "Das liegt an der Einrichtung des Rechners, nicht an der Datei; bitte die Einrichtung prüfen."
+
+
+def _failed(code: str) -> str:
+    return texts.FAILURES[code].replace("{n}", "\\2")
+
 
 # (pattern, German wording); groups are inserted with \1 … and state words translated afterwards.
 _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
@@ -134,50 +139,26 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     # K3a (#198, 4.10): why no text was gained from a PDF (``documents/source_text.py``), and what to do. The
     # reason is named, never what the child process wrote to standard error.
     (r"^no text for (\w{12}): (.+)$", "Original \\1: {any:2}"),
-    (_PDF + r"could not open the file as a PDF \(return code 1\).*$",
-     "Die Datei lässt sich nicht als PDF öffnen: Sie ist beschädigt, unvollständig oder mit einem Kennwort "
-     "geschützt. Es wurde kein Text gewonnen. Bitte die Datei prüfen oder neu beschaffen; eine OCR-Fassung hilft "
-     "hier nicht."),
-    (_PDF + r"was not allowed to take text from the PDF \(return code 3\).*$",
-     "Das PDF erlaubt das Entnehmen von Text nicht. Es wurde kein Text gewonnen."),
-    (_PDF + r"failed \(return code (\d+)\).*$",
-     "pdftotext meldet einen Fehler (Code \\2), zum Beispiel ein PDF ohne Seiten. Es wurde kein Text gewonnen."),
-    (_PDF + r"ran longer than the time limit of (\S+) s; nothing of its text is used$",
-     "Die Textgewinnung aus dem PDF dauerte länger als die Zeitgrenze von \\2 s und wurde abgebrochen. Es wurde "
-     "kein Text gewonnen. " + _AGAIN + "; gelingt es wieder nicht, das Dokument in kleineren Teilen aufnehmen."),
-    (_PDF + r"wrote more text than the limit of (\d+) MiB; nothing of its text is used$",
-     "Das PDF ergibt mehr Text, als die Grenze von \\2 MiB zulässt; die Textgewinnung wurde abgebrochen. Es wurde "
-     "kein Text gewonnen. " + _PARTS),
-    (_PDF + r"used more CPU time than the CPU limit of (\d+) s; nothing of its text is used$",
-     "Die Textgewinnung aus dem PDF brauchte mehr Rechenzeit als die Grenze von \\2 s und wurde beendet. Es wurde "
-     "kein Text gewonnen. " + _PARTS),
+    (_PDF + r"could not open the file as a PDF \(return code 1\).*$", _failed("pdf_not_opened")),
+    (_PDF + r"was not allowed to take text from the PDF \(return code 3\).*$", _failed("pdf_text_not_permitted")),
+    (_PDF + r"failed \(return code (\d+)\).*$", _failed("pdftotext_failed")),
+    (_PDF + r"ran longer than the time limit of (\S+) s; nothing of its text is used$", _failed("time_limit")),
+    (_PDF + r"wrote more text than the limit of (\d+) MiB; nothing of its text is used$", _failed("text_limit")),
+    (_PDF + r"used more CPU time than the CPU limit of (\d+) s; nothing of its text is used$", _failed("cpu_limit")),
     (_PDF + r"held more memory than the memory budget of (\d+) MiB; nothing of its text is used$",
-     "Die Textgewinnung aus dem PDF belegte mehr Arbeitsspeicher als das Budget von \\2 MiB und wurde abgebrochen. "
-     "Es wurde kein Text gewonnen. " + _PARTS),
+     _failed("memory_budget")),
     (_PDF + r"is running, but the memory it holds could not be read, so it was no longer watched; nothing of its "
-     r"text is used$",
-     "Der Arbeitsspeicher der Textgewinnung ließ sich nicht mehr überwachen; sie wurde deshalb abgebrochen. Es wurde "
-     "kein Text gewonnen. " + _AGAIN + "."),
-    (_PDF + r"was ended by signal (\d+); nothing of its text is used$",
-     "Die Textgewinnung (pdftotext) wurde von außen beendet (Signal \\2). Es wurde kein Text gewonnen. " + _AGAIN
-     + "; gelingt es wieder nicht, die Datei prüfen."),
+     r"text is used$", _failed("watch_lost")),
+    (_PDF + r"was ended by signal (\d+); nothing of its text is used$", _failed("signal")),
     (_PDF + r"ended, but its output did not \(a process it started holds it\); nothing of its text is used$",
-     "Die Textgewinnung (pdftotext) ist beendet, ihre Ausgabe aber nicht: Ein Prozess, den sie gestartet hat, hält "
-     "sie offen. Es wurde kein Text gewonnen. " + _AGAIN + "; gelingt es wieder nicht, die Installation von "
-     "pdftotext (Poppler) prüfen."),
+     _failed("output_held")),
     (_PDF + r"was not started: the limits of the child process could not be set; nothing of its text is used$",
-     "Die Textgewinnung wurde nicht gestartet, weil sich ihre Grenzen (Rechenzeit, Speicher) auf diesem Rechner "
-     "nicht setzen ließen. Es wurde kein Text gewonnen. " + _SETUP),
+     _failed("limits_not_set")),
     (r"^(\S+): the memory a process holds cannot be read on this system, so pdftotext would run unwatched; it was "
-     r"not started$",
-     "Auf diesem Rechner lässt sich nicht lesen, wie viel Arbeitsspeicher ein Prozess belegt; pdftotext liefe "
-     "unüberwacht und wurde deshalb nicht gestartet. Es wurde kein Text gewonnen. " + _SETUP),
-    (r"^pdftotext \(Poppler\) is not installed$",
-     "pdftotext (Poppler) ist auf diesem Rechner nicht installiert. Es wurde kein Text gewonnen. Bitte Poppler "
-     "installieren und danach auf der Seite des Dokuments „" + TEXT_JOB + "“ wählen."),
+     r"not started$", _failed("memory_unreadable")),
+    (r"^pdftotext \(Poppler\) is not installed$", _failed("pdftotext_missing")),
     (r"^(\S+): the PDF has no usable text layer \(scanned\?\); store an OCR text of it and name that instead$",
-     "Das PDF hat keine verwertbare Textebene, zum Beispiel weil es ein gescanntes Dokument ist. Es wurde kein Text "
-     "gewonnen. Bitte eine Fassung mit Textebene (OCR-Fassung) aufnehmen und daraus zitieren."),
+     _failed("no_text_layer")),
     (r"^\[\[(.+?)\]\]: document (\w+) cannot be read now: (no text version of original .+)$",
      "[[\\1]]: Dokument \\2: {any:3}"),
     (r"^\[\[(.+?)\]\]: the Verlauf of case (\S+) cannot be computed: (no text version of original .+)$",

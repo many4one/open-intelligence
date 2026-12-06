@@ -47,7 +47,7 @@ from open_intelligence.documents import service
 from open_intelligence.documents.chunking import ChunkConfig
 from open_intelligence.documents.extract import ExtractionConfig
 from open_intelligence.documents.index import QueryError
-from open_intelligence.knowledge import library
+from open_intelligence.knowledge import library, texts
 from open_intelligence.knowledge.labels import state_name
 from open_intelligence.knowledge.store import PERSON_RENDERINGS, REGISTER_PROVIDERS, KnowledgeError, KnowledgeStore
 from open_intelligence.redaktion.app import (CLAIM_KINDS, MAX_UPLOAD_BYTES, RENDERING_NAMES, Config, InputError, _back,
@@ -144,8 +144,10 @@ def _index_state(entry: dict | None, running: bool) -> dict:
     return {"code": "failed", "label": "Indexierung fehlgeschlagen", "warnings": warnings or ["kein Text gefunden"]}
 
 
-def _state(request, ctx, knowledge, retrieval) -> dict:
-    """Text version and search index of one original, as the stores and the running job report them."""
+def _state(request, ctx, knowledge, retrieval, *, failures: bool = False) -> dict:
+    """Text version and search index of one original, as the stores and the running job report them.
+    ``failures`` (the page of the document): also why the last attempt made no text version, as the knowledge
+    store keeps it (``text_failures_of``), so the reason is still there after the Redaktion was started again."""
     versions = knowledge.text_versions_of(retrieval.sha256)
     running = request.app.state.jobs.running(_slug(retrieval)) is not None
     index = _index_state(ctx.document_index().current(retrieval.sha256), running)
@@ -155,7 +157,16 @@ def _state(request, ctx, knowledge, retrieval) -> dict:
     # names no cause.
     last = None if running or versions else request.app.state.jobs.last(_slug(retrieval))
     text_error = (last.result or {}).get("text_error") if last is not None and last.kind == "import" else None
-    return {"versions": versions, "index": index, "text_error": text_error,
+    failed = []
+    if failures and not running:
+        # The stored reason, worded from its code. What this process remembers of its last job is used only where
+        # nothing is stored (a cause that is no failed extraction, or a reason that could not be kept).
+        # (worded as the job words it: "Original <first characters of its SHA-256>: <sentence of the code>")
+        failed = [{"note": f"Original {retrieval.sha256[:12]}: {texts.failure_note(f)}"}
+                  for f in knowledge.text_failures_of(retrieval.sha256)]
+        if failed:
+            text_error = failed[0]["note"]
+    return {"versions": versions, "index": index, "text_error": text_error, "text_failures": failed,
             "missing": not running and (not current or index["code"] in ("pending", "failed", "unsupported"))}
 
 
@@ -359,7 +370,7 @@ def _own_cases(knowledge, member_of: list[dict], sha256: str) -> list[dict]:
 async def source_page(request: Request):
     config, ctx, cases, knowledge, store, retrieval = _document(request, reference=True)
     member_of = _memberships(cases).get(retrieval.sha256, [])
-    state = _state(request, ctx, knowledge, retrieval)
+    state = _state(request, ctx, knowledge, retrieval, failures=True)
     preview, current = None, next((v for v in reversed(state["versions"]) if not v["superseded"]), None)
     if current is not None:
         try:

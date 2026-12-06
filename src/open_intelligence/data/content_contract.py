@@ -78,6 +78,12 @@ COLUMNS: dict[str, dict[str, dict[str, str]]] = {
         "publications": "id o, export o, target w, legal_review w, compliance w, event o, at o, actor w, uid o",
         "shares": "id o, uid o, claim o, state o, target o, purpose w, source_protection o, carried o, created_at o, "
                   "created_by w, revoked_at o, revoked_by w, revoked_reason w",
+        # schema 16, part 2: a text extraction that failed. The reason is a code of a closed set, ``number`` its
+        # one figure; no column takes a message or anything a child process wrote (CHECKs of the table hold the
+        # codes, the tools and the forms). ``pointer`` and ``actor`` as in ``text_versions``; the row goes with
+        # its original.
+        "text_failures": "id o, original_sha256 o, pointer i, representation o, code o, number o, tool o, "
+                         "tool_version o, at o, actor w",
         "text_proposals": "id o, version o, position o, text w, origin o, model_run o, at o, actor w, uid o",
         "text_releases": "id o, claim o, evidence o, at o, actor w, uid o, note w",
         "text_versions": "id o, sha256 o, original_sha256 o, retrieval_id o, pointer i, representation o, tool o, "

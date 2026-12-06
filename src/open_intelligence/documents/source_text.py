@@ -101,8 +101,24 @@ _FAILED = {1: ("could not open the file as a PDF (return code {}): it is damaged
            None: ("failed (return code {}), for example a PDF without pages", "")}
 
 
+# The same return codes as codes of a failed extraction (``ExtractionFailed``). What return code 3 means is taken
+# from the manual and not confirmed by a run with a real PDF.
+_FAILED_CODES = {1: "pdf_not_opened", 3: "pdf_text_not_permitted"}
+
+
 class OriginalError(ValueError):
     """A stored original that is not found here, or has no text in the form asked for."""
+
+
+class ExtractionFailed(OriginalError):
+    """No text was gained from an original, for a reason this module knows. The message is what it always was;
+    ``code`` names the reason as one word of a fixed set (worded and listed in ``knowledge.texts.FAILURES``) and
+    ``number`` the one figure that belongs to it (the limit that was passed, the return code, the signal), or
+    None. Neither holds anything the original or the child process wrote."""
+
+    def __init__(self, message: str, code: str, number: int | float | None = None):
+        super().__init__(message)
+        self.code, self.number = code, number
 
 
 def resolve_pointer(data, pointer: str):
@@ -150,13 +166,14 @@ def text_of(retrieval, content: bytes, pointer: str | None = None) -> tuple[str,
         except ValueError:
             value = None
         if not isinstance(value, str) or not value.strip():
-            raise OriginalError(f"{retrieval.retrieval_id[:12]}: no text at JSON pointer {pointer}")
+            raise ExtractionFailed(f"{retrieval.retrieval_id[:12]}: no text at JSON pointer {pointer}",
+                                   "no_json_text")
         return value, representation
     if form == "pdf":
         text = _pdf_text(retrieval.retrieval_id[:12], content).decode("utf-8", errors="replace")
         if len(text.strip()) < 100:
-            raise OriginalError(f"{retrieval.retrieval_id[:12]}: the PDF has no usable text layer (scanned?); "
-                                "store an OCR text of it and name that instead")
+            raise ExtractionFailed(f"{retrieval.retrieval_id[:12]}: the PDF has no usable text layer (scanned?); "
+                                   "store an OCR text of it and name that instead", "no_text_layer")
         return text, representation
     if form == "html":
         return prepare(content, retrieval.content_type, mode="html", html_text=True, byte_map=False).text, \
@@ -353,12 +370,12 @@ def _pdf_text(name: str, content: bytes) -> bytearray:
     asked for them (``observed``). They refuse nothing here."""
     program = shutil.which("pdftotext")
     if program is None:
-        raise OriginalError("pdftotext (Poppler) is not installed")
+        raise ExtractionFailed("pdftotext (Poppler) is not installed", "pdftotext_missing")
     max_text, max_stderr, time_limit = MAX_TEXT_BYTES, MAX_STDERR_BYTES, TIME_LIMIT_SECONDS
     budget, interval, grace = MEMORY_BUDGET_BYTES, MEMORY_WATCH_INTERVAL, TERM_GRACE_SECONDS
     if _memory_of(os.getpid()) is None:
-        raise OriginalError(f"{name}: the memory a process holds cannot be read on this system, so pdftotext "
-                            "would run unwatched; it was not started")
+        raise ExtractionFailed(f"{name}: the memory a process holds cannot be read on this system, so pdftotext "
+                               "would run unwatched; it was not started", "memory_unreadable")
     inherited = resource.getrlimit(resource.RLIMIT_CPU)[1]
     cpu_hard = max(1, int(CPU_LIMIT_SECONDS)) + 5        # past the soft limit the system kills (Linux)
     if inherited != resource.RLIM_INFINITY:
@@ -375,6 +392,7 @@ def _pdf_text(name: str, content: bytes) -> bytearray:
                threading.Thread(target=_drain, args=(child.stdout, max_text, text, text_done, too_much), daemon=True),
                threading.Thread(target=_count, args=(child.stderr, complaints, complaints_done), daemon=True)]
     reason, advice, good = None, "", False
+    code, number = None, None        # the reason as a code and its one figure (``ExtractionFailed``)
     try:
         for worker in workers:
             worker.start()
@@ -388,11 +406,14 @@ def _pdf_text(name: str, content: bytes) -> bytearray:
                 # return code decides, below), or it runs and nobody can see what it holds: that is the end.
                 if child.poll() is not None:
                     break
-                reason = "is running, but the memory it holds could not be read, so it was no longer watched"
+                reason, code = "is running, but the memory it holds could not be read, so it was no longer watched", \
+                    "watch_lost"
             elif held > budget:
                 reason = f"held more memory than the memory budget of {budget // MIB} MiB"
+                code, number = "memory_budget", budget // MIB
             elif time.monotonic() >= deadline:
                 reason = f"ran longer than the time limit of {time_limit:g} s"
+                code, number = "time_limit", time_limit
             if reason:
                 break
             if text_done.is_set():                       # its output is closed: it is about to end
@@ -406,17 +427,21 @@ def _pdf_text(name: str, content: bytes) -> bytearray:
             workers[1].join(grace)                       # the rest of what it wrote
         if too_much.is_set():
             reason = f"wrote more text than the limit of {max_text // MIB} MiB"
+            code, number = "text_limit", max_text // MIB
         elif reason is None and not text_done.is_set():
-            reason = "ended, but its output did not (a process it started holds it)"
+            reason, code = "ended, but its output did not (a process it started holds it)", "output_held"
         elif reason is None and child.returncode == -signal.SIGXCPU:
             reason = f"used more CPU time than the CPU limit of {cpu} s"
+            code, number = "cpu_limit", cpu
         elif reason is None and child.returncode == _LIMITS_NOT_SET:
-            reason = "was not started: the limits of the child process could not be set"
+            reason, code = "was not started: the limits of the child process could not be set", "limits_not_set"
         elif reason is None and child.returncode < 0:
             reason = f"was ended by signal {-child.returncode}"
+            code, number = "signal", -child.returncode
         elif reason is None and child.returncode != 0:
             reason, advice = _FAILED.get(child.returncode, _FAILED[None])
             reason = reason.format(child.returncode)
+            code, number = _FAILED_CODES.get(child.returncode, "pdftotext_failed"), child.returncode
         good = reason is None
     finally:
         if not good:
@@ -429,7 +454,7 @@ def _pdf_text(name: str, content: bytes) -> bytearray:
             except OSError:
                 pass
     if reason:
-        raise OriginalError(f"{name}: pdftotext {reason}; nothing of its text is used{advice}")
+        raise ExtractionFailed(f"{name}: pdftotext {reason}; nothing of its text is used{advice}", code, number)
     report = _OBSERVER.get()
     if report is not None:
         report.update(complaints.result(max_stderr))

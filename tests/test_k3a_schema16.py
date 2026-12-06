@@ -265,11 +265,20 @@ def dump(path) -> dict:
         db.close()
 
 
+# What the second part of the step to 16 adds (the table of failed text extractions; ``test_k3a_text_failures``).
+ADDED_BY_PART_2 = {("table", "text_failures"), ("index", "sqlite_autoindex_text_failures_1"),
+                   ("trigger", "text_failures_not_beside_a_text_version"), ("trigger", "text_failures_key_kept"),
+                   ("trigger", "text_versions_end_failure")}
+
+
 def old_values(found: dict) -> dict:
-    """``dump`` without the columns schema 16 adds to ``text_versions``."""
+    """``dump`` without the columns schema 16 adds to ``text_versions`` and without the table it adds (which a
+    migration leaves empty)."""
     columns, rows = found["text_versions"]
     keep = [i for i, c in enumerate(columns) if c in OLD_COLUMNS]
-    return {**found, "text_versions": ([columns[i] for i in keep], [tuple(r[i] for i in keep) for r in rows])}
+    found = {**found, "text_versions": ([columns[i] for i in keep], [tuple(r[i] for i in keep) for r in rows])}
+    assert found.pop("text_failures", ([], []))[1] == [], "a migration made a row in the table of failed extractions"
+    return found
 
 
 def snapshot(directory) -> dict:
@@ -443,7 +452,7 @@ def test_a_migrated_database_has_the_schema_of_a_fresh_one_and_only_the_identity
     after = catalogue(old.path)
     assert version_of(old.path) == 16 and version_of(fresh) == 16
     assert after == catalogue(fresh), "a migrated database and a fresh one differ in their schema"
-    gone, new = before - after, after - before
+    gone, new = before - after, {e for e in after - before if (e[0], e[1]) not in ADDED_BY_PART_2}
     assert {(e[0], e[1]) for e in gone} == {("table", "text_versions"), ("trigger", "text_versions_never_replaced")}
     assert {(e[0], e[1]) for e in new} == {("table", "text_versions"), ("trigger", "text_versions_never_replaced")}
     table = flat(next(e[3] for e in new if e[0] == "table"))
@@ -455,7 +464,8 @@ def test_a_migrated_database_has_the_schema_of_a_fresh_one_and_only_the_identity
     names = {e[1] for e in after if e[2] == "text_versions"}
     assert names == {"text_versions", "sqlite_autoindex_text_versions_1", "text_versions_uid",
                      "text_versions_original", "text_versions_uid_checked", "text_versions_never_replaced",
-                     "text_versions_uid_given", "text_versions_uid_kept"}
+                     "text_versions_uid_given", "text_versions_uid_kept",
+                     "text_versions_end_failure"}        # the last: part 2 of the step
     db = sqlite_schema.open_read_only(old.path)
     try:
         assert [tuple(r[3:5]) for r in db.execute("PRAGMA foreign_key_list(evidence)") if r[2] == "text_versions"] \
