@@ -1,0 +1,111 @@
+"""Faults of a knowledge database at a chosen moment, for the tests of K3a (T9, #198 section 4.11).
+
+A test wraps ``sqlite3.connect`` (``watch``): every connection the code under test opens to **one** database
+file is a ``sqlite3.Connection`` whose ``execute`` asks a ``Plan`` first. The plan counts the write transactions
+of the code (``BEGIN IMMEDIATE`` … ``COMMIT``) over all connections and threads and raises its error once, at
+the place the test names:
+
+- ``at_begin=n``: the n-th ``BEGIN IMMEDIATE`` itself fails (the transaction never begins);
+- ``in_transaction=n``: the first statement after the n-th ``BEGIN IMMEDIATE`` fails (inside the transaction);
+- ``after_commit=n``: the first statement that reads or writes after the n-th successful ``COMMIT`` fails
+  (``0``: the first statement that reads or writes at all, before any transaction of the code).
+
+The error is what SQLite gives through Python: the class, the message and ``sqlite_errorcode`` /
+``sqlite_errorname`` (the **extended** result code, as ``sqlite3`` reports it since Python 3.11). Nothing of the
+code under test is replaced: its statements, transactions and rollbacks run as they are.
+
+A plan without an error only records, and may shorten the time a connection waits for a lock (``wait``), so a
+test with a **real** lock held by another connection does not wait the five seconds of the stores."""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+import threading
+
+BUSY = (5, "SQLITE_BUSY", "database is locked")
+LOCKED = (6, "SQLITE_LOCKED", "database table is locked")
+BUSY_SNAPSHOT = (517, "SQLITE_BUSY_SNAPSHOT", "database is locked")
+BUSY_TIMEOUT = (773, "SQLITE_BUSY_TIMEOUT", "database is locked")
+LOCKED_SHAREDCACHE = (262, "SQLITE_LOCKED_SHAREDCACHE", "database table is locked")
+CORRUPT = (11, "SQLITE_CORRUPT", "database disk image is malformed")
+READONLY = (8, "SQLITE_READONLY", "attempt to write a readonly database")
+IOERR = (10, "SQLITE_IOERR", "disk I/O error")
+FULL = (13, "SQLITE_FULL", "database or disk is full")
+
+_TOUCHES = re.compile(r"^\s*(SELECT|INSERT|UPDATE|DELETE|WITH|BEGIN)\b", re.I)
+
+
+def error_of(fault: tuple) -> sqlite3.Error:
+    """The exception ``sqlite3`` raises for a result code: ``DatabaseError`` for a damaged file,
+    ``OperationalError`` for everything else used here."""
+    code, name, message = fault
+    error = (sqlite3.DatabaseError if code == CORRUPT[0] else sqlite3.OperationalError)(message)
+    error.sqlite_errorcode, error.sqlite_errorname = code, name
+    return error
+
+
+class Plan:
+    def __init__(self, path, fault: tuple | None = None, *, at_begin: int | None = None,
+                 in_transaction: int | None = None, after_commit: int | None = None, wait: float | None = None):
+        self.path, self.fault, self.wait = str(path), fault, wait
+        self.at_begin, self.in_transaction, self.after_commit = at_begin, in_transaction, after_commit
+        self.begun = self.committed = self.rolled_back = 0
+        self.raised: list[str] = []          # the statement the fault was raised at (at most one)
+        self.threads: list[str] = []         # the thread it was raised in
+        self._armed = fault is not None and after_commit == 0
+        self._lock = threading.Lock()
+
+    def concerns(self, database) -> bool:
+        return self.path in str(database)
+
+    def _fail(self, sql: str):
+        self._armed = False
+        self.raised.append(" ".join(sql.split())[:80])
+        self.threads.append(threading.current_thread().name)
+        raise error_of(self.fault)
+
+    def before(self, sql: str) -> None:
+        with self._lock:
+            if self.fault is None or self.raised:
+                return
+            word = sql.lstrip().upper()
+            if word.startswith("BEGIN IMMEDIATE") and self.at_begin == self.begun + 1:
+                self._fail(sql)
+            if self._armed and _TOUCHES.match(sql):
+                self._fail(sql)
+
+    def after(self, sql: str) -> None:
+        with self._lock:
+            word = sql.lstrip().upper()
+            if word.startswith("BEGIN IMMEDIATE"):
+                self.begun += 1
+                self._armed = self._armed or (self.fault is not None and not self.raised
+                                              and self.in_transaction == self.begun)
+            elif word.startswith("COMMIT"):
+                self.committed += 1
+                self._armed = self._armed or (self.fault is not None and not self.raised
+                                              and self.after_commit == self.committed)
+            elif word.startswith("ROLLBACK"):
+                self.rolled_back += 1
+
+
+def watch(monkeypatch, plan: Plan) -> Plan:
+    """From now on every connection to the database of ``plan`` asks it before each statement."""
+    real = sqlite3.connect
+
+    class Watched(sqlite3.Connection):
+        def execute(self, sql, *parameters):
+            plan.before(sql)
+            result = super().execute(sql, *parameters)
+            plan.after(sql)
+            return result
+
+    def connect(database, *args, **kwargs):
+        if plan.concerns(database):
+            kwargs.setdefault("factory", Watched)
+            if plan.wait is not None and "timeout" in kwargs:
+                kwargs["timeout"] = plan.wait
+        return real(database, *args, **kwargs)
+    monkeypatch.setattr(sqlite3, "connect", connect)
+    return plan
