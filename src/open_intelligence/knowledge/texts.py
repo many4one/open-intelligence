@@ -187,6 +187,11 @@ FAILURES = {
     "limits_not_set":
         "Die Textgewinnung wurde nicht gestartet, weil sich ihre Grenzen (Rechenzeit, Speicher) auf diesem Rechner "
         "nicht setzen ließen. Es wurde kein Text gewonnen. " + _SETUP,
+    # the child could not be started isolated (``source_text._isolation``): no mechanism on this system, or it
+    # was not applied; no unprotected run stands in for it
+    "isolation_unavailable":
+        "Die Textgewinnung wurde nicht gestartet, weil sich pdftotext auf diesem Rechner nicht abgeschottet starten "
+        "ließ; ohne diesen Schutz wird kein PDF gelesen. Es wurde kein Text gewonnen. " + _SETUP,
     "memory_unreadable":
         "Auf diesem Rechner lässt sich nicht lesen, wie viel Arbeitsspeicher ein Prozess belegt; pdftotext liefe "
         "unüberwacht und wurde deshalb nicht gestartet. Es wurde kein Text gewonnen. " + _SETUP,

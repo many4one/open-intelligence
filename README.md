@@ -914,6 +914,35 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   - A limit passed, an end by a signal or a return code other than 0 ends the extraction: nothing of the text
     is used, no text version is stored, and the message names the reason (never what `pdftotext` wrote to
     standard error).
+  - **The child is started isolated, and without isolation it is not started.** If the isolation of the
+    platform is missing or cannot be applied, no PDF is read (reason code `isolation_unavailable`: „Die
+    Textgewinnung wurde nicht gestartet, weil sich pdftotext auf diesem Rechner nicht abgeschottet starten ließ
+    …“); there is no fallback to an unprotected run and no setting, environment variable or option that turns
+    the isolation off. What is achieved differs by platform (`source_text.protection_level()` names it):
+    - **macOS: `macos-sandbox`.** `pdftotext` runs under `sandbox-exec` with a profile that denies everything
+      and then allows: executing the one resolved `pdftotext` binary, and reading files in
+      `/opt/homebrew/Cellar` and `/opt/homebrew/opt` (where Poppler and its libraries lie). So it cannot read
+      the home folder, a workspace or the store, write any file, open a network connection, start a process or
+      become another program; the PDF reaches it on standard input and the text leaves on standard output.
+      Under the profile a limit of one process (`RLIMIT_NPROC`) refuses a `fork` a second time.
+      **Not protected, and to be known:** `sandbox-exec` is marked as deprecated by Apple; if a later macOS
+      drops it, no PDF is read until another mechanism is built. The protection is exactly this profile. There
+      is no hard memory limit on macOS; memory stays watched as described above. The profile does not keep the
+      child from leaving its process group; because it cannot start a process, nothing but the child itself
+      could leave, and it is ended by its process id. A `pdftotext` installed outside `/opt/homebrew`
+      (MacPorts, Homebrew on Intel) does not start under the profile and is refused.
+    - **Linux: `linux-seccomp`.** Before it becomes `pdftotext`, the child puts a seccomp filter on itself
+      (x86_64 and aarch64; any other architecture is refused): no new process (`fork`, `vfork`, `clone` other
+      than for a thread, `clone3`), no other program (`execve`, `execveat`), no leaving of the process group.
+      **This is no isolation of the file system or the network:** under Linux the child can still read and
+      write what the user can and open connections. Something like Landlock is a prerequisite before
+      Open Intelligence is used productively under Linux; it is not built. The `execve` rule is a hurdle, not a
+      wall (it recognises the one permitted call by the addresses of its arguments). **The Linux path was
+      written on macOS and has never been run by its author; it counts as unproven until its tests have
+      passed under Linux.**
+  - The process group of the child is ended after every run, a good one included, before the text is
+    returned, and always before the child is waited for: no signal goes to a process id or a process group that
+    was given back to the system.
   - Not detected: `pdftotext` can end with return code 0 for a damaged PDF and leave out pages; that text is
     stored as it came.
   - A PDF whose text has no character other than white space gets no text version: „Keine extrahierbare
@@ -1081,8 +1110,8 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
     fixed phrase of a password, see above), `pdf_text_not_permitted` (return code 3; its meaning is taken from
     the manual and not confirmed by a run), `pdftotext_failed` (any other return code), `time_limit`,
     `text_limit`, `cpu_limit`, `memory_budget`, `watch_lost`, `signal`, `output_held`,
-    `limits_not_set`, `memory_unreadable`, `pdftotext_missing`, `no_text_layer`, `no_json_text`,
-    `text_not_decodable`, `other`.
+    `limits_not_set`, `isolation_unavailable`, `memory_unreadable`, `pdftotext_missing`, `no_text_layer`,
+    `no_json_text`, `text_not_decodable`, `other`.
   - A knowledge database that reached version 16 before this table existed, or with an earlier set of reason
     codes (the set is a CHECK of the table), gets today's table when its workspace is next opened for writing,
     with every entry it held; a store that is only read refuses it until then.

@@ -233,7 +233,8 @@ def scene(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", f"{made.stand_in.bin}{os.pathsep}{os.environ.get('PATH', '')}")
     texts.pdftotext_version.cache_clear()               # the version of the stand-in, not of an installed Poppler
     try:
-        yield made
+        with source_text.unprotected_for_tests():       # the stand-in is a script that starts processes and
+            yield made                                  # writes a report: it does not start isolated
     finally:
         texts.pdftotext_version.cache_clear()
         for pid in made.stand_in.pids():                # whatever a failed guarantee left running

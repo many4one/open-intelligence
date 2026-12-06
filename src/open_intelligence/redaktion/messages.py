@@ -155,6 +155,8 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
      _failed("output_held")),
     (_PDF + r"was not started: the limits of the child process could not be set; nothing of its text is used$",
      _failed("limits_not_set")),
+    (_PDF + r"was not started: the child process could not be isolated on this system; nothing of its text is used$",
+     _failed("isolation_unavailable")),
     (r"^(\S+): the memory a process holds cannot be read on this system, so pdftotext would run unwatched; it was "
      r"not started$", _failed("memory_unreadable")),
     (r"^pdftotext \(Poppler\) is not installed$", _failed("pdftotext_missing")),

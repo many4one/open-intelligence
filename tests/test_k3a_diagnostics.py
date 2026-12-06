@@ -271,7 +271,8 @@ class StandIn(Store):
 def stand_in(tmp_path, monkeypatch):
     texts.pdftotext_version.cache_clear()
     try:
-        yield StandIn(tmp_path, monkeypatch)
+        with source_text.unprotected_for_tests():       # the stand-in is a script: it does not start isolated
+            yield StandIn(tmp_path, monkeypatch)
     finally:
         texts.pdftotext_version.cache_clear()
 
