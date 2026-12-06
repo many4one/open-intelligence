@@ -48,7 +48,7 @@ import sqlite3
 import uuid
 
 from open_intelligence.data import content_contract as contract
-from open_intelligence.data import protection
+from open_intelligence.data import protection, sqlite_busy
 from open_intelligence.data.scope import deletion_identity, holds_deletion_lock
 from open_intelligence.documents import source_text
 from open_intelligence.documents.quote_match import Matcher
@@ -566,6 +566,8 @@ class Context:
                 except BaseException:
                     db.execute("ROLLBACK")
                     raise
+                if count:      # only records (never raises): this deletion changed another database (4.11)
+                    sqlite_busy.changed(erasure=True)
             changed[name] = count
         return changed
 
@@ -1023,6 +1025,7 @@ def complete_run_proofs(db, directory, at: str) -> list[str]:
             except BaseException:
                 db.execute("ROLLBACK")
                 raise
+            sqlite_busy.changed(erasure=True)      # only records (never raises): steps 3 and 4 are done (4.11)
             if inter.exists() or inter.is_symlink():                   # step 5
                 inter.unlink()
             _sync(runs)
@@ -1042,6 +1045,7 @@ def complete_run_proofs(db, directory, at: str) -> list[str]:
         except BaseException:
             db.execute("ROLLBACK")
             raise
+        sqlite_busy.changed(erasure=True)          # only records (never raises): the damaged proof is gone (4.11)
     if runs.is_dir():
         planned = {r[0] for r in db.execute("SELECT intermediate FROM erasure_orders WHERE state = 'planned'")}
         for path in sorted(runs.iterdir()):

@@ -13,7 +13,7 @@ import subprocess
 
 from open_intelligence.comparison import run as comparison
 from open_intelligence.core.foundation import Operation
-from open_intelligence.data import sqlite_schema
+from open_intelligence.data import sqlite_busy, sqlite_schema
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import deletion_lock
 from open_intelligence.documents import source_text
@@ -491,6 +491,7 @@ class CaseStore:
                     raise
                 raise AlreadyMember(f"{retrieval.sha256[:12]}{pointer} is already a {role} of case {name}",
                                     existing) from None
+        sqlite_busy.changed()       # only records (never raises): the member row is committed (#198 4.11)
         return next(m for m in self.members(name) if m.id == cursor.lastrowid)
 
     def remove(self, name: str, member_id: int, *, reason: str, actor: str, authority) -> None:

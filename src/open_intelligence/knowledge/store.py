@@ -1311,14 +1311,18 @@ class KnowledgeStore:
         """One write transaction. Its boundaries are what they were; it also tells the running call
         (``data.sqlite_busy``) how it ended, so that a busy database later in the same call is never reported as
         „nichts gespeichert“ after a ``COMMIT`` (K3a, #198 4.11). A ``COMMIT`` that fails counts as not known until
-        the ``ROLLBACK`` has succeeded: only then has the database confirmed that the transaction is undone."""
+        the ``ROLLBACK`` has succeeded: only then has the database confirmed that the transaction is undone. A
+        ``COMMIT`` counts only if the transaction changed a row (``total_changes`` of the connection grew inside it):
+        an empty transaction changed nothing (4.11, Änderungserfassung)."""
         if self.read_only:
             raise KnowledgeError(f"{self.ctx.label} is only read here; nothing is stored in it")
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
+            before = db.total_changes
             committing = False
             try:
                 yield db
+                changes = db.total_changes != before
                 committing = True
                 db.execute("COMMIT")
             except BaseException:
@@ -1328,7 +1332,7 @@ class KnowledgeStore:
                 if committing:
                     sqlite_busy.commit_undone()
                 raise
-            sqlite_busy.committed()
+            sqlite_busy.committed(changes=changes)
 
     @staticmethod
     def _own_block(db, kind: str, target) -> str | None:
@@ -2744,6 +2748,7 @@ class KnowledgeStore:
                 handle.flush()
                 os.fsync(handle.fileno())
             os.replace(temp, path)
+            sqlite_busy.changed()                # a file of the store is written: never reported as „nichts“ (4.11)
             _fsync_directory(path.parent)        # the new name survives a power failure too (B-25)
         finally:
             if temp.exists():
@@ -4384,8 +4389,11 @@ class KnowledgeStore:
         # an earlier deletion goes with every later deletion, whatever it meets; the index is built again when needed.
         self.finish_deletions(index=False)
         scopes.renew_deletion_identity(self.ctx.root)
+        sqlite_busy.deletion_started()    # from here on this deletion has changed something (4.11): never „nichts“
         try:
-            return self._block_now(kind, target, reason, actor, True, None)
+            result = self._block_now(kind, target, reason, actor, True, None)
+            sqlite_busy.deletion_finished()   # every step done, also what earlier deletions left (only records)
+            return result
         except Exception:
             self.ctx.claim_index().clear()
             raise
@@ -4463,7 +4471,11 @@ class KnowledgeStore:
         if not self.path.is_file():
             return []
         with self._db() as db:
-            found = erasure.complete_run_proofs(db, self.ctx.directory, _now())
+            # Its file steps (an erased proof renamed into place, an intermediate file removed) come before and
+            # after its transactions and are not recorded one by one: a busy database in it leaves the result
+            # uncertain (``data.sqlite_busy.unclear``, 4.11; it only records and raises the error as it is).
+            with sqlite_busy.unclear():
+                found = erasure.complete_run_proofs(db, self.ctx.directory, _now())
             left = [r[0] for r in db.execute("SELECT run FROM erasure_orders WHERE state = 'planned'")]
         if left:      # the step is proven only when no erasure of a proof is under way any more
             raise KnowledgeError(f"the erasure of the proof of run {left[0]} is not finished")
@@ -4520,6 +4532,7 @@ class KnowledgeStore:
             path = self._text_path(row["sha256"])
             if not self._text_users(row["sha256"], target) and path.is_file() and not path.is_symlink():
                 path.unlink()
+                sqlite_busy.changed(erasure=True)    # the text file is gone: a step of the deletion (4.11)
                 _fsync_directory(path.parent)
         return {"kind": kind, "id": target, "mode": "deleted" if delete else "blocked", "claims": affected}
 
@@ -4543,6 +4556,8 @@ class KnowledgeStore:
                 stale_temp = temporaries and path.name.startswith(".tmp-")
                 if (stale_text or stale_temp) and (path.is_file() or path.is_symlink()):
                     path.unlink()
+                    if stale_text:                       # a text file is gone: a step of a deletion (4.11)
+                        sqlite_busy.changed(erasure=True)
                     removed.append(path.name)
         # Always, also when nothing was left to remove: a removal of an earlier run whose synchronisation failed
         # is made durable now, before this step counts (R3 of check point 2).

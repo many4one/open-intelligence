@@ -56,7 +56,7 @@ from open_intelligence.knowledge.labels import state_name
 from open_intelligence.knowledge.store import (CLAIM_KINDS, PERSON_RENDERINGS, READ_OPERATIONS, REASONS, FassungChanged,
                                               KnowledgeError, KnowledgeStore)
 from open_intelligence.redaktion.jobs import Jobs
-from open_intelligence.redaktion.messages import TEXT_JOB, german, problem_text, today_text
+from open_intelligence.redaktion.messages import TEXT_JOB, busy_text, german, problem_text, today_text
 
 COOKIE = "oi_redaktion"
 HOSTS = ("127.0.0.1", "localhost")
@@ -237,18 +237,22 @@ async def _refused(request: Request, text: str, code: int = 400, *, way: dict | 
 
 
 async def _busy(request: Request, error: sqlite3.OperationalError) -> Response:
-    """The answer to a database error a request or a job ended with. A busy database is reported by what the
-    call had stored by then (``data.sqlite_busy``, #198 4.11); every other database error stays the error it is.
-    Only when nothing was stored is the form shown again: the page that shows it says „Nichts wurde gespeichert“."""
-    told = sqlite_busy.message(error)
-    if told is None:
+    """The answer to a database error a request or a job ended with. A busy database is reported by the state
+    the call was left in (``data.sqlite_busy``, #198 4.11: nothing changed, stored with a later step failed, a
+    deletion partly done, uncertain), with what a repetition of this request does where that differs
+    (``messages.busy_text``); every other database error stays the error it is. Only when nothing was changed is
+    the form shown again: the page that shows it says „Nichts wurde gespeichert“."""
+    state = sqlite_busy.state(error)
+    if state is None:
         raise error
-    if told == sqlite_busy.NOTHING_STORED:
+    told = busy_text(request.scope.get(HANDLER, ""), state)
+    if state == sqlite_busy.NOTHING:
         return await _refused(request, told, 503)
     return _error(request, told, 503, back=_back_path(request))
 
 
 FORM = "open_intelligence.form"  # scope key of the form checked by the guard
+HANDLER = "open_intelligence.handler"  # scope key of the name of the handler a request runs (``_busy``)
 
 
 class Guard:
@@ -347,6 +351,7 @@ def _guarded(handler):
     async def wrapped(request: Request):
         if FORM in request.scope:  # the form the guard read and checked (Starlette keeps it on the request)
             request._form = request.scope[FORM]
+        request.scope[HANDLER] = handler.__name__
         try:
             with sqlite_busy.call():   # this request is one call: what it committed words a busy database (4.11)
                 return await handler(request)

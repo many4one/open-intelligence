@@ -41,7 +41,7 @@ from typing import Protocol
 import uuid
 
 from open_intelligence.core.foundation import Operation, SourceRestrictions, nonempty
-from open_intelligence.data import scope as scopes, sqlite_schema
+from open_intelligence.data import scope as scopes, sqlite_busy, sqlite_schema
 
 FORMAT_VERSION = 2
 # Provider of a file the operator imports into a private workspace (``acquisition.common``): never a public
@@ -439,6 +439,7 @@ class OriginalStore:
                     except (StoreError, OSError, sqlite3.Error):
                         pass                       # left for ``orphans`` and ``originals verify`` to report
                 raise
+            sqlite_busy.changed()   # only records (never raises): the retrieval is committed (#198 4.11)
             row = db.execute(self._SELECT + " WHERE r.retrieval_id = ?", (rid,)).fetchone()
         return PutResult(self._row_to_retrieval(row), already and not repaired, repaired)
 

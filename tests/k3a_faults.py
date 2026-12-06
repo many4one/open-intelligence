@@ -12,6 +12,13 @@ the place the test names:
 - ``at_commit=n``: the n-th ``COMMIT`` itself fails and is not carried out. With ``rollback_too`` the
   ``ROLLBACK`` that follows fails as well (the one place where the error is raised twice): the code under test
   then has no answer from the database about how its transaction ended. Closing the connection ends it.
+  ``rollback_too`` works after every other place as well: the first ``ROLLBACK`` after the fault fails too;
+- ``at_statement=pattern`` (a regular expression, matched at the start of the statement, case ignored): the
+  first statement that matches fails; with ``when``, only once ``when()`` is true (for example once another
+  plan has ``seen`` a statement, or once a file is gone). ``when`` alone: the first statement that reads or
+  writes once ``when()`` is true.
+
+A plan records every statement it saw (``seen``, white space collapsed), with or without an error.
 
 The error is what SQLite gives through Python: the class, the message and ``sqlite_errorcode`` /
 ``sqlite_errorname`` (the **extended** result code, as ``sqlite3`` reports it since Python 3.11). Nothing of the
@@ -53,18 +60,28 @@ def error_of(fault: tuple) -> sqlite3.Error:
 class Plan:
     def __init__(self, path, fault: tuple | None = None, *, at_begin: int | None = None,
                  in_transaction: int | None = None, after_commit: int | None = None, at_commit: int | None = None,
-                 rollback_too: bool = False, wait: float | None = None):
+                 rollback_too: bool = False, wait: float | None = None, at_statement: str | None = None,
+                 when=None):
         self.path, self.fault, self.wait = str(path), fault, wait
         self.at_begin, self.in_transaction, self.after_commit = at_begin, in_transaction, after_commit
         self.at_commit, self.rollback_too = at_commit, rollback_too
         self.begun = self.committed = self.rolled_back = 0
+        self.at_statement = re.compile(at_statement, re.I) if at_statement is not None else None
+        self.when = when
+        self.seen: list[str] = []            # every statement carried out, white space collapsed
         self.raised: list[str] = []          # the statements the fault was raised at (two only with rollback_too)
         self.threads: list[str] = []         # the thread it was raised in
         self._armed = fault is not None and after_commit == 0
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()       # reentrant: ``when`` may ask this plan what it saw
 
     def concerns(self, database) -> bool:
         return self.path in str(database)
+
+    def saw(self, pattern: str) -> bool:
+        """Whether a statement that matches ``pattern`` (at its start, case ignored) was carried out."""
+        found = re.compile(pattern, re.I)
+        with self._lock:
+            return any(found.match(sql) for sql in self.seen)
 
     def _fail(self, sql: str):
         self._armed = False
@@ -87,9 +104,13 @@ class Plan:
                 self._fail(sql)
             if self._armed and _TOUCHES.match(sql):
                 self._fail(sql)
+            if self.at_statement is not None or self.when is not None:
+                if (self.at_statement or _TOUCHES).match(sql) and (self.when is None or self.when()):
+                    self._fail(sql)
 
     def after(self, sql: str) -> None:
         with self._lock:
+            self.seen.append(" ".join(sql.split()))
             word = sql.lstrip().upper()
             if word.startswith("BEGIN IMMEDIATE"):
                 self.begun += 1

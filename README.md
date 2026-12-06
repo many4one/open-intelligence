@@ -990,12 +990,24 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   the manifest of an export (`preflight.notices`). It is not shown in lists, search results, the research
   view, collections pages, shares or packages, and quotes written into an article as a source mark
   (`[[S1 > "…"]]`) are not covered by the notice.
-- **A busy database** is reported by what the call had stored by then, in the Redaktion and by the `knowledge`
-  commands: „Der Speicher ist gerade belegt; nichts wurde gespeichert, bitte erneut versuchen“ (exit code 4),
-  „Gespeichert; ein Folgeschritt konnte nicht ausgeführt werden (Speicher belegt). Bitte den Stand prüfen und den
-  Folgeschritt erneut auslösen“ (exit code 3), or „Ergebnis ungewiss; bitte den Stand prüfen“ (exit code 4).
-  Only the transactions of the knowledge database are counted for this; every other database error stays the
-  error it is. No lock, waiting time or transaction was changed.
+- **A busy database** is reported by what the call had **actually changed** by then, in every database and file
+  of the store (original store, cases, knowledge database, text files, the erasure of a deletion in the other
+  databases, the deletion identifier), in the Redaktion (HTTP 503, also on the page of a job) and by the
+  `knowledge` commands. Five states, each with a fixed sentence: nothing changed – „Der Speicher ist gerade
+  belegt; nichts wurde gespeichert, bitte erneut versuchen“ (exit code 4, the form is shown again); content
+  stored, a later step failed – „Gespeichert; ein Folgeschritt konnte nicht ausgeführt werden (Speicher belegt).
+  Bitte den Stand prüfen und den Folgeschritt erneut auslösen“ (exit code 3); a deletion partly carried out –
+  „Löschung teilweise durchgeführt, Abschluss ausstehend (Speicher belegt). Bitte dieselbe Löschung erneut
+  auslösen: sie setzt fort, was fehlt; meldet sie dann, es sei schon gelöscht, ist die Löschung abgeschlossen“
+  (exit code 3); not known – „Ergebnis ungewiss; bitte den Stand prüfen“ (exit code 4, also when a `ROLLBACK`
+  failed or the erasure of a proof of a model run was under way); completed – the usual answer. After an
+  erasure it is never said that nothing changed. An empty transaction counts as no change; a schema upgrade,
+  the claim index and the search index are derived and not counted. Where a repetition does something else
+  than the sentence says, the Redaktion adds it: an upload stored with its case not assigned must not be
+  uploaded again (that stores a further retrieval of the same file) – the case is assigned on the page of the
+  document; a document added to a case is added only once. Every other database error stays the error it is;
+  the original store still reports a busy index as „nicht lesbar“, and other commands (`originals`, `cases`, …)
+  keep their behaviour. No lock, waiting time, transaction or deletion step was changed.
 - The text version of an **HTML page** is a deterministic HTML text extraction, not the page as a browser
   shows it: the markup is read as the HTML standard tokenizes it, markup removed, entities decoded, and
   what the markup itself marks as not displayed left out: `hidden`, inline `display: none` / `visibility:

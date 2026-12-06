@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 
+from open_intelligence.data import sqlite_busy
 from open_intelligence.knowledge import texts
 from open_intelligence.knowledge.labels import TODAY, state_name
 
@@ -37,6 +38,35 @@ TODAY_PAGE = {"recheck": "Neu zu belegen." + TODAY["recheck"].removeprefix("Neu 
 def today_text(today: dict) -> str:
     """What the page of a claim says about today's check of one older quote."""
     return TODAY_PAGE["text_missing" if today.get("text_missing") else today["state"]]
+
+
+# What a repetition does after a busy database (``data.sqlite_busy``, #198 4.11), said for the requests whose
+# repetition is not what the sentence of the state says by itself; keyed by the handler and the state. Checked
+# against what a repetition does: an upload stores the bytes again as a further retrieval (``OriginalStore.put``
+# makes one per call), an original is a member of a case in one role only once (``CaseStore._insert_member``),
+# and a deletion repeated finishes what an earlier one left (``KnowledgeStore._delete_object`` first runs
+# ``finish_deletions``) and then reports the object as deleted already.
+BUSY_HINTS = {
+    ("upload", sqlite_busy.SAVED):
+        "Die Datei ist gespeichert. Bitte nicht erneut hochladen (das legte einen weiteren Abruf derselben Datei an), "
+        "sondern auf ihrer Seite unter „Quellen“ nachholen, was fehlt: Zuordnung zum Fall, Textfassung und "
+        "Suchindex.",
+    ("add_to_case", sqlite_busy.SAVED):
+        "Die Zuordnung zum Fall ist gespeichert; eine Wiederholung legt keine zweite an.",
+    ("add_to_case", sqlite_busy.UNKNOWN):
+        "Eine Wiederholung legt keine zweite Zuordnung an: ein Dokument steht in einem Fall in derselben Rolle nur "
+        "einmal.",
+    ("block_item", sqlite_busy.UNKNOWN):
+        "Eine Löschung lässt sich gefahrlos erneut auslösen: sie setzt fort, was fehlt; meldet sie, es sei schon "
+        "gelöscht, ist die Löschung abgeschlossen.",
+}
+
+
+def busy_text(handler: str, state: str) -> str:
+    """What the Redaktion says about a busy database: the fixed sentence of the state, and for a request whose
+    repetition differs from what that sentence says, what a repetition does (``BUSY_HINTS``)."""
+    hint = BUSY_HINTS.get((handler, state))
+    return sqlite_busy.MESSAGES[state] + (f". {hint}" if hint else "")
 
 
 def problem_text(problem: dict) -> str:
@@ -175,6 +205,11 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^article (\S+) has no version$", "Artikel \\1 hat noch keine Version."),
     (r"^no article (\S+) in .+$", "Es gibt keinen Artikel \\1 in diesem Bereich."),
     (r"^an article (\S+) already exists$", "Einen Artikel \\1 gibt es schon."),
+    (r"^claim (\d+) is already deleted$", "Aussage A\\1 ist schon gelöscht."),
+    (r"^evidence (\d+) is already deleted$", "Beleg \\1 ist schon gelöscht."),
+    (r"^text_version (\d+) is already deleted$", "Textfassung \\1 ist schon gelöscht."),
+    (r"^history_ref (\d+) is already deleted$", "Verlaufsreferenz \\1 ist schon gelöscht."),
+    (r"^entry (\d+) is already deleted$", "Eintrag \\1 ist schon gelöscht."),
     (r"^an article needs a title$", "Ein Artikel braucht einen Titel."),
     (r"^an article version needs text$", "Eine Version braucht Text."),
     (r"^article name: .*$", "Kurzname: Kleinbuchstaben, Ziffern und Bindestriche, höchstens 64 Zeichen."),
