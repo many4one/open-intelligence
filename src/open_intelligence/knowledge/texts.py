@@ -206,6 +206,11 @@ FAILURE_UNKNOWN = ("Die Textgewinnung ist fehlgeschlagen; der gespeicherte Grund
                    "bekannt. Es wurde kein Text gewonnen.")
 
 
+# What ``knowledge text repair`` says when the file of a text version cannot be written again: today's tool gives
+# another text of the original than the stored one, or none. Fixed; the reason follows as a code, never as text.
+NOT_RESTORABLE = "Nicht exakt wiederherstellbar."
+
+
 def failure_of(error: BaseException) -> tuple[str, int | float | None]:
     """(code, number) of the error that ended a text extraction: what ``source_text.ExtractionFailed`` names, a
     text that cannot be decoded, else ``FAILURE_OTHER``. Read from the type and the fields of the error, never

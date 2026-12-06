@@ -865,6 +865,30 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   file is missing or damaged, is an error that says so; no new one is made in its place. `knowledge verify`
   also reports text files that are missing, are a link or do not match their SHA-256 (it reports, it repairs
   nothing).
+- **Repairing a text file, checking and renewing text versions** (K3a, command line only):
+  - `knowledge text repair ID` is the only way a missing or damaged file of a text version is written again;
+    nothing else does it as a side effect (gaining the same text for another text version used to). The text is
+    extracted from the stored original with today's tool and written only if it has exactly the SHA-256 the text
+    version names; the text version itself (id, tool, tool version, time) is not changed. If today's tool gives
+    another text or none: „Nicht exakt wiederherstellbar.“, nothing is written, exit code 4. Refused, before
+    extracting and again under the locks before writing: a text version that is blocked or deleted (also by the
+    public area, or through another text version of the same original), an original that is gone or no longer
+    permitted, and any repair while a deletion of an original is unfinished. The store keeps no record of the
+    repair; who repaired what and when is the command's output.
+  - `knowledge text check SHA256` (or `--all`) extracts today's text of the text version that counts for each
+    original and field and reports: identical, differs (characters and tool version then and now), not
+    extractable today (reason code), not checked (blocked, original not readable or not permitted), and a
+    missing or damaged file. It only reads: no text version, file or failure entry is made, and no text is
+    shown. Exit code 3 unless everything is identical and intact.
+  - `knowledge text renew SHA256 [--pointer /p]` shows what is stored and what today's tool would give
+    (representation, tool version, characters, and how many active quotes on the stored version also stand
+    verbatim in today's text; numbers only) and writes nothing. With `--yes` it makes today's text version,
+    after checking again under the locks that the original is still held, its text is not blocked and the text
+    versions are those the preview saw. The new one counts from then on (the rule is unchanged: the text
+    version made last for the original, the field and today's form). Earlier text versions keep their rows,
+    tool versions and files, and every quote stays bound to its own text version; identical text shares one
+    file. If today's text is the stored one, nothing is written. Without a text version of today's form there
+    is nothing to renew (`knowledge text prepare` makes the first one).
 - **Where text is extracted.** On the command line as before: `evidence add` extracts and stores the text
   version if none is stored; `knowledge text prepare SHA256` makes it on request. In the Redaktion only the job
   „Textfassung und Suchindex nachholen“ extracts (see below). Nothing is extracted and no text version is made

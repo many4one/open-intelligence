@@ -16,7 +16,11 @@
     open-intelligence knowledge claim release CLAIM
     open-intelligence knowledge block claim|evidence|text_version|history_ref|entry ID --reason CODE [--delete]
     open-intelligence knowledge prune [--apply]
-    open-intelligence knowledge migrate
+    open-intelligence knowledge migrate | verify
+    open-intelligence knowledge text list SHA256 | prepare SHA256 [--pointer /p]
+    open-intelligence knowledge text check (SHA256 | --all)
+    open-intelligence knowledge text repair TEXT-VERSION
+    open-intelligence knowledge text renew SHA256 [--pointer /p] [--yes]
     open-intelligence knowledge article create SLUG --title TEXT [--kind artikel|dossier|kapitel|notiz]
     open-intelligence knowledge article import FILE.md --slug SLUG [--tools "Claude (Anthropic)"]
     open-intelligence knowledge article save SLUG FILE.md | list | show SLUG [--version N] | passages SLUG
@@ -76,7 +80,7 @@ from open_intelligence.knowledge.labels import TODAY, state_name
 from open_intelligence.knowledge.store import (BLOCK_TARGETS, CLAIM_KINDS, COLLECTION_KINDS, DIRECTIONS, ENTRY_KINDS,
                                                READ_OPERATIONS,
                                                PERSON_RENDERINGS, REASONS, RELATIONS, STAGES, KnowledgeError,
-                                               KnowledgeStore)
+                                               KnowledgeStore, TextNotRestorable)
 
 HIDDEN = "[gesperrt]"
 
@@ -298,7 +302,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("verify", help="check the erasure records of the knowledge database: triggers present "
                                       "and unchanged, no open record, every erased hash by its table's rule; "
                                       "and the file of every text version (missing, a link, another SHA-256). "
-                                      "Reports only, repairs nothing")
+                                      "Reports only, repairs nothing ('knowledge text repair' writes a "
+                                      "text file again)")
     _common(p)
     text = sub.add_parser("text", help="text versions: the stored text a quote from an original is checked in") \
         .add_subparsers(dest="what", required=True)
@@ -310,6 +315,24 @@ def build_parser() -> argparse.ArgumentParser:
                                         "it; earlier versions and the quotes in them stay as they are")
     p.add_argument("sha256", help="SHA-256 of the original (or an unambiguous prefix)")
     p.add_argument("--pointer", default="", help="JSON pointer of the text field (JSON originals)")
+    _common(p)
+    p = text.add_parser("check", help="compare the stored text versions with what today's tool extracts: identical, "
+                                      "differs, not extractable today, not checked. Reads only, stores nothing and "
+                                      "never shows text")
+    p.add_argument("sha256", nargs="?", help="SHA-256 of the original (or an unambiguous prefix)")
+    p.add_argument("--all", action="store_true", help="every original that has a text version here")
+    _common(p)
+    p = text.add_parser("repair", help="write the missing or damaged file of a text version again, only if today's "
+                                       "extraction gives exactly the stored text (same SHA-256); the text version "
+                                       "itself is not changed")
+    p.add_argument("version", type=int, help="id of the text version, as 'knowledge verify' and 'text list' name it")
+    _common(p)
+    p = text.add_parser("renew", help="make today's text version of an original beside the stored one (after the "
+                                      "tool changed). Shows what would be made; writes only with --yes. Earlier "
+                                      "versions and the quotes in them stay as they are")
+    p.add_argument("sha256", help="SHA-256 of the original (or an unambiguous prefix)")
+    p.add_argument("--pointer", default="", help="JSON pointer of the text field (JSON originals)")
+    p.add_argument("--yes", action="store_true", help="make the text version shown by the preview")
     _common(p)
     p = sub.add_parser("prune", help="list (or --apply: delete) text versions and history references whose original "
                                      "is gone or not permitted")
@@ -655,6 +678,90 @@ def _research(ctx, args) -> int:
 ENCODER = None  # replaced in tests: callable(model_dir) -> encoder
 
 
+FILE_STATES = {"missing": "fehlt", "link": "ist ein Link, keine reguläre Datei",
+               "mismatch": "stimmt nicht mit ihrem SHA-256 überein"}
+FILE_WAS = {"missing": "fehlte", "link": "war ein Link, keine reguläre Datei",
+            "mismatch": "stimmte nicht mit ihrem SHA-256 überein"}
+
+
+def _file_note(state: str | None, version) -> str:
+    """What is wrong with the file of a text version, and the order that writes it again; empty if nothing."""
+    if state in (None, "ok"):
+        return ""
+    return (f"; ihre Textdatei {FILE_STATES.get(state, f'ist nicht lesbar ({state})')} "
+            f"('knowledge text repair {version}')")
+
+
+def _text_orders(ctx, store, action: str, args) -> int:
+    """``text check``, ``text repair`` and ``text renew``: thin adapters over ``KnowledgeStore.check_texts``,
+    ``repair_text`` and ``renew_text``. Nothing of a text is printed: ids, counts, tool versions, codes."""
+    if action == "text check":
+        if bool(args.sha256) == bool(args.all):
+            raise KnowledgeError("name one original (its SHA-256) or --all")
+        found = store.check_texts(None if args.all else args.sha256)
+        lines = []
+        for f in found:
+            name = (f"T{f['text_version']}" if f["text_version"] else "keine Textfassung") \
+                + f" (Original {f['original'][:12]}" + (f", Feld {f['pointer']}" if f["pointer"] else "") + ")"
+            if f["state"] == "identical":
+                told = "heutige Gewinnung identisch"
+            elif f["state"] == "differs":
+                told = (f"heutige Gewinnung weicht ab – damals {f['chars']} Zeichen ({f['tool_version']}), heute "
+                        f"{f['chars_now']} Zeichen ({f['tool_version_now']}); 'knowledge text renew {f['original']}"
+                        + (f" --pointer {f['pointer']}" if f["pointer"] else "") + "' legt die heutige Textfassung an")
+            elif f["state"] == "not_gained":
+                told = f"heute kein Text zu gewinnen (Grund: {f['reason']})"
+            elif f["state"] == "not_checked":
+                told = "nicht geprüft (" + ("gesperrt" if f["reason"] == "blocked"
+                                           else "Original hier nicht lesbar oder nicht erlaubt") + ")"
+            else:
+                told = ("keine Textfassung der heutigen Form gespeichert ('knowledge text prepare "
+                        f"{f['original']}' legt sie an)")
+            lines.append(f"{name}: {told}{_file_note(f['file'], f['text_version'])}")
+        _print(args, found, lines or [f"keine Textfassungen in {ctx.label}"])
+        return cli_common.OK if all(f["state"] == "identical" and f["file"] == "ok" for f in found) \
+            else cli_common.PARTIAL
+    if action == "text repair":
+        try:
+            done = store.repair_text(args.version, actor=args.actor)
+        except TextNotRestorable as error:
+            print(error.wording, file=sys.stderr)
+            print(f"error: {error}", file=sys.stderr)
+            return cli_common.FAILED
+        # The store keeps no record of administrative acts: who repaired what and when is this output.
+        _print(args, done, [
+            f"Textdatei der Textfassung T{done['text_version']} (Original {done['original'][:12]}) wiederhergestellt: "
+            f"Sie {FILE_WAS.get(done['found'], 'war nicht lesbar')}; der heute gewonnene Text hat den gespeicherten "
+            f"SHA-256. Die Textfassung selbst ist unverändert. Ausgeführt von {done['by']}, {done['at']} (nur hier "
+            "ausgegeben, nicht im Speicher festgehalten)."
+            if done["state"] == "repaired" else
+            f"Textdatei der Textfassung T{done['text_version']} ist unversehrt; nichts zu tun"])
+        return cli_common.OK
+    done = store.renew_text(args.sha256, actor=args.actor, pointer=args.pointer, confirmed=args.yes)
+    then, now = done["then"], done["now"]
+    lines = [f"Vorhanden: T{then['text_version']}, {then['representation']}, {then['tool']} {then['tool_version']}, "
+             f"{then['chars']} Zeichen{_file_note(done['file'], then['text_version'])}",
+             f"Heute: {now['representation']}, {now['tool']} {now['tool_version']}, {now['chars']} Zeichen"]
+    if done["state"] == "nothing_to_do":
+        lines.append("Der heutige Text ist der gespeicherte; nichts zu tun, nichts geschrieben.")
+    elif done["state"] == "earlier":
+        lines.append(f"Der heutige Text ist der der früheren Textfassung T{done['earlier']}. Sie wird nicht ein "
+                     f"zweites Mal angelegt; maßgeblich bleibt die zuletzt angelegte, T{done['current']}. Nichts "
+                     "geschrieben.")
+    else:
+        quotes = done["quotes"]
+        lines.append(f"Aktive Zitate auf T{then['text_version']}: {quotes['active']}; davon stehen "
+                     f"{quotes['verbatim_in_new']} wörtlich auch im heutigen Text. Sie bleiben in jedem Fall an "
+                     f"T{then['text_version']} gebunden und dort prüfbar.")
+        if done["state"] == "renewed":
+            lines.append(f"Textfassung T{done['text_version']} angelegt. Für neue Zitate gilt ab jetzt sie (die "
+                         f"zuletzt angelegte der heutigen Form); T{then['text_version']} bleibt unverändert.")
+        else:
+            lines.append("Nichts geschrieben. Mit --yes wird die heutige Textfassung angelegt.")
+    _print(args, done, lines)
+    return cli_common.OK if done["state"] != "earlier" else cli_common.PARTIAL
+
+
 def _ref(value: str) -> tuple[str, str]:
     kind, _, ident = value.partition(":")
     if not ident:
@@ -909,6 +1016,8 @@ def _main(argv) -> int:
             return _sharing(ctx, store, action, args)
         if action in ("basis add", "basis list", "basis end", "basis release"):
             return _basis(ctx, store, action, args)
+        if action in ("text check", "text repair", "text renew"):
+            return _text_orders(ctx, store, action, args)
         if action == "claim-index":
             meta = store.rebuild_claim_index()
             _print(args, meta, [f"{ctx.label}: Aussagenindex neu aufgebaut, {meta['claims']} verwendbare Aussagen"])
