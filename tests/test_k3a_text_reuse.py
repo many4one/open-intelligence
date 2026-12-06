@@ -743,6 +743,71 @@ def test_t13h_the_job_text_gewinnen_makes_the_text_version(world, tmp_path, monk
     assert not version["superseded"]
 
 
+def forbid_extraction(monkeypatch) -> Extractions:
+    """From here on gaining the text of an original fails, at every name the product holds ``text_of`` under, and
+    every attempt is recorded (``Extractions``, installed over the failing function)."""
+    def text_of(*args, **kwargs):
+        raise OSError("this test forbids gaining text")
+    for module, name in holders_of(source_text.text_of):
+        monkeypatch.setattr(sys.modules[module], name, text_of)
+    return Extractions(monkeypatch)
+
+
+def test_t13_with_a_valid_stored_text_version_nothing_extracts_again(world, tmp_path, monkeypatch, capsys):
+    """One guard over the ways to a text (holds with K3a; the parts are shown one by one in T13 (a), (b), (h)):
+    with a valid text version stored, neither a request of the Redaktion (the page of a claim with an older
+    HTML quote, a new quote, a verbatim claim, the job „Text gewinnen“ started again) nor today's check and
+    ``text prepare`` on the command line nor ``prepare_text`` gains the text again. Gaining text **fails** here,
+    so a call nobody watched would show as a refusal too. The last lines show the trap is set: a document
+    without a stored text version cannot get one."""
+    from open_intelligence.knowledge import cli as knowledge_cli
+    knowledge = knowledge_of(world.root)
+    app, client = redaktion(world, tmp_path)
+    seen = forbid_extraction(monkeypatch)
+    seen._watch_jobs(monkeypatch, app)
+    assert ("open_intelligence.comparison.run", "text_of") in seen.held_by
+    rows = {o.sha256: rows_of(knowledge, o.sha256) for o in (world.stored, world.page, world.fresh)}
+    todays = rows[world.page.sha256][-1]
+    files = text_files(knowledge)
+
+    # the Redaktion: the page of a claim (today's check of its older HTML quote), a new quote, a verbatim claim
+    shown = client.get(f"/aussage/{world.html}")
+    assert shown.status_code == 200 and "Heutige Prüfung nicht möglich" not in shown.text
+    assert "aktuelle Textfassung fehlt" not in shown.text and "Neu zu belegen" not in shown.text
+    assert send(app, client, "POST", f"/aussage/{world.open}/beleg",
+                {"doc": chosen(world, world.stored, world.s1), "quote": MARK_QUOTE}).status_code == 303
+    [added] = knowledge.evidence(world.open)
+    assert added["quote_status"] == "verified" and added["text_version"] == rows[world.stored.sha256][-1]["id"]
+    assert send(app, client, "POST", f"/quelle/{world.stored.retrieval_id}/woertlich",
+                {"quote": MARK_QUOTE, "fall": CASE}).status_code == 303
+    # the job „Text gewinnen“ for a document that has its text version: it finds the stored one
+    assert send(app, client, "POST", f"/quelle/{world.page.retrieval_id}/verarbeiten").status_code == 303
+    seen.finish()
+    assert [job.error for job in seen.jobs] == [None]
+
+    # the command line: today's check of the older quote, and ``text prepare``
+    common = ["--workspace", "fall", "--actor", "jutta", "--store", str(world.root)]
+    capsys.readouterr()
+    assert knowledge_cli.main(["show", str(world.html), *common]) == 0
+    out = capsys.readouterr().out
+    assert "Heutige Prüfung nicht möglich" not in out and "Neu zu belegen" not in out
+    status = knowledge_of(world.root).status(world.html)
+    assert (status["quote"], status["quote_today"], status["usable"]) == ("verified", {}, True)
+    assert knowledge_cli.main(["text", "prepare", world.page.sha256, *common]) == 0
+    # ``prepare_text``: of the command line and of the Redaktion
+    for store in (knowledge_of(world.root), as_the_redaktion(world.root)):
+        assert store.prepare_text(world.page.sha256, actor="jutta")["id"] == todays["id"]
+        assert store.prepare_text(world.stored.sha256, actor="jutta")["id"] == rows[world.stored.sha256][-1]["id"]
+
+    assert seen.extract == [], f"text was gained again, (where, way): {seen.extract}"
+    assert {sha: rows_of(knowledge, sha) for sha in rows} == rows and text_files(knowledge) == files
+
+    # the trap is set: where no text version is stored, gaining is tried and fails
+    with pytest.raises(KnowledgeError, match="no text for .*this test forbids gaining text"):
+        knowledge_of(world.root).prepare_text(world.fresh.sha256, actor="jutta")
+    assert len(seen.extract) == 1 and rows_of(knowledge, world.fresh.sha256) == []
+
+
 # -- T13 (a) to (f) and (i) to (l): the contract of a reused text version (4.8) ----------------------------
 #
 # These tests use small stores of their own (``root``) or a copy of the prepared one (``world``). A knowledge

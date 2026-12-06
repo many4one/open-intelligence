@@ -27,6 +27,7 @@ TEXT_JOB = "Textfassung und Suchindex nachholen"
 # are told apart there (K3a, #198 4.9): today's text version of the original is stored and does not hold the
 # quote (``recheck``), or it is not stored, so nothing can be checked until the job „Text gewinnen“ has made it
 # (``text_missing``; the page gains no text itself). Every other failure of today's check is worded as before.
+# The explanation the page adds in parentheses (``detail``) is worded by ``german`` (``_FORMS``).
 TODAY_PAGE = {"recheck": "Neu zu belegen." + TODAY["recheck"].removeprefix("Neu zu belegen:"),
               "text_missing": "Derzeit nicht prüfbar – aktuelle Textfassung fehlt.",
               "unavailable": TODAY["unavailable"]}
@@ -101,6 +102,25 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
      "Sie entsteht im Auftrag „Text gewinnen“: auf der Seite des Dokuments (unter „Quellen“) „" + TEXT_JOB + "“ "
      "wählen; auf der Kommandozeile: knowledge text prepare \\4. Danach erneut versuchen."),
     (r"^today's check is not possible \(TextMissing: (.+)\)$", "{any:1}"),
+    # The explanation of today's check of an older quote on the page of a claim (``_recheck``): the quote is not in
+    # today's text, or the check could not run. The reason is worded from the message of the error where it has a
+    # known form; an error nobody foresaw keeps its type and its own words.
+    (r"^the quote is not in today's text of the original, only in its earlier text version$",
+     "Das Zitat steht nicht im heutigen Text des Originals, nur in seiner früheren Textfassung."),
+    (r"^today's check is not possible \((?:KnowledgeError|OriginalError|StoreError): (.+)\)$", "Grund: {any:1}"),
+    (r"^today's check is not possible \((\w+): \)$", "Grund: Fehler vom Typ \\1"),
+    (r"^today's check is not possible \((\w+): (.+)\)$", "Grund: Fehler vom Typ \\1: {any:2}"),
+    (r"^the text of text version (\d+) is missing$",
+     "Die Textdatei der Textfassung \\1 fehlt oder ist keine reguläre Datei."),
+    (r"^the text of text version (\d+) does not match its SHA-256$",
+     "Die Textdatei der Textfassung \\1 stimmt nicht mit ihrem SHA-256 überein."),
+    (r"^text version (\d+) of this original is blocked$", "Die Textfassung \\1 dieses Originals ist gesperrt."),
+    (r"^the text of original (\w{12}) is blocked here$", "Der Text von Original \\1 ist hier gesperrt."),
+    (r"^missing_original: stored bytes are missing$", "Die gespeicherten Bytes des Originals fehlen."),
+    (r"^integrity_failed: stored bytes do not match the recorded SHA-256$",
+     "Die gespeicherten Bytes des Originals stimmen nicht mit dem aufgezeichneten SHA-256 überein."),
+    (r"^store_unavailable(?:: .*)?$", "Der Speicher der Originale ist derzeit nicht lesbar."),
+    (r"^restricted: (source restrictions do not permit .+)$", "{any:1}"),
     # a claim that is not usable because today's text version of an older HTML quote is not stored
     (r"^cannot approve: (\d+) problems, e\.g\. passage (\S+): (claim A\d+ not usable \(.+\): no text version of "
      r"original .+)$", "Freigabe nicht möglich: \\1 Hindernisse, z. B. Passage \\2: {any:3}"),

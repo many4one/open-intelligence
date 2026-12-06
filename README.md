@@ -857,6 +857,48 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   the document as the case pages do), or a **history reference** to a finding of a Verlauf. The
   text version is stored as a file (`wissen/texte/`) with tool and tool version, so a quote check
   repeats even when `pdftotext` has changed or is gone.
+- **A stored text version is reused** (K3a, issue #198). A new quote, a verbatim claim, a quote mark of an
+  article and today's check of an older HTML quote read the stored text version of the original (the one made
+  last for the original, its text field and the form today's extraction would give); the text is not extracted
+  again at every use. Checked at every use: the original may still be read, the text version is not blocked,
+  and its file is a regular file with the recorded SHA-256. A text version that is blocked or deleted, or whose
+  file is missing or damaged, is an error that says so; no new one is made in its place. `knowledge verify`
+  also reports text files that are missing, are a link or do not match their SHA-256 (it reports, it repairs
+  nothing).
+- **Where text is extracted.** On the command line as before: `evidence add` extracts and stores the text
+  version if none is stored; `knowledge text prepare SHA256` makes it on request. In the Redaktion only the job
+  „Textfassung und Suchindex nachholen“ extracts (see below). Nothing is extracted and no text version is made
+  where a store is only read (shares, research across workspaces, the check of a package) or inside the last
+  check of an approval. Two consequences are **stricter than before**:
+  - a claim whose quote rests on an older HTML text version is not usable in the Redaktion until today's text
+    version of that page is stored; the claim page says „Derzeit nicht prüfbar – aktuelle Textfassung fehlt.“
+    and links to the page of the document;
+  - an article that cites a document without a stored text version cannot be approved in the Redaktion until
+    the job has run. On the command line an approval is refused in the same way when a cited claim rests on an
+    older HTML text version and today's text version is not stored; the refusal names
+    `knowledge text prepare SHA256`.
+- **A new quote has at most 2,000 characters** (white space collapsed), on the command line and in the
+  Redaktion. Stored quotes, quotes in articles and deletions are not affected.
+- **Limits of the PDF text extraction.** `pdftotext` runs as a child process in its own process group; the PDF
+  goes to it on standard input. The values are **provisional**: they rest on runs with synthetic PDFs on one
+  MacBook, not on a measurement of real originals.
+  - Text output at most 64 MiB; wall time at most 300 s; CPU time at most 300 s (`RLIMIT_CPU`).
+  - Memory is **watched**, not limited, on macOS: the child's memory is read every 10 ms and the child is
+    ended once it holds more than 1,024 MiB. That is an end after the fact; nothing bounds what the child
+    holds until then, and macOS enforces no hard memory limit here. On Linux the child also gets an address
+    space limit of 2,048 MiB (`RLIMIT_AS`); that limit has not been run or proven on Linux yet.
+  - A limit passed, an end by a signal or a return code other than 0 ends the extraction: nothing of the text
+    is used, no text version is stored, and the message names the reason (never what `pdftotext` wrote to
+    standard error).
+  - Not detected: `pdftotext` can end with return code 0 for a damaged PDF and leave out pages; that text is
+    stored as it came. A PDF that gives fewer than 100 characters of text is reported as having no usable
+    text layer, whatever the cause.
+- **A busy database** is reported by what the call had stored by then, in the Redaktion and by the `knowledge`
+  commands: „Der Speicher ist gerade belegt; nichts wurde gespeichert, bitte erneut versuchen“ (exit code 4),
+  „Gespeichert; ein Folgeschritt konnte nicht ausgeführt werden (Speicher belegt). Bitte den Stand prüfen und den
+  Folgeschritt erneut auslösen“ (exit code 3), or „Ergebnis ungewiss; bitte den Stand prüfen“ (exit code 4).
+  Only the transactions of the knowledge database are counted for this; every other database error stays the
+  error it is. No lock, waiting time or transaction was changed.
 - The text version of an **HTML page** is a deterministic HTML text extraction, not the page as a browser
   shows it: the markup is read as the HTML standard tokenizes it, markup removed, entities decoded, and
   what the markup itself marks as not displayed left out: `hidden`, inline `display: none` / `visibility:
@@ -876,8 +918,9 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   and are re-verified against that text. A quote in such a version that is not in today's extraction (for
   example only in the page title or in hidden content) is shown as **neu zu belegen** (`recheck`): the
   claim is not usable for a new publication until a person quotes again from the current text version
-  (`evidence add … --replaces N`). If today's extraction cannot be made at all (the original's bytes are
-  not readable, the extraction fails), the quote is **derzeit nicht prüfbar** (`unavailable`) and the claim
+  (`evidence add … --replaces N`). If today's text cannot be read at all (the original's bytes are
+  not readable, the stored text version is damaged, the extraction fails, or in the Redaktion no text version
+  of today's form is stored yet), the quote is **derzeit nicht prüfbar** (`unavailable`) and the claim
   is not usable either, until the check works again: a failed check never passes. Both are told apart on
   the claim page and in `knowledge show` (`status.quote_today`); in both cases the quote stays
   reproducible in its own text version. `knowledge text list SHA256` shows superseded versions; `knowledge text
@@ -928,6 +971,11 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   `knowledge migrate` applies it on request and shows that no row or value was lost (row counts and
   checksums before and after, every row with a valid uid, no uid changed). A uid opens nothing: every
   read is checked as before.
+- **Schema version 15** (K3a) adds indexes only: no table, column, trigger or row changes. It is applied like
+  every step, when the workspace is opened for writing in its own scope or by `knowledge migrate`. A store that
+  is only read (a share, the research across workspaces, the check of a package) refuses a database on another
+  schema version and changes nothing; what it would have shown is unavailable until the workspace was opened
+  once itself.
 
 ## Articles: write, review passages, approve
 
@@ -1227,6 +1275,13 @@ article versions of one workspace; it holds no text of its own and never has mor
 - Its text version (for verified quotes) and its search index are made as a background job with a
   progress page. The document page shows origin, rules, SHA-256, text version and index state, and opens
   the original (a PDF in the browser, everything else as plain text).
+- **Only this job extracts text in the Redaktion** (K3a; it is started by an upload and by „Textfassung und
+  Suchindex nachholen“ on the page of a document; `knowledge text prepare SHA256` does the same on the command
+  line). A quote, a verbatim claim or an approval that needs the text of a document without a stored text
+  version ends with a message that names the job and links to the page of the document; the quote, claim or
+  approval is not stored. If the job gets no text from a PDF, the page of the document says why in German
+  (not a PDF that can be opened, a limit passed, no usable text layer …) for as long as the Redaktion runs;
+  the reason is not kept across a restart.
 - External AI on the document page is the decision that applies now (`data/protection.py`: the workspace
   level and the stored and current rules of the original), not only what was allowed at import.
 - The index state is one of: not processed yet, processing, indexed, partly indexed, failed (also when no
@@ -1236,7 +1291,8 @@ article versions of one workspace; it holds no text of its own and never has mor
   „Textfassung und Suchindex nachholen“; both steps are repeatable. Jobs are not kept across a restart.
 - Uploads stay in memory within the limit; a larger request is refused before it is read, and nothing is
   written to a temporary file outside the workspace.
-- OCR is not offered: a scanned PDF without a text layer gets no text version, and the page says so.
+- OCR is not offered: a scanned PDF without a text layer gets no text version, and the message of the job
+  says so.
 
 **Releasing a hidden claim's text**: a claim whose own text is hidden after its evidence was withdrawn can
 be released on its page, as `knowledge claim release N --note …` does: with an explicit confirmation and a
@@ -1287,6 +1343,9 @@ Part two (B6), in the same Redaktion under **Artikel**:
   passages they concern, on the export pages and the article page.
 - Obstacles and refusals are shown in German; a refused form links back to its page and shows the text
   that was typed, so nothing is lost.
+- Marks and references in an article (`[[A7]]`, `[[S1 > "…"]]`, `[[G:…]]`) are found in time linear in the
+  length of the text, with the same results as before; a list whose first item is indented by two or more
+  characters no longer makes a report, an article or an export run without end (K3a).
 
 Protection for local use: requests for other host names than 127.0.0.1/localhost are refused; without
 the start token's session cookie (`HttpOnly`, `SameSite=Strict`) nothing is shown; every form carries

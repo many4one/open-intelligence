@@ -99,6 +99,87 @@ def test_the_claim_page_says_that_todays_text_version_is_missing_and_gains_none(
         assert RECHECK not in shown and "Heutige Prüfung nicht möglich" not in shown
 
 
+# -- the claim page: the explanation in parentheses is German, whatever keeps today's check from running ------
+
+TODAY_RECHECK = ("Neu zu belegen. Das Zitat steht nur in der früheren Textfassung, nicht im heutigen Text des "
+                 "Originals. Es bleibt dort nachprüfbar, ist aber für eine neue Veröffentlichung nicht verwendbar, "
+                 "bis es aus der aktuellen Textfassung neu belegt ist.")
+TODAY_UNAVAILABLE = ("Heutige Prüfung nicht möglich: Ob das Zitat im heutigen Text des Originals steht, ließ sich "
+                     "nicht feststellen. Es bleibt in seiner früheren Textfassung nachprüfbar, ist aber nicht "
+                     "verwendbar, bis die Prüfung wieder möglich ist.")
+RECHECK_DETAIL = "Das Zitat steht nicht im heutigen Text des Originals, nur in seiner früheren Textfassung."
+# what is done to the store first -> the explanation in parentheses, with the number of today's text version
+TODAY_DETAILS = {
+    "the text file of today's text version is missing":
+        "Grund: Die Textdatei der Textfassung {} fehlt oder ist keine reguläre Datei.",
+    "the text file of today's text version is a link":
+        "Grund: Die Textdatei der Textfassung {} fehlt oder ist keine reguläre Datei.",
+    "the text file of today's text version has another SHA-256":
+        "Grund: Die Textdatei der Textfassung {} stimmt nicht mit ihrem SHA-256 überein.",
+    "the bytes of the original are missing": "Grund: Die gespeicherten Bytes des Originals fehlen.",
+    "the bytes of the original are not the stored ones":
+        "Grund: Die gespeicherten Bytes des Originals stimmen nicht mit dem aufgezeichneten SHA-256 überein.",
+}
+
+
+def warnings_of(page: str) -> list[str]:
+    """Every warning paragraph of a page, as a person reads it."""
+    return [" ".join(readable(found).split()) for found in re.findall(r'<p class="fehler">(.*?)</p>', page, re.S)]
+
+
+def test_the_claim_page_explains_in_german_why_a_quote_is_to_be_given_anew(root, tmp_path):
+    """„Neu zu belegen.“: today's text version is stored and does not hold the quote."""
+    made = html_claim(root, todays=True, content=HEAD_ONLY, quote="Verband fordert Abschaffung", confirmed=False)
+    app, client = redaktion(type("World", (), {"root": root}), tmp_path)
+    page = client.get(f"/aussage/{made.claim}").text
+    assert f"{TODAY_RECHECK} ({RECHECK_DETAIL})" in warnings_of(page)
+    assert "the quote" not in page and "today's" not in html.unescape(page)
+
+
+@pytest.mark.parametrize("what", list(TODAY_DETAILS))
+def test_the_claim_page_explains_in_german_why_todays_check_is_not_possible(root, tmp_path, what):
+    """„Heutige Prüfung nicht möglich“: today's text version is stored, and its file or the original is not
+    readable as stored. The reason in parentheses is German; the request changes nothing."""
+    from test_k3a_text_reuse import damage
+    made = html_claim(root, todays=True)
+    todays = rows_of(made.knowledge, made.page.sha256)[-1]
+    text_file = made.knowledge._text_path(todays["sha256"])
+    stored_bytes = cli_common.context(root, None).originals()._object_path(made.page.sha256)
+    if "text file" in what:
+        damage(text_file, {"missing": "missing", "a link": "a link"}.get(what.rsplit(" is ")[-1], "another SHA-256"),
+               tmp_path)
+    elif what.endswith("are missing"):
+        stored_bytes.unlink()
+    else:
+        stored_bytes.chmod(0o600)
+        stored_bytes.write_bytes(b"<p>Etwas anderes.</p>")
+    app, client = redaktion(type("World", (), {"root": root}), tmp_path)
+    rows = rows_of(made.knowledge, made.page.sha256)
+    page = client.get(f"/aussage/{made.claim}").text
+    assert f"{TODAY_UNAVAILABLE} ({TODAY_DETAILS[what].format(todays['id'])})" in warnings_of(page)
+    shown = html.unescape(page)
+    assert "today's" not in shown and "Error" not in shown and "the text of" not in shown
+    assert rows_of(made.knowledge, made.page.sha256) == rows
+
+
+def test_other_reasons_of_todays_check_have_a_german_form():
+    """Reasons no request is made for here (source rules of the original withdrawn, the originals' store not
+    readable, an error nobody foresaw): worded from the message as ``_recheck`` gives it. An unknown error keeps
+    its type and its own words; it is never dropped."""
+    def said(error: str) -> str:
+        return german(f"today's check is not possible ({error})")
+    assert said("StoreError: restricted: source restrictions do not permit persist-derived for purpose "
+                "'research'") == "Grund: Die Quellregeln dieses Originals erlauben das nicht (persist-derived)."
+    assert said("StoreError: store_unavailable: OperationalError") == \
+        "Grund: Der Speicher der Originale ist derzeit nicht lesbar."
+    assert said("OriginalError: the text of original 0123456789ab is blocked here") == \
+        "Grund: Der Text von Original 0123456789ab ist hier gesperrt."
+    assert said("KnowledgeError: text version 7 of this original is blocked") == \
+        "Grund: Die Textfassung 7 dieses Originals ist gesperrt."
+    assert said("OperationalError: disk I/O error") == "Grund: Fehler vom Typ OperationalError: disk I/O error"
+    assert said("RecursionError: ") == "Grund: Fehler vom Typ RecursionError"
+
+
 # -- a missing text version names the way to the job --------------------------------------------------------
 
 def test_a_quote_of_a_document_without_a_text_version_names_the_job_and_links_to_its_page(world, tmp_path):
