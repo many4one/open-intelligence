@@ -414,11 +414,14 @@ def open_proof(what: str, before: str):
 
 @open_proof("T6: Sperren und Filter vor der Grenze", "Blättern der Listen (4.6, Arbeitspaket 3)")
 def test_t6_open_blocks_and_filters_are_applied_before_the_limit_of_a_page():
-    """A blocked claim or a blocked original moves nothing behind the limit of a page and appears on no page: the\n    lists of claims, ``/pruefungen`` and ``/exporte``, with real blocks of text versions. Needs the address\n    of a page and its size, which #198 leaves open."""
+    """A blocked claim or a blocked original moves nothing behind the limit of a page and appears on no page: the
+    lists of claims, ``/pruefungen`` and ``/exporte``, with real blocks of text versions. Needs the address
+    of a page and its size, which #198 leaves open."""
     raise NotImplementedError
 
 
 @open_proof("T6: Filter stand mit echten Textfassungssperren", "Blättern von /quellen (4.6, Arbeitspaket 3)")
 def test_t6_open_the_filter_stand_gives_the_rows_of_today_with_real_blocks():
-    """The filter ``stand`` of ``/quellen`` gives the same rows as on ``e65bf29`` on every page, with text\n    versions blocked in the workspace and in the public area, and the total is right under each filter."""
+    """The filter ``stand`` of ``/quellen`` gives the same rows as on ``e65bf29`` on every page, with text
+    versions blocked in the workspace and in the public area, and the total is right under each filter."""
     raise NotImplementedError

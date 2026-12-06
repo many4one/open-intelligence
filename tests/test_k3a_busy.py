@@ -471,5 +471,7 @@ def open_proof(what: str, before: str):
 
 @open_proof("T9, 4.11 (d): Ergebnis ungewiss", "Meldungen bei belegter Datenbank (4.11, Arbeitspaket 2)")
 def test_t9_open_a_result_that_is_uncertain_is_reported_as_uncertain():
-    """When it is not known whether a ``COMMIT`` took place (the failure comes from the ``COMMIT`` itself, or\n    the entry point cannot tell), the message is „Ergebnis ungewiss; bitte den Stand prüfen“, never „nichts\n    gespeichert“ and never „gespeichert“. For the Redaktion, the page of a job and the command line."""
+    """When it is not known whether a ``COMMIT`` took place (the failure comes from the ``COMMIT`` itself, or
+    the entry point cannot tell), the message is „Ergebnis ungewiss; bitte den Stand prüfen“, never „nichts
+    gespeichert“ and never „gespeichert“. For the Redaktion, the page of a job and the command line."""
     raise NotImplementedError

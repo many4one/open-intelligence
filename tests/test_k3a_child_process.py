@@ -17,9 +17,12 @@ only).
 **Open:** not tested here, and why (each stands at the end of this file as a skipped test, „Open proofs“, and
 is written before the limits of the child process are built):
 
-- **Memory limit.** Whether a limit can be enforced on macOS at all (``RLIMIT_AS``, ``RLIMIT_DATA``, watching the
-  child) is examined separately in work package 1 and decided at checkpoint 1 (section 4.10). Its test belongs
-  here once that is decided: a child that takes more memory than the limit is ended, nothing of it is kept.
+- **Memory.** Decided at checkpoint 1 (E-B, 6.12.2026): macOS is exempt from the **hard** memory limit, because
+  none of the means examined enforced one on the device examined (``scripts/audit/child_memory_limit.py``);
+  watching the child's memory and ending it after the fact stays obligatory there. Under Linux the hard limit
+  stays intended and has to be tested there. Two tests follow from that, both still to be written: what the
+  watch does (it proves no hard limit and no bound of the memory taken), and the hard limit under Linux. The
+  memory budget and the interval of the watch are set in work package 2.
 - **Time limit running out** and **CPU limit being enforced** (a child that sleeps, or burns CPU, until the limit
   ends it). Today's time limit is a literal in ``text_of`` (``timeout=300``) and there is no CPU limit, so neither
   can be reached by a test in less than minutes, and nothing the test could set today will still apply to the
@@ -465,19 +468,35 @@ def open_proof(what: str, before: str):
     return pytest.mark.skip(reason=f"K3a, Nachweis offen ({what}); zu schreiben vor: {before}")
 
 
-@open_proof("T8: Speichergrenze", "Grenzen des Kindprozesses (4.10, Arbeitspaket 2); wartet auf die Entscheidung E-B")
-def test_t8_open_a_child_that_takes_more_memory_than_the_limit_is_ended():
-    """A child that takes more memory than the limit is ended, no text of it is kept, the message names the\n    reason. What „limit“ means on macOS is decision E-B of check point 1; without that decision there is\n    nothing to assert."""
+@open_proof("T8: Speicherüberwachung mit nachträglichem Abbruch (macOS, Entscheidung E-B)",
+            "Grenzen des Kindprozesses (4.10, Arbeitspaket 2)")
+def test_t8_open_a_child_that_takes_more_memory_than_the_budget_is_noticed_and_ended():
+    """The watch notices that the child holds more memory than the budget, the whole process group of the
+    child is ended and waited for, nothing of an unfinished result is kept or stored, and the message says in
+    plain words that the memory budget was exceeded. This is an end after the fact: the test asserts **no**
+    hard limit and no largest amount by which the budget may be exceeded (no figure observed in work package 1
+    is a bound). The limits of output, CPU and time are tested apart and hold whatever the watch does."""
+    raise NotImplementedError
+
+
+@open_proof("T8: harte Speichergrenze unter Linux (Entscheidung E-B)",
+            "Grenzen des Kindprozesses (4.10, Arbeitspaket 2); auf einem Linux-System auszuführen")
+def test_t8_open_under_linux_the_system_refuses_memory_beyond_the_limit():
+    """Under Linux the hard limit (``RLIMIT_AS``) is set for the child and the system itself refuses memory
+    beyond it; the extraction fails, nothing is kept. Not examined in work package 1 (no Linux device): the
+    test has to run on Linux and is skipped elsewhere with that reason, never counted as passed."""
     raise NotImplementedError
 
 
 @open_proof("T8: Zeitablauf", "Grenzen des Kindprozesses (4.10, Arbeitspaket 2)")
 def test_t8_open_a_child_that_runs_out_of_time_is_ended():
-    """A child that does not end is ended at the time limit (SIGTERM, then SIGKILL), waited for, and gives no\n    text. Needs the time limit as a value a test can lower; today it is the literal ``timeout=300``."""
+    """A child that does not end is ended at the time limit (SIGTERM, then SIGKILL), waited for, and gives no
+    text. Needs the time limit as a value a test can lower; today it is the literal ``timeout=300``."""
     raise NotImplementedError
 
 
 @open_proof("T8: CPU-Grenze wird durchgesetzt", "Grenzen des Kindprozesses (4.10, Arbeitspaket 2)")
 def test_t8_open_a_child_that_burns_cpu_is_ended_by_the_cpu_limit():
-    """A child that burns CPU is ended by ``RLIMIT_CPU`` and gives no text. (That the child **has** a CPU limit\n    is tested above, red; that the limit ends it needs a limit a test can lower.)"""
+    """A child that burns CPU is ended by ``RLIMIT_CPU`` and gives no text. (That the child **has** a CPU limit
+    is tested above, red; that the limit ends it needs a limit a test can lower.)"""
     raise NotImplementedError
