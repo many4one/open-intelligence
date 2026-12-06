@@ -14,29 +14,83 @@ of the regular expression the product used before (``Matcher.pattern`` gives its
 compile it): that expression needed exponential time when a quote held hyphen characters, because the required
 hyphen and the optional one compete for the same characters of the text.
 
-**Which place is chosen (the lemma).** ``re`` takes the leftmost start, and from that start its first reading,
-which tries the optional hyphen character before the required one. The matcher gives the same span by taking
-the leftmost start and, from it, the **largest end**:
+**Which place is chosen (the lemma).** A *reading* of the quote from a start puts every symbol on a character of
+the text and fills every *gap* (what stands between two symbols) by the rules above. ``re`` takes the leftmost
+start at which a complete reading exists and, from it, the first complete reading in its order of trying (step
+3). The matcher gives the same span by taking the leftmost start and, from it, the **largest end** of all
+complete readings:
 
 1. Between two symbols that are no hyphen characters the text holds only hyphen characters and white space, and
-   such a symbol never stands on one of those. So from a given start every reading puts every symbol that is no
-   hyphen character at the same place: the first character after the previous one that is neither. Readings
-   differ only inside stretches of hyphen characters of the quote, and they end at different places only when
-   the quote ends with such a stretch.
-2. In such a stretch, a gap between two symbols holds at most one hyphen character of the text. So if one
-   reading is ahead of another at one symbol, the other cannot pass it at a later one (it would have to skip two
-   hyphen characters in one gap). The first reading of ``re`` prefers the later place at every symbol, so it
-   is ahead of or level with every other reading at every symbol, also at the last: it has the largest end.
+   such a symbol never stands on one of those (it is not white space itself, and under ``ignorecase`` no white
+   space or hyphen character is taken for it: assumption 4). So from a given start every reading puts every
+   symbol that is no hyphen character at the same place: the first character after the previous one that is
+   neither. Readings differ only inside stretches of hyphen characters of the quote, and they end at different
+   places only when the quote ends with such a stretch.
+2. *No overtaking.* A gap holds at most one character that is not white space: the optional hyphen character,
+   as its first character (``-``, U+00AD or U+0002; in the HTML rules only U+00AD; a gap between words holds
+   white space only). Every symbol stands on a character that is not white space. So if a reading R puts symbol j
+   further left than a reading F does, R does not put symbol j + 1 further right than F: R's gap after symbol j
+   would hold F's places of both symbols, two characters that are not white space.
+3. *The order of ``re``.* Only the gaps of the expression offer choices, and ``re`` tries the choices of a gap
+   in order of falling length: the greedy optional group ``(?:[-\\u00ad\\x02]\\s*)?`` first takes the hyphen
+   character with the longest run of white space after it, then shorter runs, then nothing; greedy ``\\s+`` the
+   longest run first; ``\\u00ad?`` the character before nothing; ``[ \\n]`` has one choice. Two choices of one
+   gap never have the same length. ``re`` backtracks depth first, so from a start it returns the first complete
+   reading in the lexicographic order of these choices: of two complete readings that agree up to some gap, the
+   one with the longer gap there comes first. This is the documented behaviour of greedy quantifiers and of
+   backtracking in ``re``; it is assumed here, not derived from the engine's code (assumption 1).
+4. *The first reading has the largest end.* Let F be the reading ``re`` returns from a start and R any complete
+   reading from the same start, and suppose R ends after F, that is, R puts the last symbol further right. Let
+   j be the last symbol R does not put further right than F (symbol 1 is one: both put it on the start). By 2,
+   R does not put symbol j further left either, so both put it on the same place, and R puts symbol j + 1
+   further right: R's gap j is longer than F's. The reading that follows F up to symbol j and R from there on is
+   complete (a gap depends only on the text between its two symbols), agrees with F in every gap before j and
+   has the longer gap j: by 3, ``re`` would have returned it before F. So no complete reading ends after F.
 
-``fullmatch`` asks whether some reading from the first character ends at the last; by the same argument that is
-so exactly when the largest end is the end of the text.
+``fullmatch`` asks whether some complete reading from the first character ends at the last. No reading ends
+past the text, so that is so exactly when the largest end is the end of the text; this needs no order of trying.
+
+What the checks of #198 cover: an exhaustive check compared ``re`` (``finditer`` and ``fullmatch`` of the
+expression used before) with an all-readings oracle written from the rules (leftmost start, largest end), for
+every quote of up to four or five symbols and every text of up to six characters over alphabets of the three
+hyphen characters, white space and letters, both rule sets: 28.2 million cases, about 46,000 of them with
+several ends from one start, no deviation. An engine that tried a shorter choice first, or did not backtrack
+depth first, gives another span in such cases, so the check tests step 3 on the engine itself. A differential
+check (1.2 million seeded random cases, also under ``ignorecase`` and with the case groups) compared this
+matcher with ``re``, no deviation. Both ran on CPython 3.12.14 with Unicode 15.0.0.
+
+**Assumptions.** The proof, the case rule and the run time below hold on a Python where:
+
+1. ``re`` takes the leftmost start and backtracks depth first, trying the choices of a greedy quantifier from
+   the longest (step 3).
+2. ``re``'s ``\\s`` (for ``str`` patterns), ``str.isspace`` and ``str.split()`` know the same white space
+   characters (29 in Unicode 15.0): the matcher splits the quote with ``split`` and reads the text with ``\\s``
+   and ``isspace``, the expression used before read both with ``\\s``.
+3. The case tables are the ones ``re`` compiles ``IGNORECASE`` with, read through CPython internals that are no
+   public interface: ``_sre.unicode_tolower``, ``_sre.unicode_iscased`` and ``re._casefix._EXTRA_CASES``.
+   ``case_key`` takes the smallest member of a group of ``_EXTRA_CASES``; that is right only while every member
+   of a group lists the others (true for today's table of 50 entries).
+4. There are no *traps*, over all code points: (a) every character that is not cased has itself as its case
+   key, and (b) every case key that differs from its character is cased. Then white space and the hyphen
+   characters (none of them cased) are compared only with themselves and no other character is taken for them
+   (step 1), and the normalised search never steps aside (``_foldable`` always holds, ``_normalised`` never
+   returns None), on which the linear run time of a quote without hyphen characters under ``ignorecase``
+   rests. If there were traps, neither the proof nor that run time would be assured.
+5. The Unicode version is 15.0.0 (CPython 3.12): 2 to 4 were checked over every code point for it.
+
+``tests/test_k3a_quote_compat.py`` checks 2 to 5 on the running Python (the internals on a pinned sample and
+``_EXTRA_CASES`` against a pinned digest, the traps and the white space over all code points, the Unicode
+version against a pin) and 1, together with everything else, by comparing the matcher with ``re`` on a fixed
+seeded sample. It must pass before a new Python version is accepted; when it fails, the exhaustive and
+differential checks are run again on that version before a pin is changed.
 
 **Upper and lower case** (``ignorecase``, used by the erasure) is the rule of ``re.IGNORECASE``, character by
 character, and it never changes a length (``str.casefold`` would: ß → ss). ``re`` compares a symbol that is a
 cased letter by its simple lower case, with a few groups of letters it treats as one (``i``/``ı``, ``s``/``ſ``,
 ``σ``/``ς`` …), and any other symbol only with itself. ``case_key`` and ``same_letter`` read exactly the tables
 ``re`` uses (``_sre.unicode_tolower``, ``_sre.unicode_iscased``, ``re._casefix``), so a new Python or Unicode
-version changes both together; without those tables this module does not load.
+version changes both together; without those tables this module does not load. Whether a new version still
+meets the assumptions above is checked by ``tests/test_k3a_quote_compat.py``.
 
 **Run time**, for a text of n characters and a quote of m symbols:
 
@@ -44,7 +98,7 @@ version changes both together; without those tables this module does not load.
   symbols stand are tried one after the other; the characters read are counted, and after ``BUDGET`` × (n + m)
   of them the rest is done differently: text and quote are brought to one form (the optional hyphen characters
   removed, white space as one space, under ``ignorecase`` every letter as its case key) and the quote is searched
-  as it stands. Both stages are linear in n + m.
+  as it stands. Both stages are linear in n + m (under ``ignorecase`` only with assumption 4).
 - A quote **with** hyphen characters gets the same first stage; past the budget, all starts are computed at
   once by walking the text from the right with the set of open readings as bits of one integer. That is n steps
   on integers of m bits: about n × m / 30 simple operations, more than linear (accepted for these quotes by the

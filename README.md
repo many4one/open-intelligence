@@ -132,6 +132,10 @@ uv sync --locked
 uv run --locked pytest -q
 ```
 
+Upgrading Python: `uv run --locked pytest -q tests/test_k3a_quote_compat.py` must pass before a new Python
+version is accepted (the quote matcher relies on internals of `re` and was checked for Unicode 15.0; see
+`documents/quote_match.py`).
+
 Try it without network access: `uv run --locked python scripts/tether_graph_demo.py DIR`
 stores retrieved SEC and GLEIF originals, builds the entity store and exports
 FollowTheMoney. See [DEVELOPMENT.md](DEVELOPMENT.md) for details.
