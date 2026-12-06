@@ -3807,6 +3807,11 @@ class KnowledgeStore:
         def finding_state(e):
             if e["id"] in self._unverifiable:
                 return "unavailable"
+            # A Verlauf finding is computed from the claim's case. Once that case is gone (deleted, also while the
+            # deletion is not finished, or made again after a deletion: ``_claim_row``), nothing can compute it
+            # again; ``verify`` records it as unavailable, and the status says so at once, not only after it.
+            if not claim["case_name"]:
+                return "unavailable"
             check = e["last_check"]
             if check is None or check["method"] != "recomputed":
                 return "unchecked"
