@@ -825,7 +825,7 @@ Compares two stored originals (for example a lobby submission and a draft law) a
 every passage of the source that reappears exactly or nearly in the target, with retrieval
 id, SHA-256, character and byte ranges and PDF page on both sides, plus every changed,
 dropped or inserted word. No language model; deterministic (`documents/reuse.py`). Reads
-DIP full text, PDFs with a text layer and plain text; scanned PDFs need OCR first. The store
+DIP full text, PDFs with a text layer and plain text; a PDF without one (an image only) needs OCR first. The store
 defaults to `$OI_STORE`. Shared wording shows that text is shared, not who wrote it first,
 why, or what effect it had. Worked example:
 [docs/fallbeispiel-jstg2007.md](docs/fallbeispiel-jstg2007.md).
@@ -1440,9 +1440,8 @@ article versions of one workspace; it holds no text of its own and never has mor
   line). A quote, a verbatim claim or an approval that needs the text of a document without a stored text
   version ends with a message that names the job and links to the page of the document; the quote, claim or
   approval is not stored. If the job gets no text from a PDF, the page of the document says why in German
-  (not a PDF that can be opened, a password, a limit passed, no extractable text layer …) for as long as the
-  Redaktion runs;
-  the reason is not kept across a restart.
+  (not a PDF that can be opened, a password, a limit passed, no extractable text layer …); the reason is kept
+  with the document as a fixed code and is still shown after a restart.
 - External AI on the document page is the decision that applies now (`data/protection.py`: the workspace
   level and the stored and current rules of the original), not only what was allowed at import.
 - The index state is one of: not processed yet, processing, indexed, partly indexed, failed (also when no
