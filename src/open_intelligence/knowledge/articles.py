@@ -73,12 +73,13 @@ INTERNAL_EXPORT = "interne Arbeitsfassung (keine Freigabe, nicht zur Weitergabe)
 # white space before the label, as the leftmost match always did; without it every later white space of a long
 # run was tried as a start too (time with the square of the run).
 LABEL = re.compile(r"(?<!\s)\s*\{:\s*\.([a-zäöü_]+)\s*\}\s*$")
-CLAIM_MARK = re.compile(r"\[\[A(\d+)(?:\|[^\]]*)?\]\]")
-# A passage that rests on a claim another workspace shared with this one cites the **share**, by its permanent
-# uid (C2.2, ADR-077): ``[[G:<uid of the share>]]``. The passage itself is written by the person; nothing of the
-# shared claim is copied. Whether the share may be used is asked at every use (``knowledge.shared.standing``).
-SHARE_MARK = re.compile(r"\[\[G:([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(?:\|[^\]]*)?\]\]")
-ANY_SHARE_MARK = re.compile(r"\[\[G:[^\]]*\]\]")
+# The marks of an article that stand for content of the knowledge layer (``_cited``):
+# - a claim, ``[[A7]]`` or ``[[A7|shown text]]``;
+# - a claim another workspace shared with this one, cited as the **share** by its permanent uid (C2.2, ADR-077):
+#   ``[[G:<uid of the share>]]``. The passage itself is written by the person; nothing of the shared claim is
+#   copied. Whether the share may be used is asked at every use (``knowledge.shared.standing``).
+_CLAIM_NUMBER = re.compile(r"\d+")
+_SHARE_UID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 _SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 _FRONT_KEYS = {"titel": "title", "title": "title", "hilfsmittel": "tools", "autorin": "author", "autor": "author",
                "erstellt von": "author", "stand": "date", "geprüft durch": "reviewed_by", "kurzname": "slug"}
@@ -116,6 +117,73 @@ def _section_context(passage: dict) -> str:
     """The context a claim taken over unchanged is bound to: its section (headings) and table header."""
     return digest(json.dumps(["uebernommen", passage["section"], passage["table_head"]],
                              ensure_ascii=False).encode("utf-8"))
+
+
+def _cited(text: str, opening: str, name: re.Pattern | None):
+    """The marks of one kind in ``text``, from the left and without overlap, as (start, end, name).
+
+    With ``name`` (the number of a claim, the uid of a share): ``opening``, the name, then ``]]`` or ``|``, any
+    text without ``]`` (line breaks included), ``]]``. Without ``name`` (anything that looks like a share mark):
+    ``opening``, any text without ``]``, ``]]``. These are the matches of the expressions
+    ``\\[\\[A(\\d+)(?:\\|[^\\]]*)?\\]\\]``, ``\\[\\[G:(<uid>)(?:\\|[^\\]]*)?\\]\\]`` and
+    ``\\[\\[G:[^\\]]*\\]\\]``, with their group. (For every opening without an end they read on to the next
+    ``]`` or to the end of the text again: time with the square of the text.)
+
+    There is one way to read a mark at an opening: the name is as long as it can be (a shorter number is
+    followed by a digit, which is neither ``|`` nor ``]``; a uid has one length), and the text behind ``|`` ends
+    at the first ``]``, which must be the first of two.
+
+    Run time, linear in ``len(text)``: three kinds of search run, and each reads every character at most once.
+
+    - The search for the next opening starts behind the last opening or behind the last mark (``at`` only
+      grows).
+    - The name is read behind an opening: a number to its last digit, a uid over 36 characters at most. Neither
+      holds a ``[``, so the next opening lies behind what was read.
+    - The first ``]`` behind a place is the same for every place between the one it was looked up for and
+      that ``]``. It is kept (``close_from``, ``close``) and looked up again only for a place behind it, in
+      characters not yet read by this search. If there is none, no later opening can become a mark, and the
+      scanner ends."""
+    at, close_from, close = 0, 0, -1
+    while True:
+        start = text.find(opening, at)
+        if start < 0:
+            return
+        at = start + 1                                   # where the scanner goes on if this is no mark
+        inside, found = start + len(opening), None
+        if name is not None:
+            found = name.match(text, inside)
+            if found is None:
+                continue
+            inside = found.end()
+            if text.startswith("]]", inside):
+                yield start, inside + 2, found.group()
+                at = inside + 2
+                continue
+            if not text.startswith("|", inside):
+                continue
+            inside += 1
+        if not close_from <= inside <= close:
+            close_from, close = inside, text.find("]", inside)
+            if close < 0:
+                return
+        if text.startswith("]]", close):
+            yield start, close + 2, found.group() if found else None
+            at = close + 2
+
+
+def claim_marks(text: str) -> list[str]:
+    """The numbers of the claims ``text`` cites (``[[A7]]``, ``[[A7|shown text]]``), in order and as written."""
+    return [number for _, _, number in _cited(text, "[[A", _CLAIM_NUMBER)]
+
+
+def share_marks(text: str) -> list[str]:
+    """The uids of the shares ``text`` cites in the right form (``[[G:<uid>]]``, ``[[G:<uid>|shown text]]``)."""
+    return [uid for _, _, uid in _cited(text, "[[G:", _SHARE_UID)]
+
+
+def any_share_marks(text: str) -> list[str]:
+    """Everything in ``text`` that looks like a share mark (``[[G:…]]``), in the right form or not."""
+    return [text[start:end] for start, end, _ in _cited(text, "[[G:", None)]
 
 
 def read(body: str) -> tuple[str | None, list[dict]]:
@@ -173,9 +241,9 @@ def read(body: str) -> tuple[str | None, list[dict]]:
             table_head = text
         passages.append({"position": len(passages) + 1, "kind": kind, "text": text, "label": label,
                          "section": section, "table_head": table_head if kind == "table_row" else "",
-                         "claims": sorted({int(c) for c in CLAIM_MARK.findall(text)}),
-                         "shares": sorted(set(SHARE_MARK.findall(text))),
-                         "malformed_share_marks": len(ANY_SHARE_MARK.findall(text)) != len(SHARE_MARK.findall(text)),
+                         "claims": sorted({int(c) for c in claim_marks(text)}),
+                         "shares": sorted(set(share_marks(text))),
+                         "malformed_share_marks": len(any_share_marks(text)) != len(share_marks(text)),
                          "start": start, "end": end,
                          "text_sha256": hash_rules.passage_text(kind, label, text)})
     for i, passage in enumerate(passages):
@@ -214,7 +282,7 @@ def foreign_text_obstacles(ctx, authority, text: str) -> list[str]:
     if _norm(INTERNAL_EXPORT) in normalized:
         found.append("it is an internal working copy of an article (not released, not for passing on); release "
                      "the article instead")
-    if CLAIM_MARK.search(text) or ANY_SHARE_MARK.search(text):
+    if claim_marks(text) or any_share_marks(text):
         found.append("it cites claims or shares of the knowledge layer ([[A…]], [[G:…]]), which a package does "
                      "not resolve")
     knowledge = KnowledgeStore(ctx, authority, read_only=True)
@@ -1089,7 +1157,7 @@ class Articles:
         if case:
             return case
         cases = set()
-        for claim in {int(c) for c in CLAIM_MARK.findall(body)}:
+        for claim in {int(c) for c in claim_marks(body)}:
             try:
                 cases.add(self.k.claim(claim)["case_name"])
             except KnowledgeError:

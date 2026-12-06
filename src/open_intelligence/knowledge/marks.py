@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 
+from open_intelligence.cases.report import mark_spans
 from open_intelligence.cases.store import CaseError, CaseStore
 from open_intelligence.core.foundation import digest
 from open_intelligence.data.original_store import StoreError
@@ -22,7 +23,6 @@ from open_intelligence.knowledge import texts
 from open_intelligence.knowledge.history_refs import canonical
 from open_intelligence.knowledge.store import TEXT_MARK
 
-MARK = re.compile(r"\[\[(.+?)\]\]")
 QUOTE = re.compile(r'^(\w+)\s*>\s*["„“](.+?)["“”]$', re.S)
 DOC = re.compile(r"^[ST]\d+$")
 CLAIM = re.compile(r"^A\d+$")
@@ -31,8 +31,8 @@ SHARE = re.compile(r"^G:")  # a share another workspace gave this one (C2.2); ch
 
 def specs(body: str) -> list[str]:
     """The source marks of a text (claim marks ``[[A7]]`` and share marks ``[[G:…]]`` excluded), in order,
-    without the shown text."""
-    found = [m.group(1).partition("|")[0].strip() for m in MARK.finditer(body)]
+    without the shown text. In time that grows with the text and no faster (``cases.report.mark_spans``)."""
+    found = [body[start + 2:end - 2].partition("|")[0].strip() for start, end in mark_spans(body)]
     return list(dict.fromkeys(s for s in found if not CLAIM.fullmatch(s) and not SHARE.match(s)))
 
 

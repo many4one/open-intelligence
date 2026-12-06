@@ -37,7 +37,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
 
 from open_intelligence.acquisition.common import LOCAL_FILE
-from open_intelligence.cases.report import emphasis, markdown_blocks
+from open_intelligence.cases.report import emphasis, markdown_blocks, replace_tokens
 from open_intelligence.cases.store import CaseError
 from open_intelligence.comparison import pages
 from open_intelligence.core.foundation import Operation, digest
@@ -47,7 +47,7 @@ from open_intelligence.data.protection import Output
 from open_intelligence.data.scope import PROTECTION_LEVELS
 from open_intelligence.knowledge import erasure, marks as marks_module, texts
 from open_intelligence.knowledge import shared
-from open_intelligence.knowledge.articles import CLAIM_MARK, HIDDEN, LABEL, SHARE_MARK, Articles
+from open_intelligence.knowledge.articles import HIDDEN, LABEL, Articles, claim_marks, share_marks
 from open_intelligence.knowledge.store import BASIS_HOLDS, KnowledgeError
 
 DISCLOSE = (Operation.READ, Operation.REFERENCE)  # what passing excerpts on needs (documents/service.py)
@@ -59,7 +59,6 @@ LABEL_NAMES = {"tatsache": "Tatsache", "quellenaussage": "Quellenaussage", "hypo
 KIND_NAMES = {"registerangabe": "Registerangabe (Selbstangabe)", "quellenaussage": "Quellenaussage",
               "tatsache": "Tatsache", "uebereinstimmung": "Übereinstimmung", "einordnung": "Einordnung",
               "hypothese": "Hypothese"}
-_TOKEN = re.compile(r"\[\[.+?\]\]|\[[^\]\n]+\]\([^)\s]+\)|`[^`\n]+`")
 _QUOTE = re.compile(r'^(\w+)\s*>\s*["„“](.+?)["“”]$', re.S)
 _ENV = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"),
                    autoescape=select_autoescape(["html", "j2"]), keep_trailing_newline=True)
@@ -181,7 +180,7 @@ class Exporter:
                 # (which also records checks); there is nothing an export could be built on.
                 return {"version": raw, "approval": None, "claims": [], "marks": {}, "sources": [], "shares": [],
                         "obstacles": list(dict.fromkeys(obstacles + [error.detail]))}
-        claims = sorted({int(c) for c in CLAIM_MARK.findall(raw["body"])})
+        claims = sorted({int(c) for c in claim_marks(raw["body"])})
         with self._one_computation():
             for done, claim in enumerate(claims):  # verify first: a changed finding must reach the approval check
                 report(f"Belege von A{claim} prüfen", done, len(claims))
@@ -287,7 +286,7 @@ class Exporter:
         # a share is that it was cited and in which evidence state, never the shared claim or its quotes: the
         # export carries the author's own words and no content of another workspace.
         shares = []
-        standing = self.articles._standing(SHARE_MARK.findall(raw["body"]))
+        standing = self.articles._standing(share_marks(raw["body"]))
         for uid in sorted(standing):
             state = standing[uid]
             if state["status"] != shared.ACTIVE:
@@ -382,10 +381,10 @@ class Exporter:
                 label, text = m.group(1), text[:m.start()].rstrip()
             stash = []
 
-            def keep(m):
-                stash.append(token(m.group(0)))
+            def keep(found):
+                stash.append(token(found))
                 return f"\x00{len(stash) - 1}\x00"
-            escaped = html.escape(_TOKEN.sub(keep, text), quote=False)
+            escaped = html.escape(replace_tokens(text, keep), quote=False)
             escaped = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", escaped)
             escaped = emphasis(escaped)
             escaped = re.sub(r"\x00(\d+)\x00", lambda m: stash[int(m.group(1))], escaped)
@@ -499,7 +498,7 @@ class Exporter:
         if shown["body"] is None:
             raise KnowledgeError(f"version {raw['number']} {shown['protected']}; no preview")
         cited = []
-        for claim in sorted({int(c) for c in CLAIM_MARK.findall(shown["body"])}):
+        for claim in sorted({int(c) for c in claim_marks(shown["body"])}):
             status = self.k.status(claim)
             if status["usable"]:
                 row = self.k.claim(claim)
