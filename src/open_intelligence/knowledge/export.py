@@ -48,7 +48,7 @@ from open_intelligence.data.scope import PROTECTION_LEVELS
 from open_intelligence.knowledge import erasure, marks as marks_module, texts
 from open_intelligence.knowledge import shared
 from open_intelligence.knowledge.articles import HIDDEN, LABEL, Articles, claim_marks, share_marks
-from open_intelligence.knowledge.store import BASIS_HOLDS, KnowledgeError
+from open_intelligence.knowledge.store import BASIS_HOLDS, KnowledgeError, row_number
 
 DISCLOSE = (Operation.READ, Operation.REFERENCE)  # what passing excerpts on needs (documents/service.py)
 
@@ -184,7 +184,7 @@ class Exporter:
                 # (which also records checks); there is nothing an export could be built on.
                 return {"version": raw, "approval": None, "claims": [], "marks": {}, "sources": [], "shares": [],
                         "notices": [], "obstacles": list(dict.fromkeys(obstacles + [error.detail]))}
-        claims = sorted({int(c) for c in claim_marks(raw["body"])})
+        claims = sorted({row_number(c) for c in claim_marks(raw["body"])})
         with self._one_computation():
             for done, claim in enumerate(claims):  # verify first: a changed finding must reach the approval check
                 report(f"Belege von A{claim} prüfen", done, len(claims))
@@ -361,7 +361,7 @@ class Exporter:
                 spec, _, shown_text = text[2:-2].partition("|")
                 spec = spec.strip()
                 if re.fullmatch(r"A\d+", spec):
-                    number = note_for(spec, lambda: claim_note(int(spec[1:])))
+                    number = note_for(spec, lambda: claim_note(row_number(spec[1:])))
                     shown_label = _e(shown_text.strip()) if shown_text.strip() else ""
                 elif spec.startswith("G:"):
                     # a shared claim: the note names the share, never the claim's words or its quotes
@@ -506,7 +506,7 @@ class Exporter:
         if shown["body"] is None:
             raise KnowledgeError(f"version {raw['number']} {shown['protected']}; no preview")
         cited = []
-        for claim in sorted({int(c) for c in claim_marks(shown["body"])}):
+        for claim in sorted({row_number(c) for c in claim_marks(shown["body"])}):
             status = self.k.status(claim)
             if status["usable"]:
                 row = self.k.claim(claim)

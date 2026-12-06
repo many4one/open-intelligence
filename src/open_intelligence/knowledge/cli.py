@@ -80,7 +80,7 @@ from open_intelligence.knowledge.labels import TODAY, state_name
 from open_intelligence.knowledge.store import (BLOCK_TARGETS, CLAIM_KINDS, COLLECTION_KINDS, DIRECTIONS, ENTRY_KINDS,
                                                READ_OPERATIONS,
                                                PERSON_RENDERINGS, REASONS, RELATIONS, STAGES, KnowledgeError,
-                                               KnowledgeStore, TextNotRestorable)
+                                               KnowledgeStore, TextNotRestorable, row_number)
 
 HIDDEN = "[gesperrt]"
 
@@ -516,9 +516,11 @@ def _collection(collections, what: str, args) -> int:
         parts = []
         for spec in args.parts:
             slug, _, number = spec.partition(":")
-            if number and not (number.isascii() and number.isdigit() and int(number) > 0):
+            # A number no version can have is a version that does not exist (``row_number``), never 0 or "the
+            # latest version"; refused there like any other.
+            if number and not (number.isascii() and number.isdigit() and number.lstrip("0")):
                 raise KnowledgeError(f"--part {spec}: ARTICLE or ARTICLE:VERSION")
-            parts.append((slug, int(number) if number else None))
+            parts.append((slug, row_number(number) if number else None))
         version = collections.save(args.slug, parts, actor=args.actor, title=args.title, basis=args.basis_version)
         _print(args, version, [f"Fassung {version['number']} von {args.slug}: {len(version['parts'])} Teile, "
                                f"{version['sha256'][:16]}… (nicht freigegeben)"]

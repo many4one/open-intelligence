@@ -484,7 +484,7 @@ GAINS, WITH, WITHOUT = "the job „Text gewinnen“", "a text version is stored"
 OLDER = "a claim on an older HTML text version, today's text version not stored"
 ASKS = [
     ("GET /", OLDER, lambda w: before_k3a(w, ("/", None)), []),
-    ("GET /aussage/{id:int}", OLDER, lambda w: before_k3a(w, (f"/aussage/{w.html}", None)), []),
+    ("GET /aussage/{id:nr}", OLDER, lambda w: before_k3a(w, (f"/aussage/{w.html}", None)), []),
     ("GET /pruefungen", OLDER, lambda w: before_k3a(w, ("/pruefungen", None)), []),
     ("GET /artikel/{slug}/vorschau", OLDER, lambda w: before_k3a(w, ("/artikel/webseite/vorschau", None)), []),
     ("POST /artikel/{slug}/export", f"the job of the export, {OLDER}", lambda w: before_k3a(w, (
@@ -504,17 +504,17 @@ ASKS = [
     ("GET /fall/{name}", "", lambda w: (f"/fall/{CASE}", None), []),
     ("POST /fall/{name}/aussage", "", lambda w: (f"/fall/{CASE}/aussage", {
         "text": "Der Verband will Aktienfonds.", "kind": "quellenaussage", "rendering": "sinngemaess"}), []),
-    ("GET /aussage/{id:int}", "a claim quoting a stored text version", lambda w: (f"/aussage/{w.first}", None), []),
-    ("GET /aussage/{id:int}", "a claim on an older HTML text version", lambda w: (f"/aussage/{w.html}", None),
+    ("GET /aussage/{id:nr}", "a claim quoting a stored text version", lambda w: (f"/aussage/{w.first}", None), []),
+    ("GET /aussage/{id:nr}", "a claim on an older HTML text version", lambda w: (f"/aussage/{w.html}", None),
      []),
-    ("POST /aussage/{id:int}/pruefen", "", lambda w: (f"/aussage/{w.undecided}/pruefen", {
+    ("POST /aussage/{id:nr}/pruefen", "", lambda w: (f"/aussage/{w.undecided}/pruefen", {
         "decision": "confirmed", "note": "trägt", "state": str(w.undecided_state)}), []),
-    ("POST /aussage/{id:int}/beleg", WITH, lambda w: (f"/aussage/{w.open}/beleg", {
+    ("POST /aussage/{id:nr}/beleg", WITH, lambda w: (f"/aussage/{w.open}/beleg", {
         "doc": chosen(w, w.stored, w.s1), "quote": MARK_QUOTE}), []),
-    ("POST /aussage/{id:int}/beleg", WITHOUT, lambda w: (f"/aussage/{w.open}/beleg", {
+    ("POST /aussage/{id:nr}/beleg", WITHOUT, lambda w: (f"/aussage/{w.open}/beleg", {
         "doc": chosen(w, w.fresh, w.s2), "quote": SECOND_QUOTE}), []),
-    ("POST /aussage/{id:int}/nachpruefen", "", lambda w: (f"/aussage/{w.first}/nachpruefen", {}), []),
-    ("POST /aussage/{id:int}/nachpruefen", "a claim on an older HTML text version",
+    ("POST /aussage/{id:nr}/nachpruefen", "", lambda w: (f"/aussage/{w.first}/nachpruefen", {}), []),
+    ("POST /aussage/{id:nr}/nachpruefen", "a claim on an older HTML text version",
      lambda w: (f"/aussage/{w.html}/nachpruefen", {}), []),
     ("POST /sperren", "", lambda w: ("/sperren", {"kind": "claim", "id": str(w.spare), "claim": str(w.spare),
                                                   "reason": "privacy"}), []),
@@ -529,12 +529,12 @@ ASKS = [
      lambda w: (f"/fall/{CASE}/verlaufsaussage", {"vorschrift": "§ 1", "fassung": fassung(w)}), []),
     ("GET /original/{rid}", "", lambda w: (f"/original/{w.stored.retrieval_id}", None), []),
     ("POST /schutzstufe", "", lambda w: ("/schutzstufe", {"level": "keine_externe_ki"}), []),
-    ("POST /aussage/{id:int}/verlauf", f"the documents of the case: {WITH}",
+    ("POST /aussage/{id:nr}/verlauf", f"the documents of the case: {WITH}",
      lambda w: (all_texts_stored(w), (f"/aussage/{w.fact}/verlauf", {
          "vorschrift": "§ 1", "fassung": fassung(w)}))[1], []),
-    ("POST /aussage/{id:int}/verlauf", f"the documents of the case: {WITHOUT}",
+    ("POST /aussage/{id:nr}/verlauf", f"the documents of the case: {WITHOUT}",
      lambda w: (f"/aussage/{w.fact}/verlauf", {"vorschrift": "§ 1", "fassung": fassung(w)}), []),
-    ("POST /aussage/{id:int}/freigeben", "", lambda w: (f"/aussage/{w.hidden}/freigeben", {
+    ("POST /aussage/{id:nr}/freigeben", "", lambda w: (f"/aussage/{w.hidden}/freigeben", {
         "bestaetigt": "ja", "note": "eigene Worte"}), []),
     ("GET /quellen", "", lambda w: ("/quellen", None), []),
     ("GET /quellen", "with a search", lambda w: ("/quellen?q=Kostendeckel&stand=text", None), []),
@@ -561,7 +561,7 @@ ASKS = [
         f"/quelle/{w.stored.retrieval_id}/beleg", {"aussage": str(w.open), "quote": MARK_QUOTE}), []),
     ("POST /quelle/{rid}/beleg", WITHOUT, lambda w: (
         f"/quelle/{w.fresh.retrieval_id}/beleg", {"aussage": str(w.open), "quote": SECOND_QUOTE}), []),
-    ("GET /textfassung/{id:int}", "", lambda w: (f"/textfassung/{w.version}?von=0&bis=20", None), []),
+    ("GET /textfassung/{id:nr}", "", lambda w: (f"/textfassung/{w.version}?von=0&bis=20", None), []),
     ("GET /pruefungen", "", lambda w: ("/pruefungen", None), []),
     ("GET /exporte", "", lambda w: ("/exporte", None), []),
     ("GET /dossiers", "", lambda w: ("/dossiers", None), []),
@@ -573,19 +573,19 @@ ASKS = [
     ("GET /artikel/{slug}/bearbeiten", "", lambda w: ("/artikel/entwurf/bearbeiten", None), []),
     ("POST /artikel/{slug}/speichern", "", lambda w: ("/artikel/entwurf/speichern", {
         "body": w.draft + "\nEin anderer Satz. {: .ueberleitung}\n", "basis_version": "2"}), []),
-    ("GET /artikel/{slug}/passage/{position:int}", "", lambda w: ("/artikel/entwurf/passage/2", None), []),
-    ("GET /artikel/{slug}/passage/{position:int}", "a passage citing a claim on an older HTML text version",
+    ("GET /artikel/{slug}/passage/{position:nr}", "", lambda w: ("/artikel/entwurf/passage/2", None), []),
+    ("GET /artikel/{slug}/passage/{position:nr}", "a passage citing a claim on an older HTML text version",
      lambda w: ("/artikel/webseite/passage/2", None), []),
-    ("POST /artikel/{slug}/passage/{position:int}/pruefen", "", lambda w: ("/artikel/entwurf/passage/3/pruefen",
+    ("POST /artikel/{slug}/passage/{position:nr}/pruefen", "", lambda w: ("/artikel/entwurf/passage/3/pruefen",
                                                                           REVIEW), []),
-    ("POST /artikel/{slug}/passage/{position:int}/vorschlag", "", lambda w: (
+    ("POST /artikel/{slug}/passage/{position:nr}/vorschlag", "", lambda w: (
         "/artikel/entwurf/passage/3/vorschlag", {"text": "Ein kurzer Satz. {: .ueberleitung}",
                                                  "basis_version": "2"}), []),
     ("POST /artikel/{slug}/kommentar", "", lambda w: ("/artikel/entwurf/kommentar", {
         "text": "Beleg fehlt", "position": "3", "basis_version": "2"}), []),
-    ("POST /kommentar/{id:int}/erledigt", "", lambda w: (f"/kommentar/{w.comment}/erledigt", {
+    ("POST /kommentar/{id:nr}/erledigt", "", lambda w: (f"/kommentar/{w.comment}/erledigt", {
         "back": "/artikel/entwurf/passage/3", "note": "erledigt"}), []),
-    ("POST /vorschlag/{id:int}/{decision:str}", "", lambda w: (f"/vorschlag/{w.proposal}/uebernehmen", {
+    ("POST /vorschlag/{id:nr}/{decision:str}", "", lambda w: (f"/vorschlag/{w.proposal}/uebernehmen", {
         "slug": "entwurf", "basis_version": "2"}), []),
     ("GET /artikel/{slug}/versionen", "", lambda w: ("/artikel/entwurf/versionen?a=1&b=2", None), []),
     ("POST /artikel/{slug}/wiederherstellen", "", lambda w: ("/artikel/entwurf/wiederherstellen", {
@@ -629,10 +629,10 @@ ASKS = [
                                              "purpose": PURPOSE, "basis_version": "1"}), []),
     ("GET /themen", "", lambda w: ("/themen", None), []),
     ("POST /themen", "", lambda w: ("/themen", {"kurzname": "rente", "titel": "Rente"}), []),
-    ("GET /eintrag/{id:int}", "", lambda w: (f"/eintrag/{w.topic}", None), []),
-    ("POST /eintrag/{id:int}/zuordnen", "", lambda w: (f"/eintrag/{w.topic}/zuordnen", {"art": "fall",
+    ("GET /eintrag/{id:nr}", "", lambda w: (f"/eintrag/{w.topic}", None), []),
+    ("POST /eintrag/{id:nr}/zuordnen", "", lambda w: (f"/eintrag/{w.topic}/zuordnen", {"art": "fall",
                                                                                          "wert": CASE}), []),
-    ("POST /zuordnung/{link:int}/entfernen", "", lambda w: (f"/zuordnung/{w.link}/entfernen", {
+    ("POST /zuordnung/{link:nr}/entfernen", "", lambda w: (f"/zuordnung/{w.link}/entfernen", {
         "grund": "falsch zugeordnet", "zurueck": f"/eintrag/{w.topic}"}), []),
     ("POST /quelle/{rid}/thema", "", lambda w: (f"/quelle/{w.stored.retrieval_id}/thema", {
         "thema": str(w.topic)}), []),
@@ -640,8 +640,8 @@ ASKS = [
         "zielfall": "ablage", "rolle": "hint"}), []),
     ("POST /quelle/{rid}/fall-entfernen", "", lambda w: (f"/quelle/{w.fresh.retrieval_id}/fall-entfernen", {
         "mitgliedsfall": CASE, "mitglied": str(w.member), "grund": "gehört nicht dazu"}), []),
-    ("POST /aussage/{id:int}/thema", "", lambda w: (f"/aussage/{w.public}/thema", {"thema": str(w.topic)}), []),
-    ("POST /aussage/{id:int}/widerspruch", "", lambda w: (f"/aussage/{w.public}/widerspruch", {
+    ("POST /aussage/{id:nr}/thema", "", lambda w: (f"/aussage/{w.public}/thema", {"thema": str(w.topic)}), []),
+    ("POST /aussage/{id:nr}/widerspruch", "", lambda w: (f"/aussage/{w.public}/widerspruch", {
         "andere": str(w.own), "note": "Deckel ja oder nein"}), []),
     ("GET /recherche", "claims", lambda w: ("/recherche?q=Kostendeckel&was=aussagen", None), []),
     ("GET /recherche", "documents", lambda w: ("/recherche?q=Kostendeckel", None), []),
@@ -651,15 +651,15 @@ ASKS = [
     ("POST /recherche/freigabe/{release}/widerrufen", "", lambda w: (
         f"/recherche/freigabe/{w.release}/widerrufen", {"grund": "beendet"}), []),
     ("GET /geteilt", "", lambda w: ("/geteilt", None), []),
-    ("POST /aussage/{id:int}/grundlage", "", lambda w: (f"/aussage/{w.own}/grundlage", {"teilung": w.received}),
+    ("POST /aussage/{id:nr}/grundlage", "", lambda w: (f"/aussage/{w.own}/grundlage", {"teilung": w.received}),
      []),
-    ("POST /grundlage/{basis:int}/beenden", "", lambda w: (f"/grundlage/{w.basis}/beenden", {
+    ("POST /grundlage/{basis:nr}/beenden", "", lambda w: (f"/grundlage/{w.basis}/beenden", {
         "grund": "nicht mehr nötig"}), []),
-    ("POST /aussage/{id:int}/grundlage/loesen", "", lambda w: (f"/aussage/{w.loose}/grundlage/loesen", {
+    ("POST /aussage/{id:nr}/grundlage/loesen", "", lambda w: (f"/aussage/{w.loose}/grundlage/loesen", {
         "grund": "eigener Beleg trägt"}), []),
-    ("POST /aussage/{id:int}/teilen", "", lambda w: (f"/aussage/{w.public}/teilen", {
+    ("POST /aussage/{id:nr}/teilen", "", lambda w: (f"/aussage/{w.public}/teilen", {
         "zielbereich": "bibliothek", "zweck": PURPOSE}), []),
-    ("POST /teilung/{share:int}/widerrufen", "", lambda w: (f"/teilung/{w.given}/widerrufen", {
+    ("POST /teilung/{share:nr}/widerrufen", "", lambda w: (f"/teilung/{w.given}/widerrufen", {
         "grund": "erledigt"}), []),
     ("GET /sammlungen", "", lambda w: ("/sammlungen", None), []),
     ("POST /sammlungen", "", lambda w: ("/sammlungen", {"slug": "reihe", "title": "Reihe", "kind": "dossier"}), []),

@@ -34,6 +34,7 @@ from urllib.parse import urlsplit
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from starlette.applications import Starlette
+from starlette.convertors import IntegerConvertor, register_url_convertor
 from starlette.formparsers import MultiPartParser
 from starlette.middleware import Middleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -314,6 +315,18 @@ class Guard:
 
 
 # -- pages ------------------------------------------------------------------------------------------
+
+class _Number(IntegerConvertor):
+    """A number in an address (``{id:nr}``: a claim, a text version, a passage, …): at most 12 digits, as every
+    number of a form (``_number``). An address with a longer one names nothing stored here and is not found
+    (404); Starlette's ``int`` would refuse more than 4,300 digits and SQLite a number above its largest INTEGER,
+    both as a server error."""
+
+    regex = "[0-9]{1,12}"
+
+
+register_url_convertor("nr", _Number())
+
 
 class InputError(ValueError):
     """A form field that is missing or not what it must be."""
@@ -689,16 +702,16 @@ def create_app(config: Config) -> Starlette:
     # Uploads stay in memory up to the limit, never in a temporary file outside the workspace (C1.0c).
     MultiPartParser.spool_max_size = MAX_BODY_BYTES
     routes = [Route("/", overview), Route("/faelle", home), Route("/fall/{name}", case_page), Route("/fall/{name}/aussage", add_claim, methods=["POST"]),
-              Route("/aussage/{id:int}", claim_page), Route("/aussage/{id:int}/pruefen", assess, methods=["POST"]),
-              Route("/aussage/{id:int}/beleg", add_evidence, methods=["POST"]),
-              Route("/aussage/{id:int}/nachpruefen", verify, methods=["POST"]),
+              Route("/aussage/{id:nr}", claim_page), Route("/aussage/{id:nr}/pruefen", assess, methods=["POST"]),
+              Route("/aussage/{id:nr}/beleg", add_evidence, methods=["POST"]),
+              Route("/aussage/{id:nr}/nachpruefen", verify, methods=["POST"]),
               Route("/sperren", block_item, methods=["POST"]),
               Route("/fall/{name}/woertlich", add_verbatim, methods=["POST"]),
               Route("/fall/{name}/verlaufsaussage", add_verbatim_finding, methods=["POST"]),
               Route("/original/{rid}", original_page), Route("/schutzstufe", set_protection, methods=["POST"]),
-              Route("/aussage/{id:int}/verlauf", add_history, methods=["POST"]),
-              Route("/aussage/{id:int}/freigeben", release_text, methods=["POST"]), *source_routes(),
-              Route("/textfassung/{id:int}", text_page), *writing_routes(), *topic_routes(), *research_routes(), *sharing_routes(), *collection_routes(),
+              Route("/aussage/{id:nr}/verlauf", add_history, methods=["POST"]),
+              Route("/aussage/{id:nr}/freigeben", release_text, methods=["POST"]), *source_routes(),
+              Route("/textfassung/{id:nr}", text_page), *writing_routes(), *topic_routes(), *research_routes(), *sharing_routes(), *collection_routes(),
               Mount("/kern", app=StaticFiles(directory=pages.KERN_DIR), name="kern")]
     app = Starlette(routes=routes, middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS),
                                                           www_redirect=False),

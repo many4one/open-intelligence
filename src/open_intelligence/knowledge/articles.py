@@ -54,7 +54,7 @@ from open_intelligence.data.scope import PROTECTION_LEVELS
 from open_intelligence.knowledge.history_refs import canonical
 from open_intelligence.knowledge.store import (ARTICLE_LABELS, ARTICLE_STATUSES, BASIS_HOLDS, MIN_REUSE_CHARS,
                                               KnowledgeError,
-                                              KnowledgeStore)
+                                              KnowledgeStore, row_number)
 
 PARSER = "article-passages-v2"
 KINDS = ("artikel", "dossier", "kapitel", "notiz")
@@ -241,7 +241,7 @@ def read(body: str) -> tuple[str | None, list[dict]]:
             table_head = text
         passages.append({"position": len(passages) + 1, "kind": kind, "text": text, "label": label,
                          "section": section, "table_head": table_head if kind == "table_row" else "",
-                         "claims": sorted({int(c) for c in claim_marks(text)}),
+                         "claims": sorted({row_number(c) for c in claim_marks(text)}),
                          "shares": sorted(set(share_marks(text))),
                          "malformed_share_marks": len(any_share_marks(text)) != len(share_marks(text)),
                          "start": start, "end": end,
@@ -1179,7 +1179,7 @@ class Articles:
         if case:
             return case
         cases = set()
-        for claim in {int(c) for c in claim_marks(body)}:
+        for claim in {row_number(c) for c in claim_marks(body)}:
             try:
                 cases.add(self.k.claim(claim)["case_name"])
             except KnowledgeError:

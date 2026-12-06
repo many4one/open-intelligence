@@ -992,6 +992,51 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+# The number no stored row has: SQLite numbers the rows of a table from 1 on. Not 0, which a mark ``[[A0]]``
+# may name itself; a negative number no mark can name.
+NO_ROW = -1
+_LARGEST_ROW = 2 ** 63 - 1      # the largest INTEGER of SQLite; it has 19 digits
+_SHOWN_DIGITS = 12              # what a message repeats of a number no row can have
+
+
+class NoRow(int):
+    """A number from outside (``row_number``) that no stored row can have. It is ``NO_ROW`` in every lookup and
+    comparison, so every caller treats it as a number nothing is stored under; in a message (``str``, ``format``,
+    ``repr``) it is its first 12 digits and the number of its digits, never all of them and never another
+    number."""
+
+    shown: str
+
+    def __new__(cls, digits: str):
+        number = super().__new__(cls, NO_ROW)
+        number.shown = f"{digits[:_SHOWN_DIGITS]}… ({len(digits)} digits)"
+        return number
+
+    def __str__(self) -> str:
+        return self.shown
+
+    __repr__ = __str__
+
+    def __format__(self, spec: str) -> str:
+        return format(self.shown, spec)
+
+
+def row_number(digits: str) -> int:
+    """The number a run of digits from an article names (the claim of a mark ``[[A7]]``, a version of a part of
+    a collection), or a ``NoRow`` when no stored row can have it: above the largest INTEGER of SQLite.
+
+    Leading zeros do not count ("007" is 7, as ``int`` reads it). A number no row can have is never shortened
+    and never reaches ``int`` (which refuses more than 4,300 digits with a ValueError) or SQLite (which refuses
+    it with an OverflowError): at most 19 digits are converted, whatever the length of the run (leading ASCII
+    zeros are skipped; any other digit counts). So a mark of such a number is refused or reported exactly as a
+    mark of a claim that does not exist, and a message names it shortened (``NoRow``)."""
+    significant = digits.lstrip("0")
+    if len(significant) > 19:
+        return NoRow(digits)
+    number = int(significant or "0")
+    return number if number <= _LARGEST_ROW else NoRow(digits)
+
+
 def _text(value: str, what: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise KnowledgeError(f"{what} must not be empty")

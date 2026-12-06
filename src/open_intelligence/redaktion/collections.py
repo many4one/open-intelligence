@@ -13,7 +13,7 @@ from starlette.routing import Route
 
 from open_intelligence.knowledge.articles import Articles
 from open_intelligence.knowledge.collections import KIND_NAMES, Collections
-from open_intelligence.knowledge.store import COLLECTION_KINDS
+from open_intelligence.knowledge.store import COLLECTION_KINDS, row_number
 from open_intelligence.redaktion.app import Config, InputError, _back, _guarded, _number, _page, _stores
 from open_intelligence.redaktion.writing import _FOLDER, STATUS_NAMES
 
@@ -33,9 +33,11 @@ def _parts(text: str) -> list[tuple[str, int | None]]:
             continue
         slug, _, number = line.partition(":")
         number = number.strip()
-        if number and not (number.isascii() and number.isdigit() and int(number) > 0):
+        # A number no version can have is a version that does not exist (``row_number``), never 0 or "the
+        # latest version"; refused there like any other.
+        if number and not (number.isascii() and number.isdigit() and number.lstrip("0")):
             raise InputError(f"„{line}“: je Zeile ein Artikel, als kurzname oder kurzname:fassung")
-        parts.append((slug.strip(), int(number) if number else None))
+        parts.append((slug.strip(), row_number(number) if number else None))
     return parts
 
 

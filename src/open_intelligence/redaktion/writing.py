@@ -289,7 +289,8 @@ async def take_over(request: Request):
     form = await request.form()
     after = str(form.get("after", ""))
     result = articles.take_over(slug, _number(form, "claim"), actor=config.actor,
-                                after=int(after) if after.isdigit() else None, basis=_seen(form, required=False))
+                                after=_number(form, "after") if after.isdigit() else None,
+                                basis=_seen(form, required=False))
     return _back(f"/artikel/{slug}", f"A{result['claim']} übernommen als Passage {result['position']} "
                                      f"(Version {result['version']}); geprüft durch Übernahme")
 
@@ -313,6 +314,8 @@ async def review_batch(request: Request):
     decisions = {}
     for key, value in form.multi_items():
         if key.startswith("p") and key[1:].isdigit() and value in ("ja", "nein"):
+            if len(key) > 13:   # at most 12 digits, as every number of a form (``_number``)
+                raise InputError("Passage muss eine Zahl sein")
             decisions[int(key[1:])] = value == "ja"
     if not decisions:
         raise InputError("keine Passage entschieden; jede Passage braucht eine ausdrückliche Entscheidung")
@@ -331,7 +334,8 @@ async def versions_page(request: Request):
     a, b = request.query_params.get("a"), request.query_params.get("b")
     diff = None
     if a and b:
-        if not (a.isdigit() and b.isdigit()):
+        # at most 12 digits, as every number of a form (``_number``)
+        if not (a.isdigit() and b.isdigit()) or max(len(a), len(b)) > 12:
             raise InputError("Versionen sind Zahlen")
         diff = {"a": int(a), "b": int(b), "changes": articles.diff(slug, int(a), int(b))}
     return _page(request, "versions.html.j2", article=_article(articles, slug), versions=versions, diff=diff,
@@ -366,7 +370,7 @@ async def set_status(request: Request):
 async def preview(request: Request):
     _, articles = _articles(request)
     number = request.query_params.get("version")
-    if number is not None and not number.isdigit():
+    if number is not None and (not number.isdigit() or len(number) > 12):   # at most 12 digits, as ``_number``
         raise InputError("Version ist eine Zahl")
     # an internal working output (ADR-079): decided for exactly the bytes that are sent
     body = Exporter(articles).preview_response(request.path_params["slug"], number=int(number) if number else None,
@@ -523,12 +527,12 @@ def routes() -> list[Route]:
             Route("/artikel-import", import_article, methods=["POST"]),
             Route("/artikel/{slug}", article_page), Route("/artikel/{slug}/bearbeiten", edit_page),
             Route("/artikel/{slug}/speichern", save_article, methods=["POST"]),
-            Route("/artikel/{slug}/passage/{position:int}", passage_page),
-            Route("/artikel/{slug}/passage/{position:int}/pruefen", review_passage, methods=["POST"]),
-            Route("/artikel/{slug}/passage/{position:int}/vorschlag", propose, methods=["POST"]),
+            Route("/artikel/{slug}/passage/{position:nr}", passage_page),
+            Route("/artikel/{slug}/passage/{position:nr}/pruefen", review_passage, methods=["POST"]),
+            Route("/artikel/{slug}/passage/{position:nr}/vorschlag", propose, methods=["POST"]),
             Route("/artikel/{slug}/kommentar", add_comment, methods=["POST"]),
-            Route("/kommentar/{id:int}/erledigt", resolve_comment, methods=["POST"]),
-            Route("/vorschlag/{id:int}/{decision:str}", decide_proposal, methods=["POST"]),
+            Route("/kommentar/{id:nr}/erledigt", resolve_comment, methods=["POST"]),
+            Route("/vorschlag/{id:nr}/{decision:str}", decide_proposal, methods=["POST"]),
             Route("/artikel/{slug}/versionen", versions_page),
             Route("/artikel/{slug}/wiederherstellen", restore, methods=["POST"]),
             Route("/artikel/{slug}/status", set_status, methods=["POST"]),
