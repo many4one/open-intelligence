@@ -139,12 +139,18 @@ _AGAIN = "Bitte erneut versuchen („" + TEXT_JOB + "“ auf der Seite des Dokum
 _PARTS = "Bitte das Dokument in kleineren Teilen aufnehmen."
 _SETUP = "Das liegt an der Einrichtung des Rechners, nicht an der Datei; bitte die Einrichtung prüfen."
 FAILURE_OTHER = "other"
+NO_TEXT_LAYER = "Keine extrahierbare Textebene gefunden."
 FAILURES = {
     # pdftotext ended with return code 1: error opening the PDF
     "pdf_not_opened":
         "Die Datei lässt sich nicht als PDF öffnen: Sie ist beschädigt, unvollständig oder mit einem Kennwort "
         "geschützt. Es wurde kein Text gewonnen. Bitte die Datei prüfen oder neu beschaffen; eine OCR-Fassung hilft "
         "hier nicht.",
+    # return code 1, and pdftotext wrote the fixed phrase of a password (``source_text.PASSWORD_PHRASE``)
+    "pdf_password":
+        "pdftotext meldet, dass das PDF mit einem Kennwort geschützt ist; ohne das Kennwort lässt es sich nicht "
+        "öffnen. Es wurde kein Text gewonnen. Bitte eine Fassung des Dokuments aufnehmen, die sich ohne Kennwort "
+        "öffnen lässt.",
     # return code 3: error related to PDF permissions (by the manual; not confirmed by a run with a real PDF)
     "pdf_text_not_permitted": "Das PDF erlaubt das Entnehmen von Text nicht. Es wurde kein Text gewonnen.",
     # any other return code; {n}: the return code
@@ -187,10 +193,10 @@ FAILURES = {
     "pdftotext_missing":
         "pdftotext (Poppler) ist auf diesem Rechner nicht installiert. Es wurde kein Text gewonnen. Bitte Poppler "
         "installieren und danach auf der Seite des Dokuments „" + TEXT_JOB + "“ wählen.",
-    # pdftotext ended with 0 and gave next to no text
+    # pdftotext ended with 0 and gave no character that is not white space; why is not known and not guessed
     "no_text_layer":
-        "Das PDF hat keine verwertbare Textebene, zum Beispiel weil es ein gescanntes Dokument ist. Es wurde kein Text "
-        "gewonnen. Bitte eine Fassung mit Textebene (OCR-Fassung) aufnehmen und daraus zitieren.",
+        NO_TEXT_LAYER + " Es wurde kein Text gewonnen. Zum Zitieren wird eine Fassung des Dokuments gebraucht, aus "
+        "der sich Text entnehmen lässt.",
     # a JSON original without a text at the field asked for
     "no_json_text": "Im JSON-Dokument steht an der genannten Stelle kein Text. Es wurde kein Text gewonnen.",
     # an HTML or plain-text original whose bytes are not text in its character encoding
@@ -234,5 +240,57 @@ def failure_note(failure: dict) -> str:
 
 
 def page_of(text: str, start: int) -> int | None:
-    """Page number of a character offset in a text whose pages are separated by form feeds."""
+    """Page number of a character offset in a text whose pages are separated by form feeds: one more than the
+    form feeds before it. That is right for a text in which every page ends with a form feed (pdftotext) and for
+    one in which form feeds stand between pages, so it never had the error ``pages_of`` corrects, and the page
+    stored with a piece of evidence is not affected by that correction."""
     return text.count("\f", 0, start) + 1 if "\f" in text else None
+
+
+def pages_of(text: str) -> int | None:
+    """The number of pages of a text whose pages are divided by form feeds; None for a text without a form feed
+    (nothing is known about its pages).
+
+    pdftotext **ends** every page with a form feed, the last one too. So a form feed at the very end of the text
+    ends the last page and begins no further one; text after the last form feed is a page of its own (a page whose
+    end was not written, or a text in which form feeds stand between pages). A page may be empty: every form feed
+    ends one.
+
+    This is the value stored as ``text_versions.pages`` from this correction on. Before it the column held one
+    more for every text that ends with a form feed, which is every text of pdftotext (three pages were stored as
+    four). Rows are never rewritten, so the column of an older row keeps that value, and nothing tells an older
+    row from a newer one. Therefore **nothing shown to a person reads the column**: what is shown is counted from
+    the stored text itself (``page_statistics``), which is right for rows of either time."""
+    if "\f" not in text:
+        return None
+    return text.count("\f") + (0 if text.endswith("\f") else 1)
+
+
+def page_statistics(text: str, representation: str) -> dict | None:
+    """{pages, with_text, without_text} of a text version read by pdftotext, counted from its text by the rule of
+    ``pages_of``; a page is ``with_text`` when it holds a character that is not white space. None where that is
+    not reliable, which is shown as „unbekannt“: a text of another representation (no PDF, or an earlier way of
+    reading one), and a pdftotext text without any form feed (pages are expected there and none is marked).
+
+    **A hint, not a proof of completeness.** It counts the pages the text shows. pdftotext can leave out a page
+    without any message (B-21: a page tree that names fewer pages than it has), and then that page is missing
+    here too. A page without text is not said to be scanned: it may be an image, empty, or not readable."""
+    if representation != source_text.PDF_TEXT or "\f" not in text:
+        return None
+    pages = text.split("\f")
+    if pages[-1] == "":
+        pages.pop()
+    with_text = sum(1 for page in pages if page.strip())
+    return {"pages": len(pages), "with_text": with_text, "without_text": len(pages) - with_text}
+
+
+PAGES_UNKNOWN = "Seiten: unbekannt (für diese Textfassung nicht verlässlich feststellbar)."
+
+
+def page_note(statistics: dict | None) -> str:
+    """The German sentence for ``page_statistics``: the three numbers and that they are a hint, or „unbekannt“."""
+    if statistics is None:
+        return PAGES_UNKNOWN
+    return (f"Seiten laut Textfassung: {statistics['pages']}, davon {statistics['with_text']} mit Text, "
+            f"{statistics['without_text']} ohne Text. Hinweis aus den Seitenenden des gewonnenen Texts, kein Nachweis "
+            "der Vollständigkeit: Eine Seite kann fehlen, ohne dass pdftotext etwas meldet.")

@@ -307,8 +307,8 @@ NO_WATCH = ("Auf diesem Rechner lässt sich nicht lesen, wie viel Arbeitsspeiche
             "Einrichtung des Rechners, nicht an der Datei; bitte die Einrichtung prüfen.")
 NOT_INSTALLED = ("pdftotext (Poppler) ist auf diesem Rechner nicht installiert. Es wurde kein Text gewonnen. Bitte "
                  f"Poppler installieren und danach auf der Seite des Dokuments „{BUTTON}“ wählen.")
-NO_TEXT_LAYER = ("Das PDF hat keine verwertbare Textebene, zum Beispiel weil es ein gescanntes Dokument ist. Es wurde "
-                 "kein Text gewonnen. Bitte eine Fassung mit Textebene (OCR-Fassung) aufnehmen und daraus zitieren.")
+NO_TEXT_LAYER = ("Keine extrahierbare Textebene gefunden. Es wurde kein Text gewonnen. Zum Zitieren wird eine Fassung "
+                 "des Dokuments gebraucht, aus der sich Text entnehmen lässt.")
 
 
 def unreadable_once_written(scene, monkeypatch) -> None:

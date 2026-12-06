@@ -147,8 +147,12 @@ def _index_state(entry: dict | None, running: bool) -> dict:
 def _state(request, ctx, knowledge, retrieval, *, failures: bool = False) -> dict:
     """Text version and search index of one original, as the stores and the running job report them.
     ``failures`` (the page of the document): also why the last attempt made no text version, as the knowledge
-    store keeps it (``text_failures_of``), so the reason is still there after the Redaktion was started again."""
+    store keeps it (``text_failures_of``), so the reason is still there after the Redaktion was started again,
+    and for every text version the hint about its pages (``KnowledgeStore.page_statistics``, counted from the
+    stored text; not in lists, which read no text)."""
     versions = knowledge.text_versions_of(retrieval.sha256)
+    if failures:
+        versions = [{**v, "page_note": texts.page_note(knowledge.page_statistics(v["id"]))} for v in versions]
     running = request.app.state.jobs.running(_slug(retrieval)) is not None
     index = _index_state(ctx.document_index().current(retrieval.sha256), running)
     current = [v for v in versions if not v["superseded"]]

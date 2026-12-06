@@ -447,6 +447,7 @@ async def text_page(request: Request):
     start, end = int(request.query_params.get("von", 0)), int(request.query_params.get("bis", 0))
     parts = _excerpt(text, start, end) if 0 <= start < end <= len(text) else None
     return _page(request, "text.html.j2", version=version, text=text if parts is None else None,
+                 page_note=texts.page_note(texts.page_statistics(text, version["representation"])),
                  parts={"before": text[:start], "quote": text[start:end], "after": text[end:]} if parts else None)
 
 

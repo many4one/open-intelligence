@@ -68,7 +68,7 @@ COLUMNS = ["id", "original_sha256", "pointer", "representation", "code", "number
 ADDED = {("table", "text_failures"), ("index", "sqlite_autoindex_text_failures_1"),
          ("trigger", "text_failures_not_beside_a_text_version"), ("trigger", "text_failures_key_kept"),
          ("trigger", "text_versions_end_failure")}
-CODES = {"pdf_not_opened", "pdf_text_not_permitted", "pdftotext_failed", "time_limit", "text_limit", "cpu_limit",
+CODES = {"pdf_not_opened", "pdf_password", "pdf_text_not_permitted", "pdftotext_failed", "time_limit", "text_limit", "cpu_limit",
          "memory_budget", "watch_lost", "signal", "output_held", "limits_not_set", "memory_unreadable",
          "pdftotext_missing", "no_text_layer", "no_json_text", "text_not_decodable", "other"}
 # An original that is no text: the bytes are not UTF-8. A sentence of it stands before and after the bad bytes.

@@ -92,13 +92,20 @@ _LIMITS_NOT_SET = 125
 
 # What a return code of pdftotext other than 0 means, as its manual gives them (1: error opening the PDF,
 # 3: error related to PDF permissions; 2 is an error opening the output file, 99 any other error), and what the
-# person can do: (reason, advice after the message). The return code is all that is read: standard error is
-# never repeated, and a damaged file is not told from one protected by a password. None of them is a scanned
-# PDF, which pdftotext reads without error and without text.
+# person can do: (reason, advice after the message). The message follows from the return code: standard error is
+# never repeated. A damaged file is told from one protected by a password only where pdftotext said so in the one
+# fixed phrase this module knows (``PASSWORD_PHRASE``, ``_PASSWORD``); without it the general message of return
+# code 1 stays. None of them is a PDF without text, which pdftotext reads without error (``text_of``).
 _FAILED = {1: ("could not open the file as a PDF (return code {}): it is damaged, incomplete or protected by a "
                "password", ". Check the file or get it again; an OCR text of it does not help"),
            3: ("was not allowed to take text from the PDF (return code {}): the PDF does not permit it", ""),
            None: ("failed (return code {}), for example a PDF without pages", "")}
+
+
+# Return code 1 **and** a line of standard error that begins with ``PASSWORD_PHRASE`` (``Diagnostics.password``):
+# the PDF needs a password to be opened. A statement of the child process, as every diagnostic is.
+_PASSWORD = ("could not open the PDF without its password (return code {}): it reports that the PDF is protected "
+             "by a password", ". Get a version of the document that opens without a password")
 
 
 # The same return codes as codes of a failed extraction (``ExtractionFailed``). What return code 3 means is taken
@@ -171,9 +178,13 @@ def text_of(retrieval, content: bytes, pointer: str | None = None) -> tuple[str,
         return value, representation
     if form == "pdf":
         text = _pdf_text(retrieval.retrieval_id[:12], content).decode("utf-8", errors="replace")
-        if len(text.strip()) < 100:
-            raise ExtractionFailed(f"{retrieval.retrieval_id[:12]}: the PDF has no usable text layer (scanned?); "
-                                   "store an OCR text of it and name that instead", "no_text_layer")
+        # Refused only when there is no character at all that is not white space (form feeds, the page ends of
+        # pdftotext, are white space). Why there is none is not known here (pages that are images, pages without
+        # content, fonts that could not be read) and is not guessed. A PDF with little text has a text version,
+        # and so has one of which only some pages gave text (``knowledge.texts.page_statistics`` shows them).
+        if not text.strip():
+            raise ExtractionFailed(f"{retrieval.retrieval_id[:12]}: no extractable text layer found in the PDF "
+                                   "(pdftotext gave no character of text)", "no_text_layer")
         return text, representation
     if form == "html":
         return prepare(content, retrieval.content_type, mode="html", html_text=True, byte_map=False).text, \
@@ -245,13 +256,21 @@ def _drain(stream, limit: int, kept: bytearray, done: threading.Event, overrun: 
 # as ``other`` ("Command Line Error", "I/O Error", anything a later version writes).
 DIAGNOSTIC_CLASSES = (("syntax_errors", b"Syntax Error"), ("internal_errors", b"Internal Error"),
                       ("syntax_warnings", b"Syntax Warning"))
-_LINE_HEAD = 32      # bytes of a line that are looked at; nothing more of a line is ever held
+# The one line whose meaning is read beyond its class: what Poppler writes when a PDF cannot be opened without a
+# password (verified with pdftotext 26.11 and a PDF encrypted with a user password; return code 1 with it). Fixed
+# and compared from the beginning of a line; a version of Poppler that words it otherwise is not recognised, and
+# the general message of the return code stays.
+PASSWORD_PHRASE = b"Command Line Error: Incorrect password"
+# Bytes of a line that are looked at; nothing more of a line is ever held. As many as the phrase has.
+_LINE_HEAD = len(PASSWORD_PHRASE)
 
 
 class Diagnostics:
     """Counts the lines a child wrote to standard error, by class, while they are read. Nothing of the stream
     is kept: of each line only its first ``_LINE_HEAD`` bytes are held until the line ends, to tell its class,
     and then dropped. The text of standard error is therefore never stored, shown or logged, here or by a caller.
+    Besides the counts there is one yes or no, ``password``: a line began with ``PASSWORD_PHRASE``. Nothing of
+    that line is kept either; it is counted in its class (``other``) like every line.
 
     What this gives is **a statement of the child process, not the result of a check**. The child decides what
     it writes: a damaged PDF can lose text without any line here (measured: a page tree that names fewer pages
@@ -267,11 +286,14 @@ class Diagnostics:
         self.counts = {name: 0 for name, _ in DIAGNOSTIC_CLASSES} | {"other": 0}
         self.size = 0                 # bytes read
         self.ended = False            # the stream was read to its end
+        self.password = False         # a line began with ``PASSWORD_PHRASE``
         self._head = bytearray()
 
     def _line(self) -> None:
         head = bytes(self._head).strip()
         self._head.clear()
+        if head.startswith(PASSWORD_PHRASE):
+            self.password = True
         if head:
             self.counts[next((name for name, begins in DIAGNOSTIC_CLASSES if head.startswith(begins)), "other")] += 1
 
@@ -362,7 +384,7 @@ def _pdf_text(name: str, content: bytes) -> bytearray:
     Fail closed: a limit passed, an exception here, or a return code other than 0 ends the whole process group
     (SIGTERM, then SIGKILL), the child is waited for, and nothing of the text it wrote is returned. A message
     never repeats what the child wrote to standard error; for a return code other than 0 it says what that code
-    means (``_FAILED``).
+    means (``_FAILED``; return code 1 with the fixed phrase of a password: ``_PASSWORD``).
 
     Return code 0 is not "read without error": pdftotext answers a PDF that is damaged inside with 0 and the
     text it could still read (B-21). The lines it wrote to standard error are counted by class while they are
@@ -453,6 +475,11 @@ def _pdf_text(name: str, content: bytes) -> bytearray:
                 stream.close()
             except OSError:
                 pass
+    if code == _FAILED_CODES[1] and complaints.password:
+        # Decided here, after standard error was read to its end (the workers are joined). Without the phrase,
+        # or with a stream that was not read to it, the general message of return code 1 stays.
+        reason, advice = _PASSWORD[0].format(number), _PASSWORD[1]
+        code = "pdf_password"
     if reason:
         raise ExtractionFailed(f"{name}: pdftotext {reason}; nothing of its text is used{advice}", code, number)
     report = _OBSERVER.get()

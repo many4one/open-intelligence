@@ -726,10 +726,16 @@ CREATE TRIGGER text_versions_end_failure AFTER INSERT ON text_versions
 BEGIN DELETE FROM text_failures WHERE {_FAILURE_KEY}; END;
 """
 _TEXT_FAILURES_COPY = "text_failures_before_16"
-# Asked at every opening (``sqlite_schema.complete``): one look-up by the primary key for a row that cannot
-# exist, so its cost does not depend on what is stored. It fails exactly when the table is missing; a later
-# change of the table's wording needs a question of its own here.
-_SCHEMA_16_PROBES = ("SELECT 1 FROM text_failures WHERE id = 0",)
+# Asked at every opening (``sqlite_schema.complete``): per table of the step the wording it must have. One look
+# into the schema table for each (``sqlite_master``, a handful of rows), so the cost does not depend on what is
+# stored. A table lacks when it is missing **or stored in another wording**: the set of codes is part of the
+# wording (a CHECK), so a database that reached 16 with an earlier set gets today's when it is next opened for
+# writing (``_text_failures_16`` makes the table anew with its rows), and is refused until then by whoever only
+# reads. SQLite keeps the wording of a ``CREATE TABLE`` as it was given, so the comparison (``_flat``) is exact.
+# The comparison knows no direction: a database written by a **later** version of the program with more codes
+# is made anew in this version's wording as well, and that fails (and is rolled back, at every opening) while a
+# row with a code unknown here is stored. Going back to an older program is not supported by this.
+_SCHEMA_16_PROBES = (("text_failures", TEXT_FAILURES_16),)
 
 
 def _text_failures_16(db) -> None:
@@ -772,15 +778,13 @@ SCHEMA_16 = (_text_versions_16, _text_failures_16)
 
 
 def _lacks_of_16(db) -> bool:
-    """Whether a database at version 16 lacks a part of the step (``_SCHEMA_16_PROBES``)."""
+    """Whether a database at version 16 lacks a part of the step: a table of ``_SCHEMA_16_PROBES`` is missing
+    or has another wording than today's (an earlier set of failure codes)."""
     if SCHEMA_VERSION < 16:         # a store held at an earlier version (tests of the earlier steps)
         return False
-    for probe in _SCHEMA_16_PROBES:
-        try:
-            db.execute(probe)
-        except sqlite3.OperationalError as error:
-            if "no such table" not in str(error):
-                raise
+    for table, wording in _SCHEMA_16_PROBES:
+        found = db.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone()
+        if found is None or _flat(found[0]) != _flat(wording):
             return True
     return False
 
@@ -1159,8 +1163,9 @@ class KnowledgeStore:
                  15: _schema_16}                                          # 15 -> 16: identity of text versions
         sqlite_schema.upgrade(db, SCHEMA_VERSION, steps, unknown=lambda version: KnowledgeError(
             f"{self.path} has an unknown schema version {version}"))
-        # The step to 16 got a second part (``text_failures``) after databases had reached 16 with the first:
-        # what such a database lacks is made now, in one transaction, by the parts of the step.
+        # The step to 16 got a second part (``text_failures``) after databases had reached 16 with the first,
+        # and the set of failure codes in that table's CHECK grew after that: what such a database lacks is made
+        # now, in one transaction, by the parts of the step.
         sqlite_schema.complete(db, _lacks_of_16, SCHEMA_16)
 
     def migrate(self) -> dict:
@@ -2738,6 +2743,23 @@ class KnowledgeStore:
             raise KnowledgeError(f"text version {version_id}: {detail}")
         return self._text_file(version)
 
+    def page_statistics(self, version_id: int) -> dict | None:
+        """{pages, with_text, without_text} of a stored text version read by pdftotext, counted from its stored
+        text (``texts.page_statistics``: a hint, not a proof of completeness), for the Redaktion and the command
+        line alike. Counted from the text and not read from the column ``pages``, which an older row holds one
+        too high (``texts.pages_of``).
+
+        None, which is shown as „unbekannt“, where the text may not be read now or says nothing reliable: the
+        text version is blocked or deleted, its original is no longer stored or permitted, its file is missing
+        or has another SHA-256, it is no pdftotext text, or it has no form feed. Numbers only; never an error."""
+        try:
+            version = self.text_version(version_id)
+            if version["representation"] != source_text.PDF_TEXT:
+                return None
+            return texts.page_statistics(self.read_text(version_id), version["representation"])
+        except (KnowledgeError, source_text.OriginalError, StoreError, OSError, UnicodeDecodeError):
+            return None
+
     def _chosen(self, retrieval, content: bytes, pointer: str) -> dict | None:
         """The stored text version that counts for an original and a field of it, or None if none is stored.
 
@@ -2818,7 +2840,7 @@ class KnowledgeStore:
                 "retrieval_id": retrieval.retrieval_id, "pointer": pointer,
                 "representation": extracted["representation"], "tool": extracted["tool"],
                 "tool_version": extracted["tool_version"], "chars": len(text),
-                "pages": text.count("\f") + 1 if "\f" in text else None,
+                "pages": texts.pages_of(text),
                 **texts.diagnostic_values(extracted.get("diagnostics"))}, text
 
     def _verlauf_text(self, retrieval, content: bytes, pointer: str | None):
@@ -2886,7 +2908,7 @@ class KnowledgeStore:
                     "AND representation = ?")
             row = db.execute(same, key).fetchone()
             if row is None:
-                pages = text.count("\f") + 1 if "\f" in text else None
+                pages = texts.pages_of(text)        # stored once; an older row keeps what was counted then
                 found = texts.diagnostic_values(extracted.get("diagnostics"))
                 columns = ("sha256", "original_sha256", "retrieval_id", "pointer", "representation", "tool",
                            "tool_version", "chars", "pages", "created_at", "created_by", *DIAGNOSTIC_COLUMNS)

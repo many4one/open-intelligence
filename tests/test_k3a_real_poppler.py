@@ -11,9 +11,9 @@ What the installed program does with these files (Poppler 26.11 on macOS; return
 
 - bytes that only begin like a PDF, and a PDF cut off in the middle: return code 1;
 - a PDF whose page tree has no page: return code 99;
-- a page that is only an image (a scan) and a page without content: return code 0 and no text; today both are
-  "no usable text layer" by the rule of fewer than 100 characters of text, which also catches an intact PDF
-  with a very short text (``test_a_short_text_is_told_as_no_text_layer``: recorded as it is, not judged here);
+- a page that is only an image and a page without content: return code 0 and no character of text; both are
+  told as „Keine extrahierbare Textebene gefunden.“, which names no cause. An intact PDF with a very short text
+  has a text version (``test_a_short_text_gets_a_text_version``; the earlier rule of 100 characters is gone);
 - an intact text PDF: return code 0 and its text.
 
 Skipped where ``pdftotext`` is not installed. Another version of Poppler may answer a defective file with another
@@ -52,7 +52,7 @@ def text_page(number: int, lines: int = 12) -> bytes:
                      for i in range(lines)).encode("latin-1")
 
 
-IMAGE_ONLY = b"q 495 0 0 742 50 50 cm /Im0 Do Q"       # the page shows one image and has no text (a scan)
+IMAGE_ONLY = b"q 495 0 0 742 50 50 cm /Im0 Do Q"       # the page shows one image and has no text
 
 
 def pdf(pages: list[bytes | None], *, compress: bool = False) -> bytes:
@@ -97,8 +97,8 @@ CASES = {
     "a real PDF cut off in the middle": (GOOD[:len(GOOD) // 2], 1, NOT_OPENED),
     "a real PDF cut off in its first objects": (GOOD[:len(GOOD) // 20], 1, NOT_OPENED),
     "no pages": (pdf([]), 99, FAILED.format(99)),
-    "a scanned page (image only)": (pdf([IMAGE_ONLY]), 0, NO_TEXT_LAYER),
-    "three scanned pages (image only)": (pdf([IMAGE_ONLY] * 3), 0, NO_TEXT_LAYER),
+    "a page that is an image only": (pdf([IMAGE_ONLY]), 0, NO_TEXT_LAYER),
+    "three pages that are images only": (pdf([IMAGE_ONLY] * 3), 0, NO_TEXT_LAYER),
     "a page without content": (pdf([None]), 0, NO_TEXT_LAYER),
     "an intact text PDF": (GOOD, 0, None),
     "an intact text PDF with compressed streams": (pdf([text_page(1), text_page(2)], compress=True), 0, None),
@@ -223,14 +223,13 @@ def test_the_job_of_the_redaktion_stores_the_text_of_an_intact_pdf(store, tmp_pa
     assert LINE.format(1, 0) in store.knowledge.read_text(version["id"])
 
 
-def test_a_short_text_is_told_as_no_text_layer(store):
-    """Recorded, not judged (the rule of 100 characters is not changed here): an intact PDF whose one page has a
-    real text layer of a few words is refused with the sentence for a scanned document."""
+def test_a_short_text_gets_a_text_version(store):
+    """An intact PDF whose one page has a real text layer of one word. Under the earlier rule of 100 characters it
+    was refused with the sentence for a scanned document; it has a text version now (sub-package PDF-Diagnostik)."""
     content = pdf([b"BT /F1 11 Tf 50 780 Td (Kurz.) Tj ET"])
     done = subprocess.run([shutil.which("pdftotext"), "-enc", "UTF-8", "-", "-"], input=content, capture_output=True,
                           timeout=60, check=False)
     assert done.returncode == 0 and done.stdout.decode("utf-8").strip() == "Kurz."
     original = store.put(content)
-    with pytest.raises(KnowledgeError) as refused:
-        store.knowledge.prepare_text(original.sha256, actor="jutta")
-    assert german(str(refused.value)) == f"Original {original.sha256[:12]}: {NO_TEXT_LAYER}"
+    version = store.knowledge.prepare_text(original.sha256, actor="jutta")
+    assert store.knowledge.read_text(version["id"]).strip() == "Kurz."

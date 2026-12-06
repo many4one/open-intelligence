@@ -915,8 +915,29 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
     is used, no text version is stored, and the message names the reason (never what `pdftotext` wrote to
     standard error).
   - Not detected: `pdftotext` can end with return code 0 for a damaged PDF and leave out pages; that text is
-    stored as it came. A PDF that gives fewer than 100 characters of text is reported as having no usable
-    text layer, whatever the cause.
+    stored as it came.
+  - A PDF whose text has no character other than white space gets no text version: „Keine extrahierbare
+    Textebene gefunden.“ (reason code `no_text_layer`). The message names no cause: the pages may be images,
+    empty, or use fonts that could not be read, and nothing here tells these apart; in particular nothing
+    says that a document is scanned. A PDF with little text (one word) gets a text version, and so does one
+    of which only some pages gave text. (Before, a PDF with fewer than 100 characters of text was refused.)
+  - A PDF that needs a password to be opened is reported as such („pdftotext meldet, dass das PDF mit einem
+    Kennwort geschützt ist …“, reason code `pdf_password`). It is told by return code 1 together with one fixed
+    phrase at the beginning of a line of standard error (`Command Line Error: Incorrect password`, as Poppler
+    26.11 writes it); only that yes or no is taken, the line is not kept. Without the phrase, for example with
+    another version of Poppler, the general message of return code 1 stays (damaged, incomplete or protected
+    by a password).
+- **Pages of a PDF text version, as a hint**: „Seiten laut Textfassung: N, davon A mit Text, B ohne Text.“,
+  counted from the stored text (`pdftotext` ends every page with a form feed). Shown on the page of the
+  document, on the page of the text version and by `knowledge text list` (text output). It is not a proof of
+  completeness: a page that `pdftotext` left out without a message is missing in these numbers too, and a
+  page without text is not said to be scanned. „Seiten: unbekannt“ where the count is not reliable: a text
+  that does not come from `pdftotext`, a `pdftotext` text without any form feed, and a text version that
+  cannot be read now.
+  - The column `pages` of a text version stored one page too many for every PDF (three pages were stored as
+    four). New text versions store the right number. Existing rows are not rewritten and keep their value;
+    nothing shown reads the column, and `knowledge text list --json` still returns it as stored. The page
+    number of a quote was not affected and is unchanged.
 - **What `pdftotext` reported is recorded with the text version** (schema version 16), as numbers only: how
   many lines it wrote to standard error, by class (Syntax Error, Internal Error, Syntax Warning, other), and
   whether standard error was read whole. The lines themselves are never stored, shown or logged. A text version
@@ -1056,13 +1077,15 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
     without its original or beside a text version.
   - If the reason cannot be kept (the database is busy, for example), the job or command still reports the
     error of the extraction; on the command line with the note „Der Grund wurde nicht gespeichert.“
-  - Reason codes: `pdf_not_opened` (return code 1 of `pdftotext`), `pdf_text_not_permitted` (return code 3;
-    its meaning is taken from the manual and not confirmed by a run), `pdftotext_failed` (any other return
-    code), `time_limit`, `text_limit`, `cpu_limit`, `memory_budget`, `watch_lost`, `signal`, `output_held`,
+  - Reason codes: `pdf_not_opened` (return code 1 of `pdftotext`), `pdf_password` (return code 1 and the
+    fixed phrase of a password, see above), `pdf_text_not_permitted` (return code 3; its meaning is taken from
+    the manual and not confirmed by a run), `pdftotext_failed` (any other return code), `time_limit`,
+    `text_limit`, `cpu_limit`, `memory_budget`, `watch_lost`, `signal`, `output_held`,
     `limits_not_set`, `memory_unreadable`, `pdftotext_missing`, `no_text_layer`, `no_json_text`,
     `text_not_decodable`, `other`.
-  - A knowledge database that reached version 16 before this table existed gets it when its workspace is next
-    opened for writing; a store that is only read refuses it until then.
+  - A knowledge database that reached version 16 before this table existed, or with an earlier set of reason
+    codes (the set is a CHECK of the table), gets today's table when its workspace is next opened for writing,
+    with every entry it held; a store that is only read refuses it until then.
 - **Schema version 15** (K3a) adds indexes only: no table, column, trigger or row changes. It is applied like
   every step, when the workspace is opened for writing in its own scope or by `knowledge migrate`. A store that
   is only read (a share, the research across workspaces, the check of a package) refuses a database on another
@@ -1372,7 +1395,8 @@ article versions of one workspace; it holds no text of its own and never has mor
   line). A quote, a verbatim claim or an approval that needs the text of a document without a stored text
   version ends with a message that names the job and links to the page of the document; the quote, claim or
   approval is not stored. If the job gets no text from a PDF, the page of the document says why in German
-  (not a PDF that can be opened, a limit passed, no usable text layer …) for as long as the Redaktion runs;
+  (not a PDF that can be opened, a password, a limit passed, no extractable text layer …) for as long as the
+  Redaktion runs;
   the reason is not kept across a restart.
 - External AI on the document page is the decision that applies now (`data/protection.py`: the workspace
   level and the stored and current rules of the original), not only what was allowed at import.
@@ -1384,8 +1408,9 @@ article versions of one workspace; it holds no text of its own and never has mor
   the last attempt made no text version is kept with the document and shown on its page.
 - Uploads stay in memory within the limit; a larger request is refused before it is read, and nothing is
   written to a temporary file outside the workspace.
-- OCR is not offered: a scanned PDF without a text layer gets no text version, and the message of the job
-  says so.
+- OCR is not offered: a PDF from which no character of text can be extracted gets no text version, and the
+  message of the job says so („Keine extrahierbare Textebene gefunden.“). Whether such a PDF is a scan is not
+  determined.
 
 **Releasing a hidden claim's text**: a claim whose own text is hidden after its evidence was withdrawn can
 be released on its page, as `knowledge claim release N --note …` does: with an explicit confirmation and a

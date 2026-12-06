@@ -140,6 +140,7 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     # reason is named, never what the child process wrote to standard error.
     (r"^no text for (\w{12}): (.+)$", "Original \\1: {any:2}"),
     (_PDF + r"could not open the file as a PDF \(return code 1\).*$", _failed("pdf_not_opened")),
+    (_PDF + r"could not open the PDF without its password \(return code 1\).*$", _failed("pdf_password")),
     (_PDF + r"was not allowed to take text from the PDF \(return code 3\).*$", _failed("pdf_text_not_permitted")),
     (_PDF + r"failed \(return code (\d+)\).*$", _failed("pdftotext_failed")),
     (_PDF + r"ran longer than the time limit of (\S+) s; nothing of its text is used$", _failed("time_limit")),
@@ -157,7 +158,7 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^(\S+): the memory a process holds cannot be read on this system, so pdftotext would run unwatched; it was "
      r"not started$", _failed("memory_unreadable")),
     (r"^pdftotext \(Poppler\) is not installed$", _failed("pdftotext_missing")),
-    (r"^(\S+): the PDF has no usable text layer \(scanned\?\); store an OCR text of it and name that instead$",
+    (r"^(\S+): no extractable text layer found in the PDF \(pdftotext gave no character of text\)$",
      _failed("no_text_layer")),
     (r"^\[\[(.+?)\]\]: document (\w+) cannot be read now: (no text version of original .+)$",
      "[[\\1]]: Dokument \\2: {any:3}"),

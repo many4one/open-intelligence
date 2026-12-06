@@ -1082,10 +1082,12 @@ def _main(argv) -> int:
             versions = store.text_versions_of(sha256)
             lines = [f"Textfassung T{prepared['id']} bereit ({prepared['representation']})"] if prepared else []
             # what the parser reported, for every text version in its own words (B-21): reported nothing (no
-            # proof of completeness), reported something (possibly incomplete), or nothing recorded
+            # proof of completeness), reported something (possibly incomplete), or nothing recorded; then the
+            # hint about its pages, counted from the stored text (text output only)
             lines += [f"  T{v['id']}: {v['chars']} Zeichen, {v['tool']} {v['tool_version']}"
                       + (" – frühere Aufbereitung; ihre Zitate bleiben gültig" if v["superseded"] else "")
                       + f" – {texts.diagnostics_note(v, every_state=True)}"
+                      + f" – {texts.page_note(store.page_statistics(v['id']))}"
                       for v in versions] or [f"keine Textfassung von {sha256[:12]}"]
             # a text extraction that failed and was not followed by a text version: the stored reason
             lines += [f"  kein Text ({f['representation']}), letzter Versuch {f['at'][:10]}: {texts.failure_note(f)}"

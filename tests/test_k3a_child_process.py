@@ -438,7 +438,7 @@ def test_t8_the_message_names_the_reason_of_a_failed_child(scene):
     sha256 = scene.pdf()
     scene.stand_in.install(text=GOOD_TEXT, exit=3)
     failed = scene.attempt(sha256)
-    scene.stand_in.install(text="\f\f")           # ends with 0 and has nothing to read: a scanned PDF
+    scene.stand_in.install(text="\f\f")           # ends with 0 and gives no character of text
     scanned = scene.attempt(sha256)
     assert "refused" in failed and "refused" in scanned, (failed, scanned)
     assert failed["refused"] != scanned["refused"], "a failed child reads as a PDF without a text layer"

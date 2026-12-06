@@ -2,7 +2,8 @@
 {% block title %}Textfassung {{ version.id }}{% endblock %}
 {% block body %}
 <h1>Textfassung {{ version.id }}</h1>
-<p class="muted">Original SHA-256 {{ version.original_sha256 }} · Text SHA-256 {{ version.sha256 }} · {{ version.representation }} · {{ version.tool }} {{ version.tool_version }}{% if version.pages %} · {{ version.pages }} Seiten{% endif %}</p>
+<p class="muted">Original SHA-256 {{ version.original_sha256 }} · Text SHA-256 {{ version.sha256 }} · {{ version.representation }} · {{ version.tool }} {{ version.tool_version }}</p>
+<p class="muted">{{ page_note }}</p>
 <p class="{{ "fehler" if version|lesefehler else "muted" }}">{{ version|lesestand }}</p>
 <div class="original" style="max-height:none">{% if parts %}{{ parts.before }}<mark id="beleg">{{ parts.quote }}</mark>{{ parts.after }}{% else %}{{ text }}{% endif %}</div>
 {% endblock %}
