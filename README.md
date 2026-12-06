@@ -1009,7 +1009,13 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   and tenant isolation follow in the later security work.
   `prune` lists text versions and history references whose original is gone or no longer permitted
   (`--apply` deletes their content). Model proposals are stored only as unconfirmed claims with
-  their model run; a failed run stores none.
+  their model run; a failed run stores none. A run is taken over whole or not at all: one proposal that
+  is refused (for example a quote of more than 2,000 characters) fails the run, nothing is shortened or
+  left out. The stored run records how many proposals were handed in and how many were stored (0 for a
+  failed run), the reason of a failure as a fixed code with numbers (which proposal, its length, the
+  limit; never a wording) and the earlier run over the same originals; a failed run is never changed by a
+  later one. `knowledge verify` reports a run whose record contradicts itself. Runs stored before have no
+  such record and stay valid. The record says what was stored, not whether a quote supports its claim.
 - **Durable identifiers (ADR-070).** Every stored object (claim, evidence, evidence state, review, text
   version, history reference, model run, entry, link, article, version, passage, comment, proposal,
   export …) has a random `uid` that never changes and survives copies and migrations; `A7` stays the

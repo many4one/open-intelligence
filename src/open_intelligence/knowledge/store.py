@@ -806,8 +806,94 @@ DISCARDED_RUN = {"provider": "verworfen", "model": "verworfen", "model_version":
                  "detail": "verworfen: während des Laufs wurde ein Original gelöscht"}
 
 
+# What became of the proposals of a model run, kept with the run (K3a): ``model_runs.configuration[TAKEOVER]`` as
+# ``{"format": 1, "received", "accepted", "reason", "previous_run"}``.
+#
+# - ``received``: how many proposals were handed in with the run; ``accepted``: how many of them were stored. A run
+#   is taken over whole or not at all, so ``accepted`` is ``received`` for a stored run and 0 for a failed one. It
+#   is ``null`` only where an error came at or after the commit (``outcome_uncertain``): then it is not known.
+# - ``reason``: ``null`` for a stored run; for a failed one a code of ``TAKEOVER_CODES`` and, by the code, whole
+#   numbers under the names of ``TAKEOVER_NUMBERS`` (proposal and evidence counted from 1; length and limit in
+#   characters). Never a wording, a name or a path: the free text of a failure stays in ``model_runs.detail``.
+# - ``previous_run``: the latest earlier row of ``model_runs`` with the same list of inputs (a non-empty one), or
+#   ``null``. A later run over the same originals names the one before it and never changes it.
+#
+# The record says what was stored, and nothing about a proposal's content: whether a quote was found is the
+# evidence's ``quote_status``, semantic support stays unassessed, and nothing is corroborated by it.
+# A run recorded before K3a has no such record, and the record of constants of a run during which an original was
+# deleted (``DISCARDED_RUN``) never gets one; every reader takes its absence as "not recorded".
+TAKEOVER = "takeover"
+TAKEOVER_FORMAT = 1
+TAKEOVER_CODES = {
+    "run_failed": (),               # the caller reported the run as failed (the model gave no usable answer)
+    "run_refused": (),              # the run as a whole is not accepted (its proof, its answer, its originals, a case)
+    "quote_too_long": ("proposal", "evidence", "length", "limit"),      # a quote over ``MAX_QUOTE_CHARS``
+    "proposal_refused": ("proposal",),      # any other rule one proposal breaks
+    "store_error": (),              # a database error; the transaction of the proposals was rolled back
+    "outcome_uncertain": ()}        # an error at or after the commit: not known whether the proposals were stored
+TAKEOVER_NUMBERS = ("proposal", "evidence", "length", "limit")
+
+
 class KnowledgeError(ValueError):
     pass
+
+
+class _ProposalRefused(KnowledgeError):
+    """A proposal of a model run that is not taken over. ``reason`` is what the record of the run keeps of it
+    (``TAKEOVER``): a code and numbers. The message is worded as before."""
+
+    def __init__(self, message: str, code: str, **numbers: int):
+        super().__init__(message)
+        self.reason = {"code": code, **numbers}
+
+
+def _quote_chars(quote) -> int:
+    """The length a new quote is measured by: its characters as it is stored, white space counted once."""
+    return len(" ".join(str(quote or "").split()))
+
+
+def takeover_of(run: dict) -> dict | None:
+    """The record of the takeover of a stored model run (a row of ``model_runs``), or None where the run has none
+    (recorded before K3a, or the record of constants of a discarded run) or its configuration cannot be read."""
+    try:
+        configuration = json.loads(run.get("configuration") or "{}")
+    except (TypeError, ValueError):
+        return None
+    return configuration.get(TAKEOVER) if isinstance(configuration, dict) else None
+
+
+def _takeover_problem(record, outcome: str, run_id: int, claims: int, earlier) -> str | None:
+    """Why the record of a takeover contradicts itself or its run, or None. Worded with fixed words and numbers of
+    the row only; nothing that stands in the record is repeated."""
+    def number(value) -> bool:
+        return type(value) is int and value >= 0
+    if not isinstance(record, dict) or set(record) != {"format", "received", "accepted", "reason", "previous_run"} \
+            or record["format"] != TAKEOVER_FORMAT:
+        return "it is not a record of this format"
+    reason, accepted, previous = record["reason"], record["accepted"], record["previous_run"]
+    if not number(record["received"]) or not (accepted is None or number(accepted)):
+        return "received or accepted is not a number"
+    if reason is not None:
+        if not isinstance(reason, dict) or not isinstance(reason.get("code"), str) \
+                or reason["code"] not in TAKEOVER_CODES:
+            return "its reason has no code of the fixed codes"
+        if set(reason) - {"code"} != set(TAKEOVER_CODES[reason["code"]]) \
+                or not all(number(reason[name]) for name in TAKEOVER_CODES[reason["code"]]):
+            return "its reason holds something else than the numbers of its code"
+    if previous is not None and not (type(previous) is int and 0 < previous < run_id and earlier(previous)):
+        return "the earlier run it names is no earlier run"
+    uncertain = reason is not None and reason["code"] == "outcome_uncertain"
+    if (accepted is None) != uncertain:
+        return "accepted is missing, or stated for an outcome that is not certain"
+    if accepted is not None and accepted > record["received"]:
+        return "more proposals accepted than received"
+    if outcome == "ok" and (reason is not None or accepted != record["received"]):
+        return "the run is stored, but its record names a reason or not every proposal as accepted"
+    if outcome != "ok" and (reason is None or accepted not in (0, None)):
+        return "the run failed, but its record names no reason or accepted proposals"
+    if accepted is not None and claims > accepted:
+        return "more claims name the run than it accepted proposals"
+    return None
 
 
 # Whether another text version of the same original with the same text (the same content-addressed file, another
@@ -1119,7 +1205,11 @@ class KnowledgeStore:
         Also every text version whose file is missing, a link, or has another SHA-256 than the text version
         names (K3a, #198 4.8: a damaged file is reported; ``_text_file_problems``). Reported only: nothing is
         repaired, written or gained here. The line names the order that writes such a file again
-        (``knowledge text repair``, ``repair_text``)."""
+        (``knowledge text repair``, ``repair_text``).
+
+        Also every model run whose record of the takeover of its proposals contradicts itself or the run (K3a,
+        ``_takeover_problems``): more accepted than received, a failed run with accepted proposals or without a
+        reason, a reason that is not a fixed code with its numbers. A run without the record is no problem."""
         if not self.path.exists():
             with self._shared_lock():
                 return {"path": str(self.path), "erasures": 0, "problems": erasure.unmarked_problems(self.ctx)}
@@ -1128,6 +1218,7 @@ class KnowledgeStore:
             problems = erasure.check(db) + erasure.check_run_proofs(db, self.ctx) + erasure.unmarked_problems(self.ctx)
             problems += self._text_file_problems(db)
             problems += self._text_failure_problems(db)
+            problems += self._takeover_problems(db)
         problems += [f"unfinished deletion: {item} ('originals purge-derived --confirm' finishes it)"
                      for item in self.unfinished_deletions() if "proof of run" not in item]
         return {"path": str(self.path), "erasures": count, "problems": sorted(problems)}
@@ -1705,6 +1796,14 @@ class KnowledgeStore:
         run failed, or storing any proposal fails, no proposal is stored and the run is recorded as
         failed; existing knowledge is never touched. Returns {run, claims, outcome}.
 
+        **A run is taken over whole or not at all** (K3a): one proposal that is refused (a quote over
+        ``MAX_QUOTE_CHARS``, a kind or rendering a model may not give, an original that is no document of its
+        case, a proposal the answer does not hold) fails the run; no proposal is shortened and none is left out
+        on its own. The stored run says how many proposals were handed in, how many were stored and, if it
+        failed, why, as a code with numbers (``TAKEOVER``), and names the run before it over the same inputs. A
+        failed run is never changed by a later one. That a run was taken over says that its proposals are stored
+        as proposals; it says nothing about whether a quote was found or supports its claim.
+
         **Under the shared deletion lock from its first read to its commit** (E-1 point 5, #192 6.8 and 6.10): the
         proof of the run is read, checked and marked as used inside that span, and no deletion can come between.
         ``since`` (required, P3-R3): the identity of the deletion identifier the run took before its first read
@@ -1713,6 +1812,9 @@ class KnowledgeStore:
         recorded as failed with values of the code only (``DISCARDED_RUN``)."""
         marked: list = []
         seen, early = {}, None
+        received = len(proposals)
+        # Why a run is not taken over, as its record keeps it (``TAKEOVER``): codes and numbers only.
+        reason = {"code": "run_failed"}
         if run.get("outcome", "ok") == "ok":
             # Which case of each name exists, taken before the span (it reads no content); compared under the lock
             # when storing (``_transaction_for``), so a case deleted and made again before it is refused.
@@ -1738,19 +1840,34 @@ class KnowledgeStore:
                     intact = False
             if early is not None:
                 run = {**run, "outcome": "failed", "detail": f"not stored: {early}"}
+                reason = {"code": "run_refused"}
             if run.get("outcome", "ok") == "ok" and intact:
+                position = None     # the proposal that is being checked or stored (from 1); None: the run as a whole
                 try:
                     run = self._external_permitted(run, proposals)
-                    prepared = [(p, [self._prepare_quote(e, actor=actor) for e in p.get("evidence") or []])
-                                for p in proposals]
-                    for proposal, evidence in prepared:
+                    # The limit of every quote of the run first: a run with a quote over it fails before anything
+                    # is read, and before a text version is gained for an original another proposal cites.
+                    for position, proposal in enumerate(proposals, 1):
+                        for number, item in enumerate(proposal.get("evidence") or [], 1):
+                            length = _quote_chars(item.get("quote"))
+                            if length > MAX_QUOTE_CHARS:
+                                raise _ProposalRefused(
+                                    f"a new quote may have at most {MAX_QUOTE_CHARS} characters; this one has "
+                                    f"{length}", "quote_too_long", proposal=position, evidence=number,
+                                    length=length, limit=MAX_QUOTE_CHARS)
+                    prepared = []
+                    for position, proposal in enumerate(proposals, 1):
+                        prepared.append((proposal, [self._prepare_quote(e, actor=actor)
+                                                    for e in proposal.get("evidence") or []]))
+                    for position, (proposal, evidence) in enumerate(prepared, 1):
                         for item, (version, _) in zip(proposal.get("evidence") or [], evidence):
                             self.check_case_document(proposal.get("case", ""), version["original_sha256"],
                                                      item.get("pointer", ""))
+                    position = None
                     with self._transaction_for(seen, lock=True) as db:
-                        run_id = self._insert_run(db, run, actor)
+                        run_id = self._insert_run(db, self._with_takeover(db, run, received, received, None), actor)
                         claims = []
-                        for proposal, evidence in prepared:
+                        for position, (proposal, evidence) in enumerate(prepared, 1):
                             case = self._check_case(proposal.get("case", ""))
                             rendering = proposal.get("rendering")
                             if rendering == "woertlich":  # a model's text is never verbatim by itself
@@ -1763,6 +1880,7 @@ class KnowledgeStore:
                                 self._insert_quote(db, claim, version, check, item.get("direction", "supports"),
                                                    actor, None)
                             claims.append(claim)
+                        position = None
                         # Last step, with everything written and only the commit left: the proof of the run is
                         # marked as used, once and for good (``protection.use_run``). An error before this point
                         # rolls back and sets no mark; from here on the proof stays used whatever happens.
@@ -1773,19 +1891,67 @@ class KnowledgeStore:
                     return {"run": run_id, "claims": claims, "outcome": "ok"}
                 except (KnowledgeError, StoreError, source_text.OriginalError, sqlite3.DatabaseError) as error:
                     detail = f"not stored: {error}"
+                    if isinstance(error, _ProposalRefused):
+                        reason = dict(error.reason)
+                    elif isinstance(error, sqlite3.DatabaseError):
+                        reason = {"code": "store_error"}
+                    elif position is not None:
+                        reason = {"code": "proposal_refused", "proposal": position}
+                    else:
+                        reason = {"code": "run_refused"}
                     if marked:   # the error came at or after the commit
                         detail = (f"error while the run was stored: {error}. Whether it was stored is not certain; "
                                   "the proof of the run stays used and stores no further result")
+                        reason = {"code": "outcome_uncertain"}
                     run = {**run, "outcome": "failed", "detail": detail}
             # The record of a failed run, under the same lock. If an original was deleted since the run began (or
-            # a deletion is open), nothing the caller handed in is kept: it may hold the deleted wording.
+            # a deletion is open), nothing the caller handed in is kept: it may hold the deleted wording. That
+            # record of constants says nothing about the proposals either, not even how many there were.
             with self._transaction() as db:
                 if intact:
-                    run_id = self._insert_run(db, {**run, "outcome": "failed"}, actor)
+                    accepted = None if reason["code"] == "outcome_uncertain" else 0
+                    run_id = self._insert_run(db, self._with_takeover(db, {**run, "outcome": "failed"}, received,
+                                                                      accepted, reason), actor)
                 else:
                     run_id = self._insert_run(db, {**DISCARDED_RUN, "external": run.get("external") is True},
                                               DISCARDED_RUN["actor"])
         return {"run": run_id, "claims": [], "outcome": "failed"}
+
+    @staticmethod
+    def _with_takeover(db, run: dict, received: int, accepted: int | None, reason: dict | None) -> dict:
+        """``run`` with the record of what became of its proposals in its configuration (``TAKEOVER``), made inside
+        the transaction that stores the run: ``previous_run`` is the latest run stored so far with the same list of
+        inputs. Whatever a caller put under that name is replaced; no stored run is changed."""
+        inputs = json.dumps(run.get("inputs") or [], sort_keys=True)
+        previous = None if inputs == "[]" else db.execute("SELECT max(id) FROM model_runs WHERE inputs = ?",
+                                                          (inputs,)).fetchone()[0]
+        return {**run, "configuration": {**(run.get("configuration") or {}), TAKEOVER: {
+            "format": TAKEOVER_FORMAT, "received": received, "accepted": accepted, "reason": reason,
+            "previous_run": previous}}}
+
+    def _takeover_problems(self, db) -> list[str]:
+        """One line for every model run whose record of the takeover contradicts itself or the run
+        (``knowledge verify``; ``_takeover_problem``). A run without such a record (recorded before K3a, or
+        discarded) is no problem. A line names the run and the kind of contradiction, nothing of the record's
+        content. Reported only."""
+        problems = []
+        for row in db.execute("SELECT r.id, r.outcome, r.configuration, (SELECT count(*) FROM claims c WHERE "
+                              "c.model_run = r.id) AS claims FROM model_runs r ORDER BY r.id").fetchall():
+            if f'"{TAKEOVER}"' not in row["configuration"]:
+                continue
+            try:
+                configuration = json.loads(row["configuration"])
+            except ValueError:
+                continue                    # not JSON: nothing of this record can be said to stand there
+            if not isinstance(configuration, dict) or TAKEOVER not in configuration:
+                continue
+            problem = _takeover_problem(
+                configuration[TAKEOVER], row["outcome"], row["id"], row["claims"],
+                lambda run: db.execute("SELECT 1 FROM model_runs WHERE id = ?", (run,)).fetchone() is not None)
+            if problem:
+                problems.append(f"model run {row['id']}: its record of the takeover of proposals is inconsistent "
+                                f"({problem})")
+        return problems
 
     def ledger(self) -> protection.ErasureLedger:
         """The erasure ledger of this store for reading proofs of model runs (``knowledge/erasure.py``)."""
@@ -1844,8 +2010,9 @@ class KnowledgeStore:
         for position, proposal in enumerate(proposals, 1):
             key = _proposal_key(proposal)
             if key is None or key not in offered:
-                raise KnowledgeError(f"proposal {position} is not taken over as the answer of the run holds it "
-                                     "(its wording, kind and evidence together)")
+                raise _ProposalRefused(f"proposal {position} is not taken over as the answer of the run holds it "
+                                       "(its wording, kind and evidence together)", "proposal_refused",
+                                       proposal=position)
             offered.remove(key)
         beyond = sorted(named - set(proof["originals"]))
         if beyond:
@@ -3130,7 +3297,7 @@ class KnowledgeStore:
         before anything is read or stored. The quote is looked up in the stored text version of the original
         (``stored_text``); where none is stored and this store does not gain text, ``TextMissing`` is raised
         before anything of the quote is stored."""
-        length = len(" ".join(str(item.get("quote") or "").split()))
+        length = _quote_chars(item.get("quote"))
         if length > MAX_QUOTE_CHARS:
             raise KnowledgeError(f"a new quote may have at most {MAX_QUOTE_CHARS} characters; this one has {length}")
         version, text = self.stored_text(_text(item.get("sha256", ""), "sha256"), item.get("pointer", ""),
