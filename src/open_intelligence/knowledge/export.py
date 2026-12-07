@@ -37,7 +37,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
 
 from open_intelligence.acquisition.common import LOCAL_FILE
-from open_intelligence.cases.report import emphasis, markdown_blocks, replace_tokens
+from open_intelligence.cases.report import emphasis, markdown_blocks, replace_tokens, token_kind
 from open_intelligence.cases.store import CaseError
 from open_intelligence.comparison import pages
 from open_intelligence.core.foundation import Operation, digest
@@ -47,7 +47,8 @@ from open_intelligence.data.protection import Output
 from open_intelligence.data.scope import PROTECTION_LEVELS
 from open_intelligence.knowledge import erasure, marks as marks_module, texts
 from open_intelligence.knowledge import shared
-from open_intelligence.knowledge.articles import HIDDEN, LABEL, Articles, claim_marks, share_marks
+from open_intelligence.knowledge.articles import (HIDDEN, LABEL, Articles, claim_mark, claim_marks, malformed_marks,
+                                                  share_mark, share_marks)
 from open_intelligence.knowledge.store import BASIS_HOLDS, KnowledgeError, row_number
 
 DISCLOSE = (Operation.READ, Operation.REFERENCE)  # what passing excerpts on needs (documents/service.py)
@@ -356,14 +357,26 @@ class Exporter:
                 return f'<span class="zitat">„{_e(entry["quote"])}“</span>{_e(page)} – ' + source_label(entry["sha256"])
             return source_label(entry["sha256"])
 
+        rendered = {"claims": set(), "shares": set()}   # what this page refers to, compared below (#201)
+
         def token(text: str) -> str:
-            if text.startswith("[["):
-                spec, _, shown_text = text[2:-2].partition("|")
-                spec = spec.strip()
-                if re.fullmatch(r"A\d+", spec):
-                    number = note_for(spec, lambda: claim_note(row_number(spec[1:])))
+            # What a token is, the pages decide as the checks do (``malformed_marks``, ``claim_mark``,
+            # ``share_mark``, ``token_kind``): a mark the checks would not read alike stays text and refers to
+            # nothing. Saving refuses it; only a version stored before the correction holds one, and it has a
+            # problem, so only its preview shows it.
+            if malformed_marks(text):
+                return f"{_e(text)} <strong>(fehlerhafte Marke, nicht geprüft)</strong>"
+            if token_kind(text) == "mark":
+                _, _, shown_text = text[2:-2].partition("|")
+                claim, share = claim_mark(text), share_mark(text)
+                spec = f"A{claim}" if claim is not None else f"G:{share}" if share is not None \
+                    else text[2:-2].partition("|")[0].strip()
+                if claim is not None:
+                    rendered["claims"].add(row_number(claim))
+                    number = note_for(spec, lambda: claim_note(row_number(claim)))
                     shown_label = _e(shown_text.strip()) if shown_text.strip() else ""
-                elif spec.startswith("G:"):
+                elif share is not None:
+                    rendered["shares"].add(share)
                     # a shared claim: the note names the share, never the claim's words or its quotes
                     usable = spec[2:] in {s["share"] for s in check.get("shares", [])}
                     number = note_for(spec, lambda: (
@@ -423,6 +436,13 @@ class Exporter:
                 blocks.append(Markup(f'<div class="scroll"><table><tr>{head}</tr>{rows}</table></div>'))
             elif kind == "hr":
                 blocks.append(Markup("<hr>"))
+        if not preview:
+            # The last guard of a released page: it refers to no claim and no share the preflight did not check.
+            unchecked = sorted(f"A{c}" for c in rendered["claims"] - {c["id"] for c in check["claims"]})
+            unchecked += sorted(f"share {u}" for u in rendered["shares"]
+                                - {s["share"] for s in check.get("shares", [])})
+            if unchecked:
+                raise ExportError([f"the page would show {', '.join(unchecked)}, not checked by the preflight"])
         title = shown["title"]
         title_label = ""
         if m := LABEL.search(title or ""):

@@ -288,6 +288,15 @@ def token_spans(text: str):
                 no_target_before = end
 
 
+def token_kind(token: str) -> str:
+    """What a token of ``token_spans`` is: ``"mark"`` (``[[…]]``), ``"code"`` (`` `…` ``) or ``"link"``. Decided by
+    how the token ends, as ``token_spans`` made it: a mark ends with ``]]``, a link with ``)``. A link whose label
+    begins with ``[`` (``[[A1 Text [Quelle](…)``, an unclosed mark before a link) is a link, never a mark (#201)."""
+    if token.startswith("`"):
+        return "code"
+    return "mark" if token.startswith("[[") and token.endswith("]]") else "link"
+
+
 def replace_tokens(text: str, replacement) -> str:
     """``text`` with every token of ``token_spans`` replaced by ``replacement(token)``; what ``re.sub`` gave
     for the expression named there with a function of the match's text. Linear in the text and the
@@ -537,7 +546,7 @@ class Renderer:
 
     def _token(self, token: str, line: int) -> str:
         where = f"{self.report.source}, line {line}"
-        if token.startswith("[["):
+        if token_kind(token) == "mark":
             spec, _, shown = token[2:-2].partition("|")
             target = self.marks.resolve(spec, where)
             self.marks.count += self.count

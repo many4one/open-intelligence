@@ -196,10 +196,11 @@ from open_intelligence.cli_common import context
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import OperatorAuthority
 from open_intelligence.data.scope import WorkspaceRegistry
+from open_intelligence.knowledge import articles as articles_module
 from open_intelligence.knowledge import cli as knowledge_cli
 from open_intelligence.knowledge.articles import Articles
-from open_intelligence.knowledge.export import Exporter
-from open_intelligence.knowledge.store import KnowledgeStore
+from open_intelligence.knowledge.export import ExportError, Exporter
+from open_intelligence.knowledge.store import KnowledgeError, KnowledgeStore
 from open_intelligence.redaktion.app import Config, create_app
 
 wanted = json.loads(sys.argv[1])
@@ -232,10 +233,29 @@ def step(name, action):
     return result
 
 
-def command(*argv):
+def command(*argv, refused=False):
     with redirect_stdout(io.StringIO()):
         code = knowledge_cli.main([*argv, "--actor", "jutta", "--store", str(root), "--workspace", "fall"])
-    assert code == 0, argv
+    assert (code != 0) if refused else (code == 0), argv
+
+
+def refused(action, error=KnowledgeError):
+    """The step refuses the body (its marks are not closed, #201) and ends; the refusal is what is timed."""
+    try:
+        action()
+    except error:
+        return True
+    raise AssertionError("the step did not refuse the body")
+
+
+def stored_before(action):
+    """Something stored as a version saved before #201 could be: with the checks of that time, untimed."""
+    real = articles_module.malformed_marks
+    articles_module.malformed_marks = lambda text: []
+    try:
+        return action()
+    finally:
+        articles_module.malformed_marks = real
 
 
 def csrf(page):
@@ -249,21 +269,24 @@ knowledge = KnowledgeStore(context(root, "fall"), AUTHORITY)
 articles = Articles(knowledge)
 articles.create("a", title="A", actor="jutta")
 
-saved = step("Articles.save", lambda: articles.save("a", BODY, actor="jutta"))
+# Every way that takes new text refuses the body (#201: its marks are not closed); the refusal is timed. The steps
+# after it read a version stored as it could be before #201.
+step("Articles.save", lambda: refused(lambda: articles.save("a", BODY, actor="jutta")))
+saved = stored_before(lambda: articles.save("a", BODY, actor="jutta"))
 assert saved["number"] == 1
 passages = step("Articles.passages", lambda: articles.passages("a"))
 assert [p["kind"] for p in passages] == ["title", "paragraph", "paragraph", "paragraph"]
 assert all(p["claims"] == [] and p["shares"] == [] for p in passages)
 step("Articles.problems", lambda: articles.problems("a"))
-imported = step("Articles.import_markdown",
-                lambda: articles.import_markdown(BODY.encode(), name="text.md", slug="b", actor="jutta"))
-assert imported["number"] == 1 and imported["origin"] == "imported"
+step("Articles.import_markdown", lambda: refused(
+    lambda: articles.import_markdown(BODY.encode(), name="text.md", slug="b", actor="jutta")))
 
 source = work / "text.md"
 source.write_text(BODY, encoding="utf-8")
-step("command line: article import", lambda: command("article", "import", str(source), "--slug", "c"))
+step("command line: article import", lambda: command("article", "import", str(source), "--slug", "c", refused=True))
+stored_before(lambda: articles.import_markdown(BODY.encode(), name="text.md", slug="c", actor="jutta"))
 source.write_text(BODY + "Noch ein Satz. {: .einordnung}\n", encoding="utf-8")
-step("command line: article save", lambda: command("article", "save", "c", str(source)))
+step("command line: article save", lambda: command("article", "save", "c", str(source), refused=True))
 step("command line: article passages", lambda: command("article", "passages", "c"))
 
 app = create_app(Config(str(root), "fall", "jutta", TOKEN, export_dir=str(work / "exporte")))
@@ -273,7 +296,8 @@ page = client.get("/artikel").text
 answer = step("Redaktion: import", lambda: client.post(
     "/artikel-import", data={"csrf": csrf(page), "slug": "d", "tools": "", "kind": "artikel"},
     files={"datei": ("text.md", BODY.encode(), "text/markdown")}, headers={"Origin": BASE}))
-assert answer.status_code == 303, answer.text[:500]
+assert answer.status_code == 400, answer.text[:500]
+stored_before(lambda: articles.import_markdown(BODY.encode(), name="text.md", slug="d", actor="jutta"))
 shown = step("Redaktion: article page", lambda: client.get("/artikel/d"))
 assert shown.status_code == 200
 edit = step("Redaktion: edit page", lambda: client.get("/artikel/d/bearbeiten"))
@@ -281,8 +305,8 @@ assert edit.status_code == 200
 answer = step("Redaktion: save", lambda: client.post(
     "/artikel/d/speichern", data={"csrf": csrf(edit.text), "body": BODY + "Noch ein Satz. {: .einordnung}\n",
                                   "basis_version": "1"}, headers={"Origin": BASE}))
-assert answer.status_code == 303, answer.text[:500]
-assert len(Articles(KnowledgeStore(context(root, "fall"), AUTHORITY)).passages("d")) == 5
+assert answer.status_code == 400, answer.text[:500]
+assert len(Articles(KnowledgeStore(context(root, "fall"), AUTHORITY)).passages("d")) == 4
 preview = step("Redaktion: preview", lambda: client.get("/artikel/d/vorschau"))
 assert preview.status_code == 200, preview.text[:500]
 
@@ -294,17 +318,17 @@ def review():
 
 step("Articles.review, every passage", review)
 step("Articles.set_status in_review", lambda: articles.set_status("a", "in_review", actor="jutta"))
-approved = step("Articles.set_status approved",
-                lambda: articles.set_status("a", "approved", actor="anna", purpose=PURPOSE))
-assert approved["status"] == "approved"
+step("Articles.set_status approved",
+     lambda: refused(lambda: articles.set_status("a", "approved", actor="anna", purpose=PURPOSE)))
 exporter = Exporter(articles)
 check = step("Exporter.preflight", lambda: exporter.preflight("a", purpose=PURPOSE))
-assert check["obstacles"] == [], check["obstacles"]
+assert any("malformed mark" in o for o in check["obstacles"]), check["obstacles"]
 html_page = step("Exporter.preview_html", lambda: exporter.preview_html("a"))
 assert "[[A1|" in html_page
 step("Exporter.preview", lambda: exporter.preview("a", work / "vorschau" / "a.html"))
-exported = step("Exporter.export", lambda: exporter.export("a", work / "ausgabe", purpose=PURPOSE, actor="jutta"))
-assert any((work / "ausgabe").iterdir())
+step("Exporter.export", lambda: refused(
+    lambda: exporter.export("a", work / "ausgabe", purpose=PURPOSE, actor="jutta"), ExportError))
+assert not (work / "ausgabe").exists() or not any((work / "ausgabe").iterdir())
 
 facts = "---\nAutorin: Jutta\nStand: 6.12.2026\nHilfsmittel: keine\nGeprüft durch: Anna\n---\n"
 parsed = step("report.parse", lambda: report.parse((facts + BODY).encode(), "bericht.md"))

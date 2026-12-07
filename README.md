@@ -1159,8 +1159,13 @@ uv run open-intelligence knowledge article export altersvorsorge --out ENTWURF.m
 - **Passages** are every part with content: the title, each heading, each table header, paragraphs,
   list items, table rows and block quotes. Body passages are labelled at their end (for the title,
   headings and table headers a label is optional): `{: .tatsache}`, `.quellenaussage`, `.hypothese`, `.meinung`,
-  `.einordnung` or `.ueberleitung`. Claims are cited with `[[A7]]`; other report marks
-  (`[[S16 > "…"]]`, `[[MinStG § 87]]`) are kept and checked on export (B4).
+  `.einordnung` or `.ueberleitung`. Claims are cited with `[[A7]]` or `[[A7|shown text]]`, shares with
+  `[[G:<uid>]]`; other report marks (`[[S16 > "…"]]`, `[[MinStG § 87]]`) are kept and checked on export (B4).
+  A mark that the checks and the pages would read differently is refused with a message: white space inside
+  the brackets or before `|`, `[` or `]` (a link, say) in the shown text, a mark not closed with `]]` on its
+  line, a mark inside another mark or a code span. A version saved before this rule that holds one has the
+  problem „fehlerhafte Marke“: it is not approved, an earlier approval no longer holds, and it is not exported
+  (K3a, #201). A released page never refers to a claim the check before the export did not check.
 - **Every passage is reviewed**, not only marked ones: does it assert a checkable fact, and on what
   basis (`belegt` – it cites usable claims, `allgemein_bekannt`, or `keine_tatsache`)? A factual
   assertion labelled as opinion, hypothesis or assessment is the finding `relabelled_fact` and never

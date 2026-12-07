@@ -101,6 +101,8 @@ def problem_text(problem: dict) -> str:
         return f"Inhalt gesperrt: {german(problem.get('detail') or '')}"
     if code == "no_version":
         return "noch keine Version"
+    if code == "malformed_mark":
+        return german(problem.get("problem", ""))
     return german(problem.get("problem", ""))
 
 
@@ -113,6 +115,11 @@ _PDF = r"^(\S+): pdftotext "                       # "<id of the retrieval>: pdf
 def _failed(code: str) -> str:
     return texts.FAILURES[code].replace("{n}", "\\2")
 
+
+MARK_FORMS_DE = ("Eine Aussage wird als [[A<Nummer>]] oder [[A<Nummer>|angezeigter Text]] zitiert, eine Teilung als "
+                 "[[G:<Kennung>]] oder [[G:<Kennung>|angezeigter Text]]: ohne Leerzeichen in den Klammern, ohne [ oder ] "
+                 "im angezeigten Text, mit ]] in derselben Zeile geschlossen, nicht in einer anderen Marke oder einem "
+                 "Code-Abschnitt")
 
 # (pattern, German wording); groups are inserted with \1 … and state words translated afterwards.
 _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
@@ -270,6 +277,17 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^a search in claims needs words or a topic$", "Für die Suche in Aussagen Suchwörter eingeben oder ein Thema wählen."),
     (r"^passage (\d+) cites share (\S+), which may not be used here now; only a valid share is cited$",
      "Passage \\1 nennt die Teilung \\2, die hier jetzt nicht verwendbar ist. Zitiert wird nur eine gültige Teilung."),
+    # K3a, N-1 (#201): a mark the pages would read otherwise than the checks (``articles.malformed_marks``)
+    (r"^passage (\d+): (.+?); a claim is cited as .*$", "Passage \\1: {any:2}. " + MARK_FORMS_DE + "."),
+    (r"^malformed mark: (.+?) \(a claim is cited as .*\)$", "fehlerhafte Marke: {any:1}. " + MARK_FORMS_DE),
+    (r"^a mark is not closed with \]\] on its line$", "Eine Marke ist nicht mit ]] in derselben Zeile geschlossen"),
+    (r"^a mark is not closed before a link$", "Eine Marke ist vor einem Link nicht geschlossen"),
+    (r"^a mark inside a mark or with three brackets$", "Eine Marke steht in einer anderen Marke oder hat drei Klammern"),
+    (r"^the claim mark of A(\d+) is not in its exact form$", "Die Aussagenmarke von A\\1 hat nicht die genaue Form"),
+    (r"^a share mark is not in its exact form$", "Eine Teilungsmarke hat nicht die genaue Form"),
+    (r"^a mark inside a code span$", "Eine Marke steht in einem Code-Abschnitt"),
+    (r"^the page would show (.+), not checked by the preflight$",
+     "Die Seite würde \\1 zeigen, ohne dass die Prüfung vor der Ausgabe sie geprüft hat; keine Ausgabe."),
     (r"^passage (\d+): a share is cited as .*$",
      "Passage \\1: Eine Teilung wird als [[G:<Kennung der Teilung>]] zitiert."),
     (r"^the text repeats the wording of the shared claim of share (\S+); .*$",

@@ -44,7 +44,7 @@ import json
 from pathlib import Path
 import re
 
-from open_intelligence.cases.report import markdown_blocks
+from open_intelligence.cases.report import markdown_blocks, token_kind, token_spans
 from open_intelligence.core.foundation import digest
 from open_intelligence.knowledge import erasure, hash_rules, marks, shared
 from open_intelligence.data import output, protection
@@ -186,6 +186,71 @@ def any_share_marks(text: str) -> list[str]:
     return [text[start:end] for start, end, _ in _cited(text, "[[G:", None)]
 
 
+def _exactly(token: str, opening: str, name: re.Pattern) -> str | None:
+    found = list(_cited(token, opening, name))
+    return found[0][2] if len(found) == 1 and found[0][:2] == (0, len(token)) else None
+
+
+def claim_mark(token: str) -> str | None:
+    """The number of the claim if ``token`` is, as a whole, one claim mark as ``claim_marks`` reads it, else
+    ``None``. The pages ask this of a mark before they show a claim (#201)."""
+    return _exactly(token, "[[A", _CLAIM_NUMBER)
+
+
+def share_mark(token: str) -> str | None:
+    """The uid of the share if ``token`` is, as a whole, one share mark as ``share_marks`` reads it, else ``None``."""
+    return _exactly(token, "[[G:", _SHARE_UID)
+
+
+_CLAIM_LIKE = re.compile(r"\s*(A\d{1,12})")
+_SHARE_LIKE = re.compile(r"\s*G:")
+MARK_FORMS = ("a claim is cited as [[A<number>]] or [[A<number>|shown text]], a share as [[G:<uid>]] or "
+              "[[G:<uid>|shown text]]: no space inside the brackets, no [ or ] in the shown text, closed with ]] on "
+              "the same line, not inside another mark or a code span")
+
+
+def malformed_marks(text: str) -> list[str]:
+    """What in ``text`` the checks and the pages would not read alike (#201), as short descriptions without the
+    text around it. One answer for every way: saving, importing and proposing refuse such a text, a stored
+    version holding one has a problem (no approval, an earlier approval no longer holds, no export).
+
+    The text is read as the pages read it (``cases.report.token_spans``). Malformed is
+
+    - a ``[[`` outside every mark, link and code span: a mark not closed with ``]]`` on its line;
+    - a link whose label begins with ``[`` (an unclosed mark before a link);
+    - a mark that holds ``[`` before its ``|`` or ``[[`` anywhere (a mark inside a mark, three brackets);
+    - a mark that begins like a claim mark (``A`` and a digit, white space before it included) or a share mark
+      (``G:``) but is not, as a whole, one in its exact form (``claim_mark``, ``share_mark``): white space inside
+      the brackets or before ``|``, ``]`` or a link in the shown text;
+    - a code span that holds ``[[`` (the checks would read a mark there, the page shows code).
+
+    Linear in ``len(text)``, as ``token_spans``; each token is read once more."""
+    found, last = [], 0
+    for start, end in token_spans(text):
+        if "[[" in text[last:start]:
+            found.append("a mark is not closed with ]] on its line")
+        token, last = text[start:end], end
+        kind = token_kind(token)
+        if kind == "code":
+            if "[[" in token:
+                found.append("a mark inside a code span")
+        elif kind == "link":
+            if token.startswith("[["):
+                found.append("a mark is not closed before a link")
+        else:
+            inside = token[2:-2]
+            spec = inside.partition("|")[0]
+            if "[" in spec or "[[" in inside:
+                found.append("a mark inside a mark or with three brackets")
+            elif _CLAIM_LIKE.match(spec) and claim_mark(token) is None:
+                found.append(f"the claim mark of {_CLAIM_LIKE.match(spec).group(1)} is not in its exact form")
+            elif _SHARE_LIKE.match(spec) and share_mark(token) is None:
+                found.append("a share mark is not in its exact form")
+    if "[[" in text[last:]:
+        found.append("a mark is not closed with ]] on its line")
+    return found
+
+
 def read(body: str) -> tuple[str | None, list[dict]]:
     """(title, passages) of an article body. A passage is {position, kind, text, label, section,
     table_head, claims, neighbours, start, end, text_sha256, context_sha256}; ``start``/``end`` are the
@@ -196,28 +261,28 @@ def read(body: str) -> tuple[str | None, list[dict]]:
     for line in lines:
         offsets.append(total)
         total += len(line) + 1
-    anchors, title = [], None  # (line number, kind, text, heading level)
+    anchors, title = [], None  # (line number, kind, text, heading level, cells of a table line or None)
     for block in markdown_blocks(lines, 1):
         kind = block[0]
         if kind == "h":
             is_title = block[1] == 1 and title is None
             if is_title:
                 title = LABEL.sub("", block[2]).strip()
-            anchors.append((block[3], "title" if is_title else "heading", block[2], block[1]))
+            anchors.append((block[3], "title" if is_title else "heading", block[2], block[1], None))
         elif kind in ("p", "quote"):
-            anchors.append((block[2], "paragraph" if kind == "p" else "quote", block[1], None))
+            anchors.append((block[2], "paragraph" if kind == "p" else "quote", block[1], None, None))
         elif kind in ("ul", "ol"):
             for text, number, subitems in block[1]:
-                anchors.append((number, "list_item", " ".join([text] + [s[0] for s in subitems]), None))
+                anchors.append((number, "list_item", " ".join([text] + [s[0] for s in subitems]), None, None))
         elif kind == "table":
-            anchors.append((block[3], "table_head", " | ".join(block[1]), None))
+            anchors.append((block[3], "table_head", " | ".join(block[1]), None, block[1]))
             for cells, number in block[2]:
-                anchors.append((number, "table_row", " | ".join(cells), None))
+                anchors.append((number, "table_row", " | ".join(cells), None, cells))
         elif kind == "hr":
-            anchors.append((block[1], "hr", "", None))
+            anchors.append((block[1], "hr", "", None, None))
     anchors.sort(key=lambda a: a[0])
     passages, headings, table_head = [], {}, ""
-    for index, (number, kind, text, level) in enumerate(anchors):
+    for index, (number, kind, text, level, cells) in enumerate(anchors):
         if kind == "hr":
             continue
         if kind in ("title", "heading"):  # a heading stands under the headings of higher levels only
@@ -231,6 +296,9 @@ def read(body: str) -> tuple[str | None, list[dict]]:
         while end_line > number and not lines[end_line - 1].strip():
             end_line -= 1
         start, end = offsets[number - 1], offsets[end_line - 1] + len(lines[end_line - 1])
+        # What the pages would read otherwise than the checks, in the parts the pages show one by one: each cell
+        # of a table line (the joined line could close in one cell a mark opened in another).
+        malformed = [m for part in (cells if cells is not None else [text]) for m in malformed_marks(part)]
         text = " ".join(text.split())
         label = None
         if m := LABEL.search(text):
@@ -244,6 +312,7 @@ def read(body: str) -> tuple[str | None, list[dict]]:
                          "claims": sorted({row_number(c) for c in claim_marks(text)}),
                          "shares": sorted(set(share_marks(text))),
                          "malformed_share_marks": len(any_share_marks(text)) != len(share_marks(text)),
+                         "malformed_marks": malformed,
                          "start": start, "end": end,
                          "text_sha256": hash_rules.passage_text(kind, label, text)})
     for i, passage in enumerate(passages):
@@ -391,6 +460,9 @@ class Articles:
         if across:
             raise KnowledgeError(f"the text {across}")
         self._protect_shares(body, passages)
+        for p in passages:   # #201: a mark the pages would read otherwise than these checks
+            if p.get("malformed_marks"):
+                raise KnowledgeError(f"passage {p['position']}: {p['malformed_marks'][0]}; {MARK_FORMS}")
 
     def _standing(self, uids) -> dict[str, dict]:
         """Whether each of these shares may be used here now: ``knowledge.shared.standing``, the one answer."""
@@ -1110,11 +1182,18 @@ class Articles:
                                                              (version["article"],))}
         found = []
         standing = self._version_standing(passages)
+        # #201: a mark the pages would read otherwise than these checks. Read again from the stored body, as a
+        # version saved before the correction may hold one; such a version cannot be approved, an earlier approval
+        # no longer holds (``approval``) and no export is made of it (``Exporter.preflight``).
+        malformed = {p["position"]: p["malformed_marks"] for p in read(version["body"])[1]}
         for p in passages:
             where = p["position"]
             if p["hidden"]:
                 found.append({"position": where, "code": "hidden", "detail": p["hidden"], "problem": f"hidden: {p['hidden']}"})
                 continue
+            if malformed.get(where):
+                found.append({"position": where, "code": "malformed_mark",
+                              "problem": f"malformed mark: {malformed[where][0]} ({MARK_FORMS})"})
             if not p["label"] and p["kind"] not in STRUCTURE:
                 found.append({"position": where, "code": "no_label", "problem": "no label"})
             for uid in p.get("shares", []):
