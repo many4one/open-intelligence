@@ -34,10 +34,23 @@ PREAMBLE = r'''
 import os as _os, resource as _resource, sys as _sys, threading as _threading, time as _time
 
 
+def _peak():
+    # The peak resident memory of this process. On Linux ``ru_maxrss`` is not that: it keeps the high-water mark
+    # of the process image before ``execve``, which a child started with fork and exec takes over from its parent
+    # (a pytest process that holds PyTorch ends every child at once). ``VmHWM`` of /proc/self/status is the peak
+    # of this image alone. macOS has no /proc, and its ``ru_maxrss`` (bytes) starts anew with the new image.
+    if _sys.platform == "darwin":
+        return _resource.getrusage(_resource.RUSAGE_SELF).ru_maxrss
+    with open("/proc/self/status", "rb") as status:
+        for line in status:
+            if line.startswith(b"VmHWM:"):
+                return int(line.split()[1]) * 1024           # kB
+    return _resource.getrusage(_resource.RUSAGE_SELF).ru_maxrss * 1024
+
+
 def _watch(cap):
-    scale = 1 if _sys.platform == "darwin" else 1024      # ru_maxrss: bytes on macOS, KiB on Linux
     while True:
-        if _resource.getrusage(_resource.RUSAGE_SELF).ru_maxrss * scale > cap:
+        if _peak() > cap:
             _os.write(2, b"MEMORY LIMIT: the child ended itself above its cap\n")
             _os._exit(97)
         _time.sleep(0.01)
