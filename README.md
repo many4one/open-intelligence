@@ -1162,9 +1162,11 @@ uv run open-intelligence knowledge article export altersvorsorge --out ENTWURF.m
   `.einordnung` or `.ueberleitung`. Claims are cited with `[[A7]]` or `[[A7|shown text]]`, shares with
   `[[G:<uid>]]`; other report marks (`[[S16 > "…"]]`, `[[MinStG § 87]]`) are kept and checked on export (B4).
   A mark that the checks and the pages would read differently is refused with a message: white space inside
-  the brackets or before `|`, `[` or `]` (a link, say) in the shown text, a mark not closed with `]]` on its
-  line, a mark inside another mark. Two `[` in a row always begin a mark, also inside a code span (an index such
-  as `x[[0]]`, or the form of a mark itself); to show them as text, write `[ [` with a space. A version saved
+  the brackets or before `|`, a `]` or a `[[` in the shown text (a link such as `[Quelle](…)` holds a `]`; a single
+  `[` is kept as written, so `[[A7|Text [ offen]]` cites A7), a mark not closed with `]]` on its line, a mark
+  inside another mark. Two `[` in a row always begin a mark, also inside a code span (an index such as `x[[0]]`,
+  or the form of a mark itself). `[ [` with a space is accepted instead, but only as a substitute: the page shows
+  `[ [`, not `[[`; a passage cannot show `[[` unchanged. A version saved
   before this rule that holds one has the problem „fehlerhafte Marke“: it is not approved, an earlier approval
   no longer holds, and it is not exported (K3a, #201). A released page never refers to a claim the check before the export did not check.
 - **Every passage is reviewed**, not only marked ones: does it assert a checkable fact, and on what

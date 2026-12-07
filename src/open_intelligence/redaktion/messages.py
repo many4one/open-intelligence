@@ -117,10 +117,11 @@ def _failed(code: str) -> str:
 
 
 MARK_FORMS_DE = ("Eine Aussage wird als [[A<Nummer>]] oder [[A<Nummer>|angezeigter Text]] zitiert, eine Teilung als "
-                 "[[G:<Kennung>]] oder [[G:<Kennung>|angezeigter Text]]: ohne Leerzeichen in den Klammern, ohne [ oder ] "
-                 "im angezeigten Text, mit ]] in derselben Zeile geschlossen, nicht in einer anderen Marke oder einem "
-                 "Code-Abschnitt. Zwei [ hintereinander beginnen immer eine Marke, auch in einem Code-Abschnitt; um "
-                 "sie als Text zu zeigen, [ [ mit Leerzeichen schreiben")
+                 "[[G:<Kennung>]] oder [[G:<Kennung>|angezeigter Text]]: ohne Leerzeichen in den Klammern, kein ] und "
+                 "kein [[ im angezeigten Text (ein einzelnes [ bleibt), mit ]] in derselben Zeile geschlossen, nicht "
+                 "in einer anderen Marke oder einem Code-Abschnitt. Zwei [ hintereinander beginnen immer eine Marke, "
+                 "auch in einem Code-Abschnitt; statt dessen [ [ mit Leerzeichen schreiben (die Seite zeigt dann [ [, "
+                 "nicht [[)")
 
 # (pattern, German wording); groups are inserted with \1 … and state words translated afterwards.
 _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (

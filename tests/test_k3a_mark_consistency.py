@@ -137,6 +137,7 @@ VALID = {
     "with shown text": "[[A{n}|Beleg]]",
     "shown text with spaces": "[[A{n}|ein Beleg mit Worten]]",
     "a link beside it": "[[A{n}|Beleg]] und " + LINK,
+    "a single [ in the shown text": "[[A{n}|Text [ offen]]",   # kept: only ] and [[ end or nest a mark
 }
 
 
@@ -330,6 +331,23 @@ def test_a_refused_double_bracket_says_how_to_write_it_as_text(setup, text, said
     assert "Zwei [ hintereinander beginnen immer eine Marke, auch in einem Code-Abschnitt" in german_
     assert "[ [ mit Leerzeichen" in german_
     s["articles"].save("bericht", extra(s, text.replace("[[", "[ [")), actor="jutta")   # the way it names
+
+
+def test_the_message_states_the_rule_for_brackets_as_the_checks_apply_it_and_what_the_substitute_shows(setup):
+    """The shown text may hold a single ``[`` (``[[A1|Text [ offen]]`` cites A1), never ``]`` or ``[[``; the message
+    says exactly that. ``[ [`` is a limited substitute for ``[[``: the page shows ``[ [``, not ``[[`` (review of
+    #201)."""
+    from open_intelligence.redaktion.messages import german
+    s = setup
+    with pytest.raises(KnowledgeError) as refused:
+        s["articles"].save("bericht", extra(s, f"[[A{s['claim']}|Text [x] mehr]]"), actor="jutta")
+    english, german_ = str(refused.value), german(str(refused.value))
+    assert "no ] and no [[ in the shown text (a single [ is kept)" in english and "no [ or ]" not in english
+    assert "kein ] und kein [[ im angezeigten Text (ein einzelnes [ bleibt)" in german_
+    assert "ohne [ oder ]" not in german_
+    assert "the page then shows [ [, not [[" in english and "die Seite zeigt dann [ [, nicht [[" in german_
+    s["articles"].save("bericht", extra(s, "`x[ [0]]`"), actor="jutta")
+    assert "<code>x[ [0]]</code>" in s["exporter"].preview_html("bericht")
 
 
 def test_a_link_whose_label_begins_with_a_bracket_is_a_link_for_every_renderer():
