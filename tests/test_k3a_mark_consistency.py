@@ -313,6 +313,25 @@ def test_the_problem_of_a_stored_malformed_mark_is_german(setup, old_rules):
     assert said.startswith(f"fehlerhafte Marke: Die Aussagenmarke von A{s['claim']} hat nicht die genaue Form")
 
 
+@pytest.mark.parametrize("text, said", [("`x[[0]]`", "In einem Code-Abschnitt steht [["),
+                                        ("`[[S1]]`", "In einem Code-Abschnitt steht [["),
+                                        ("Text [[ offen", "Eine Marke ist nicht mit ]] in derselben Zeile")])
+def test_a_refused_double_bracket_says_how_to_write_it_as_text(setup, text, said):
+    """Two ``[`` in a row always begin a mark, also in a code span, where no mark is meant (an index, the form of a
+    mark itself). The message says so and how to write them as text, and that way is accepted (counter-check of
+    #201)."""
+    from open_intelligence.redaktion.messages import german
+    s = setup
+    with pytest.raises(KnowledgeError) as refused:
+        s["articles"].save("bericht", extra(s, text), actor="jutta")
+    english, german_ = str(refused.value), german(str(refused.value))
+    assert "two [ in a row always begin a mark, also in a code span" in english and "write [ [" in english
+    assert german_.startswith("Passage ") and said in german_
+    assert "Zwei [ hintereinander beginnen immer eine Marke, auch in einem Code-Abschnitt" in german_
+    assert "[ [ mit Leerzeichen" in german_
+    s["articles"].save("bericht", extra(s, text.replace("[[", "[ [")), actor="jutta")   # the way it names
+
+
 def test_a_link_whose_label_begins_with_a_bracket_is_a_link_for_every_renderer():
     """``token_kind`` is the one answer for the article pages and the case reports: an unclosed mark before a
     link is read as a link, never as a mark (the reports resolved it as a mark of its first word before)."""

@@ -119,7 +119,8 @@ def _failed(code: str) -> str:
 MARK_FORMS_DE = ("Eine Aussage wird als [[A<Nummer>]] oder [[A<Nummer>|angezeigter Text]] zitiert, eine Teilung als "
                  "[[G:<Kennung>]] oder [[G:<Kennung>|angezeigter Text]]: ohne Leerzeichen in den Klammern, ohne [ oder ] "
                  "im angezeigten Text, mit ]] in derselben Zeile geschlossen, nicht in einer anderen Marke oder einem "
-                 "Code-Abschnitt")
+                 "Code-Abschnitt. Zwei [ hintereinander beginnen immer eine Marke, auch in einem Code-Abschnitt; um "
+                 "sie als Text zu zeigen, [ [ mit Leerzeichen schreiben")
 
 # (pattern, German wording); groups are inserted with \1 … and state words translated afterwards.
 _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
@@ -285,7 +286,7 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^a mark inside a mark or with three brackets$", "Eine Marke steht in einer anderen Marke oder hat drei Klammern"),
     (r"^the claim mark of A(\d+) is not in its exact form$", "Die Aussagenmarke von A\\1 hat nicht die genaue Form"),
     (r"^a share mark is not in its exact form$", "Eine Teilungsmarke hat nicht die genaue Form"),
-    (r"^a mark inside a code span$", "Eine Marke steht in einem Code-Abschnitt"),
+    (r"^\[\[ inside a code span$", "In einem Code-Abschnitt steht [["),
     (r"^the page would show (.+), not checked by the preflight$",
      "Die Seite würde \\1 zeigen, ohne dass die Prüfung vor der Ausgabe sie geprüft hat; keine Ausgabe."),
     (r"^passage (\d+): a share is cited as .*$",

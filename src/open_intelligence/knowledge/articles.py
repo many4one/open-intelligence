@@ -206,7 +206,8 @@ _CLAIM_LIKE = re.compile(r"\s*(A\d{1,12})")
 _SHARE_LIKE = re.compile(r"\s*G:")
 MARK_FORMS = ("a claim is cited as [[A<number>]] or [[A<number>|shown text]], a share as [[G:<uid>]] or "
               "[[G:<uid>|shown text]]: no space inside the brackets, no [ or ] in the shown text, closed with ]] on "
-              "the same line, not inside another mark or a code span")
+              "the same line, not inside another mark or a code span; two [ in a row always begin a mark, also in a "
+              "code span: to show them as text, write [ [ with a space")
 
 
 def malformed_marks(text: str) -> list[str]:
@@ -233,7 +234,7 @@ def malformed_marks(text: str) -> list[str]:
         kind = token_kind(token)
         if kind == "code":
             if "[[" in token:
-                found.append("a mark inside a code span")
+                found.append("[[ inside a code span")
         elif kind == "link":
             if token.startswith("[["):
                 found.append("a mark is not closed before a link")
