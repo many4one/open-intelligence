@@ -85,6 +85,9 @@ CREATE TABLE aborted (
     aborted_at TEXT NOT NULL, PRIMARY KEY (sha256, retrieval_id));
 PRAGMA user_version = 3;
 """ % ", ".join(f"'{code}'" for code in ABORT_CODES)
+# The table as SQLite keeps it. An index of version 3 whose table is another one (the weaker CHECK of the
+# unreleased state before the correction, R5) is refused on opening, as an unknown format is: never written to.
+ABORT_TABLE = ABORT_SCHEMA.strip().split(";")[0]
 
 
 # Function words dropped from any-term queries (otherwise "und", "the", ... match almost
@@ -191,6 +194,9 @@ class DocumentIndex:
                                                               "PRAGMA user_version = 1;"),
                 1: EMBEDDING_SCHEMA, 2: ABORT_SCHEMA},
                 unknown=lambda version: ValueError("unsupported document index format"))
+            table = db.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'aborted'").fetchone()
+            if table is None or table[0] != ABORT_TABLE:
+                raise ValueError("unsupported document index format")
             row = db.execute("SELECT scope FROM partition WHERE singleton = 1").fetchone()
             if row is None or row[0] != self.scope:
                 raise scopes.ScopeError("this document index belongs to another scope")

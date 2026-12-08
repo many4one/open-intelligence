@@ -185,3 +185,34 @@ def test_the_table_of_aborts_takes_only_the_fixed_codes_and_a_number_also_writte
     with pytest.raises((ValueError, sqlite3.IntegrityError)):
         index.record_abort(SHA, retrieval_id="r2", engine="docling", code="text des dokuments", number=None)
     assert set(index_module.ABORT_CODES) == set(texts.INDEX_FAILURES)
+
+
+# -- second correction round (R5): an index of version 3 with the earlier, weaker table of aborts --------------------
+
+# The table of aborts as code between 603e78f and 2e30349 (never released) made it at version 3: a code checked only
+# in its first character, any engine, any number.
+WEAKER_ABORTED = """CREATE TABLE aborted (
+    sha256 TEXT NOT NULL CHECK (length(sha256) = 64), retrieval_id TEXT NOT NULL, engine TEXT NOT NULL,
+    code TEXT NOT NULL CHECK (code GLOB '[a-z_]*' AND length(code) BETWEEN 1 AND 40), number REAL,
+    aborted_at TEXT NOT NULL, PRIMARY KEY (sha256, retrieval_id))"""
+
+
+def test_a_version_3_index_with_the_earlier_weaker_table_of_aborts_is_refused_and_not_changed(tmp_path):
+    """R5: version 3 stays the version (it exists only in unreleased stores of development and measurement); an
+    index of that version whose table of aborts is not the one of this program (the weaker CHECK before the
+    correction) is refused on opening, as an unknown format is, and nothing of it is changed."""
+    path = version_2_with_content(tmp_path)
+    with sqlite3.connect(path) as db:
+        db.execute(WEAKER_ABORTED)
+        db.execute("PRAGMA user_version = 3")
+        db.execute("INSERT INTO aborted VALUES (?,?,?,?,?,?)", (SHA, "r1", "docling", "text des dokuments", None, "x"))
+    data = path.read_bytes()
+    with pytest.raises(ValueError, match="unsupported document index format"):
+        opened(tmp_path)
+    with pytest.raises(ValueError, match="unsupported document index format"):
+        DocumentIndex(tmp_path, scope=SCOPE).aborted(SHA)
+    assert path.read_bytes() == data and version(path) == 3
+    fresh = tmp_path / "neu"
+    fresh.mkdir()
+    opened(fresh)                                   # one of this program opens as before
+    DocumentIndex(fresh, scope=SCOPE).documents()

@@ -14,7 +14,7 @@ Before it reads anything of the original it sets two limits on itself that the p
 shell in the same way on every system: the size of any one file it writes (``RLIMIT_FSIZE``, soft and hard, so
 it cannot be raised again), with the signal for passing it put back to its default (Python ignores it, and a
 write would only fail): a file past the limit ends the process, and the parent reads that from the signal. A
-limit that cannot be set ends it with ``LIMITS_NOT_SET`` before anything is read. It writes no file of its own;
+limit (or the memory guard, ``_memory_guard``) that cannot be set ends it with ``LIMITS_NOT_SET`` before anything is read. It writes no file of its own;
 what Docling and its libraries write goes to the temporary folder the parent gave it (``TMPDIR``, also its
 working folder), which under macOS is the only folder its profile lets it write in.
 
@@ -43,10 +43,10 @@ LIFELINE_ENDED = 70           # the parent is gone: the run ends, nothing is wri
 # No result (``outcome``): the parent turns these into fixed codes (``docling_run.code_of_exit``), never into an
 # index of the original. Docling catches many errors itself and reports them as a status; each is a technical
 # failure of this run, not a result. Apart from the codes the isolation answers with when it refuses
-# (``source_text._REFUSED_BY``: 64, 65, 71, 126, 127) and from those above.
+# (``source_text._REFUSED_BY``: macOS 64, 65, 71, 126, 127; Linux 124, 126, 127) and from those above.
 CONVERSION_FAILED = 80        # the conversion raised, or Docling reported a failure (``docling_failed``)
 UNAVAILABLE = 81              # Docling or its models could not be used here (``docling_unavailable``)
-MEMORY_EXHAUSTED = 82         # memory could not be had (Linux: ``RLIMIT_AS``), even if Docling caught it
+MEMORY_EXHAUSTED = 82         # memory could not be had (macOS and Linux; Linux also ``RLIMIT_AS``), even if caught
 RESULTS = ("ok", "partial")   # the only statuses whose blocks are written
 
 

@@ -353,7 +353,7 @@ def _docling(content: bytes, fmt: str, name: str | None, config: ExtractionConfi
     if factory is not None:
         if "pytest" not in sys.modules:
             raise RuntimeError("a stand-in for Docling runs in tests only; Docling itself runs in its protected child")
-        return _docling_here(content, fmt, name, config, factory)
+        return _stand_in(content, fmt, name, config, factory)
     from open_intelligence.documents import docling_run
     _offline_environment()      # as before F6: this process, too, never downloads models
     version = docling_version()
@@ -384,6 +384,21 @@ def _docling(content: bytes, fmt: str, name: str | None, config: ExtractionConfi
     return result
 
 
+def _stand_in(content: bytes, fmt: str, name: str | None, config: ExtractionConfig, factory) -> Extraction:
+    """A stand-in of the tests, held to the rule of the protected worker (R4): only ok and partial are results;
+    every other end is an abort with the fixed code the parent gives the worker's end (``docling_child.outcome``,
+    ``docling_run.code_of_exit``); a memory error the conversion raised is ``memory_exhausted`` (``_docling_here``,
+    by the worker's rule ``docling_child._exhausted``). Not seen here: a memory error the stand-in itself catches
+    (in the worker the memory guard sees it)."""
+    from open_intelligence.documents import docling_child, docling_run
+    result = _docling_here(content, fmt, name, config, factory)
+    ended = docling_child.outcome(result)
+    if ended is not None and result.aborted is None:
+        code, number = docling_run.code_of_exit(ended)
+        result.aborted = {"code": code, "number": number}
+    return result
+
+
 _NO_MODELS = ("PDF extraction needs local Docling models: set OI_DOCLING_ARTIFACTS to the directory filled by "
               "'docling-tools models download' (nothing is downloaded automatically)")
 
@@ -410,6 +425,9 @@ def _docling_here(content: bytes, fmt: str, name: str | None, config: Extraction
         converted = converter.convert(source, raises_on_error=False, max_num_pages=MAX_PAGES)
     except Exception as error:  # noqa: BLE001 - Docling and its backends raise many types; none may escape
         result.warnings.append(f"Docling conversion failed ({type(error).__name__}: {' '.join(str(error).split())[:200]})")
+        from open_intelligence.documents.docling_child import _exhausted
+        if _exhausted(error):           # in the worker the memory guard has ended the process before (R4)
+            result.aborted = {"code": "memory_exhausted", "number": None}
         return result
     status = str(getattr(getattr(converted, "status", None), "value", getattr(converted, "status", ""))).lower()
     for error in getattr(converted, "errors", None) or []:

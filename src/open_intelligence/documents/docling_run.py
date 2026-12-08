@@ -32,10 +32,15 @@ threads                   set (``THREADS``), not enforced;   the same
 other processes           refused by the profile and         refused by the seccomp filter
                           ``ulimit -u 1``
 one file it writes        ``RLIMIT_FSIZE`` (hard)            the same
-its temporary folder      watched (``TEMP_BYTES``); writing  watched; **writing elsewhere is not
-                          elsewhere refused by the profile   refused** (seccomp is no file isolation)
+its temporary folder      watched (``TEMP_BYTES``; a size    watched (the same); **writing elsewhere
+                          that cannot be checked is past     is not refused** (seccomp is no file
+                          it), looked at once more after     isolation)
+                          the child ended; writing
+                          elsewhere refused by the profile
 network                   refused by the profile             not refused (offline settings only)
-its output                ``OUTPUT_BYTES``, read limited     the same
+its output                ``OUTPUT_BYTES``, read limited;    the same
+                          ``MAX_VALUES`` counted before it
+                          is parsed
 this process killed       the child ends through its         the same
                           lifeline (``docling_child``); a
                           subverted child could ignore it,
@@ -97,6 +102,12 @@ _KINDS = ("heading", "paragraph", "table", "list_item", "caption")
 # (``docling_child.outcome``), and an output with another status is not an extraction (``output_invalid``).
 _STATUSES = ("ok", "partial")
 MAX_WARNINGS, MAX_WARNING = 50, 300
+# The most values (lists, objects, texts, numbers) an extraction may hold (R2). What parsing costs this process
+# grows with the number of values, not with the bytes: an empty list is 3 bytes of JSON and about 80 bytes in
+# Python, so 256 MiB of them took 6.3 GiB (measured). Counted in the bytes before anything is parsed, as an upper
+# bound (the brackets, commas and colons inside texts count too). Measured with Docling 2.154.0: real documents of
+# 92 to 352 pages 13,000 to 67,000; 2,000 synthetic pages 290,000 (7.2 MiB).
+MAX_VALUES = 8_000_000
 
 
 class DoclingAborted(Exception):
@@ -136,14 +147,19 @@ def _environment(temp: str, threads: int) -> dict:
             "VECLIB_MAXIMUM_THREADS": count, "NUMEXPR_NUM_THREADS": count}
 
 
-def _size(folder: str) -> int:
-    """Bytes of every file under ``folder``, links not followed."""
+def _size(folder: str) -> int | None:
+    """Bytes of every file under ``folder``, links not followed; None if that cannot be checked completely: any
+    error of the walk (a folder that cannot be read, ``chmod 000``, or any other) makes it unchecked, and an
+    unchecked size counts as past the limit (R1). Only an entry that is gone between listing and looking at it
+    counts nothing: the child's libraries remove their temporary files while it runs."""
     total, pending = 0, [folder]
     while pending:
         try:
             entries = list(os.scandir(pending.pop()))
-        except OSError:
+        except FileNotFoundError:
             continue
+        except OSError:
+            return None
         for entry in entries:
             try:
                 if entry.is_dir(follow_symlinks=False):
@@ -151,8 +167,10 @@ def _size(folder: str) -> int:
                 else:
                     info = entry.stat(follow_symlinks=False)
                     total += max(info.st_size, info.st_blocks * 512)
-            except OSError:
+            except FileNotFoundError:
                 continue
+            except OSError:
+                return None
     return total
 
 
@@ -164,7 +182,10 @@ def _temp_watch(folder: str, limit: int, every: float):
         if now < after[0]:
             return None
         after[0] = now + every
-        if _size(folder) > limit:
+        size = _size(folder)
+        if size is None:
+            return "left its temporary folder so that its size cannot be checked", "temp_limit", limit // MIB
+        if size > limit:
             return f"wrote more than {limit // MIB} MiB into its temporary folder", "temp_limit", limit // MIB
         return None
     return look
@@ -227,7 +248,7 @@ def run(content: bytes, fmt: str, name: str | None, *, ocr: bool, artifacts: str
         code, number = code_of_exit(ran.returncode)
         reason = f"failed (return code {ran.returncode})"
     if reason is None:
-        result = parsed(ran.out)       # read only up to ``OUTPUT_BYTES`` (``_run_child``); parsed without a copy
+        result = parsed(ran.out)       # read only up to ``OUTPUT_BYTES`` (``_run_child``)
         if result is None:
             reason, code = "wrote an output that is not an extraction", "output_invalid"
     if reason:
@@ -254,7 +275,10 @@ def parsed(data: bytes) -> dict | None:
     ``status`` (one of ``_STATUSES``), ``pages`` (a whole number or null), ``warnings`` (at most ``MAX_WARNINGS``
     strings of at most ``MAX_WARNING`` characters) and ``blocks``: a list of [kind, text, level, page, rows] with a
     kind of ``_KINDS``, a text, a level and a page that are whole numbers or null, and rows that are null or lists
-    of lists of strings. Nothing else, nothing more."""
+    of lists of strings, at most ``MAX_VALUES`` values in all (counted before it is parsed). Nothing else,
+    nothing more."""
+    if sum(data.count(mark) for mark in (b"[", b"{", b",", b":")) >= int(MAX_VALUES):
+        return None
     try:
         value = json.loads(data.decode("utf-8"))
     except (UnicodeDecodeError, ValueError, RecursionError):

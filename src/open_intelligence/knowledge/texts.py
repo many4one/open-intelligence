@@ -234,7 +234,9 @@ INDEX_FAILURES = {
     # {n}: the budget in MiB; watched, not a hard limit
     "memory_budget": _INDEX + "belegte mehr Arbeitsspeicher als das Budget von {n} MiB und wurde abgebrochen."
     + _INDEX_KEPT + " " + _PARTS,
-    "temp_limit": _INDEX + "schrieb mehr als {n} MiB in ihren temporären Ordner und wurde abgebrochen." + _INDEX_KEPT
+    # also when the size of the folder could not be checked completely (a folder made unreadable): unchecked is over
+    "temp_limit": _INDEX + "schrieb mehr als {n} MiB in ihren temporären Ordner oder ließ ihn so zurück, dass sich "
+    "seine Größe nicht vollständig prüfen ließ, und wurde abgebrochen." + _INDEX_KEPT
     + " " + _PARTS,
     "file_limit": _INDEX + "schrieb eine Datei, die größer als die Grenze von {n} MiB ist, und wurde beendet."
     + _INDEX_KEPT + " " + _PARTS,
@@ -249,8 +251,9 @@ INDEX_FAILURES = {
     + _INDEX_KEPT + " " + _AGAIN + ".",
     "watch_lost": "Der Arbeitsspeicher der Aufbereitung für die Suche (Docling) ließ sich nicht mehr überwachen; sie "
     "wurde deshalb abgebrochen." + _INDEX_KEPT + " " + _AGAIN + ".",
-    "limits_not_set": _INDEX + "wurde nicht gestartet, weil sich ihre Grenzen auf diesem Rechner nicht setzen "
-    "ließen." + _INDEX_KEPT + " " + _SETUP,
+    # also when the memory guard of the worker could not be switched on (``docling_child._memory_guard``)
+    "limits_not_set": _INDEX + "wurde nicht ausgeführt, weil sich ihre Grenzen oder ihre Überwachung des "
+    "Arbeitsspeichers auf diesem Rechner nicht einrichten ließen." + _INDEX_KEPT + " " + _SETUP,
     "isolation_unavailable": _INDEX + "wurde nicht gestartet, weil sie sich auf diesem Rechner nicht abgeschottet "
     "starten ließ; ohne diesen Schutz läuft Docling nicht." + _INDEX_KEPT + " " + _SETUP,
     "memory_unreadable": _INDEX + "wurde nicht gestartet: Auf diesem Rechner lässt sich nicht lesen, wie viel "
@@ -259,6 +262,7 @@ INDEX_FAILURES = {
     + _INDEX_KEPT,
     "docling_unavailable": _INDEX + "wurde nicht ausgeführt: Docling oder seine lokalen Modelle "
     "(OI_DOCLING_ARTIFACTS) sind nicht verfügbar." + _INDEX_KEPT + " " + _SETUP,
+    # macOS and Linux: any memory error in the worker, also one Docling would catch (``docling_child._memory_guard``)
     "memory_exhausted": _INDEX + "bekam nicht genug Arbeitsspeicher und wurde abgebrochen." + _INDEX_KEPT + " "
     + _PARTS,
 }
