@@ -30,6 +30,8 @@ INSIDE = {
     "data/releases.py": "research releases, inside the store",
     "data/scope.py": "workspace directories, manifests and locks, and the deletion identifier, inside the store",
     "data/sqlite_schema.py": "opens a store's database read-only (K2: the one way to do that outside a store)",
+    "documents/docling_child.py": "the child of Docling (K3a, F6) writes its result on its own standard output to "
+                                  "its parent (documents/docling_run.py), no file",
     "documents/index.py": "the document index, inside the store",
     "documents/source_text.py": "pdftotext reads a PDF from standard input and answers on standard output. The two "
                                 "dynamic calls (K3a): the macOS system library at its fixed path "
@@ -65,6 +67,7 @@ INVENTORY = {
     "data/releases.py": {"write": 4},
     "data/scope.py": {"write": 18},
     "data/sqlite_schema.py": {"database": 1},
+    "documents/docling_child.py": {"write": 1},
     "documents/index.py": {"database": 1, "write": 1},
     "documents/source_text.py": {"dynamic": 2, "process": 1},
     "evaluation/__main__.py": {"write": 1},
