@@ -42,9 +42,11 @@ this process killed       the child ends through its         the same
                           then the CPU limit holds
 ========================  =================================  =========================================
 
-Fail closed: whatever ends a run early, or a return code other than 0, or an output that is not the exact form
-of ``parsed``, gives ``DoclingAborted`` with a fixed code and a figure, and **nothing** of what the child wrote
-is used: no block, no page, no warning. Its message never holds anything the child or the original wrote.
+Fail closed: whatever ends a run early, a return code other than 0 (the worker ends with a fixed code and no
+output when a conversion gives no result, ``docling_child.outcome``; ``code_of_exit``), a temporary folder past
+its limit when the child has ended, or an output that is not the exact form of ``parsed`` (status ok or partial
+only), gives ``DoclingAborted`` with a fixed code and a figure, and **nothing** of what the child wrote is used:
+no block, no page, no warning. Its message never holds anything the child or the original wrote.
 """
 
 from __future__ import annotations
@@ -91,7 +93,9 @@ LOCK = ".docling.lock"
 WORKER = ["-I", "-m", "open_intelligence.documents.docling_child"]
 
 _KINDS = ("heading", "paragraph", "table", "list_item", "caption")
-_STATUSES = ("ok", "partial", "failed", "unsupported")
+# The statuses of a result. Every other end of a conversion is no result: the worker ends without output
+# (``docling_child.outcome``), and an output with another status is not an extraction (``output_invalid``).
+_STATUSES = ("ok", "partial")
 MAX_WARNINGS, MAX_WARNING = 50, 300
 
 
@@ -209,19 +213,36 @@ def run(content: bytes, fmt: str, name: str | None, *, ocr: bool, artifacts: str
         finally:
             os.close(lifeline)
             os.close(held)
+        if ran.reason is None:
+            # The last look into its folder, after it ended and before anything of it is taken: the watch looks
+            # only every ``TEMP_WATCH_INTERVAL`` s, a child may fill the folder and end between two looks.
+            over = _temp_watch(temp, int(TEMP_BYTES), 0.0)()
+            if over is not None:
+                ran.reason, ran.code, ran.number = over
     reason, code, number = ran.reason, ran.code, ran.number
     if code == "signal" and number == signal.SIGXFSZ:
         reason = f"wrote a file larger than the limit of {int(FILE_BYTES) // MIB} MiB"
         code, number = "file_limit", int(FILE_BYTES) // MIB
     elif reason is None and ran.returncode != 0:
-        reason, code, number = f"failed (return code {ran.returncode})", "docling_failed", ran.returncode
+        code, number = code_of_exit(ran.returncode)
+        reason = f"failed (return code {ran.returncode})"
     if reason is None:
-        result = parsed(bytes(ran.out))
+        result = parsed(ran.out)       # read only up to ``OUTPUT_BYTES`` (``_run_child``); parsed without a copy
         if result is None:
             reason, code = "wrote an output that is not an extraction", "output_invalid"
     if reason:
         raise DoclingAborted(f"Docling {reason}; nothing of it is used", code, number)
     return result
+
+
+def code_of_exit(returncode: int) -> tuple[str, int | None]:
+    """The fixed code (and its figure) of a worker that ended with ``returncode`` without a result."""
+    from open_intelligence.documents import docling_child
+    if returncode == docling_child.UNAVAILABLE:
+        return "docling_unavailable", None
+    if returncode == docling_child.MEMORY_EXHAUSTED:
+        return "memory_exhausted", None
+    return "docling_failed", returncode
 
 
 def _whole(value) -> bool:

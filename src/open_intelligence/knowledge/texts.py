@@ -257,6 +257,10 @@ INDEX_FAILURES = {
     "Arbeitsspeicher ein Prozess belegt, sie liefe also unüberwacht." + _INDEX_KEPT + " " + _SETUP,
     "no_store": _INDEX + "wurde nicht gestartet, weil kein Speicher angegeben war, in dem sie arbeiten kann."
     + _INDEX_KEPT,
+    "docling_unavailable": _INDEX + "wurde nicht ausgeführt: Docling oder seine lokalen Modelle "
+    "(OI_DOCLING_ARTIFACTS) sind nicht verfügbar." + _INDEX_KEPT + " " + _SETUP,
+    "memory_exhausted": _INDEX + "bekam nicht genug Arbeitsspeicher und wurde abgebrochen." + _INDEX_KEPT + " "
+    + _PARTS,
 }
 INDEX_FAILURE_UNKNOWN = (_INDEX + "wurde abgebrochen; der gespeicherte Grund ist dieser Programmversion nicht bekannt."
                          + _INDEX_KEPT)

@@ -70,13 +70,21 @@ PRAGMA user_version = 2;
 # code of a fixed set and its one figure. Nothing the run or the original wrote. It is kept so that the reason
 # survives a restart, and it leaves an earlier index of the same original as it was; a later successful run
 # removes it, and so does the deletion of the retrieval.
+# The fixed codes a run of Docling can end with (``documents.docling_run``, ``documents.extract``), worded in
+# German in ``knowledge.texts.INDEX_FAILURES``. The table takes these and nothing else, also when written to
+# directly (a CHECK): no free text, nothing of a document. A new code needs a new version of this index.
+ABORT_CODES = ("time_limit", "cpu_limit", "memory_budget", "temp_limit", "file_limit", "output_limit",
+               "output_invalid", "docling_failed", "signal", "output_held", "watch_lost", "limits_not_set",
+               "isolation_unavailable", "memory_unreadable", "no_store", "docling_unavailable", "memory_exhausted")
 ABORT_SCHEMA = """
 CREATE TABLE aborted (
-    sha256 TEXT NOT NULL CHECK (length(sha256) = 64), retrieval_id TEXT NOT NULL, engine TEXT NOT NULL,
-    code TEXT NOT NULL CHECK (code GLOB '[a-z_]*' AND length(code) BETWEEN 1 AND 40), number REAL,
+    sha256 TEXT NOT NULL CHECK (length(sha256) = 64), retrieval_id TEXT NOT NULL,
+    engine TEXT NOT NULL CHECK (engine = 'docling'),
+    code TEXT NOT NULL CHECK (code IN (%s)),
+    number REAL CHECK (number IS NULL OR typeof(number) IN ('integer', 'real')),
     aborted_at TEXT NOT NULL, PRIMARY KEY (sha256, retrieval_id));
 PRAGMA user_version = 3;
-"""
+""" % ", ".join(f"'{code}'" for code in ABORT_CODES)
 
 
 # Function words dropped from any-term queries (otherwise "und", "the", ... match almost
@@ -213,10 +221,20 @@ class DocumentIndex:
     def record_abort(self, sha256_hex: str, *, retrieval_id: str, engine: str, code: str,
                      number: int | float | None) -> None:
         """Keep that a run for this original was ended or refused (``ABORT_SCHEMA``); its index, if it has one,
-        stays as it was."""
+        stays as it was. Only a code of ``ABORT_CODES`` and a number are kept."""
+        if code not in ABORT_CODES or not (number is None or (isinstance(number, (int, float))
+                                                              and not isinstance(number, bool))):
+            raise ValueError("an abort is kept only as one of the fixed codes and a number")
         with self._db(create=True) as db:
             db.execute("INSERT OR REPLACE INTO aborted VALUES (?,?,?,?,?,?)",
                        (sha256_hex, retrieval_id, engine, code, number, _now()))
+
+    def aborted_retrievals(self) -> list[tuple[str, str]]:
+        """(sha256, retrieval_id) of every kept abort (``rebuild`` checks that their originals are still there)."""
+        if not self.exists():
+            return []
+        with self._db() as db:
+            return [tuple(row) for row in db.execute("SELECT sha256, retrieval_id FROM aborted ORDER BY 1, 2")]
 
     def add_capture(self, sha256_hex: str, capture: dict) -> bool:
         with self._db() as db:

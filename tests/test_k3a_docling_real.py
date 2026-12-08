@@ -65,3 +65,29 @@ def test_real_docling_past_its_time_limit_is_ended_and_leaves_nothing(store, mon
                      config=ExtractionConfig(store=str(store)))
     assert result.aborted == {"code": "time_limit", "number": 0.5} and result.blocks == []
     assert left(store) == []
+
+
+# -- correction after the independent review (findings 1 and 2), with the real Docling -----------------------------------
+
+def test_a_relative_and_an_absolute_model_folder_give_the_same_blocks(store, tmp_path, monkeypatch):
+    """Finding 2: a relative ``OI_DOCLING_ARTIFACTS`` is the folder relative to the caller, as before F6."""
+    models = Path(os.environ["OI_DOCLING_ARTIFACTS"]).resolve()
+    data = (FIXTURES / "sample-report.pdf").read_bytes()
+    absolute = extract(data, "application/pdf", "sample-report.pdf", config=ExtractionConfig(store=str(store)))
+    monkeypatch.chdir(models.parent)
+    monkeypatch.setenv("OI_DOCLING_ARTIFACTS", models.name)
+    relative = extract(data, "application/pdf", "sample-report.pdf", config=ExtractionConfig(store=str(store)))
+    assert absolute.status == relative.status == "ok" and relative.aborted is None, relative.warnings
+    assert blocks(relative) == blocks(absolute) and len(blocks(absolute)) > 0
+    assert left(store) == []
+
+
+def test_a_model_folder_without_models_is_an_abort_not_an_empty_result(store, tmp_path):
+    """Finding 1: the folder is there but holds no models; Docling fails in the child, which is no result."""
+    empty = tmp_path / "leer"
+    empty.mkdir()
+    result = extract((FIXTURES / "sample-report.pdf").read_bytes(), "application/pdf", "sample-report.pdf",
+                     config=ExtractionConfig(store=str(store), docling_artifacts=str(empty)))
+    assert result.status == "failed" and result.blocks == [], (result.status, result.warnings)
+    assert result.aborted is not None and result.aborted["code"] in ("docling_failed", "docling_unavailable")
+    assert left(store) == []

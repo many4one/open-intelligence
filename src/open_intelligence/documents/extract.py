@@ -347,7 +347,9 @@ def _accelerator(device: str, threads: int | None = None):
 def _docling(content: bytes, fmt: str, name: str | None, config: ExtractionConfig, factory) -> Extraction:
     """Docling for ``content``: a stand-in of the tests here (pytest only), else Docling in its child
     (``docling_run.run``). What is checked before a child is started (Docling installed, the models of a PDF
-    there) answers as before, with ``unsupported``."""
+    there) answers as before with ``unsupported``, and is an abort as well (``docling_unavailable``): no result,
+    so an earlier index of the original stays (``service.process``). A relative folder of models is the folder
+    relative to this process, as before F6; the child, which works in its staging, gets it as an absolute path."""
     if factory is not None:
         if "pytest" not in sys.modules:
             raise RuntimeError("a stand-in for Docling runs in tests only; Docling itself runs in its protected child")
@@ -357,13 +359,16 @@ def _docling(content: bytes, fmt: str, name: str | None, config: ExtractionConfi
     version = docling_version()
     result = Extraction(fmt, "docling", version or "not installed", "failed", device="cpu" if fmt == "pdf" else None)
     artifacts = config.docling_artifacts or os.environ.get("OI_DOCLING_ARTIFACTS")
+    artifacts = os.path.abspath(artifacts) if artifacts else None
     if version is None:
         result.status = "unsupported"
         result.warnings.append("Docling is not installed (optional dependency group 'documents')")
+        result.aborted = {"code": "docling_unavailable", "number": None}
         return result
     if fmt == "pdf" and (not artifacts or not Path(artifacts).is_dir()):
         result.status = "unsupported"
         result.warnings.append(_NO_MODELS)
+        result.aborted = {"code": "docling_unavailable", "number": None}
         return result
     try:
         got = docling_run.run(content, fmt, name, ocr=config.ocr, artifacts=artifacts if fmt == "pdf" else None,

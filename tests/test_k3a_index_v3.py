@@ -162,3 +162,26 @@ def test_a_new_index_is_created_at_version_3_with_the_same_schema_as_a_migrated_
     opened(old)                                    # migrated from version 2
     assert version(new / DocumentIndex.FILENAME) == 3
     assert schema(new) == schema(old) and ("table", "aborted", "aborted") in {row[:3] for row in schema(new)}
+
+
+# -- correction after the independent review (finding 4): only the fixed codes -------------------------------------------
+
+def test_the_table_of_aborts_takes_only_the_fixed_codes_and_a_number_also_written_directly(tmp_path):
+    """Finding 4: free text never stands in ``aborted.code`` or ``aborted.number``, also not through a direct
+    write to the database: the database itself refuses it (a CHECK), and ``record_abort`` refuses it before."""
+    from open_intelligence.knowledge import texts
+    path = version_2_with_content(tmp_path)
+    index = DocumentIndex(tmp_path, scope=SCOPE)
+    index.record_abort(SHA, retrieval_id="r1", engine="docling", code="docling_failed", number=1)
+    with sqlite3.connect(path) as db:
+        for code, number in (("text des dokuments: geheim", None), ("time_limit_x", None), ("", None),
+                             ("time_limit", "Text des Dokuments"), ("time_limit", b"\x00")):
+            with pytest.raises(sqlite3.IntegrityError):
+                db.execute("INSERT INTO aborted VALUES (?,?,?,?,?,?)", (SHA, "r9", "docling", code, number, "x"))
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("INSERT INTO aborted VALUES (?,?,?,?,?,?)", (SHA, "r9", "freitext", "time_limit", 1, "x"))
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("UPDATE aborted SET code = 'text des dokuments' WHERE retrieval_id = 'r1'")
+    with pytest.raises((ValueError, sqlite3.IntegrityError)):
+        index.record_abort(SHA, retrieval_id="r2", engine="docling", code="text des dokuments", number=None)
+    assert set(index_module.ABORT_CODES) == set(texts.INDEX_FAILURES)

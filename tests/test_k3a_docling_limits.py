@@ -570,7 +570,7 @@ def test_an_abort_without_an_earlier_index_writes_no_entry_and_the_deletion_remo
 
 CODES = ("time_limit", "cpu_limit", "memory_budget", "temp_limit", "file_limit", "output_limit", "output_invalid",
          "docling_failed", "signal", "output_held", "watch_lost", "limits_not_set", "isolation_unavailable",
-         "memory_unreadable", "no_store")
+         "memory_unreadable", "no_store", "docling_unavailable", "memory_exhausted")
 
 
 def test_every_reason_a_run_can_end_with_has_its_german_sentence(protected):
@@ -584,3 +584,266 @@ def test_every_reason_a_run_can_end_with_has_its_german_sentence(protected):
         note = texts.index_failure_note({"code": code, "number": 7})
         assert note.endswith(".") and "Docling" in note and "{n}" not in note, code
     assert texts.index_failure_note({"code": "neu"}) == texts.INDEX_FAILURE_UNKNOWN
+
+
+
+# -- 7. correction after the independent review of F6 (findings 1, 2, 4, 6, 7, 8) ---------------------------------------
+#
+# Each test here was red at ``b13075a`` (the state before the correction), except where it says it is a counter-check
+# against a mutation (finding 7) or a record of a limitation (finding 6).
+
+PDF = b"%PDF-1.4 F6 Korrektur"
+FAILED_STATUS = ('sys.stdout.write(json.dumps({"status": "failed", "pages": None, "warnings": ["Docling conversion '
+                 'failed (MemoryError: )"], "blocks": []})); sys.stdout.flush(); sys.exit(0)')
+EXTRA_KEY = ('sys.stdout.write(json.dumps({"status": "ok", "pages": None, "warnings": [], "blocks": [], "mehr": 1})); '
+             'sys.stdout.flush(); sys.exit(0)')
+
+
+def stand_in_code(monkeypatch, protected, action: str, **values):
+    """The stand-in with an action given here (not one of ``ACTIONS``)."""
+    code = STAND_IN.replace("__ACTION__", action).replace("__BLOCK__", "Stand-in")
+    for name, value in {"__LIFETIME__": str(LIFETIME), **values}.items():
+        code = code.replace(name, value)
+    monkeypatch.setattr(protected, "WORKER", ["-I", "-c", code])
+
+
+def indexed_then(monkeypatch, protected, root, then, *, content=DOCX, name="vermerk.docx", content_type=None,
+                 extraction=None):
+    """An original indexed by a run that succeeded, then processed again by ``then`` (a stand-in action); the
+    index and the record of the abort after it."""
+    original = store(root, None, content, name=name, content_type=content_type)
+    ctx = context(root, None)
+    config = extraction or ExtractionConfig()
+
+    def process():
+        return service.process(ctx, original.retrieval_id, authority=AUTHORITY, extraction=config,
+                               chunking=ChunkConfig(), force=True)
+    stand_in(monkeypatch, protected, block="Erster Stand")
+    assert process().status == "indexed"
+    index = DocumentIndex(root, scope="public")
+    before = (index.documents(), index.chunks(original.sha256))
+    then()
+    return original, process, index, before
+
+
+def test_a_child_that_reports_a_failed_conversion_is_an_abort_and_the_earlier_index_stays(protected, installed,
+                                                                                           monkeypatch, root):
+    """Finding 1: what the child writes is a result only with the status ok or partial; any other status (a
+    failure Docling caught inside the child) is an abort, and the earlier index stays."""
+    original, process, index, before = indexed_then(
+        monkeypatch, protected, root, lambda: stand_in_code(monkeypatch, protected, FAILED_STATUS))
+    outcome = process()
+    assert outcome.status == "failed" and outcome.chunks == 0
+    assert (index.documents(), index.chunks(original.sha256)) == before
+    assert index.aborted(original.sha256)["code"] == "output_invalid"
+
+
+def test_an_output_of_the_right_kind_with_one_key_too_many_is_not_used(protected, installed, monkeypatch, root):
+    """Finding 7 (counter-check): ``run`` takes the child's output only through ``parsed``; a run that took any
+    JSON (``json.loads``) would pass this valid JSON with one key too many."""
+    stand_in_code(monkeypatch, protected, EXTRA_KEY)
+    aborted(run_docx(root), "output_invalid")
+
+
+def test_the_worker_writes_a_result_only_for_ok_and_partial_and_ends_with_a_fixed_code_otherwise(protected):
+    """Finding 1: in the worker, a conversion that raised, a failure Docling reported, a converter that could not
+    be made (Docling or its models not usable in the child) and an unknown status are no result: no output, and an
+    exit code the parent turns into a fixed code."""
+    from open_intelligence.documents import docling_child
+    from open_intelligence.documents.extract import Extraction
+    cases = {"ok": None, "partial": None, "failed": "docling_failed", "unsupported": "docling_unavailable",
+             "sonderbar": "docling_failed"}
+    for status, code in cases.items():
+        exit_code = docling_child.outcome(Extraction("pdf", "docling", "x", status))
+        if code is None:
+            assert exit_code is None, status
+        else:
+            assert exit_code is not None and exit_code != 0, status
+            assert protected.code_of_exit(exit_code)[0] == code, status
+
+
+def test_memory_exhaustion_that_docling_catches_still_ends_the_worker(tmp_path):
+    """Finding 1 (Linux, ``RLIMIT_AS``): a ``MemoryError`` or PyTorch's error for a failed allocation ends the
+    worker with ``MEMORY_EXHAUSTED`` at once, even where Docling catches it (a page that "failed"); any other
+    error that is caught goes on as before."""
+    from open_intelligence.documents import docling_child
+    program = ("from open_intelligence.documents.docling_child import _memory_guard\n_memory_guard()\n"
+               "try:\n    raise ValueError('normal')\nexcept ValueError:\n    pass\nprint('weiter', flush=True)\n"
+               "try:\n    __RAISE__\nexcept Exception:\n    pass\nprint('lebt', flush=True)\n")
+    for raising in ("bytearray(1 << 62)", "raise MemoryError()",
+                    "raise RuntimeError(\"[enforce fail at alloc_cpu.cpp:118] DefaultCPUAllocator: can't allocate "
+                    "memory: you tried to allocate 1 bytes\")"):
+        done = subprocess.run([sys.executable, "-I", "-c", program.replace("__RAISE__", raising)],
+                              capture_output=True, text=True, timeout=30, cwd=tmp_path)
+        assert done.returncode == docling_child.MEMORY_EXHAUSTED, (raising, done.returncode, done.stderr[-300:])
+        assert done.stdout == "weiter\n", raising
+    from open_intelligence.documents import docling_run
+    assert docling_run.code_of_exit(docling_child.MEMORY_EXHAUSTED)[0] == "memory_exhausted"
+
+
+def test_without_models_or_docling_a_run_is_an_abort_and_the_earlier_index_stays(protected, installed, monkeypatch,
+                                                                                  root, tmp_path):
+    """Finding 1/2: missing models (or Docling not installed) are no result: the earlier index stays and the
+    reason is kept; what ``extract`` says stays as before (``unsupported``)."""
+    models = tmp_path / "modelle"
+    models.mkdir()
+    original, process, index, before = indexed_then(
+        monkeypatch, protected, root, lambda: None, content=PDF, name="bericht.pdf", content_type="application/pdf",
+        extraction=ExtractionConfig(docling_artifacts=str(models)))
+    models.rmdir()
+    outcome = process()
+    assert outcome.status == "failed" and (index.documents(), index.chunks(original.sha256)) == before
+    assert index.aborted(original.sha256)["code"] == "docling_unavailable"
+    monkeypatch.setattr(extract_module, "docling_version", lambda: None)
+    result = extract(DOCX, None, "vermerk.docx", config=ExtractionConfig(store=str(root)))
+    assert result.status == "unsupported" and result.aborted == {"code": "docling_unavailable", "number": None}
+
+
+def test_a_relative_model_folder_is_found_by_the_child(protected, installed, monkeypatch, root, tmp_path):
+    """Finding 2: the child works in its staging; a relative folder of models (``OI_DOCLING_ARTIFACTS``) is the
+    folder relative to the caller, as before F6, and reaches the child as an absolute path."""
+    work = tmp_path / "arbeit"
+    (work / "modelle").mkdir(parents=True)
+    monkeypatch.chdir(work)
+    monkeypatch.setenv("OI_DOCLING_ARTIFACTS", "modelle")
+    stand_in_code(monkeypatch, protected,
+                  "assert os.path.isabs(request['artifacts']) and os.path.isdir(request['artifacts']), request")
+    result = extract(PDF, "application/pdf", "bericht.pdf", config=ExtractionConfig(store=str(root)))
+    assert result.status == "ok" and result.aborted is None, result.warnings
+
+
+def test_rebuild_with_reprocessing_keeps_the_earlier_index_when_a_run_is_no_result(protected, installed, monkeypatch,
+                                                                                   root):
+    """Finding 1 on the way ``documents rebuild-index --reprocess``."""
+    original, _, index, before = indexed_then(
+        monkeypatch, protected, root, lambda: stand_in_code(monkeypatch, protected, FAILED_STATUS))
+    report = service.rebuild(context(root, None), authority=AUTHORITY, reprocess=True, extraction=ExtractionConfig(),
+                             chunking=ChunkConfig())
+    assert [r["status"] for r in report["reprocessed"]] == ["failed"]
+    assert (index.documents(), index.chunks(original.sha256)) == before
+    assert index.aborted(original.sha256)["code"] == "output_invalid"
+
+
+def test_rebuild_removes_the_record_of_an_abort_whose_original_is_gone(protected, installed, monkeypatch, root):
+    """K2 before keeping: a record of an abort for a retrieval that is no longer there (or no longer permitted)
+    goes with ``rebuild``, as the captures of such a retrieval go; one whose original is there stays."""
+    original = store(root, None, DOCX, name="vermerk.docx", content_type=None)
+    index = DocumentIndex(root, scope="public")
+    index.record_abort(original.sha256, retrieval_id=original.retrieval_id, engine="docling", code="time_limit",
+                       number=1.0)
+    index.record_abort("e" * 64, retrieval_id="nicht-mehr-da", engine="docling", code="time_limit", number=1.0)
+    service.rebuild(context(root, None), authority=AUTHORITY, reprocess=False, extraction=ExtractionConfig(),
+                    chunking=ChunkConfig())
+    assert index.aborted("e" * 64) is None and index.aborted(original.sha256)["code"] == "time_limit"
+
+
+def test_an_original_deleted_while_its_run_was_aborted_leaves_no_record(protected, installed, monkeypatch, root):
+    """Finding 7 (counter-check): the record of an abort is written under the shared deletion lock and only while
+    the original is still there (#163)."""
+    from open_intelligence.acquisition.deletion import delete_original
+    original = store(root, None, DOCX, name="vermerk.docx", content_type=None)
+    ctx = context(root, None)
+    stand_in(monkeypatch, protected, "crash")
+    real = service.extract
+
+    def deleted_meanwhile(*args, **kw):
+        result = real(*args, **kw)
+        assert delete_original(ctx, AUTHORITY, original.retrieval_id, actor="tester").complete
+        return result
+    monkeypatch.setattr(service, "extract", deleted_meanwhile)
+    outcome = service.process(ctx, original.retrieval_id, authority=AUTHORITY, extraction=ExtractionConfig(),
+                              chunking=ChunkConfig())
+    assert outcome.status == "refused" and outcome.message == service.DELETED_MEANWHILE
+    assert DocumentIndex(root, scope="public").aborted(original.sha256) is None
+
+
+def test_what_the_child_left_in_its_temporary_folder_is_checked_once_more_after_it_ended(protected, installed,
+                                                                                          monkeypatch, root):
+    """Finding 8: the watch of the temporary folder looks every ``TEMP_WATCH_INTERVAL`` s; a child that fills it
+    and ends between two looks is caught by the last look, before anything of it is taken."""
+    monkeypatch.setattr(protected, "TEMP_WATCH_INTERVAL", 3600.0)
+    monkeypatch.setattr(protected, "TEMP_BYTES", 1 * MIB)
+    stand_in_code(monkeypatch, protected, "open(os.path.join(os.environ['TMPDIR'], 'voll'), 'wb').write(b'x' * (3 * 1024 * 1024))")
+    aborted(run_docx(root), "temp_limit")
+    assert stagings(root) == []
+
+
+@MACOS
+def test_macos_a_file_the_child_made_unremovable_keeps_a_deletion_open_until_it_is_freed(protected, installed,
+                                                                                         monkeypatch, root):
+    """Finding 6 (a limitation, recorded): a child may set ``UF_IMMUTABLE`` on a file in its folder (the profile
+    allows writing there). The run's result is used, the folder stays; no later output uses it; a deletion is
+    not complete while it is there, and once the flag is taken away (``chflags -R nouchg``),
+    ``purge-derived`` finishes the deletion."""
+    import stat
+    from open_intelligence.acquisition.deletion import delete_original, purge_derived
+    original = store(root, None, DOCX, name="vermerk.docx", content_type=None)
+    ctx = context(root, None)
+    stand_in_code(monkeypatch, protected, "path = os.path.join(os.environ['TMPDIR'], 'fest')\nopen(path, 'wb').write(b'x')\n"
+                  "os.chflags(path, stat.UF_IMMUTABLE)".replace("stat.", "__import__('stat')."))
+    assert service.process(ctx, original.retrieval_id, authority=AUTHORITY, extraction=ExtractionConfig(),
+                           chunking=ChunkConfig()).status == "indexed"
+    left = [p for p in (Path(root) / "ausgaben").rglob("fest")]
+    assert len(left) == 1
+    try:
+        stand_in(monkeypatch, protected)
+        assert run_docx(root).status == "ok"                          # a later run works beside it
+        result = delete_original(ctx, AUTHORITY, original.retrieval_id, actor="tester")
+        assert not result.complete
+        assert any("staging" in str(e) or "fest" in str(e) or "emptied" in str(e)
+                   for e in getattr(result, "errors", []) + [x for s in result.scopes for x in s.errors]), result
+    finally:
+        os.chflags(left[0], 0)
+    assert purge_derived(ctx, AUTHORITY, retrieval_id=original.retrieval_id, actor="tester").complete
+    assert stagings(root) == []
+
+
+
+def test_the_child_can_neither_connect_nor_write_outside_its_folder(protected, installed, monkeypatch, root,
+                                                                     tmp_path, request):
+    """Finding 3: what the **system** refuses the child, apart from what Docling's code does (``test_documents_
+    docling``). macOS: the profile refuses network and writing outside the child's folder. Linux: the seccomp
+    filter refuses only new processes; network and files are **not** isolated there. That gap is not hidden by a
+    green test: under Linux this test is an expected failure (strict), and turns red once it passes."""
+    import socket
+    if sys.platform.startswith("linux"):
+        request.applymarker(pytest.mark.xfail(strict=True, reason="K1 unter Linux: keine Netz- und Dateiisolation "
+                                              "des Docling-Kindes (nur seccomp gegen neue Prozesse)"))
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    server.settimeout(5)
+    port = server.getsockname()[1]
+    outside = tmp_path / "ausserhalb.txt"
+    stand_in_code(monkeypatch, protected,
+                  "import socket\ntry:\n    socket.create_connection(('127.0.0.1', __PORT__), timeout=2).sendall(b'x')\n"
+                  "except OSError:\n    pass\ntry:\n    open(__OUTSIDE__, 'w').write('x')\nexcept OSError:\n    pass",
+                  __PORT__=str(port), __OUTSIDE__=repr(str(outside)))
+    connected = []
+
+    def accept():
+        try:
+            connected.append(server.accept()[0])
+        except OSError:
+            pass
+    waiter = threading.Thread(target=accept)
+    waiter.start()
+    try:
+        assert run_docx(root).status == "ok"
+    finally:
+        server.close()
+        waiter.join()
+    for connection in connected:
+        connection.close()
+    assert connected == [], "the child reached a local port"
+    assert not outside.exists(), "the child wrote outside its folder"
+
+
+def test_the_codes_the_worker_ends_with_are_none_the_isolation_answers_with():
+    """The worker's own codes never collide with those by which the isolation says it refused (they would turn a
+    conversion that failed into ``isolation_unavailable``)."""
+    from open_intelligence.documents import docling_child
+    own = {docling_child.CONVERSION_FAILED, docling_child.UNAVAILABLE, docling_child.MEMORY_EXHAUSTED,
+           docling_child.LIFELINE_ENDED, docling_child.LIMITS_NOT_SET}
+    refused = {code for codes in source_text._REFUSED_BY.values() for code in codes}
+    assert len(own) == 5 and not own & (refused - {docling_child.LIMITS_NOT_SET}) and 0 not in own

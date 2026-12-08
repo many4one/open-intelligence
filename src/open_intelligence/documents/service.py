@@ -486,6 +486,16 @@ def rebuild(ctx: ScopeContext, *, authority, reprocess: bool, extraction: Extrac
                 removed = index.remove_capture(capture["retrieval_id"])
                 removed_captures += removed["captures"]
                 removed_documents += removed["documents"]
+    # A kept abort of a retrieval that is gone or no longer permitted goes as its captures go (K2 before keeping).
+    for sha256_hex, retrieval_id in index.aborted_retrievals():
+        try:
+            holder, retrieval = ctx.find_original(retrieval_id, authority=authority)
+            if retrieval.sha256 != sha256_hex:
+                raise StoreError("not_found", "retrieval does not hold this original")
+            for operation in PROCESS:
+                holder.check(retrieval, operation, authority=authority, configured=True)
+        except StoreError:
+            index.remove_capture(retrieval_id)
     reprocessed = []
     if reprocess:
         for document in index.documents():
