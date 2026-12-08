@@ -39,8 +39,18 @@ def offline(monkeypatch):
     block_connections(monkeypatch, "Docling tried to open a network connection")
 
 
-def test_real_pdf_headings_table_and_pages():
-    result = extract((FIXTURES / "sample-report.pdf").read_bytes(), "application/pdf", "sample-report.pdf")
+@pytest.fixture
+def in_store(tmp_path):
+    """K3a, F6: Docling runs only in a store (its staging, K1 R12); a test store of its own."""
+    from open_intelligence.data.scope import WorkspaceRegistry
+    root = tmp_path / "store"
+    WorkspaceRegistry(root).create("docling", actor="tester", purpose="open-source-research", protection="standard")
+    return ExtractionConfig(store=str(root))
+
+
+def test_real_pdf_headings_table_and_pages(in_store):
+    result = extract((FIXTURES / "sample-report.pdf").read_bytes(), "application/pdf", "sample-report.pdf",
+                     config=in_store)
     assert result.engine == "docling" and result.status == "ok", result.warnings
     assert result.pages == 2 and result.byte_basis == "none"
     headings = [b.text for b in result.blocks if b.kind == "heading"]
@@ -54,8 +64,8 @@ def test_real_pdf_headings_table_and_pages():
     assert any(c.kinds == ("table",) and 2 in c.pages for c in chunks)
 
 
-def test_real_docx_headings_and_table():
-    result = extract((FIXTURES / "sample-report.docx").read_bytes(), None, "sample-report.docx")
+def test_real_docx_headings_and_table(in_store):
+    result = extract((FIXTURES / "sample-report.docx").read_bytes(), None, "sample-report.docx", config=in_store)
     assert result.engine == "docling" and result.status == "ok", result.warnings
     assert result.pages is None   # a DOCX has no pages
     headings = [(b.text, b.level) for b in result.blocks if b.kind == "heading"]
@@ -75,7 +85,7 @@ def _page_texts(path):
     ("hyphenated-pages.pdf", {1: "Report 99/1 \u2013 1 \u2013 Example Parliament",
                               2: "Example Parliament \u2013 2 \u2013 Report 99/1"}),
 ])
-def test_real_pdf_text_is_complete_in_order_on_its_page_and_whole_in_the_chunks(name, running_heads):
+def test_real_pdf_text_is_complete_in_order_on_its_page_and_whole_in_the_chunks(name, running_heads, in_store):
     """What citing needs from a PDF, whatever way a Docling version cuts the blocks: the blocks carry the text
     of the pages completely, once, in reading order and on the page they name; words are whole; the chunks
     carry the blocks in the same order. The number of blocks and their kinds are not fixed.
@@ -83,7 +93,7 @@ def test_real_pdf_text_is_complete_in_order_on_its_page_and_whole_in_the_chunks(
     The comparison (``reading_order.reading_faults``) walks through the page text of pdftotext with one cursor;
     ``test_reading_order.py`` shows that passages in another order, twice, missing or on a wrong page fail."""
     path = FIXTURES / name
-    result = extract(path.read_bytes(), "application/pdf", name)
+    result = extract(path.read_bytes(), "application/pdf", name, config=in_store)
     assert result.status == "ok", result.warnings
     pages = _page_texts(path)
     assert result.pages == len(pages)
@@ -117,8 +127,9 @@ def test_real_pdf_text_is_complete_in_order_on_its_page_and_whole_in_the_chunks(
         assert set(piece.pages) == carried, (piece.sequence, piece.pages, carried)
 
 
-def test_real_pdf_words_split_by_a_soft_hyphen_are_whole_and_the_running_head_is_left_out():
-    result = extract((FIXTURES / "hyphenated-pages.pdf").read_bytes(), "application/pdf", "hyphenated-pages.pdf")
+def test_real_pdf_words_split_by_a_soft_hyphen_are_whole_and_the_running_head_is_left_out(in_store):
+    result = extract((FIXTURES / "hyphenated-pages.pdf").read_bytes(), "application/pdf", "hyphenated-pages.pdf",
+                     config=in_store)
     text = " ".join(b.text for b in result.blocks)
     for word in ("compelling reasons", "the parliament once", "The services were", "were represented by the", "construction project"):
         assert word in text, word
@@ -184,7 +195,7 @@ def _broken(data: bytes, how: str) -> bytes:
 @pytest.mark.parametrize("fmt", ["docx", "xlsx", "pptx"])
 @pytest.mark.parametrize("how", ["whole", "truncated", "bad xml"])
 def test_office_files_are_read_offline_without_files_elsewhere_and_errors_name_no_content(fmt, how, tmp_path,
-                                                                                         monkeypatch, capfd):
+                                                                                         monkeypatch, capfd, in_store):
     """No connection (the fixture of this module), nothing new in the temporary directory, and what a failed
     conversion reports (warnings of the extraction, and what Docling prints) holds nothing of the document."""
     import tempfile
@@ -193,7 +204,7 @@ def test_office_files_are_read_offline_without_files_elsewhere_and_errors_name_n
     watched.mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(watched))
     monkeypatch.setenv("TMPDIR", str(watched))
-    result = extract(data, None, name=f"vermerk.{fmt}")
+    result = extract(data, None, name=f"vermerk.{fmt}", config=in_store)
     printed = capfd.readouterr()
     assert list(watched.iterdir()) == [], "a file was left in the temporary directory"
     assert not any(WORD in warning for warning in result.warnings)
