@@ -134,18 +134,25 @@ During processing:
     start while a deletion of an original is not finished.
   - A run that passes a limit, cannot be isolated or **does not end with a result** is ended as a whole process
     group, and **nothing of it is used**. A result is only an output of exactly the form of an extraction with the
-    status ok or partial, from a child that ended with 0, whose temporary folder is within its limit when it has
-    ended (one last look, as the watch looks only every 0.5 s). No result is: a conversion that raised, a failure
+    status ok or partial and at most 8 million values (counted in the bytes before they are parsed), from a child
+    that ended with 0, whose temporary folder is within its limit when it has ended (one last look, as the watch
+    looks only every 0.5 s). A folder whose size cannot be checked completely (a folder in it made unreadable, or
+    any other error of the walk but a file that is already gone) counts as past the limit. No result is: a
+    conversion that raised, a failure
     Docling reported (also a document it cannot convert at all), Docling or its models not usable
     (`docling_unavailable`, also when checked before a child is started), memory that could not be had
-    (`memory_exhausted`, Linux; also where Docling catches the error and would only report a page as failed), any
+    (`memory_exhausted`, macOS and Linux: any memory error in the worker, also where Docling catches it and would
+    only report a page as failed; under Linux also an allocation past the address-space limit), any
     other status or exit code. A relative `OI_DOCLING_ARTIFACTS` is the folder relative to the calling process,
     as before F6. ``partial`` stays a result as before: Docling could not read some pages and says so in its
     warnings. An earlier index of the document stays as it was; the reason
     is kept as a code in the index (table `aborted`, index format 3) and the Redaktion shows its German sentence
     („Die Aufbereitung für die Suche (Docling) dauerte länger als die Zeitgrenze von 1800 s …“). A later successful
     run removes it, and so do the deletion of the original and `rebuild-index` for a retrieval that is gone or no
-    longer permitted. The table takes only the fixed codes and a number (a CHECK of the database).
+    longer permitted. The table takes only the fixed codes and a number (a CHECK of the database). An index of
+    format 3 with another table of aborts (the weaker check of unreleased states of this branch before 9 December
+    2026) is refused on opening, as an unknown format is, and not changed; remove it and build it again.
+  - A stand-in of the tests (`docling=`) is held to the same rule: no result is an abort with the same codes.
   - Docling runs on the CPU in its child: the Apple GPU (MPS) is not reachable under the profile of macOS. The
     blocks are the same as without the protection (measured on macOS with the fixtures and real documents).
 
@@ -269,17 +276,22 @@ uv run --group documents --group embeddings python scripts/measure_devices.py \
   - **After its parent was killed** the child ends within a fraction of a second (measured), but native code that
     holds Python's interpreter lock delays it, and a subverted child could ignore its lifeline; then only the CPU
     limit (4 × 30 min) ends it, no wall time and no memory watch, and a child blocked without using CPU nothing.
-  - **A file the child makes unremovable** (macOS: `chflags uchg`; the profile allows writing in its folder): the
-    result of that run is used, but its folder stays in the store; no later run or output uses it. A deletion of an
-    original is then **not complete** (its step "staging of outputs" names the folder) until the flag is taken away
-    (`chflags -R nouchg` on the folder named) and `originals purge-derived` is run again.
+  - **A file or folder the child makes unremovable.** A folder made unreadable (`chmod 000`, macOS and Linux) ends
+    the run (its size cannot be checked), nothing of it is used. A file made unchangeable (macOS: `chflags uchg`)
+    can still be measured: the result of that run is used. In both cases the folder stays in the store (`ausgaben/`);
+    no later run or output uses it. A deletion of an original is then **not complete** (its step "staging of
+    outputs" names the folder) until the folder is freed — `chmod -R u+rwx` and, on macOS, `chflags -R nouchg` on the
+    folder named — and `originals purge-derived` is run again.
   - **The watch of the temporary folder** walks the folder in the same round as the memory watch; a child that
     makes very many empty files slows every round, and with it the memory watch. A run is ended for the size of
     the folder only (and looked at once more after the child ended), not for the number of files.
-  - **Memory of the calling process.** The output is read only up to 256 MiB (more ends the run); turning it into
-    blocks takes about 3 to 6 times its size (measured: 68 MiB of very small blocks 384 MiB, 258 MiB of
-    paragraphs 731 MiB), so up to about 1.5 GiB in the Redaktion or the command line, then the chunks of the
-    index. This is not counted in the budget of the child.
+  - **Memory of the calling process.** The output is read only up to 256 MiB (more ends the run while it is read)
+    and holds at most 8 million values (counted before it is parsed; more is no extraction). Parsing it then takes,
+    measured at 256 MiB on macOS: paragraphs 0.95 GiB more, a table of 4 million empty rows with a long text 0.8
+    GiB, paragraphs that each hold one character outside the Basic Multilingual Plane (an emoji: every character
+    then takes 4 bytes) 1.8 GiB, in all 2.0 GiB with the output itself. That is the largest measured, not a proven
+    upper bound (by the sizes of Python's objects it lies near 2.6 GiB). Then the chunks of the index. This is not
+    counted in the budget of the child. A real document of 352 pages gave 1.1 MiB and about 67,000 values.
   - **A page that failed** inside Docling for a reason it caught (other than memory) stays a page that failed in
     a partial result, as before F6; under the macOS profile a refused file access would look like that (not
     seen in the 59 documents compared).
