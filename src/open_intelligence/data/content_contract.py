@@ -109,6 +109,9 @@ COLUMNS: dict[str, dict[str, dict[str, str]]] = {
         "sqlite_sequence": "name o, seq o",
     }.items()},
     "documents.sqlite3": {t: _table(s) for t, s in {
+        # format 3 (K3a, F6): a run of Docling that was ended or refused; a code of a fixed set (a CHECK holds it
+        # to lower-case letters and _) and one figure, never anything of the document or of the child
+        "aborted": "sha256 o, retrieval_id o, engine o, code o, number o, aborted_at o",
         "captures": "sha256 o, retrieval_id o, provider o, record_kind o, record_id w",
         "chunks": "id o, chunk_id o, sha256 o, sequence o, text i, headings i, heading_path i, pages o, kinds o, "
                   "text_start o, text_end o, byte_start o, byte_end o",
@@ -224,6 +227,7 @@ STORE_FILES: tuple[tuple[str, str, str], ...] = (
 AREA_FILES: tuple[tuple[str, str, str], ...] = (
     ("index.sqlite3", NONE, "Index der Originale: eingeordnet in COLUMNS"),
     ("documents.sqlite3", NONE, "Dokumentindex: eingeordnet in COLUMNS"),
+    (".docling.lock", NONE, "Sperrdatei: ein Docling-Lauf je Speicher (documents/docling_run.py)"),
     ("wissen.sqlite3", NONE, "Wissensspeicher: eingeordnet in COLUMNS"),
     ("cases.sqlite3", NONE, "Falldatenbank: eingeordnet in COLUMNS"),
     ("graph.sqlite3", NONE, "Entitätsspeicher: eingeordnet in COLUMNS"),

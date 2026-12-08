@@ -217,6 +217,61 @@ FAILURE_UNKNOWN = ("Die Textgewinnung ist fehlgeschlagen; der gespeicherte Grund
                    "bekannt. Es wurde kein Text gewonnen.")
 
 
+# -- a run for the search index that its protection ended or refused (K3a, #198, F6; index table ``aborted``) -------
+#
+# Docling prepares an original for the search; it runs in a child within limits (``documents.docling_run``). When
+# that child is ended or not started, the reason is one code of this set and a person reads the sentence derived
+# from it here, with the same ``{n}``. Nothing here repeats what the original or the child wrote. What it costs is
+# search hits, never a text version or evidence: those come from pdftotext.
+_INDEX = "Die Aufbereitung für die Suche (Docling) "
+_INDEX_KEPT = (" Aus diesem Lauf wurde nichts in den Suchindex übernommen; ein früherer Suchindex des Dokuments "
+               "bleibt unverändert.")
+INDEX_FAILURES = {
+    "time_limit": _INDEX + "dauerte länger als die Zeitgrenze von {n} s und wurde abgebrochen." + _INDEX_KEPT
+    + " " + _PARTS,
+    "cpu_limit": _INDEX + "brauchte mehr Rechenzeit als die Grenze von {n} s und wurde beendet." + _INDEX_KEPT
+    + " " + _PARTS,
+    # {n}: the budget in MiB; watched, not a hard limit
+    "memory_budget": _INDEX + "belegte mehr Arbeitsspeicher als das Budget von {n} MiB und wurde abgebrochen."
+    + _INDEX_KEPT + " " + _PARTS,
+    "temp_limit": _INDEX + "schrieb mehr als {n} MiB in ihren temporären Ordner und wurde abgebrochen." + _INDEX_KEPT
+    + " " + _PARTS,
+    "file_limit": _INDEX + "schrieb eine Datei, die größer als die Grenze von {n} MiB ist, und wurde beendet."
+    + _INDEX_KEPT + " " + _PARTS,
+    "output_limit": _INDEX + "lieferte mehr als {n} MiB Ergebnis und wurde abgebrochen." + _INDEX_KEPT + " " + _PARTS,
+    "output_invalid": _INDEX + "lieferte kein gültiges Ergebnis; es wurde verworfen." + _INDEX_KEPT + " " + _AGAIN
+    + ".",
+    # {n}: the return code of the child
+    "docling_failed": _INDEX + "endete mit einem Fehler (Code {n}), zum Beispiel bei einer beschädigten Datei."
+    + _INDEX_KEPT + " " + _AGAIN + "; gelingt es wieder nicht, die Datei prüfen.",
+    "signal": _INDEX + "wurde von außen beendet (Signal {n})." + _INDEX_KEPT + " " + _AGAIN + ".",
+    "output_held": _INDEX + "ist beendet, ihre Ausgabe aber nicht: Ein Prozess, den sie gestartet hat, hält sie offen."
+    + _INDEX_KEPT + " " + _AGAIN + ".",
+    "watch_lost": "Der Arbeitsspeicher der Aufbereitung für die Suche (Docling) ließ sich nicht mehr überwachen; sie "
+    "wurde deshalb abgebrochen." + _INDEX_KEPT + " " + _AGAIN + ".",
+    "limits_not_set": _INDEX + "wurde nicht gestartet, weil sich ihre Grenzen auf diesem Rechner nicht setzen "
+    "ließen." + _INDEX_KEPT + " " + _SETUP,
+    "isolation_unavailable": _INDEX + "wurde nicht gestartet, weil sie sich auf diesem Rechner nicht abgeschottet "
+    "starten ließ; ohne diesen Schutz läuft Docling nicht." + _INDEX_KEPT + " " + _SETUP,
+    "memory_unreadable": _INDEX + "wurde nicht gestartet: Auf diesem Rechner lässt sich nicht lesen, wie viel "
+    "Arbeitsspeicher ein Prozess belegt, sie liefe also unüberwacht." + _INDEX_KEPT + " " + _SETUP,
+    "no_store": _INDEX + "wurde nicht gestartet, weil kein Speicher angegeben war, in dem sie arbeiten kann."
+    + _INDEX_KEPT,
+}
+INDEX_FAILURE_UNKNOWN = (_INDEX + "wurde abgebrochen; der gespeicherte Grund ist dieser Programmversion nicht bekannt."
+                         + _INDEX_KEPT)
+
+
+def index_failure_note(aborted: dict) -> str:
+    """The German sentence for a run for the search index that was ended or refused (``aborted`` of the
+    document index, or ``code`` and ``number`` alone), derived from its code."""
+    wording = INDEX_FAILURES.get(aborted.get("code"))
+    if wording is None:
+        return INDEX_FAILURE_UNKNOWN
+    number = aborted.get("number")
+    return wording.replace("{n}", f"{number:g}" if isinstance(number, (int, float)) else "?")
+
+
 # What ``knowledge text repair`` says when the file of a text version cannot be written again: today's tool gives
 # another text of the original than the stored one, or none. Fixed; the reason follows as a code, never as text.
 NOT_RESTORABLE = "Nicht exakt wiederherstellbar."

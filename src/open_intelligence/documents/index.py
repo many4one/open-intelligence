@@ -23,7 +23,7 @@ import sqlite3
 from open_intelligence.data import scope as scopes, sqlite_schema
 from open_intelligence.documents.embeddings import checked_profile, model_matches
 
-FORMAT_VERSION = 2   # 2: embedding vectors (added to version-1 indexes on open)
+FORMAT_VERSION = 3   # 2: embedding vectors; 3: runs of Docling that were ended (both added to older indexes on open)
 MAX_QUERY_CHARS = 500
 MAX_TERMS = 32
 
@@ -63,6 +63,19 @@ CREATE TABLE embedding_model (singleton INTEGER PRIMARY KEY CHECK (singleton = 1
     digest TEXT NOT NULL, dimensions INTEGER NOT NULL, description TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE embeddings (chunk INTEGER PRIMARY KEY REFERENCES chunks(id) ON DELETE CASCADE, vector BLOB NOT NULL);
 PRAGMA user_version = 2;
+"""
+
+# Version 3 (K3a, #198, F6): a run of the extraction that its protection ended or refused
+# (``documents.docling_run.DoclingAborted``): the original, the retrieval it was processed for, the reason as a
+# code of a fixed set and its one figure. Nothing the run or the original wrote. It is kept so that the reason
+# survives a restart, and it leaves an earlier index of the same original as it was; a later successful run
+# removes it, and so does the deletion of the retrieval.
+ABORT_SCHEMA = """
+CREATE TABLE aborted (
+    sha256 TEXT NOT NULL CHECK (length(sha256) = 64), retrieval_id TEXT NOT NULL, engine TEXT NOT NULL,
+    code TEXT NOT NULL CHECK (code GLOB '[a-z_]*' AND length(code) BETWEEN 1 AND 40), number REAL,
+    aborted_at TEXT NOT NULL, PRIMARY KEY (sha256, retrieval_id));
+PRAGMA user_version = 3;
 """
 
 
@@ -168,7 +181,8 @@ class DocumentIndex:
             sqlite_schema.upgrade(db, FORMAT_VERSION, {
                 0: SCHEMA.replace("PRAGMA user_version = 1;", f"INSERT INTO partition VALUES (1, '{self.scope}');\n"
                                                               "PRAGMA user_version = 1;"),
-                1: EMBEDDING_SCHEMA}, unknown=lambda version: ValueError("unsupported document index format"))
+                1: EMBEDDING_SCHEMA, 2: ABORT_SCHEMA},
+                unknown=lambda version: ValueError("unsupported document index format"))
             row = db.execute("SELECT scope FROM partition WHERE singleton = 1").fetchone()
             if row is None or row[0] != self.scope:
                 raise scopes.ScopeError("this document index belongs to another scope")
@@ -186,6 +200,24 @@ class DocumentIndex:
         return None if row is None else {"processing_digest": row[0], "status": row[1], "chunk_count": row[2],
                                          "warnings": json.loads(row[3])}
 
+    def aborted(self, sha256_hex: str) -> dict | None:
+        """The last run for this original that its protection ended or refused, after the last successful one:
+        {"code", "number", "engine", "aborted_at"}; None if there is none."""
+        if not self.exists():
+            return None
+        with self._db() as db:
+            row = db.execute("SELECT code, number, engine, aborted_at FROM aborted WHERE sha256 = ? "
+                             "ORDER BY aborted_at DESC LIMIT 1", (sha256_hex,)).fetchone()
+        return None if row is None else {"code": row[0], "number": row[1], "engine": row[2], "aborted_at": row[3]}
+
+    def record_abort(self, sha256_hex: str, *, retrieval_id: str, engine: str, code: str,
+                     number: int | float | None) -> None:
+        """Keep that a run for this original was ended or refused (``ABORT_SCHEMA``); its index, if it has one,
+        stays as it was."""
+        with self._db(create=True) as db:
+            db.execute("INSERT OR REPLACE INTO aborted VALUES (?,?,?,?,?,?)",
+                       (sha256_hex, retrieval_id, engine, code, number, _now()))
+
     def add_capture(self, sha256_hex: str, capture: dict) -> bool:
         with self._db() as db:
             return db.execute("INSERT OR IGNORE INTO captures VALUES (?,?,?,?,?)",
@@ -202,6 +234,7 @@ class DocumentIndex:
                                   "WHERE sha256 = ?", (sha256_hex,)).fetchall()
                 db.execute("DELETE FROM chunks WHERE sha256 = ?", (sha256_hex,))
                 db.execute("DELETE FROM documents WHERE sha256 = ?", (sha256_hex,))
+                db.execute("DELETE FROM aborted WHERE sha256 = ?", (sha256_hex,))   # this run was not ended
                 db.execute("INSERT INTO documents VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                            (sha256_hex, document["content_type"], document["format"], document["engine"],
                             document["engine_version"], document["status"], json.dumps(document["warnings"]),
@@ -233,6 +266,7 @@ class DocumentIndex:
             db.execute("BEGIN IMMEDIATE")
             shas = [r[0] for r in db.execute("SELECT sha256 FROM captures WHERE retrieval_id = ?", (retrieval_id,))]
             removed = db.execute("DELETE FROM captures WHERE retrieval_id = ?", (retrieval_id,)).rowcount
+            db.execute("DELETE FROM aborted WHERE retrieval_id = ?", (retrieval_id,))
             documents = 0
             for sha in shas:
                 if not db.execute("SELECT 1 FROM captures WHERE sha256 = ?", (sha,)).fetchone():

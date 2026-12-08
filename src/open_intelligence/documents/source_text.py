@@ -365,7 +365,7 @@ def _quoted(path: str) -> str:
     return '"' + path.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def _sandbox_profile(program: str, also_readable: tuple[str, ...] = ()) -> str:
+def _sandbox_profile(program: str, also_readable: tuple[str, ...] = (), *, writable: str | None = None) -> str:
     """The profile ``sandbox-exec`` starts ``program`` under. Everything is denied that is not allowed here:
 
     - become one program: the file ``program`` resolves to, and no other (``process-exec``);
@@ -374,23 +374,38 @@ def _sandbox_profile(program: str, also_readable: tuple[str, ...] = ()) -> str:
       comes on standard input and the text leaves on standard output, both open before the profile applies.
 
     Nothing else: no file is written, no network, no new process. ``also_readable`` is for tests, which name
-    the folder of their own interpreter there; ``_pdf_text`` never passes it."""
+    the folder of their own interpreter there; ``_pdf_text`` never passes it.
+
+    ``writable`` (the Docling child, ``documents.docling_run``, F6): one folder the child may read and write in,
+    its own temporary folder, and what an interpreter needs of the system besides: the values of the system
+    (``sysctl-read``), the fonts of the system (read), the random devices and ``/dev/null``. Still no network, no
+    new process, no other program, and no file written anywhere else. Without it the profile is the one above,
+    to the byte."""
     real = os.path.realpath(program)
     reads = "".join(f" (subpath {_quoted(folder)})" for folder in (*_SANDBOX_READABLE, *also_readable))
-    return ("(version 1)\n(deny default)\n(deny process-fork)\n(deny network*)\n(deny file-write*)\n"
-            f"(allow process-exec (literal {_quoted(real)}))\n"
-            '(allow file-read-data (literal "/"))\n'
-            f"(allow file-read* (literal {_quoted(program)}) (literal {_quoted(real)}){reads})\n")
+    profile = ("(version 1)\n(deny default)\n(deny process-fork)\n(deny network*)\n(deny file-write*)\n"
+               f"(allow process-exec (literal {_quoted(real)}))\n"
+               '(allow file-read-data (literal "/"))\n'
+               f"(allow file-read* (literal {_quoted(program)}) (literal {_quoted(real)}){reads})\n")
+    if writable is None:
+        return profile
+    return profile + (f"(allow file-read* file-write* (subpath {_quoted(writable)}))\n"
+                      "(allow sysctl-read)\n"
+                      '(allow file-read* (subpath "/System/Library/Fonts") (subpath "/Library/Fonts"))\n'
+                      '(allow file-read* (literal "/dev/urandom") (literal "/dev/random") (literal "/dev/null"))\n'
+                      '(allow file-write-data (literal "/dev/null"))\n')
 
 
-def _isolation(program: str, also_readable: tuple[str, ...] = ()) -> tuple[str, list[str], str]:
+def _isolation(program: str, also_readable: tuple[str, ...] = (), *, writable: str | None = None) \
+        -> tuple[str, list[str], str]:
     """How ``program`` is started isolated on this system: (protection level, the words put before the program,
     the number of processes of the user up to which the child may start one, or "-" for no such limit).
     ``_NoIsolation`` where there is no way: an unprotected start is never the answer (``unprotected_for_tests``
     aside).
 
     The one interface of the isolation; the section at the head of this module says what each level protects and
-    what it does not."""
+    what it does not. ``writable``: see ``_sandbox_profile`` (macOS); under Linux the filter is the same for every
+    child, and nothing keeps it from writing elsewhere (the limit named at the head of this module)."""
     if _unprotected:
         return NO_ISOLATION, [], "-"
     if sys.platform == "darwin":
@@ -399,7 +414,9 @@ def _isolation(program: str, also_readable: tuple[str, ...] = ()) -> tuple[str, 
         # A second layer under the profile: with a limit of one process no ``fork`` of the child succeeds
         # (macOS counts the processes of the user). It does not stand in the way of the start, which only
         # replaces the program of this one process (measured with pdftotext 26.11).
-        return MACOS_SANDBOX, [_SANDBOX_EXEC, "-p", _sandbox_profile(program, also_readable)], "1"
+        profile = _sandbox_profile(program, also_readable) if writable is None else \
+            _sandbox_profile(program, also_readable, writable=writable)
+        return MACOS_SANDBOX, [_SANDBOX_EXEC, "-p", profile], "1"
     if sys.platform == "linux":
         if _machine() not in _SECCOMP_MACHINES or not sys.executable:
             raise _NoIsolation
@@ -417,18 +434,26 @@ def protection_level() -> str | None:
         return None
 
 
-def _child_command(program: str, arguments: list[str], also_readable: tuple[str, ...] = ()) \
+def _child_command(program: str, arguments: list[str], also_readable: tuple[str, ...] = (), *,
+                   cpu_seconds: int | None = None, address_space: int | None = None, writable: str | None = None) \
         -> tuple[list[str], str, int]:
     """(words, protection level, CPU limit in seconds) to start ``program`` with ``arguments`` as the child that
     reads a PDF: /bin/sh sets the limits (``_LIMITED``) and then becomes the program, isolated (``_isolation``).
-    ``_NoIsolation`` if it cannot be isolated."""
-    level, isolated, processes = _isolation(program, also_readable)
+    ``_NoIsolation`` if it cannot be isolated. ``cpu_seconds`` and ``address_space`` (bytes, Linux) stand for
+    ``CPU_LIMIT_SECONDS`` and ``ADDRESS_SPACE_LIMIT_BYTES`` where another child has limits of its own (Docling,
+    ``documents.docling_run``); ``writable`` goes to ``_isolation``."""
+    if writable is None:
+        level, isolated, processes = _isolation(program, also_readable)
+    else:
+        level, isolated, processes = _isolation(program, also_readable, writable=writable)
+    limit = CPU_LIMIT_SECONDS if cpu_seconds is None else cpu_seconds
     inherited = resource.getrlimit(resource.RLIMIT_CPU)[1]
-    cpu_hard = max(1, int(CPU_LIMIT_SECONDS)) + 5        # past the soft limit the system kills (Linux)
+    cpu_hard = max(1, int(limit)) + 5        # past the soft limit the system kills (Linux)
     if inherited != resource.RLIM_INFINITY:
         cpu_hard = min(cpu_hard, inherited)
-    cpu = min(max(1, int(CPU_LIMIT_SECONDS)), cpu_hard)
-    space = str(ADDRESS_SPACE_LIMIT_BYTES // 1024) if sys.platform == "linux" else "-"
+    cpu = min(max(1, int(limit)), cpu_hard)
+    space_bytes = ADDRESS_SPACE_LIMIT_BYTES if address_space is None else address_space
+    space = str(space_bytes // 1024) if sys.platform == "linux" else "-"
     return (["/bin/sh", "-c", _LIMITED, "sh", str(cpu), str(cpu_hard), space, processes, *isolated,
              program, *arguments], level, cpu)
 
@@ -680,6 +705,109 @@ def _end(child, ended, grace: float) -> None:
     child.wait()                                         # only now are its ids given back
 
 
+class _Ran:
+    """What one run of a child gave (``_run_child``): what it wrote (``out``), what it wrote to standard error,
+    counted (``complaints``), its return code, and the reason it failed, as ``ExtractionFailed`` names one
+    (``reason``, ``code``, ``number``), or None where this run found none: then the return code is the caller's
+    to read (``_pdf_text`` reads that of pdftotext, ``documents.docling_run`` that of its worker)."""
+    __slots__ = ("out", "complaints", "returncode", "reason", "code", "number")
+
+    def __init__(self, out, complaints, returncode, reason, code, number):
+        self.out, self.complaints, self.returncode = out, complaints, returncode
+        self.reason, self.code, self.number = reason, code, number
+
+
+def _run_child(command: list[str], level: str, cpu: int, content: bytes, *, max_out: int, time_limit: float,
+               budget: int, interval: float, grace: float, overrun: str, output: str = "text", env=None, cwd=None,
+               watch=None, pass_fds: tuple[int, ...] = ()) -> _Ran:
+    """Run ``command`` (made by ``_child_command``) as a child within its limits and fail closed; the one way a
+    child of this program that reads an original runs (pdftotext, ``_pdf_text``; Docling,
+    ``documents.docling_run``). What ``_pdf_text`` says of its child holds for every one: ``content`` goes in on
+    standard input, at most ``max_out`` bytes of standard output are kept (more: ended, code ``overrun``),
+    standard error is only counted, the memory it holds is watched every ``interval`` seconds against ``budget``
+    (an end after the fact, no hard limit), the wall time against ``time_limit``, and the whole process group is
+    ended before the child is waited for (``_end``), after a good run as well. ``watch``, where given, is asked
+    in every round while the child runs and answers None or (reason, code, number) to end it (Docling: the size
+    of its temporary folder). ``env`` and ``cwd`` are those of the child (None: this process's); ``pass_fds``
+    are descriptors the child keeps (Docling: the read end of its lifeline, ``docling_run``)."""
+    where = {key: value for key, value in (("env", env), ("cwd", cwd), ("pass_fds", pass_fds or None))
+             if value is not None}
+    child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             bufsize=0, process_group=0, **where)
+    text, complaints = bytearray(), Diagnostics()
+    text_done, complaints_done, too_much = threading.Event(), threading.Event(), threading.Event()
+    workers = [threading.Thread(target=_feed, args=(child.stdin, content), daemon=True),
+               threading.Thread(target=_drain, args=(child.stdout, max_out, text, text_done, too_much), daemon=True),
+               threading.Thread(target=_count, args=(child.stderr, complaints, complaints_done), daemon=True)]
+    reason = None
+    code, number = None, None        # the reason as a code and its one figure (``ExtractionFailed``)
+    ended, output_ended = None, False
+    try:
+        # From here to ``_end`` nothing waits for the child or asks ``Popen`` about it (``poll``, ``wait``): its
+        # end is seen through ``ended``, which leaves its process id taken.
+        ended = _EXIT_WATCH(child.pid)
+        for worker in workers:
+            worker.start()
+        deadline = time.monotonic() + time_limit
+        while not ended.seen(0):
+            if too_much.is_set():
+                break
+            held = _memory_of(child.pid)
+            if held is None:
+                # No answer is not "no memory held". Either the child has ended since the last look (then its
+                # return code decides, below), or it runs and nobody can see what it holds: that is the end.
+                if ended.seen(_EXIT_SETTLE):
+                    break
+                reason, code = "is running, but the memory it holds could not be read, so it was no longer watched", \
+                    "watch_lost"
+            elif held > budget:
+                reason = f"held more memory than the memory budget of {budget // MIB} MiB"
+                code, number = "memory_budget", budget // MIB
+            elif time.monotonic() >= deadline:
+                reason = f"ran longer than the time limit of {time_limit:g} s"
+                code, number = "time_limit", time_limit
+            elif watch is not None and (found := watch()) is not None:
+                reason, code, number = found
+            if reason:
+                break
+            if text_done.is_set():                       # its output is closed: it is about to end
+                ended.seen(interval)
+            else:
+                text_done.wait(interval)                 # woken at once when the output ends or is too much
+        if reason is None and not too_much.is_set():
+            workers[1].join(grace)                       # the rest of what it wrote
+        # Asked before the group is ended: after that the output ends in any case, also where a process the
+        # child started held it.
+        output_ended = text_done.is_set()
+    finally:
+        _end(child, ended, grace)
+        if ended is not None:
+            ended.close()
+        for worker in workers:
+            worker.join(grace)
+        for stream in (child.stdin, child.stdout, child.stderr):
+            try:
+                stream.close()
+            except OSError:
+                pass
+    if too_much.is_set():
+        reason = f"wrote more {output} than the limit of {max_out // MIB} MiB"
+        code, number = overrun, max_out // MIB
+    elif reason is None and not output_ended:
+        reason, code = "ended, but its output did not (a process it started holds it)", "output_held"
+    elif reason is None and child.returncode == -signal.SIGXCPU:
+        reason = f"used more CPU time than the CPU limit of {cpu} s"
+        code, number = "cpu_limit", cpu
+    elif reason is None and child.returncode == _LIMITS_NOT_SET:
+        reason, code = "was not started: the limits of the child process could not be set", "limits_not_set"
+    elif reason is None and child.returncode in _REFUSED_BY.get(level, ()):
+        reason, code = _UNISOLATED, "isolation_unavailable"
+    elif reason is None and child.returncode < 0:
+        reason = f"was ended by signal {-child.returncode}"
+        code, number = "signal", -child.returncode
+    return _Ran(text, complaints, child.returncode, reason, code, number)
+
+
 def _pdf_text(name: str, content: bytes) -> bytearray:
     """The bytes ``pdftotext`` writes for the PDF ``content``, or ``OriginalError`` that names the reason.
 
@@ -719,81 +847,14 @@ def _pdf_text(name: str, content: bytes) -> bytearray:
     except _NoIsolation:
         raise ExtractionFailed(f"{name}: pdftotext {_UNISOLATED}; nothing of its text is used",
                                "isolation_unavailable") from None
-    child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                             bufsize=0, process_group=0)
-    text, complaints = bytearray(), Diagnostics()
-    text_done, complaints_done, too_much = threading.Event(), threading.Event(), threading.Event()
-    workers = [threading.Thread(target=_feed, args=(child.stdin, content), daemon=True),
-               threading.Thread(target=_drain, args=(child.stdout, max_text, text, text_done, too_much), daemon=True),
-               threading.Thread(target=_count, args=(child.stderr, complaints, complaints_done), daemon=True)]
-    reason, advice = None, ""
-    code, number = None, None        # the reason as a code and its one figure (``ExtractionFailed``)
-    ended, output_ended = None, False
-    try:
-        # From here to ``_end`` nothing waits for the child or asks ``Popen`` about it (``poll``, ``wait``): its
-        # end is seen through ``ended``, which leaves its process id taken.
-        ended = _EXIT_WATCH(child.pid)
-        for worker in workers:
-            worker.start()
-        deadline = time.monotonic() + time_limit
-        while not ended.seen(0):
-            if too_much.is_set():
-                break
-            held = _memory_of(child.pid)
-            if held is None:
-                # No answer is not "no memory held". Either the child has ended since the last look (then its
-                # return code decides, below), or it runs and nobody can see what it holds: that is the end.
-                if ended.seen(_EXIT_SETTLE):
-                    break
-                reason, code = "is running, but the memory it holds could not be read, so it was no longer watched", \
-                    "watch_lost"
-            elif held > budget:
-                reason = f"held more memory than the memory budget of {budget // MIB} MiB"
-                code, number = "memory_budget", budget // MIB
-            elif time.monotonic() >= deadline:
-                reason = f"ran longer than the time limit of {time_limit:g} s"
-                code, number = "time_limit", time_limit
-            if reason:
-                break
-            if text_done.is_set():                       # its output is closed: it is about to end
-                ended.seen(interval)
-            else:
-                text_done.wait(interval)                 # woken at once when the output ends or is too much
-        if reason is None and not too_much.is_set():
-            workers[1].join(grace)                       # the rest of what it wrote
-        # Asked before the group is ended: after that the output ends in any case, also where a process the
-        # child started held it.
-        output_ended = text_done.is_set()
-    finally:
-        _end(child, ended, grace)
-        if ended is not None:
-            ended.close()
-        for worker in workers:
-            worker.join(grace)
-        for stream in (child.stdin, child.stdout, child.stderr):
-            try:
-                stream.close()
-            except OSError:
-                pass
-    if too_much.is_set():
-        reason = f"wrote more text than the limit of {max_text // MIB} MiB"
-        code, number = "text_limit", max_text // MIB
-    elif reason is None and not output_ended:
-        reason, code = "ended, but its output did not (a process it started holds it)", "output_held"
-    elif reason is None and child.returncode == -signal.SIGXCPU:
-        reason = f"used more CPU time than the CPU limit of {cpu} s"
-        code, number = "cpu_limit", cpu
-    elif reason is None and child.returncode == _LIMITS_NOT_SET:
-        reason, code = "was not started: the limits of the child process could not be set", "limits_not_set"
-    elif reason is None and child.returncode in _REFUSED_BY.get(level, ()):
-        reason, code = _UNISOLATED, "isolation_unavailable"
-    elif reason is None and child.returncode < 0:
-        reason = f"was ended by signal {-child.returncode}"
-        code, number = "signal", -child.returncode
-    elif reason is None and child.returncode != 0:
-        reason, advice = _FAILED.get(child.returncode, _FAILED[None])
-        reason = reason.format(child.returncode)
-        code, number = _FAILED_CODES.get(child.returncode, "pdftotext_failed"), child.returncode
+    ran = _run_child(command, level, cpu, content, max_out=max_text, time_limit=time_limit, budget=budget,
+                     interval=interval, grace=grace, overrun="text_limit")
+    text, complaints = ran.out, ran.complaints
+    reason, code, number, advice = ran.reason, ran.code, ran.number, ""
+    if reason is None and ran.returncode != 0:
+        reason, advice = _FAILED.get(ran.returncode, _FAILED[None])
+        reason = reason.format(ran.returncode)
+        code, number = _FAILED_CODES.get(ran.returncode, "pdftotext_failed"), ran.returncode
     if code == _FAILED_CODES[1] and complaints.password:
         # Decided here, after standard error was read to its end (the workers are joined). Without the phrase,
         # or with a stream that was not read to it, the general message of return code 1 stays.

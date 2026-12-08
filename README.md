@@ -960,6 +960,17 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
     26.11 writes it); only that yes or no is taken, the line is not kept. Without the phrase, for example with
     another version of Poppler, the general message of return code 1 stays (damaged, incomplete or protected
     by a password).
+- **Limits of Docling (search index, K3a F6).** Docling, which prepares PDF, DOCX, PPTX and XLSX for the search,
+  runs in a child process with the same protection as `pdftotext` (isolated, its own process group ended as a
+  whole, the original on standard input), never in the Redaktion or the command line itself. Values are
+  provisional: wall time 30 min, CPU time 4 × 30 min (hard), 4 threads, memory budget 24 GiB (**watched on macOS
+  and Linux, no hard limit**; under Linux also an address-space limit of 64 GiB), one file 1 GiB (hard), its
+  temporary folder 2 GiB, output 256 MiB, one run at a time per store. Its temporary folder is a staging in the
+  store, removed after every run. If the Redaktion or the command line is killed, the child ends with it. A run past a limit, or one that cannot be isolated, is ended and nothing of it
+  is used; an earlier search index of the document stays, and the page of the document says why the last attempt
+  was ended (a fixed German sentence, never what Docling wrote). Under Linux the child can still write outside its
+  folder and open connections (seccomp is no file or network isolation). Docling always runs on the CPU: the Apple
+  GPU is not reachable under the sandbox of macOS. Details: [docs/documents.md](docs/documents.md).
 - **Pages of a PDF text version, as a hint**: „Seiten laut Textfassung: N, davon A mit Text, B ohne Text.“,
   counted from the stored text (`pdftotext` ends every page with a form feed). Shown on the page of the
   document, on the page of the text version and by `knowledge text list` (text output). It is not a proof of

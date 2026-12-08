@@ -12,7 +12,9 @@ Routing (by content type and magic bytes):
   so there are no original byte ranges (basis ``none``).
 - PDF, DOCX, PPTX, XLSX: Docling, an optional local dependency (group ``documents``).
   Blocks keep headings, paragraphs, tables and page numbers, but no original byte
-  ranges: Docling text is extracted text, not a verified original location.
+  ranges: Docling text is extracted text, not a verified original location. Docling
+  runs in a child process within limits and isolated (``documents.docling_run``, K3a
+  F6), never in this process; only a stand-in of the tests (``docling=``) runs here.
 - Anything else (ZIP archives, images, unknown binaries): unsupported, reported as such.
 
 No location produced here is a *verified* original-byte location. Exact quotation
@@ -34,6 +36,7 @@ import json
 import os
 from pathlib import Path
 import re
+import sys
 import zipfile
 
 from open_intelligence.ai.document import PreparedText, detect_mode, prepare
@@ -65,6 +68,9 @@ class Extraction:
     byte_basis: str = "none"        # mapped (deterministic byte map) | none (no original byte ranges)
     pages: int | None = None
     device: str | None = None       # processor of the PDF models (cpu | mps); None without models
+    # A run of Docling that was ended or refused by its protection (``docling_run.DoclingAborted``): its code and
+    # figure. Status ``failed`` and nothing of the run in the blocks; the caller keeps an earlier index.
+    aborted: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -72,6 +78,11 @@ class ExtractionConfig:
     ocr: bool = False
     docling_artifacts: str | None = None   # local model directory; None = OI_DOCLING_ARTIFACTS
     device: str = "cpu"                     # resolved device (documents.device); recorded, not part of the digest
+    # Neither is part of the digest: the threads of Docling (set in its child, ``docling_run.THREADS``; None: as
+    # many as the machine has cores), and the root of the store whose staging and lock a run of Docling uses
+    # (``documents.service.process`` gives it; without one Docling is not started: ``no_store``).
+    threads: int | None = None
+    store: str | None = None
 
     def describe(self) -> dict:
         return {"ocr": self.ocr}
@@ -111,7 +122,8 @@ def detect_format(content: bytes, content_type: str | None, name: str | None = N
 
 def extract(content: bytes, content_type: str | None, name: str | None = None, *,
             config: ExtractionConfig = ExtractionConfig(), docling=None) -> Extraction:
-    """``docling`` replaces the Docling converter factory (tests)."""
+    """``docling`` replaces the Docling converter factory: a stand-in of the tests, which runs in this process
+    and is refused outside a run of pytest. Without it Docling runs only in its protected child."""
     fmt = detect_format(content, content_type, name)
     if fmt == "json":
         return _json(content)
@@ -310,12 +322,10 @@ def default_converter(fmt: str, config: ExtractionConfig):
     if fmt == "pdf":
         artifacts = config.docling_artifacts or os.environ.get("OI_DOCLING_ARTIFACTS")
         if not artifacts or not Path(artifacts).is_dir():
-            raise RuntimeError("PDF extraction needs local Docling models: set OI_DOCLING_ARTIFACTS to the "
-                               "directory filled by 'docling-tools models download' (nothing is downloaded "
-                               "automatically)")
+            raise RuntimeError(_NO_MODELS)
         pipeline = PdfPipelineOptions(artifacts_path=artifacts, do_ocr=config.ocr, do_table_structure=True,
                                       enable_remote_services=False)
-        pipeline.accelerator_options = _accelerator(config.device)
+        pipeline.accelerator_options = _accelerator(config.device, config.threads)
         if config.ocr:
             from docling.datamodel.pipeline_options import EasyOcrOptions
             pipeline.ocr_options = EasyOcrOptions(download_enabled=False,
@@ -324,17 +334,59 @@ def default_converter(fmt: str, config: ExtractionConfig):
     return DocumentConverter(allowed_formats=[formats[fmt]], format_options=options)
 
 
-def _accelerator(device: str):
-    """Docling accelerator options: the resolved device and all CPU cores."""
+def _accelerator(device: str, threads: int | None = None):
+    """Docling accelerator options: the resolved device and ``threads`` threads (None: all CPU cores)."""
     try:
         from docling.datamodel.accelerator_options import AcceleratorDevice, AcceleratorOptions
     except ImportError:   # older Docling releases
         from docling.datamodel.pipeline_options import AcceleratorDevice, AcceleratorOptions
-    return AcceleratorOptions(num_threads=os.cpu_count() or 4,
+    return AcceleratorOptions(num_threads=threads or os.cpu_count() or 4,
                               device=AcceleratorDevice.MPS if device == "mps" else AcceleratorDevice.CPU)
 
 
 def _docling(content: bytes, fmt: str, name: str | None, config: ExtractionConfig, factory) -> Extraction:
+    """Docling for ``content``: a stand-in of the tests here (pytest only), else Docling in its child
+    (``docling_run.run``). What is checked before a child is started (Docling installed, the models of a PDF
+    there) answers as before, with ``unsupported``."""
+    if factory is not None:
+        if "pytest" not in sys.modules:
+            raise RuntimeError("a stand-in for Docling runs in tests only; Docling itself runs in its protected child")
+        return _docling_here(content, fmt, name, config, factory)
+    from open_intelligence.documents import docling_run
+    _offline_environment()      # as before F6: this process, too, never downloads models
+    version = docling_version()
+    result = Extraction(fmt, "docling", version or "not installed", "failed", device="cpu" if fmt == "pdf" else None)
+    artifacts = config.docling_artifacts or os.environ.get("OI_DOCLING_ARTIFACTS")
+    if version is None:
+        result.status = "unsupported"
+        result.warnings.append("Docling is not installed (optional dependency group 'documents')")
+        return result
+    if fmt == "pdf" and (not artifacts or not Path(artifacts).is_dir()):
+        result.status = "unsupported"
+        result.warnings.append(_NO_MODELS)
+        return result
+    try:
+        got = docling_run.run(content, fmt, name, ocr=config.ocr, artifacts=artifacts if fmt == "pdf" else None,
+                              store=config.store)
+    except docling_run.DoclingAborted as aborted:
+        result.warnings.append(str(aborted))
+        result.aborted = {"code": aborted.code, "number": aborted.number}
+        return result
+    result.status, result.pages, result.warnings = got["status"], got["pages"], list(got["warnings"])
+    result.blocks = [Block(kind, text, level=level, page=page,
+                           rows=None if rows is None else tuple(tuple(row) for row in rows))
+                     for kind, text, level, page, rows in got["blocks"]]
+    return result
+
+
+_NO_MODELS = ("PDF extraction needs local Docling models: set OI_DOCLING_ARTIFACTS to the directory filled by "
+              "'docling-tools models download' (nothing is downloaded automatically)")
+
+
+def _docling_here(content: bytes, fmt: str, name: str | None, config: ExtractionConfig, factory) -> Extraction:
+    """Docling in **this** process: in its child (``docling_child``), or a stand-in of the tests. What it reports
+    as warnings is as before F6 (the type and the shortened text of an error, the messages of Docling); the
+    reason a protected run was ended is a fixed code instead (``docling_run``)."""
     version = docling_version() or ("test" if factory else "not installed")
     result = Extraction(fmt, "docling", version, "failed", device=config.device if fmt == "pdf" else None)
     try:

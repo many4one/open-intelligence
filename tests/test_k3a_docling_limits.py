@@ -1,0 +1,586 @@
+"""K3a (#198), finding F6: Docling runs in a child process within limits and isolated, never in the calling process.
+
+Before F6 Docling ran in the process that asked for it (in the Redaktion: the server itself) without any limit of
+time, memory, processes or temporary files. Each test here was red at ``9f0e233``: an assertion, or the fixture
+``protected`` failing because there is no protected run of Docling at all; none hangs or takes memory there.
+
+A stand-in takes the place of Docling's worker (``docling_run.WORKER``): the interpreter of this test run with a
+small program, started exactly the way the product starts the worker, through ``source_text._child_command`` and
+``source_text._run_child``, **under the real isolation** of this system (macOS ``sandbox-exec``, Linux seccomp),
+except where a test needs the stand-in to do what the isolation forbids (start a process): those name
+``source_text.unprotected_for_tests``. The stand-in reads what the product sends (one line of JSON, then the bytes
+of the original), does the one thing a test wants, writes an extraction as the worker does, and ends itself after
+``LIFETIME`` seconds whatever happens. It never takes more memory than a test names (some hundred MiB).
+
+The original is a minimal DOCX (Docling's format without models); whether Docling is installed is set for the
+test (``docling_version``), the real Docling is not needed here (``test_documents_docling_limits`` runs it).
+
+What is **not** proven here: a hard memory limit (macOS has none; the watch ends the child after it passed the
+budget, see ``test_a_child_that_holds_more_than_the_budget_is_ended``), and anything of Linux on a Mac: the tests
+marked ``LINUX`` run only there."""
+
+import importlib
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import threading
+import time
+
+import pytest
+
+from open_intelligence.data.scope import WorkspaceRegistry
+from open_intelligence.documents import extract as extract_module, service, source_text
+from open_intelligence.documents.chunking import ChunkConfig
+from open_intelligence.documents.extract import ExtractionConfig, extract
+from open_intelligence.documents.index import DocumentIndex
+from open_intelligence.knowledge import texts
+from test_documents import context, docx_bytes, fake_docling, store
+from test_documents import AUTHORITY  # noqa: F401 - the authority of the stores of ``test_documents``
+
+MIB = 1024 * 1024
+LIFETIME = 40          # seconds after which a stand-in (and what it started) ends itself, whatever happens
+BOUND = 20.0           # seconds within which a run that must be ended has to be over
+MACOS = pytest.mark.skipif(sys.platform != "darwin", reason="das Profil von sandbox-exec gibt es nur unter macOS")
+LINUX = pytest.mark.skipif(sys.platform != "linux", reason="der seccomp-Filter gilt und wird geprüft unter Linux")
+SECRET = "INHALT-DES-ORIGINALS-F6"
+DOCX = docx_bytes()
+
+# The stand-in. ``__ACTION__`` is replaced by what one test wants of it; ``__BLOCK__`` is the text of its one block.
+STAND_IN = r'''
+import json, os, signal, sys, time
+signal.alarm(__LIFETIME__)
+request = json.loads(sys.stdin.buffer.readline())
+content = sys.stdin.buffer.read()
+__ACTION__
+out = {"status": "ok", "pages": None, "warnings": [],
+       "blocks": [["paragraph", "__BLOCK__ " + str(os.getpid()), None, None, None],
+                  ["table", "a | b", None, None, [["a", "b"]]]]}
+sys.stdout.write(json.dumps(out))
+sys.stdout.flush()
+'''
+ACTIONS = {
+    "nothing": "pass",
+    "sleep": "time.sleep(__LIFETIME__)",
+    "memory": "held = bytearray(300 * 1024 * 1024)\nfor i in range(0, len(held), 4096): held[i] = 1\ntime.sleep(__LIFETIME__)",
+    "cpu": "while True: pass",
+    "flood": "sys.stdout.write('x' * (3 * 1024 * 1024)); sys.stdout.flush(); time.sleep(__LIFETIME__)",
+    "garbage": "sys.stdout.write('kein JSON'); sys.stdout.flush(); sys.exit(0)",
+    "crash": "sys.stderr.write('__SECRET__ ' * 50); sys.stderr.flush(); os._exit(3)",
+    "temp": ("import tempfile\nfor i in range(4):\n    with open(os.path.join(tempfile.gettempdir(), f'f{i}'), 'wb') as f: "
+             "f.write(b'x' * (700 * 1024))\ntime.sleep(__LIFETIME__)"),
+    # the limit of one file as the worker sets it, then a file larger than it
+    "big_file": ("from open_intelligence.documents.docling_child import _limits\n_limits(sys.argv[1], sys.argv[2])\n"
+                 "import tempfile\nopen(os.path.join(tempfile.gettempdir(), 'gross'), 'wb').write(b'x' * (3 * 1024 * 1024))"),
+    # a process of its own that outlives the stand-in unless its group is ended (tests without isolation only)
+    "descendant": ("pid = os.fork()\nif pid == 0:\n    time.sleep(__LIFETIME__)\n    os._exit(0)\n"
+                   "open(__PIDFILE__, 'w').write(str(pid))\ntime.sleep(__LIFETIME__)"),
+    # as the worker does: end when the lifeline ends (the parent is gone), then wait
+    "lifeline": ("from open_intelligence.documents.docling_child import _watch_lifeline\n"
+                 "_watch_lifeline(int(sys.argv[3]))\nopen(os.path.join(os.environ['TMPDIR'], 'pid'), 'w').write("
+                 "str(os.getpid()))\ntime.sleep(__LIFETIME__)"),
+    # when it ran (wall clock), in its block
+    "stamp": "began = time.time()\ntime.sleep(1.0)\nSTAMP = f'{began} {time.time()}'",
+    "fork": "pid = os.fork()\nif pid == 0:\n    os._exit(0)\nos.waitpid(pid, 0)",
+    "write_outside": "open(__OUTSIDE__, 'w').write('x')",
+}
+
+
+class _Missing:
+    """In the place of the module where there is none: the first use, in the test itself, fails the test."""
+
+    def __getattr__(self, name):
+        pytest.fail("Docling has no protected run at this state: it runs in the calling process, without limits")
+
+
+@pytest.fixture
+def protected():
+    """The module of the protected run; at ``9f0e233`` there is none, and every test that needs it fails at its
+    first use (an assertion of the test, not an error of its set-up)."""
+    try:
+        return importlib.import_module("open_intelligence.documents.docling_run")
+    except ImportError:
+        return _Missing()
+
+
+@pytest.fixture
+def installed(monkeypatch):
+    """Docling counts as installed (the stand-in takes its place); nothing of it is imported."""
+    monkeypatch.setattr(extract_module, "docling_version", lambda: "stand-in")
+
+
+def stand_in(monkeypatch, protected, action="nothing", *, block="Stand-in", **values):
+    code = STAND_IN.replace("__ACTION__", ACTIONS[action]).replace("__BLOCK__", block)
+    for name, value in {"__LIFETIME__": str(LIFETIME), "__SECRET__": SECRET, **values}.items():
+        code = code.replace(name, value)
+    monkeypatch.setattr(protected, "WORKER", ["-I", "-c", code])
+
+
+def run_docx(store_root=None, content=DOCX):
+    return extract(content, None, "vermerk.docx", config=ExtractionConfig(store=None if store_root is None
+                                                                           else str(store_root)))
+
+
+@pytest.fixture
+def root(tmp_path):
+    root = tmp_path / "store"
+    WorkspaceRegistry(root).create("alpha", actor="tester", purpose="open-source-research", protection="standard")
+    return root
+
+
+def stagings(root):
+    folder = Path(root) / "ausgaben"
+    return sorted(p.name for p in folder.iterdir()) if folder.is_dir() else []
+
+
+# -- 1. it runs in a child, and the child's result is what is used ---------------------------------------------------
+
+def test_docling_runs_in_a_child_process_and_its_blocks_are_used(protected, installed, monkeypatch, root):
+    stand_in(monkeypatch, protected)
+    result = run_docx(root)
+    assert result.status == "ok" and result.aborted is None, result.warnings
+    (paragraph, table) = result.blocks
+    assert paragraph.kind == "paragraph" and paragraph.text.startswith("Stand-in ")
+    assert int(paragraph.text.split()[1]) != os.getpid()          # not this process
+    assert table.rows == (("a", "b"),)
+    assert stagings(root) == [], "the temporary folder of the run was left in the store"
+
+
+def test_the_child_gets_the_original_on_standard_input_and_only_the_named_environment(protected, installed,
+                                                                                      monkeypatch, root):
+    monkeypatch.setenv("GEHEIMNIS_DES_ELTERNPROZESSES", "x")
+    code = ACTIONS["nothing"] + "\n"
+    report = ('import hashlib\n'
+              'BLOCK = json.dumps({"env": sorted(os.environ), "tmp": os.environ.get("TMPDIR"), "cwd": os.getcwd(), '
+              '"sha": hashlib.sha256(content).hexdigest(), "request": request, "argv": sys.argv[1:]})')
+    monkeypatch.setattr(protected, "WORKER", ["-I", "-c", STAND_IN.replace("__ACTION__", code + report)
+                        .replace('"__BLOCK__ " + str(os.getpid())', "BLOCK").replace("__LIFETIME__", str(LIFETIME))])
+    result = run_docx(root)
+    seen = json.loads(result.blocks[0].text)
+    import hashlib
+    assert seen["sha"] == hashlib.sha256(DOCX).hexdigest()
+    assert seen["request"] == {"format": "docx", "name": "vermerk.docx", "ocr": False, "artifacts": None}
+    assert "GEHEIMNIS_DES_ELTERNPROZESSES" not in seen["env"]
+    assert {"TMPDIR", "HOME", "OMP_NUM_THREADS", "HF_HUB_OFFLINE", "TQDM_DISABLE"} <= set(seen["env"])
+    staged = os.path.realpath(Path(root) / "ausgaben")
+    assert seen["tmp"].startswith(staged + os.sep) and seen["cwd"] == seen["tmp"]      # a staging of the store
+    assert seen["argv"][:2] == [str(protected.THREADS), str(protected.FILE_BYTES)] and seen["argv"][2].isdigit()
+
+
+# -- 2. every limit ends the run; nothing of it is used ---------------------------------------------------------------
+
+def aborted(result, code):
+    assert result.status == "failed" and result.aborted is not None, (result.status, result.warnings)
+    assert result.aborted["code"] == code, result.aborted
+    assert result.blocks == [] and result.pages is None
+    assert not any(SECRET in w for w in result.warnings) and not any("Stand-in" in w for w in result.warnings)
+
+
+def timed(call):
+    started = time.monotonic()
+    result = call()
+    return result, time.monotonic() - started
+
+
+def test_a_child_that_runs_too_long_is_ended(protected, installed, monkeypatch, root):
+    stand_in(monkeypatch, protected, "sleep")
+    monkeypatch.setattr(protected, "TIME_LIMIT_SECONDS", 1.0)
+    result, seconds = timed(lambda: run_docx(root))
+    aborted(result, "time_limit")
+    assert result.aborted["number"] == 1.0 and seconds < BOUND
+    assert stagings(root) == []
+
+
+def test_a_child_that_holds_more_than_the_budget_is_ended(protected, installed, monkeypatch, root):
+    """The watch ends it **after** it passed the budget; that is no hard limit (macOS has none)."""
+    stand_in(monkeypatch, protected, "memory")
+    monkeypatch.setattr(protected, "MEMORY_BUDGET_BYTES", 100 * MIB)
+    result, seconds = timed(lambda: run_docx(root))
+    aborted(result, "memory_budget")
+    assert result.aborted["number"] == 100 and seconds < BOUND
+
+
+def test_a_child_that_uses_too_much_cpu_time_is_ended_by_the_system(protected, installed, monkeypatch, root):
+    stand_in(monkeypatch, protected, "cpu")
+    monkeypatch.setattr(protected, "CPU_LIMIT_SECONDS", 1)
+    result, seconds = timed(lambda: run_docx(root))
+    aborted(result, "cpu_limit")
+    assert result.aborted["number"] == 1 and seconds < BOUND
+
+
+def test_a_child_that_writes_too_much_output_is_ended(protected, installed, monkeypatch, root):
+    stand_in(monkeypatch, protected, "flood")
+    monkeypatch.setattr(protected, "OUTPUT_BYTES", 1 * MIB)
+    result, seconds = timed(lambda: run_docx(root))
+    aborted(result, "output_limit")
+    assert seconds < BOUND
+
+
+def test_a_child_that_fills_its_temporary_folder_is_ended_and_the_folder_removed(protected, installed, monkeypatch,
+                                                                                root):
+    stand_in(monkeypatch, protected, "temp")
+    monkeypatch.setattr(protected, "TEMP_BYTES", 1 * MIB)
+    monkeypatch.setattr(protected, "TEMP_WATCH_INTERVAL", 0.05)
+    result, seconds = timed(lambda: run_docx(root))
+    aborted(result, "temp_limit")
+    assert result.aborted["number"] == 1 and seconds < BOUND
+    assert stagings(root) == []
+
+
+def test_no_file_of_the_child_grows_beyond_its_limit(protected, installed, monkeypatch, root):
+    stand_in(monkeypatch, protected, "big_file")
+    monkeypatch.setattr(protected, "FILE_BYTES", 1 * MIB)
+    monkeypatch.setattr(protected, "TEMP_BYTES", 64 * MIB)
+    aborted(run_docx(root), "file_limit")
+    assert stagings(root) == []
+
+
+def test_the_limit_of_one_file_is_set_exactly_and_cannot_be_raised_again(tmp_path):
+    target = tmp_path / "datei"
+    code = ("import functools, resource, sys\nprint = functools.partial(print, flush=True)\n"
+            "from open_intelligence.documents.docling_child import _limits\n"
+            "_limits('2', str(1024 * 1024))\nprint(resource.getrlimit(resource.RLIMIT_FSIZE))\n"
+            "try:\n    resource.setrlimit(resource.RLIMIT_FSIZE, (2 * 1024 * 1024, 2 * 1024 * 1024))\n"
+            "except (ValueError, OSError):\n    print('raised: refused')\n"
+            f"open({str(target)!r}, 'wb').write(b'x' * (2 * 1024 * 1024))\nprint('written')")
+    done = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=60)
+    assert done.stdout.splitlines()[:2] == ["(1048576, 1048576)", "raised: refused"], done.stdout
+    assert done.returncode == -signal.SIGXFSZ and "written" not in done.stdout
+    assert target.stat().st_size <= 1024 * 1024
+
+
+def test_an_output_that_is_no_extraction_is_not_used(protected, installed, monkeypatch, root):
+    stand_in(monkeypatch, protected, "garbage")
+    aborted(run_docx(root), "output_invalid")
+
+
+@pytest.mark.parametrize("output", [
+    {"status": "ok", "pages": None, "warnings": []},
+    {"status": "ok", "pages": None, "warnings": [], "blocks": [], "extra": 1},
+    {"status": "gut", "pages": None, "warnings": [], "blocks": []},
+    {"status": "ok", "pages": -1, "warnings": [], "blocks": []},
+    {"status": "ok", "pages": True, "warnings": [], "blocks": []},
+    {"status": "ok", "pages": None, "warnings": ["x" * 301], "blocks": []},
+    {"status": "ok", "pages": None, "warnings": ["w"] * 51, "blocks": []},
+    {"status": "ok", "pages": None, "warnings": [], "blocks": [["bild", "t", None, None, None]]},
+    {"status": "ok", "pages": None, "warnings": [], "blocks": [["paragraph", 3, None, None, None]]},
+    {"status": "ok", "pages": None, "warnings": [], "blocks": [["paragraph", "t", None, None]]},
+    {"status": "ok", "pages": None, "warnings": [], "blocks": [["table", "t", None, None, [["a", 1]]]]},
+    {"status": "ok", "pages": None, "warnings": [], "blocks": [["heading", "t", 1.5, None, None]]},
+    [],
+])
+def test_only_the_exact_form_of_an_extraction_is_taken(protected, output):
+    assert protected.parsed(json.dumps(output).encode()) is None
+    assert protected.parsed(b"\xff\xfe") is None
+
+
+def test_a_child_that_fails_says_so_without_anything_it_wrote(protected, installed, monkeypatch, root):
+    stand_in(monkeypatch, protected, "crash")
+    result = run_docx(root)
+    aborted(result, "docling_failed")
+    assert result.aborted["number"] == 3
+    assert result.warnings == ["Docling failed (return code 3); nothing of it is used"]
+
+
+def test_without_isolation_docling_is_not_started(protected, installed, monkeypatch, root):
+    stand_in(monkeypatch, protected)
+    started = []
+    monkeypatch.setattr(source_text.subprocess, "Popen", lambda *a, **k: started.append(a) or pytest.fail("started"))
+    monkeypatch.setattr(source_text, "_isolation", lambda *a, **k: (_ for _ in ()).throw(source_text._NoIsolation()))
+    aborted(run_docx(root), "isolation_unavailable")
+    assert started == [] and stagings(root) == []
+
+
+def test_without_a_memory_watch_docling_is_not_started(protected, installed, monkeypatch, root):
+    stand_in(monkeypatch, protected)
+    monkeypatch.setattr(source_text, "_memory_of", lambda pid: None)
+    aborted(run_docx(root), "memory_unreadable")
+
+
+# -- 3. the whole process tree ----------------------------------------------------------------------------------------
+
+def gone(pid: int, within: float) -> bool:
+    deadline = time.monotonic() + within
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_a_process_the_child_started_is_ended_with_it(protected, installed, monkeypatch, root, tmp_path):
+    """Without isolation (the stand-in must start a process, which the isolation refuses): what the child started
+    is ended with its process group, after an abort as after a good end."""
+    pidfile = tmp_path / "nachfahre.pid"
+    stand_in(monkeypatch, protected, "descendant", __PIDFILE__=repr(str(pidfile)))
+    monkeypatch.setattr(protected, "TIME_LIMIT_SECONDS", 2.0)
+    with source_text.unprotected_for_tests():
+        aborted(run_docx(root), "time_limit")
+    assert gone(int(pidfile.read_text()), 5.0), "a process the child started outlived the run"
+
+
+PARENT = r"""
+import sys
+sys.path.insert(0, sys.argv[2])
+from open_intelligence.documents import docling_run, extract as extract_module
+from open_intelligence.documents.extract import ExtractionConfig, extract
+import test_k3a_docling_limits as here
+extract_module.docling_version = lambda: "stand-in"
+docling_run.WORKER = ["-I", "-c", sys.argv[3]]
+print("started", flush=True)
+extract(here.DOCX, None, "vermerk.docx", config=ExtractionConfig(store=sys.argv[1]))
+"""
+
+
+def test_when_the_parent_is_killed_the_child_ends_at_once_and_its_folder_goes_with_the_next_run(
+        protected, installed, monkeypatch, root):
+    """The parent (the Redaktion, the command line) killed with SIGKILL cannot end its child; the lifeline does
+    (``docling_child``), under the real isolation. The staging the parent left is removed by the next run."""
+    code = STAND_IN.replace("__ACTION__", ACTIONS["lifeline"]).replace("__LIFETIME__", str(LIFETIME))
+    parent = subprocess.Popen([sys.executable, "-c", PARENT, str(root), str(Path(__file__).parent), code],
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    try:
+        deadline, pidfile = time.monotonic() + BOUND, None
+        while pidfile is None and time.monotonic() < deadline:
+            pidfile = next(iter((Path(root) / "ausgaben").glob("*/inhalt/pid")), None)
+            time.sleep(0.05)
+        assert pidfile is not None, "the child did not start"
+        time.sleep(0.2)
+        child = int(pidfile.read_text())
+        parent.kill()
+        parent.wait(10)
+        assert gone(child, 3.0), "the child outlived its parent"
+    finally:
+        parent.kill()
+    assert stagings(root) != []                            # left by the killed parent ...
+    stand_in(monkeypatch, protected)
+    assert run_docx(root).status == "ok" and stagings(root) == []     # ... and removed by the next run
+
+
+def test_the_worker_ends_before_it_reads_anything_when_its_lifeline_has_ended():
+    read, write = os.pipe()
+    os.close(write)
+    done = subprocess.run([sys.executable, "-I", "-m", "open_intelligence.documents.docling_child", "2",
+                           str(1024 * 1024), str(read)], input=b'{"format": "docx"}\n', capture_output=True,
+                          timeout=60, pass_fds=(read,))
+    os.close(read)
+    assert done.returncode == 70 and done.stdout == b""
+    for arguments in (["2", "1024"], ["0", "1024", "3"], ["x", "1024", "3"]):
+        done = subprocess.run([sys.executable, "-I", "-m", "open_intelligence.documents.docling_child", *arguments],
+                              input=b"", capture_output=True, timeout=60)
+        assert done.returncode == 125 and done.stdout == b"", arguments
+
+
+@MACOS
+def test_macos_the_child_can_neither_start_a_process_nor_write_outside_its_folder(protected, installed, monkeypatch,
+                                                                                 root, tmp_path):
+    stand_in(monkeypatch, protected, "fork")
+    assert run_docx(root).status == "failed"                      # the fork is refused: the stand-in fails
+    outside = tmp_path / "ausserhalb.txt"
+    stand_in(monkeypatch, protected, "write_outside", __OUTSIDE__=repr(str(outside)))
+    assert run_docx(root).status == "failed" and not outside.exists()
+    stand_in(monkeypatch, protected, "temp")                     # inside its folder it may write
+    monkeypatch.setattr(protected, "TEMP_BYTES", 64 * MIB)
+    monkeypatch.setattr(protected, "TIME_LIMIT_SECONDS", 3.0)
+    aborted(run_docx(root), "time_limit")                          # it wrote, then slept until the limit
+
+
+@LINUX
+def test_linux_the_child_cannot_start_a_process(protected, installed, monkeypatch, root):
+    stand_in(monkeypatch, protected, "fork")
+    assert run_docx(root).status == "failed"
+
+
+# -- 4. one run at a time per store; restart; temporary folders -------------------------------------------------------
+
+def test_one_run_of_docling_at_a_time_per_store(protected, installed, monkeypatch, root):
+    stand_in(monkeypatch, protected, "nothing")
+    spans, real = [], source_text._run_child
+
+    def recorded(*args, **kwargs):
+        start = time.monotonic()
+        try:
+            return real(*args, **kwargs)
+        finally:
+            spans.append((start, time.monotonic()))
+    monkeypatch.setattr(source_text, "_run_child", recorded)
+    results = []
+    threads = [threading.Thread(target=lambda: results.append(run_docx(root))) for _ in range(3)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(60)
+    assert [r.status for r in results] == ["ok"] * 3
+    spans.sort()
+    assert all(earlier[1] <= later[0] for earlier, later in zip(spans, spans[1:])), spans
+
+
+STAMPING = r"""
+import sys
+sys.path.insert(0, sys.argv[2])
+from open_intelligence.documents import docling_run, extract as extract_module
+from open_intelligence.documents.extract import ExtractionConfig, extract
+import test_k3a_docling_limits as here
+extract_module.docling_version = lambda: "stand-in"
+docling_run.WORKER = ["-I", "-c", sys.argv[3]]
+print(extract(here.DOCX, None, "vermerk.docx", config=ExtractionConfig(store=sys.argv[1])).blocks[0].text)
+"""
+
+
+def test_one_run_of_docling_at_a_time_per_store_also_across_processes(root, tmp_path):
+    """Three processes (as the Redaktion and two command lines) on one store: their children never run at the
+    same time, so the memory of Docling's children in one store never adds up. Another store has its own lock."""
+    code = (STAND_IN.replace("__ACTION__", ACTIONS["stamp"]).replace('"__BLOCK__ " + str(os.getpid())', "STAMP")
+            .replace("__LIFETIME__", str(LIFETIME)))
+    other = tmp_path / "anderer"
+    WorkspaceRegistry(other).create("beta", actor="tester", purpose="open-source-research", protection="standard")
+    stores = [root, root, root, other]
+    parents = [subprocess.Popen([sys.executable, "-c", STAMPING, str(where), str(Path(__file__).parent), code],
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) for where in stores]
+    spans = [tuple(map(float, parent.communicate(timeout=120)[0].split())) for parent in parents]
+    same = sorted(spans[:3])
+    assert all(earlier[1] <= later[0] for earlier, later in zip(same, same[1:])), same
+    assert any(span[0] < spans[3][1] and spans[3][0] < span[1] for span in same), \
+        "a store of its own waits for no other (one lock per store, not per machine)"
+
+
+def test_after_an_abort_the_next_run_starts_and_succeeds(protected, installed, monkeypatch, root):
+    stand_in(monkeypatch, protected, "sleep")
+    monkeypatch.setattr(protected, "TIME_LIMIT_SECONDS", 1.0)
+    aborted(run_docx(root), "time_limit")
+    stand_in(monkeypatch, protected, "nothing")
+    assert run_docx(root).status == "ok" and stagings(root) == []
+
+
+def test_a_temporary_folder_left_by_a_process_that_ended_is_removed_by_the_next_run(protected, installed,
+                                                                                   monkeypatch, root):
+    stale = Path(root) / "ausgaben" / ("a" * 32)
+    (stale / "inhalt").mkdir(parents=True)
+    (stale / "inhalt" / "rest").write_bytes(b"x" * 1024)
+    (Path(root) / "ausgaben" / ("a" * 32 + ".lock")).write_bytes(b"")
+    stand_in(monkeypatch, protected)
+    assert run_docx(root).status == "ok"
+    assert stagings(root) == []
+
+
+def test_without_a_store_docling_is_not_started_and_the_system_temporary_folder_stays_unused(protected, installed,
+                                                                                              monkeypatch, tmp_path):
+    """K1, R12: the child works in a staging of the store, never in the system's temporary folder."""
+    import tempfile
+    watched = tmp_path / "tmp"
+    watched.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(watched))
+    stand_in(monkeypatch, protected, "write_outside", __OUTSIDE__=repr(str(tmp_path / "gestartet")))
+    aborted(run_docx(None), "no_store")
+    assert list(watched.iterdir()) == [] and not (tmp_path / "gestartet").exists()
+
+
+def test_after_a_run_every_file_of_the_store_has_a_classification(protected, installed, monkeypatch, root):
+    """K2 (L22): a deletion is complete only while every file of the store is classified; the lock of Docling
+    stays in the store after the run."""
+    from open_intelligence.data import content_contract
+    stand_in(monkeypatch, protected)
+    assert run_docx(root).status == "ok"
+    assert (Path(root) / protected.LOCK).exists()
+    assert content_contract.unclassified_files(root) == []
+
+
+# -- 5. no way around it -------------------------------------------------------------------------------------------------
+
+def test_a_stand_in_for_docling_runs_only_in_tests(monkeypatch):
+    monkeypatch.delitem(sys.modules, "pytest")
+    with pytest.raises(RuntimeError, match="tests only"):
+        extract(DOCX, None, "vermerk.docx", docling=fake_docling())
+
+
+def test_every_product_path_runs_docling_through_the_protected_run_in_its_store(protected, installed, monkeypatch,
+                                                                                root, capsys):
+    """``service.process`` (the Redaktion's job, ``documents process``, ``documents rebuild --reprocess``) gives
+    the store; nothing else in the package converts with Docling."""
+    seen = []
+    monkeypatch.setattr(protected, "run", lambda content, fmt, name, **kw: seen.append(kw["store"]) or
+                        {"status": "ok", "pages": None, "warnings": [], "blocks": [["paragraph", "x", None, None, None]]})
+    original = store(root, None, DOCX, name="vermerk.docx", content_type=None)
+    outcome = service.process(context(root, None), original.retrieval_id, authority=AUTHORITY,
+                              extraction=ExtractionConfig(), chunking=ChunkConfig(), force=True)
+    assert outcome.status == "indexed" and seen == [str(root)]
+    from open_intelligence.documents import cli as documents_cli
+    assert documents_cli.main(["process", original.retrieval_id, "--force", "--actor", "tester", "--store",
+                               str(root)]) == 0
+    assert documents_cli.main(["rebuild-index", "--reprocess", "--actor", "tester", "--store", str(root)]) == 0
+    assert seen == [str(root)] * 3
+    source = Path(extract_module.__file__).parent.parent
+    users = sorted(str(path.relative_to(source)) for path in source.rglob("*.py")
+                   if any(name in path.read_text(encoding="utf-8")
+                          for name in ("DocumentConverter(", "default_converter(", "_docling_here(")))
+    assert users == ["documents/docling_child.py", "documents/extract.py"], users
+
+
+# -- 6. the index keeps an earlier state and the reason -------------------------------------------------------------
+
+def test_an_abort_keeps_the_earlier_index_and_the_reason_survives(protected, installed, monkeypatch, root):
+    original = store(root, None, DOCX, name="vermerk.docx", content_type=None)
+    ctx = context(root, None)
+
+    def process(**kw):
+        return service.process(ctx, original.retrieval_id, authority=AUTHORITY, extraction=ExtractionConfig(),
+                               chunking=ChunkConfig(), force=True)
+    stand_in(monkeypatch, protected, block="Erster Stand")
+    assert process().status == "indexed"
+    index = DocumentIndex(root, scope="public")
+    before = (index.documents(), index.chunks(original.sha256))
+    stand_in(monkeypatch, protected, "sleep")
+    monkeypatch.setattr(protected, "TIME_LIMIT_SECONDS", 1.0)
+    outcome = process()
+    assert outcome.status == "failed" and outcome.chunks == 0
+    assert (index.documents(), index.chunks(original.sha256)) == before           # nothing of the run
+    kept = DocumentIndex(root, scope="public").aborted(original.sha256)           # read anew, as after a restart
+    assert kept["code"] == "time_limit" and kept["number"] == 1.0
+    note = texts.index_failure_note(kept)
+    assert note.startswith("Die Aufbereitung für die Suche (Docling) dauerte länger als die Zeitgrenze von 1 s")
+    assert "ein früherer Suchindex des Dokuments bleibt unverändert" in note
+    from open_intelligence.redaktion.sources import _index_state
+    state = _index_state(index.current(original.sha256), False, kept)
+    assert state["code"] == "indexed" and "der letzte Versuch wurde abgebrochen" in state["label"]
+    assert state["warnings"] == [note]
+    stand_in(monkeypatch, protected, block="Zweiter Stand")
+    monkeypatch.setattr(protected, "TIME_LIMIT_SECONDS", 60.0)
+    assert process().status == "indexed" and index.aborted(original.sha256) is None
+
+
+def test_an_abort_without_an_earlier_index_writes_no_entry_and_the_deletion_removes_the_reason(protected, installed,
+                                                                                               monkeypatch, root):
+    original = store(root, None, DOCX, name="vermerk.docx", content_type=None)
+    stand_in(monkeypatch, protected, "crash")
+    outcome = service.process(context(root, None), original.retrieval_id, authority=AUTHORITY,
+                              extraction=ExtractionConfig(), chunking=ChunkConfig())
+    assert outcome.status == "failed"
+    index = DocumentIndex(root, scope="public")
+    assert index.documents() == [] and index.aborted(original.sha256)["code"] == "docling_failed"
+    from open_intelligence.redaktion.sources import _index_state
+    state = _index_state(None, False, index.aborted(original.sha256))
+    assert state["code"] == "failed" and state["label"] == "Indexierung abgebrochen"
+    index.remove_capture(original.retrieval_id)
+    assert index.aborted(original.sha256) is None
+
+
+CODES = ("time_limit", "cpu_limit", "memory_budget", "temp_limit", "file_limit", "output_limit", "output_invalid",
+         "docling_failed", "signal", "output_held", "watch_lost", "limits_not_set", "isolation_unavailable",
+         "memory_unreadable", "no_store")
+
+
+def test_every_reason_a_run_can_end_with_has_its_german_sentence(protected):
+    """The codes a run can end with: those of ``source_text._run_child`` and those ``docling_run`` adds."""
+    source = Path(protected.__file__).read_text(encoding="utf-8")
+    for code in ("temp_limit", "file_limit", "output_limit", "output_invalid", "docling_failed", "memory_unreadable",
+                 "isolation_unavailable", "no_store"):
+        assert f'"{code}"' in source, code
+    assert set(texts.INDEX_FAILURES) == set(CODES)
+    for code, sentence in texts.INDEX_FAILURES.items():
+        note = texts.index_failure_note({"code": code, "number": 7})
+        assert note.endswith(".") and "Docling" in note and "{n}" not in note, code
+    assert texts.index_failure_note({"code": "neu"}) == texts.INDEX_FAILURE_UNKNOWN

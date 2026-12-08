@@ -127,18 +127,26 @@ def _slug(retrieval) -> str:
     return f"quelle:{retrieval.retrieval_id}"
 
 
-def _index_state(entry: dict | None, running: bool) -> dict:
+def _index_state(entry: dict | None, running: bool, aborted: dict | None = None) -> dict:
     """The search index of one original as the index records it. An entry is a success only with an ``ok`` or
-    ``partial`` extraction that left sections in the index."""
+    ``partial`` extraction that left sections in the index. ``aborted``: the last run, after the last successful
+    one, that its protection ended (``DocumentIndex.aborted``, K3a F6); its German sentence is shown, and an earlier
+    index, which stayed as it was, is named as such."""
     if running:
         return {"code": "running", "label": "Verarbeitung läuft"}
+    note = [texts.index_failure_note(aborted)] if aborted is not None else []
     if entry is None:
+        if note:
+            return {"code": "failed", "label": "Indexierung abgebrochen", "warnings": note}
         return {"code": "pending", "label": "noch nicht verarbeitet"}
     status, count, warnings = entry["status"], entry["chunk_count"], entry.get("warnings") or []
     if status in ("ok", "partial") and count:
-        return {"code": "indexed" if status == "ok" else "partial", "warnings": warnings,
+        return {"code": "indexed" if status == "ok" else "partial", "warnings": note or warnings,
                 "label": f"{'indexiert' if status == 'ok' else 'teilweise indexiert'}: {count} Abschnitte im "
-                         "Suchindex"}
+                         "Suchindex" + ("; der letzte Versuch wurde abgebrochen, der frühere Stand gilt weiter"
+                                        if note else "")}
+    if note:
+        return {"code": "failed", "label": "Indexierung abgebrochen", "warnings": note}
     if status == "unsupported":
         return {"code": "unsupported", "label": "Format nicht unterstützt", "warnings": warnings}
     return {"code": "failed", "label": "Indexierung fehlgeschlagen", "warnings": warnings or ["kein Text gefunden"]}
@@ -154,7 +162,8 @@ def _state(request, ctx, knowledge, retrieval, *, failures: bool = False) -> dic
     if failures:
         versions = [{**v, "page_note": texts.page_note(knowledge.page_statistics(v["id"]))} for v in versions]
     running = request.app.state.jobs.running(_slug(retrieval)) is not None
-    index = _index_state(ctx.document_index().current(retrieval.sha256), running)
+    document_index = ctx.document_index()
+    index = _index_state(document_index.current(retrieval.sha256), running, document_index.aborted(retrieval.sha256))
     current = [v for v in versions if not v["superseded"]]
     # Why the last job „Text gewinnen“ of this original made no text version, while this process still knows the
     # job (``Jobs.last``): the German message it ended with. Nothing is stored for it; without one the page

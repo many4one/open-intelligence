@@ -109,6 +109,31 @@ During processing:
 - DOCX, PPTX and XLSX need no models.
 - OCR runs only with `--ocr`, uses local EasyOCR models with downloads disabled, and is never a silent fallback.
 - No GPU is needed.
+- **Docling runs in a child process within limits, isolated, never in the process that asks for it** (K3a, F6;
+  `documents/docling_run.py`). It uses the protection of the PDF text extraction (`documents/source_text.py`):
+  - macOS: `sandbox-exec` with a profile that lets the child read the interpreter, this environment, the package
+    and the models, write only in its own temporary folder, and denies network, new processes and other programs;
+    Linux: the seccomp filter of `pdftotext` (no new process, no other program); **under Linux nothing keeps the
+    child from writing outside its folder or opening a connection**. Without isolation Docling is not started.
+  - Limits (provisional, decision of 7.12.2026; to be fixed after measurements of large real documents on both
+    systems): wall time 30 min; CPU time 4 × 30 min (`RLIMIT_CPU`, hard); 4 threads (set, not enforced; the CPU
+    limit bounds their sum); memory budget 24 GiB, **watched, no hard limit** (macOS: physical footprint; Linux:
+    resident set, plus `RLIMIT_AS` 64 GiB, which bounds the address space and not the memory held); one file at most
+    1 GiB (`RLIMIT_FSIZE`, hard), its temporary folder at most 2 GiB (watched); output at most 256 MiB; 2,000 pages
+    as before. One run of Docling at a time per store; a second one waits. If the process that started the run
+    is killed, the child ends at once as well (a pipe whose write end only that process holds); a child that was
+    subverted could ignore that, and then the CPU limit still holds.
+  - Its temporary folder is a staging of the store (`ausgaben/`, as for outputs, ADR-079), removed after every run;
+    one left by a process that ended is removed by the next run or by a deletion. A run therefore needs a store with
+    a deletion identifier, like every output (`originals verify --repair` writes a missing one), and does not
+    start while a deletion of an original is not finished.
+  - A run that passes a limit, cannot be isolated, fails or writes an output that is not an extraction is ended as a
+    whole process group, and **nothing of it is used**. An earlier index of the document stays as it was; the reason
+    is kept as a code in the index (table `aborted`, index format 3) and the Redaktion shows its German sentence
+    („Die Aufbereitung für die Suche (Docling) dauerte länger als die Zeitgrenze von 1800 s …“). A later successful
+    run removes it, and so does the deletion of the original.
+  - Docling runs on the CPU in its child: the Apple GPU (MPS) is not reachable under the profile of macOS. The
+    blocks are the same as without the protection (measured on macOS with the fixtures and real documents).
 
 To move the installation to an offline machine, copy the virtual environment (or a wheelhouse built with `uv export --group documents` and `pip download`) and the model directory.
 
@@ -174,6 +199,9 @@ pooled top passages per question for relevance judgment. It runs when the pull-r
 - No GPU is required; everything runs on the CPU. The device changes speed, not the stored
   data (results may differ in the last digits). The device used is recorded per processed PDF
   and per embedding run.
+- Since K3a (F6) Docling always runs on the CPU, in its protected child: the GPU is not reachable
+  under the sandbox of macOS. `--device` still decides for `embed` and `search`; for a processed
+  PDF the device recorded is `cpu`.
 - GitHub's macOS runners cannot use the GPU (virtual machines). The workflow
   [mac-check.yml](../.github/workflows/mac-check.yml) checks installation, tests and CPU
   times on Apple silicon there (started by the pull-request label `run-mac-check`). On a real Mac, compare CPU and GPU with:
@@ -205,4 +233,33 @@ uv run --group documents --group embeddings python scripts/measure_devices.py \
 - HTML structure is recovered from heading and table-row elements only. XML, text and JSON are indexed line by line.
 - No question answering: search returns passages to read. A match shows where text occurs; it does not establish that a statement is true.
 - Embedding models truncate long chunks (at most 1024 tokens; e5-small: 512).
+- What the protection of Docling (K3a, F6) does **not** guarantee:
+  - **No hard memory limit.** The budget is watched (macOS: physical footprint, compressed memory included;
+    Linux: resident set); the child is ended after it passed it, and nothing bounds what it holds until then. Under
+    Linux `RLIMIT_AS` bounds only the address space, which PyTorch reserves far beyond what it holds. A hard bound
+    of the memory held would need cgroups and is not built.
+  - **Linux is no file or network isolation.** The seccomp filter refuses new processes and other programs; the
+    child can read and write what the user can and open connections. Landlock or similar is a prerequisite for
+    productive use under Linux.
+  - **Memory adds up across stores and with `pdftotext`.** One run of Docling at a time holds per store, not per
+    machine: two stores processed at once (two command lines, or the Redaktion and a command line on another
+    store) run two children. Text versions (`pdftotext`, budget 1 GiB each) are not serialized with Docling; in the
+    Redaktion each job runs in a thread of its own, and jobs that wait for the lock of Docling wait in the server.
+  - **The budget of 24 GiB is per run, not for all runs together.** It is compared with the memory of the one
+    child process; that process is the whole tree of the run, because the profile (macOS) and the seccomp filter
+    (Linux) refuse any further process. The calling process (command line or Redaktion server) is not counted. On a
+    machine with 32 GiB of shared memory one run may hold up to about 24 GiB before it is ended; the system then
+    compresses and swaps, and two runs at once (two stores) can together exceed the memory of the machine before
+    either reaches its budget.
+  - **Threads are set, not enforced**; the CPU limit bounds their sum.
+  - **A subverted child** could ignore its lifeline after its parent was killed; then the CPU limit (4 × 30 min)
+    still ends it, but no wall time does.
+  - **`sandbox-exec`** is marked as deprecated by Apple; without it Docling does not run on macOS.
+  - **Speed.** Each run loads the models anew in its child (about 2.5 s on an M6); large documents ran as fast as
+    before with 4 threads. The Apple GPU is not used.
+  - What Docling reports as warnings of a run that ended normally (for example „Docling: Page 2 failed to parse.“)
+    is kept as before F6, in English and possibly with text of the document (open point O-3); the reasons of an
+    abort are fixed codes with German sentences.
+  - A document index of format 3 cannot be opened by a program from before F6 (“unsupported document index
+    format”); it can be rebuilt from the originals (`rebuild-index --reprocess`).
 - Separation of scopes is for one local operator, as everywhere in the store. It is not access control between users.

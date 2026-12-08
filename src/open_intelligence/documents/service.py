@@ -18,7 +18,7 @@ Authorization:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import hashlib
 import json
 import time
@@ -94,7 +94,23 @@ def process(ctx: ScopeContext, retrieval_id: str, *, authority, extraction: Extr
         return ProcessOutcome(retrieval.retrieval_id, "capture_added" if added else "unchanged", sha256=retrieval.sha256,
                               chunks=previous["chunk_count"])
     started = time.monotonic()
-    result = extract(content, retrieval.content_type, retrieval.record_id, config=extraction, docling=docling)
+    try:
+        # Docling works in a staging of this store and one run at a time per store (``docling_run``).
+        result = extract(content, retrieval.content_type, retrieval.record_id,
+                         config=replace(extraction, store=str(ctx.root)), docling=docling)
+    except StoreError as error:            # no staging while a deletion of an original is not finished
+        return ProcessOutcome(retrieval.retrieval_id, "refused", str(error))
+    seconds = round(time.monotonic() - started, 3)
+    if result.aborted is not None:
+        # Ended or refused by its protection (K3a, F6): nothing of the run is used, an earlier index of this
+        # original stays as it was, and the reason is kept so that it survives a restart.
+        with deletion_lock(ctx.root, exclusive=False):  # nothing of a deleted original is written (#163)
+            if not ctx.holds(retrieval.retrieval_id, authority=authority):
+                return ProcessOutcome(retrieval.retrieval_id, "refused", DELETED_MEANWHILE)
+            index.record_abort(retrieval.sha256, retrieval_id=retrieval.retrieval_id, engine=result.engine,
+                               code=result.aborted["code"], number=result.aborted["number"])
+        return ProcessOutcome(retrieval.retrieval_id, "failed", "; ".join(result.warnings), retrieval.sha256,
+                              result.format, result.engine, 0, result.warnings, seconds, result.device)
     pieces = chunk(result.blocks, source_sha256=retrieval.sha256, config=chunking, processing_digest=configuration)
     seconds = round(time.monotonic() - started, 3)
     with deletion_lock(ctx.root, exclusive=False):  # no deletion between this check and the commit (#163)
