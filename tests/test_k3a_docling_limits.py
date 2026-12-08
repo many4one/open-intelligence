@@ -804,11 +804,10 @@ def test_the_child_can_neither_connect_nor_write_outside_its_folder(protected, i
     """Finding 3: what the **system** refuses the child, apart from what Docling's code does (``test_documents_
     docling``). macOS: the profile refuses network and writing outside the child's folder. Linux: the seccomp
     filter refuses only new processes; network and files are **not** isolated there. That gap is not hidden by a
-    green test: under Linux this test is an expected failure (strict), and turns red once it passes."""
+    green test: under Linux this test is an expected failure (strict), and turns red once it passes. The expected
+    failure covers only that gap (R8): the run itself must succeed first, as a regular check, and only a failed
+    check of network or file (an ``AssertionError`` of the last two checks) counts as the expected failure."""
     import socket
-    if sys.platform.startswith("linux"):
-        request.applymarker(pytest.mark.xfail(strict=True, reason="K1 unter Linux: keine Netz- und Dateiisolation "
-                                              "des Docling-Kindes (nur seccomp gegen neue Prozesse)"))
     server = socket.socket()
     server.bind(("127.0.0.1", 0))
     server.listen(1)
@@ -829,12 +828,17 @@ def test_the_child_can_neither_connect_nor_write_outside_its_folder(protected, i
     waiter = threading.Thread(target=accept)
     waiter.start()
     try:
-        assert run_docx(root).status == "ok"
+        result = run_docx(root)
     finally:
         server.close()
         waiter.join()
     for connection in connected:
         connection.close()
+    assert result.status == "ok" and result.aborted is None, (result.status, result.aborted)
+    if sys.platform.startswith("linux"):
+        request.applymarker(pytest.mark.xfail(strict=True, raises=AssertionError,
+                                              reason="K1 unter Linux: keine Netz- und Dateiisolation des "
+                                                     "Docling-Kindes (nur seccomp gegen neue Prozesse)"))
     assert connected == [], "the child reached a local port"
     assert not outside.exists(), "the child wrote outside its folder"
 
@@ -847,3 +851,190 @@ def test_the_codes_the_worker_ends_with_are_none_the_isolation_answers_with():
            docling_child.LIFELINE_ENDED, docling_child.LIMITS_NOT_SET}
     refused = {code for codes in source_text._REFUSED_BY.values() for code in codes}
     assert len(own) == 5 and not own & (refused - {docling_child.LIMITS_NOT_SET}) and 0 not in own
+
+
+# -- 8. second correction round after the independent re-review (R1, R3, R4, R6) -----------------------------------------
+#
+# Each test says whether it was red at ``2e30349`` for its behaviour, or is a counter-check (it was green there and
+# turns red when the protection it names is taken out; ``k3a-messung/f6/r2``).
+
+UNREADABLE_FOLDER = ("folder = os.path.join(os.environ['TMPDIR'], 'zu')\nos.mkdir(folder)\n"
+                     "open(os.path.join(folder, 'klein'), 'wb').write(b'x')\nos.chmod(folder, 0)")
+UNREADABLE_TEMP = "open(os.path.join(os.environ['TMPDIR'], 'klein'), 'wb').write(b'x')\nos.chmod(os.environ['TMPDIR'], 0)"
+
+
+def free(root):
+    """The restart path of the documentation: give the owner back the right to read and enter every folder in the
+    stagings of the store (``chmod -R u+rwx``), so a deletion can remove them."""
+    subprocess.run(["chmod", "-R", "u+rwx", str(Path(root) / "ausgaben")], check=True)
+
+
+@pytest.mark.parametrize("action", [UNREADABLE_FOLDER, UNREADABLE_TEMP], ids=["folder-inside", "temporary-folder"])
+def test_a_temporary_folder_that_cannot_be_checked_whole_is_an_abort_and_a_deletion_stays_open(
+        protected, installed, monkeypatch, root, action):
+    """R1: a size that cannot be checked completely (here: a folder the child made unreadable, ``chmod 000``, also
+    under Linux) is no result, however small what lies in it: the earlier index stays, nothing of the run is used.
+    Its staging cannot be removed: a deletion of the original is then **not complete**; after the restart path
+    (``chmod -R u+rwx`` on the folders of ``ausgaben``), ``originals purge-derived`` completes it."""
+    from open_intelligence.acquisition.deletion import delete_original, purge_derived
+    original, process, index, before = indexed_then(
+        monkeypatch, protected, root, lambda: stand_in_code(monkeypatch, protected, action))
+    try:
+        outcome = process()
+        assert outcome.status == "failed" and outcome.chunks == 0
+        assert (index.documents(), index.chunks(original.sha256)) == before
+        assert index.aborted(original.sha256)["code"] == "temp_limit"
+        assert stagings(root) != []                                       # left behind: it cannot be removed
+        stand_in(monkeypatch, protected)
+        assert run_docx(root).status == "ok"                              # a later run works beside it
+        ctx = context(root, None)
+        result = delete_original(ctx, AUTHORITY, original.retrieval_id, actor="tester")
+        assert not result.complete
+    finally:
+        free(root)
+    assert purge_derived(ctx, AUTHORITY, retrieval_id=original.retrieval_id, actor="tester").complete
+    assert stagings(root) == [] and DocumentIndex(root, scope="public").aborted(original.sha256) is None
+
+
+def test_any_error_of_the_size_check_other_than_a_file_that_is_gone_counts_as_unchecked(protected, tmp_path,
+                                                                                         monkeypatch):
+    """R1: not only ``chmod 000``: whatever error the walk through the folder meets makes the size unchecked
+    (None), and an unchecked size passes the limit. A file the child removed between listing and looking at it is
+    gone and counts nothing (Docling's libraries remove their temporary files while they run)."""
+    import errno
+    folder = tmp_path / "temp"
+    (folder / "innen").mkdir(parents=True)
+    (folder / "innen" / "datei").write_bytes(b"x" * 10)
+    assert protected._size(str(folder)) >= 10
+    real = os.scandir
+
+    def failing(path, number):
+        def scandir(where):
+            if os.path.basename(where) == "innen":
+                raise OSError(number, "simuliert")
+            return real(where)
+        return scandir
+    for number in (errno.EIO, errno.EACCES, errno.ELOOP, errno.ENAMETOOLONG):
+        monkeypatch.setattr(os, "scandir", failing(folder, number))
+        assert protected._size(str(folder)) is None, number
+        look = protected._temp_watch(str(folder), 1 * MIB, 0.0)
+        assert look() is not None and look()[1] == "temp_limit", number
+    monkeypatch.setattr(os, "scandir", failing(folder, errno.ENOENT))
+    assert protected._size(str(folder)) == 0                              # the folder inside is gone
+
+
+def test_the_memory_guard_is_switched_on_in_the_real_worker(protected, installed, monkeypatch, root):
+    """R3 (counter-check): the worker itself (``docling_child.main``, not a stand-in of it) switches the memory
+    guard on: a memory error that the conversion catches still ends the run (``memory_exhausted``) and the earlier
+    index stays. Only the conversion is replaced, in the child, after the worker's module is loaded. Green at
+    ``2e30349``; red once ``_memory_guard()`` is taken out of ``main``. macOS and Linux: Python's ``MemoryError``
+    (an allocation the system refuses) and PyTorch's error for a failed allocation; Linux in addition an
+    allocation past the address space the parent set (``RLIMIT_AS``)."""
+    raising = {"python": "bytearray(1 << 62)",
+               "pytorch": "raise RuntimeError(\"DefaultCPUAllocator: can't allocate memory: you tried to allocate 1\")"}
+    if sys.platform.startswith("linux"):
+        monkeypatch.setattr(protected, "ADDRESS_SPACE_BYTES", 1024 * MIB)
+        raising["address-space"] = "bytearray(1536 * 1024 * 1024)"
+    worker = ("import sys\nfrom open_intelligence.documents import docling_child, extract\n"
+              "def caught(content, fmt, name, config, factory):\n"
+              "    try:\n        __RAISE__\n    except Exception:\n        pass\n"
+              "    result = extract.Extraction(fmt, 'docling', 'x', 'partial')\n"
+              "    result.blocks = [extract.Block('paragraph', 'Nach dem Speicherfehler')]\n    return result\n"
+              "extract._docling_here = caught\ndocling_child.main(sys.argv[1:])\n")
+    for name, raised in raising.items():
+        original, process, index, before = indexed_then(
+            monkeypatch, protected, root,
+            lambda: monkeypatch.setattr(protected, "WORKER", ["-I", "-c", worker.replace("__RAISE__", raised)]))
+        outcome = process()
+        assert outcome.status == "failed", (name, outcome.status, outcome.message)
+        assert (index.documents(), index.chunks(original.sha256)) == before, name
+        assert index.aborted(original.sha256)["code"] == "memory_exhausted", name
+
+
+def test_the_record_of_an_abort_is_written_under_the_deletion_lock(protected, installed, monkeypatch, root):
+    """R6 (counter-check): a deletion that starts while the record of an abort is being written waits for it and
+    then removes it; without the shared deletion lock around check and write, the deletion would run in between,
+    and a record of the deleted original would stay (#163). Green at ``2e30349``; red without the lock."""
+    from open_intelligence.acquisition.deletion import delete_original
+    original = store(root, None, DOCX, name="vermerk.docx", content_type=None)
+    ctx = context(root, None)
+    stand_in(monkeypatch, protected, "crash")
+    real = DocumentIndex.record_abort
+    deletion = {}
+
+    def record_while_deleting(self, *args, **kw):
+        def delete():
+            deletion["result"] = delete_original(ctx, AUTHORITY, original.retrieval_id, actor="tester")
+        worker = threading.Thread(target=delete)
+        worker.start()
+        worker.join(2.0)                            # with the lock it waits here; without, it is done
+        deletion["waited"] = worker.is_alive()
+        real(self, *args, **kw)
+        deletion["thread"] = worker
+    monkeypatch.setattr(DocumentIndex, "record_abort", record_while_deleting)
+    outcome = service.process(ctx, original.retrieval_id, authority=AUTHORITY, extraction=ExtractionConfig(),
+                              chunking=ChunkConfig())
+    deletion["thread"].join(30)
+    assert outcome.status == "failed" and deletion["result"].complete
+    assert deletion["waited"], "the deletion ran while the record of the abort was written"
+    assert DocumentIndex(root, scope="public").aborted(original.sha256) is None
+
+
+@pytest.mark.parametrize("case", ["raises", "failed", "unsupported", "memory"])
+def test_a_stand_in_of_docling_keeps_the_same_guarantees_as_the_protected_child(protected, installed, monkeypatch,
+                                                                                root, case):
+    """R4: the stand-in of the tests (``docling=`` of ``service.process``) and the protected child give the same:
+    a run without result is an abort with a fixed code, the earlier index stays, the reason is kept, nothing of
+    the run is used. Red at ``2e30349`` (the stand-in replaced the index by "failed")."""
+    from test_documents import FakeDocument, FakeResult, Item
+    behaviour = {"raises": fake_docling(error=ValueError("kaputt")),
+                 "failed": fake_docling(FakeResult(FakeDocument([Item("text", "x")]), status="failure")),
+                 "memory": fake_docling(error=MemoryError("voll"))}
+    expected = {"raises": "docling_failed", "failed": "docling_failed", "unsupported": "docling_unavailable",
+                "memory": "memory_exhausted"}
+    if case == "unsupported":
+        def unavailable(fmt, config):
+            raise RuntimeError("keine Modelle")
+        behaviour[case] = unavailable
+    original = store(root, None, DOCX, name="vermerk.docx", content_type=None)
+    ctx = context(root, None)
+
+    def process(docling):
+        return service.process(ctx, original.retrieval_id, authority=AUTHORITY, extraction=ExtractionConfig(),
+                               chunking=ChunkConfig(), force=True, docling=docling)
+    assert process(fake_docling()).status == "indexed"
+    index = DocumentIndex(root, scope="public")
+    before = (index.documents(), index.chunks(original.sha256))
+    outcome = process(behaviour[case])
+    assert outcome.status == "failed" and outcome.chunks == 0, (outcome.status, outcome.message)
+    assert (index.documents(), index.chunks(original.sha256)) == before
+    assert index.aborted(original.sha256)["code"] == expected[case]
+
+
+def test_an_output_with_more_values_than_an_extraction_may_hold_is_refused_before_it_is_parsed(protected,
+                                                                                               monkeypatch):
+    """R2: what parsing costs grows with the number of values (an empty list: 3 bytes of JSON, about 80 bytes in
+    Python), so the values are counted in the bytes **before** anything is parsed; more than ``MAX_VALUES`` is no
+    extraction, and nothing of it is parsed. Red at ``2e30349`` (everything was parsed first)."""
+    monkeypatch.setattr(protected, "MAX_VALUES", 1000, raising=False)
+    calls = []
+    real = json.loads
+
+    def counting(*args, **kw):
+        calls.append(1)
+        return real(*args, **kw)
+    monkeypatch.setattr(protected.json, "loads", counting)
+    rows = b"[]," * 600 + b"[]"
+    over = b'{"status":"ok","pages":1,"warnings":[],"blocks":[["table","",null,1,[' + rows + b"]]]}"
+    assert protected.parsed(over) is None and calls == []
+    under = b'{"status":"ok","pages":1,"warnings":[],"blocks":[["table","",null,1,[' + b"[]," * 400 + b"[]]]]}"
+    assert protected.parsed(under) is not None and calls == [1]
+
+
+def test_the_largest_real_extraction_measured_lies_far_below_the_number_of_values(protected):
+    """R2 (regression): the bound is set far above what real documents give. A real document of 352 pages gave
+    6,199 blocks and about 67,000 values (``k3a-messung/f6/r2``); an extraction of 200,000 paragraphs and tables of
+    that kind is still taken."""
+    block = '["paragraph","Stellungnahme, Absatz, Satz.",null,1,null],["table","a | b",null,1,[["a","b"],["c","d"]]],'
+    data = ('{"status":"ok","pages":352,"warnings":[],"blocks":[' + block * 100_000 + '["caption","Ende",null,1,null]]}')
+    assert protected.parsed(data.encode()) is not None
