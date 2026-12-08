@@ -15,7 +15,7 @@ import subprocess
 import pytest
 
 from open_intelligence.documents.chunking import ChunkConfig, chunk
-from open_intelligence.documents.extract import ExtractionConfig, docling_version, extract
+from open_intelligence.documents.extract import ExtractionConfig, _docling_here, docling_version, extract
 from reading_order import carried_in_order, pieces, reading_faults, squeeze
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures/documents"
@@ -197,14 +197,23 @@ def _broken(data: bytes, how: str) -> bytes:
 def test_office_files_are_read_offline_without_files_elsewhere_and_errors_name_no_content(fmt, how, tmp_path,
                                                                                          monkeypatch, capfd, in_store):
     """No connection (the fixture of this module), nothing new in the temporary directory, and what a failed
-    conversion reports (warnings of the extraction, and what Docling prints) holds nothing of the document."""
+    conversion reports (warnings of the extraction, and what Docling prints) holds nothing of the document.
+
+    K3a F6: Docling runs in its protected child, where the patches of this test do not reach. So the rules of K1
+    are checked here as **behaviour of the program code**: Docling's code is run in this process
+    (``_docling_here``, exactly what the child runs) under the fixture and the watched temporary directory, as
+    before F6. That is no proof of an isolation of the child: what the system itself refuses (macOS: network and
+    writing outside its folder; Linux: neither) is tested apart, in ``test_k3a_docling_limits``
+    (``test_the_child_can_neither_connect_nor_write_outside_its_folder``, an expected failure under Linux).
+    Then the same file goes the product's way, through the protected child in a store: nothing of the document
+    in what it reports, nothing left in the store."""
     import tempfile
     data = _broken(_office(fmt), how)                  # made before the temporary directory is watched
     watched = tmp_path / "tmp"
     watched.mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(watched))
     monkeypatch.setenv("TMPDIR", str(watched))
-    result = extract(data, None, name=f"vermerk.{fmt}", config=in_store)
+    result = _docling_here(data, fmt, f"vermerk.{fmt}", ExtractionConfig(), None)   # Docling's code, in this process
     printed = capfd.readouterr()
     assert list(watched.iterdir()) == [], "a file was left in the temporary directory"
     assert not any(WORD in warning for warning in result.warnings)
@@ -213,3 +222,15 @@ def test_office_files_are_read_offline_without_files_elsewhere_and_errors_name_n
         assert result.status == "ok" and any(WORD in block.text for block in result.blocks)
     else:
         assert result.status in ("failed", "unsupported", "partial") and not any(WORD in b.text for b in result.blocks)
+    protected = extract(data, None, name=f"vermerk.{fmt}", config=in_store)   # the product's way: the child
+    printed = capfd.readouterr()
+    assert not any(WORD in warning for warning in protected.warnings)
+    assert WORD not in printed.out and WORD not in printed.err
+    assert list(watched.iterdir()) == []
+    staging = Path(in_store.store) / "ausgaben"
+    assert not staging.is_dir() or [p for p in staging.iterdir() if p.is_dir()] == [], "the child's folder was left"
+    if how == "whole":
+        assert protected.status == "ok" and [b.text for b in protected.blocks] == [b.text for b in result.blocks]
+    else:
+        assert protected.status in ("failed", "unsupported", "partial")
+        assert not any(WORD in b.text for b in protected.blocks)
