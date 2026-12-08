@@ -181,7 +181,7 @@ synchronised or publicly reachable directory before the last decision.
 | Terminal output (`--json`, lists) | prints only what the command shows; no decision | where the output goes (redirection, logs, screen sharing) |
 | Browser of the Redaktion | `Cache-Control: no-store`, CSP, no scripts; downloads are ways out and decided | what the browser keeps (downloads, history, extensions) |
 | Chrome for PDF printing | profile, disk cache, crash data and temporary files in the store's staging, removed with it; requests of the page to the network pointed at a local port the printing process holds without listening; background networking off | – (examined on Linux with one Chrome version, section 12 and Anhang D; a browser setting, no enforced isolation; macOS: the acceptance on the owner's machine) |
-| Docling and other document libraries | run offline, in process, on content from the store | – (examined for PDF in K0 and for DOCX, XLSX, PPTX in K1 on Linux: no connection, no file with content outside; other libraries and formats not examined) |
+| Docling and other document libraries | run offline on content from the store; Docling since K3a F6 (8 December 2026) in a child process: its temporary files in a staging of the store, removed with it, never in the system's temporary directory; macOS: profile refuses network and writing outside the staging; Linux: seccomp refuses only new processes | – (examined for PDF in K0 and for DOCX, XLSX, PPTX in K1 on Linux: no connection, no file with content outside, as behaviour of the program code, checked in the calling process; enforced isolation only on macOS; other libraries and formats not examined) |
 | Operating system temporary directory | not used for content | – |
 | Logs | stderr only, no content beyond messages | where stderr goes |
 | Synchronisation and backup services | refuse synchronised targets for `keine_externe_ki` (heuristic) | which folders are synchronised; backups (step D) |
@@ -456,7 +456,10 @@ decision of 30 November 2026) are unchanged; the residual risk stays with step D
    "a block, a revocation or a stricter level after the last decision applies to the next output" (section 7)
    narrows for deletions to "after the placing".
 3. Lock order: own staging lock, then target lock, then deletion lock, then database transactions; whoever holds a
-   lock waits only for a lock of higher rank; a deletion touches stagings only without waiting.
+   lock waits only for a lock of higher rank; a deletion touches stagings only without waiting. (K3a F6, 8 December
+   2026: a run of Docling takes the store's `.docling.lock` before its own staging lock and holds it only for the
+   run; it records its result under the shared deletion lock after both are released. No deletion waits for
+   `.docling.lock`.)
 4. Removing a staging (precised at check point 2 of K2, accepted by the owner on 1 December 2026): two chains, each
    part followed by `fsync` of its directory. Outside the store: the external hidden directory, then its record
    `<uid>.ziel`. Inside the store: the staging directory, then `<uid>.epoche`. The lock `<uid>.lock` goes last, only

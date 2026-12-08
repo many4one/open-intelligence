@@ -121,17 +121,31 @@ During processing:
     resident set, plus `RLIMIT_AS` 64 GiB, which bounds the address space and not the memory held); one file at most
     1 GiB (`RLIMIT_FSIZE`, hard), its temporary folder at most 2 GiB (watched); output at most 256 MiB; 2,000 pages
     as before. One run of Docling at a time per store; a second one waits. If the process that started the run
-    is killed, the child ends at once as well (a pipe whose write end only that process holds); a child that was
-    subverted could ignore that, and then the CPU limit still holds.
+    is killed, the child ends as well (a pipe whose write end only that process holds; a thread of the child ends
+    it when the pipe ends): measured with real Docling 0.13–0.24 s after the kill (5 runs, a document of 352
+    pages, while the models were loaded and during the conversion). Native code that holds Python's interpreter
+    lock delays that for as long as it holds it. Once the parent is gone, its watches (memory, wall time,
+    temporary folder) are gone too; what still bounds the child then is the CPU limit (4 × 30 min, hard), the
+    limit of one file and, on macOS, the profile. A child blocked in native code without using CPU while it
+    holds the lock is bounded by none of them; a child that was subverted could ignore the pipe.
   - Its temporary folder is a staging of the store (`ausgaben/`, as for outputs, ADR-079), removed after every run;
     one left by a process that ended is removed by the next run or by a deletion. A run therefore needs a store with
     a deletion identifier, like every output (`originals verify --repair` writes a missing one), and does not
     start while a deletion of an original is not finished.
-  - A run that passes a limit, cannot be isolated, fails or writes an output that is not an extraction is ended as a
-    whole process group, and **nothing of it is used**. An earlier index of the document stays as it was; the reason
+  - A run that passes a limit, cannot be isolated or **does not end with a result** is ended as a whole process
+    group, and **nothing of it is used**. A result is only an output of exactly the form of an extraction with the
+    status ok or partial, from a child that ended with 0, whose temporary folder is within its limit when it has
+    ended (one last look, as the watch looks only every 0.5 s). No result is: a conversion that raised, a failure
+    Docling reported (also a document it cannot convert at all), Docling or its models not usable
+    (`docling_unavailable`, also when checked before a child is started), memory that could not be had
+    (`memory_exhausted`, Linux; also where Docling catches the error and would only report a page as failed), any
+    other status or exit code. A relative `OI_DOCLING_ARTIFACTS` is the folder relative to the calling process,
+    as before F6. ``partial`` stays a result as before: Docling could not read some pages and says so in its
+    warnings. An earlier index of the document stays as it was; the reason
     is kept as a code in the index (table `aborted`, index format 3) and the Redaktion shows its German sentence
     („Die Aufbereitung für die Suche (Docling) dauerte länger als die Zeitgrenze von 1800 s …“). A later successful
-    run removes it, and so does the deletion of the original.
+    run removes it, and so do the deletion of the original and `rebuild-index` for a retrieval that is gone or no
+    longer permitted. The table takes only the fixed codes and a number (a CHECK of the database).
   - Docling runs on the CPU in its child: the Apple GPU (MPS) is not reachable under the profile of macOS. The
     blocks are the same as without the protection (measured on macOS with the fixtures and real documents).
 
@@ -252,8 +266,23 @@ uv run --group documents --group embeddings python scripts/measure_devices.py \
     compresses and swaps, and two runs at once (two stores) can together exceed the memory of the machine before
     either reaches its budget.
   - **Threads are set, not enforced**; the CPU limit bounds their sum.
-  - **A subverted child** could ignore its lifeline after its parent was killed; then the CPU limit (4 × 30 min)
-    still ends it, but no wall time does.
+  - **After its parent was killed** the child ends within a fraction of a second (measured), but native code that
+    holds Python's interpreter lock delays it, and a subverted child could ignore its lifeline; then only the CPU
+    limit (4 × 30 min) ends it, no wall time and no memory watch, and a child blocked without using CPU nothing.
+  - **A file the child makes unremovable** (macOS: `chflags uchg`; the profile allows writing in its folder): the
+    result of that run is used, but its folder stays in the store; no later run or output uses it. A deletion of an
+    original is then **not complete** (its step "staging of outputs" names the folder) until the flag is taken away
+    (`chflags -R nouchg` on the folder named) and `originals purge-derived` is run again.
+  - **The watch of the temporary folder** walks the folder in the same round as the memory watch; a child that
+    makes very many empty files slows every round, and with it the memory watch. A run is ended for the size of
+    the folder only (and looked at once more after the child ended), not for the number of files.
+  - **Memory of the calling process.** The output is read only up to 256 MiB (more ends the run); turning it into
+    blocks takes about 3 to 6 times its size (measured: 68 MiB of very small blocks 384 MiB, 258 MiB of
+    paragraphs 731 MiB), so up to about 1.5 GiB in the Redaktion or the command line, then the chunks of the
+    index. This is not counted in the budget of the child.
+  - **A page that failed** inside Docling for a reason it caught (other than memory) stays a page that failed in
+    a partial result, as before F6; under the macOS profile a refused file access would look like that (not
+    seen in the 59 documents compared).
   - **`sandbox-exec`** is marked as deprecated by Apple; without it Docling does not run on macOS.
   - **Speed.** Each run loads the models anew in its child (about 2.5 s on an M6); large documents ran as fast as
     before with 4 threads. The Apple GPU is not used.

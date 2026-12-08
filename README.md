@@ -966,8 +966,11 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   provisional: wall time 30 min, CPU time 4 × 30 min (hard), 4 threads, memory budget 24 GiB (**watched on macOS
   and Linux, no hard limit**; under Linux also an address-space limit of 64 GiB), one file 1 GiB (hard), its
   temporary folder 2 GiB, output 256 MiB, one run at a time per store. Its temporary folder is a staging in the
-  store, removed after every run. If the Redaktion or the command line is killed, the child ends with it. A run past a limit, or one that cannot be isolated, is ended and nothing of it
-  is used; an earlier search index of the document stays, and the page of the document says why the last attempt
+  store, removed after every run. If the Redaktion or the command line is killed, the child ends with it (measured
+  within a quarter of a second; delayed while native code holds Python's interpreter lock). A run past a limit, one
+  that cannot be isolated, and one that ends without a result (an error or a failure in Docling, Docling or its
+  models not available, memory exhausted) is ended and nothing of it is used; an earlier search index of the
+  document stays, and the page of the document says why the last attempt
   was ended (a fixed German sentence, never what Docling wrote). Under Linux the child can still write outside its
   folder and open connections (seccomp is no file or network isolation). Docling always runs on the CPU: the Apple
   GPU is not reachable under the sandbox of macOS. Details: [docs/documents.md](docs/documents.md).
