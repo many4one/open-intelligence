@@ -144,3 +144,21 @@ def test_what_version_3_holds_is_a_code_and_a_figure_and_nothing_else(tmp_path):
             db.execute("INSERT INTO aborted VALUES (?,?,?,?,?,?)", (SHA, "r2", "docling", "Text des Dokuments", None, "x"))
     assert columns == ["sha256", "retrieval_id", "engine", "code", "number", "aborted_at"]
     assert index.aborted(SHA)["code"] == "time_limit" and json.loads(json.dumps(index.aborted(SHA)))
+
+
+def schema(directory) -> set:
+    """Every table, index, trigger and view of the index as SQLite stores it (``sqlite_master``), the CHECK rules
+    included."""
+    with sqlite3.connect(directory / DocumentIndex.FILENAME) as db:
+        return set(db.execute("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"))
+
+
+def test_a_new_index_is_created_at_version_3_with_the_same_schema_as_a_migrated_one(tmp_path):
+    new, old = tmp_path / "neu", tmp_path / "alt"
+    new.mkdir()
+    old.mkdir()
+    opened(new)                                    # created anew
+    version_2_with_content(old)
+    opened(old)                                    # migrated from version 2
+    assert version(new / DocumentIndex.FILENAME) == 3
+    assert schema(new) == schema(old) and ("table", "aborted", "aborted") in {row[:3] for row in schema(new)}
