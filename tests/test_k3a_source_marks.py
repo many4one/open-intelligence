@@ -209,3 +209,41 @@ def test_a_quote_in_a_table_cell_is_read_and_verified_as_the_page_shows_it(setup
         assert spec in marks_module.specs(body)
         resolved, obstacles = marks_module.resolve(s["knowledge"], body, "f")
         assert (spec in resolved) is verified and bool(obstacles) is not verified
+
+
+# -- every part the page shows is read: title, headings, the head of a table (independent re-check of 338affc) -------
+
+OUTSIDE_PARAGRAPHS = {
+    "a heading": '## Abschnitt [[S1 > "{q}"]]\n\nText. {{: .einordnung}}',
+    "the head of a table": '| Wer | [[S1 > "{q}"]] |\n|---|---|\n| Verband | x |',
+}
+
+
+@pytest.mark.parametrize("name", OUTSIDE_PARAGRAPHS)
+def test_a_quote_in_a_heading_or_a_table_head_is_read_and_verified(setup, name):  # noqa: F811
+    s = setup
+    for quote, verified in ((OTHER, True), (FAKE, False)):
+        body = article(s, OUTSIDE_PARAGRAPHS[name].format(q=quote))
+        spec = f'S1 > "{quote}"'
+        assert spec in marks_module.specs(body)
+        resolved, obstacles = marks_module.resolve(s["knowledge"], body, "f")
+        assert (spec in resolved) is verified and bool(obstacles) is not verified
+    if name == "a heading":      # (a table needs labels of its own before it can be reviewed at all)
+        save(s, OUTSIDE_PARAGRAPHS[name].format(q=FAKE))
+        with pytest.raises(KnowledgeError, match="cannot approve"):
+            review_and_approve(s)
+
+
+def test_an_invented_quote_in_the_title_is_not_approved(setup, tmp_path):  # noqa: F811
+    """The page shows the title as plain text, outside the last guard; the checks read it, so nothing is released."""
+    s = setup
+    title, _, rest = s["body"].partition("\n")
+    assert title.startswith("# ")
+    body = f'{title} [[S1 > "{FAKE}"]]\n{rest}'
+    assert f'S1 > "{FAKE}"' in marks_module.specs(body)
+    s["articles"].save("bericht", body, actor="jutta")
+    with pytest.raises(KnowledgeError, match="cannot approve"):
+        review_and_approve(s)
+    with pytest.raises((KnowledgeError, ExportError)):
+        s["exporter"].export("bericht", tmp_path / "out", purpose=PURPOSE, actor="jutta")
+    nothing_released(s, tmp_path)
