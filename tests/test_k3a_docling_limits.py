@@ -1011,30 +1011,86 @@ def test_a_stand_in_of_docling_keeps_the_same_guarantees_as_the_protected_child(
     assert index.aborted(original.sha256)["code"] == expected[case]
 
 
-def test_an_output_with_more_values_than_an_extraction_may_hold_is_refused_before_it_is_parsed(protected,
-                                                                                               monkeypatch):
-    """R2: what parsing costs grows with the number of values (an empty list: 3 bytes of JSON, about 80 bytes in
-    Python), so the values are counted in the bytes **before** anything is parsed; more than ``MAX_VALUES`` is no
-    extraction, and nothing of it is parsed. Red at ``2e30349`` (everything was parsed first)."""
-    monkeypatch.setattr(protected, "MAX_VALUES", 1000, raising=False)
-    calls = []
-    real = json.loads
-
-    def counting(*args, **kw):
-        calls.append(1)
-        return real(*args, **kw)
-    monkeypatch.setattr(protected.json, "loads", counting)
-    rows = b"[]," * 600 + b"[]"
-    over = b'{"status":"ok","pages":1,"warnings":[],"blocks":[["table","",null,1,[' + rows + b"]]]}"
-    assert protected.parsed(over) is None and calls == []
-    under = b'{"status":"ok","pages":1,"warnings":[],"blocks":[["table","",null,1,[' + b"[]," * 400 + b"[]]]]}"
-    assert protected.parsed(under) is not None and calls == [1]
-
-
-def test_the_largest_real_extraction_measured_lies_far_below_the_number_of_values(protected):
-    """R2 (regression): the bound is set far above what real documents give. A real document of 352 pages gave
-    6,199 blocks and about 67,000 values (``k3a-messung/f6/r2``); an extraction of 200,000 paragraphs and tables of
-    that kind is still taken."""
+def test_an_extraction_of_the_size_of_real_documents_is_taken(protected):
+    """Regression: a real document of 352 pages gave 6,199 blocks (``k3a-messung/f6/r2``); an extraction of
+    200,000 paragraphs and tables of that kind is taken."""
     block = '["paragraph","Stellungnahme, Absatz, Satz.",null,1,null],["table","a | b",null,1,[["a","b"],["c","d"]]],'
     data = ('{"status":"ok","pages":352,"warnings":[],"blocks":[' + block * 100_000 + '["caption","Ende",null,1,null]]}')
     assert protected.parsed(data.encode()) is not None
+
+
+# -- 9. third correction round (P1, P2) --------------------------------------------------------------------------------
+
+def test_an_extraction_is_not_refused_for_the_commas_and_colons_in_its_texts(protected):
+    """P1: what bounds the output is its size (``OUTPUT_BYTES``, while it is read) and its form, nothing else. The
+    count of values of the second round (removed) counted the commas and colons inside texts and so refused large
+    tables of real XLSX files. Red at ``0462ee7``: this valid extraction, one table whose cells hold 9 million
+    commas and colons, was no extraction there."""
+    cell = "a,b:" * 2_300_000
+    data = json.dumps({"status": "ok", "pages": None, "warnings": [],
+                       "blocks": [["table", "x", None, None, [[cell, cell]]]]}).encode()
+    assert sum(data.count(mark) for mark in (b",", b":")) > 9_000_000 and len(data) < protected.OUTPUT_BYTES
+    result = protected.parsed(data)
+    assert result is not None and result["blocks"][0][4] == [[cell, cell]]
+    assert not hasattr(protected, "MAX_VALUES")
+
+
+PARTIAL_WORKER = """
+import sys
+from open_intelligence.documents import docling_child, extract
+class Error:
+    def __init__(self, number): self.error_message = f"Page {number} failed to parse."
+class Item:
+    label = "text"; text = "Seite eins war lesbar."; prov = []
+class Document:
+    pages = {1: None, 2: None}
+    def iterate_items(self): return [(Item(), 1)]
+class Result:
+    status = "partial_success"; document = Document(); errors = [Error(n + 2) for n in range(__N__)]
+class Converter:
+    def convert(self, source, **kw): return Result()
+extract.default_converter = lambda fmt, config: Converter()
+docling_child.main(sys.argv[1:])
+"""
+
+
+@pytest.mark.parametrize("count", [0, 1, 49, 50, 51, 500])
+def test_many_warnings_of_a_partial_result_are_capped_the_same_way_in_the_child_and_in_a_stand_in(
+        protected, installed, monkeypatch, root, count):
+    """P2: Docling gives one warning for every page that failed. Up to ``MAX_WARNINGS`` (50) all are kept; beyond,
+    the first 49 and one sentence that names how many are left out and how many there were in all. Only the
+    number of single warnings is bounded: the result stays a result, **partial** stays partial, pages and blocks
+    are as they were. The real worker (only the converter replaced, in the child) and a stand-in of the tests give
+    the same warnings. Red at ``0462ee7`` for 51 and 500: the child's result was refused (``output_invalid``, no
+    index), the stand-in kept every warning."""
+    from test_documents import FakeDocument, FakeResult, Item
+    originals = [f"Docling: Page {n + 2} failed to parse." for n in range(count)]
+    monkeypatch.setattr(protected, "WORKER", ["-I", "-c", PARTIAL_WORKER.replace("__N__", str(count))])
+    child = run_docx(root)
+    errors = [type("E", (), {"error_message": f"Page {n + 2} failed to parse."})() for n in range(count)]
+    stand_in_result = extract(DOCX, None, "vermerk.docx", docling=fake_docling(
+        FakeResult(FakeDocument([Item("text", "Seite eins war lesbar.")]), status="partial_success", errors=errors)))
+    for result in (child, stand_in_result):
+        assert result.status == "partial" and result.aborted is None, (result.status, result.aborted)
+        assert result.pages == 2 and [b.text for b in result.blocks] == ["Seite eins war lesbar."]
+        if count <= 50:
+            assert result.warnings == originals
+        else:
+            assert len(result.warnings) == 50 and result.warnings[:49] == originals[:49]
+            summary = result.warnings[49]
+            assert str(count - 49) in summary and str(count) in summary and len(summary) <= protected.MAX_WARNING
+            assert summary not in originals
+    assert child.warnings == stand_in_result.warnings
+
+
+def test_a_partial_result_with_many_warnings_is_indexed_as_partial(protected, installed, monkeypatch, root):
+    """P2 on the product path: 500 pages that failed do not turn a partial result into an abort or into a complete
+    one: it is indexed, its status in the index is partial, and its warnings say how many there were."""
+    monkeypatch.setattr(protected, "WORKER", ["-I", "-c", PARTIAL_WORKER.replace("__N__", "500")])
+    original = store(root, None, DOCX, name="vermerk.docx", content_type=None)
+    outcome = service.process(context(root, None), original.retrieval_id, authority=AUTHORITY,
+                              extraction=ExtractionConfig(), chunking=ChunkConfig())
+    index = DocumentIndex(root, scope="public")
+    (document,) = index.documents()
+    assert outcome.status == "indexed" and document["status"] == "partial" and index.aborted(original.sha256) is None
+    assert len(document["warnings"]) == 50 and "500" in document["warnings"][-1] and "451" in document["warnings"][-1]

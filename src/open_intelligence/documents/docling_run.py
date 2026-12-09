@@ -38,9 +38,7 @@ its temporary folder      watched (``TEMP_BYTES``; a size    watched (the same);
                           the child ended; writing
                           elsewhere refused by the profile
 network                   refused by the profile             not refused (offline settings only)
-its output                ``OUTPUT_BYTES``, read limited;    the same
-                          ``MAX_VALUES`` counted before it
-                          is parsed
+its output                ``OUTPUT_BYTES``, read limited     the same
 this process killed       the child ends through its         the same
                           lifeline (``docling_child``); a
                           subverted child could ignore it,
@@ -102,12 +100,19 @@ _KINDS = ("heading", "paragraph", "table", "list_item", "caption")
 # (``docling_child.outcome``), and an output with another status is not an extraction (``output_invalid``).
 _STATUSES = ("ok", "partial")
 MAX_WARNINGS, MAX_WARNING = 50, 300
-# The most values (lists, objects, texts, numbers) an extraction may hold (R2). What parsing costs this process
-# grows with the number of values, not with the bytes: an empty list is 3 bytes of JSON and about 80 bytes in
-# Python, so 256 MiB of them took 6.3 GiB (measured). Counted in the bytes before anything is parsed, as an upper
-# bound (the brackets, commas and colons inside texts count too). Measured with Docling 2.154.0: real documents of
-# 92 to 352 pages 13,000 to 67,000; 2,000 synthetic pages 290,000 (7.2 MiB).
-MAX_VALUES = 8_000_000
+
+
+def capped(warnings: list[str]) -> list[str]:
+    """``warnings`` as an extraction may hold them: all of them up to ``MAX_WARNINGS``; beyond, the first
+    ``MAX_WARNINGS`` - 1 and one sentence that names how many are left out and how many there were (P2). Docling
+    gives one warning for every page that failed; only the number of single warnings is bounded here, never the
+    status, the pages or the blocks of the result. The worker and a stand-in of the tests both end with it
+    (``extract._docling_here``)."""
+    if len(warnings) <= MAX_WARNINGS:
+        return list(warnings)
+    kept = MAX_WARNINGS - 1
+    return [*warnings[:kept], f"{len(warnings) - kept} further warnings are not shown here "
+                              f"({len(warnings)} warnings in all)"]
 
 
 class DoclingAborted(Exception):
@@ -275,10 +280,8 @@ def parsed(data: bytes) -> dict | None:
     ``status`` (one of ``_STATUSES``), ``pages`` (a whole number or null), ``warnings`` (at most ``MAX_WARNINGS``
     strings of at most ``MAX_WARNING`` characters) and ``blocks``: a list of [kind, text, level, page, rows] with a
     kind of ``_KINDS``, a text, a level and a page that are whole numbers or null, and rows that are null or lists
-    of lists of strings, at most ``MAX_VALUES`` values in all (counted before it is parsed). Nothing else,
-    nothing more."""
-    if sum(data.count(mark) for mark in (b"[", b"{", b",", b":")) >= int(MAX_VALUES):
-        return None
+    of lists of strings. Nothing else, nothing more. What bounds its size is ``OUTPUT_BYTES`` while it is read;
+    what parsing it costs this process is not bounded beyond that (measured: ``docs/documents.md``)."""
     try:
         value = json.loads(data.decode("utf-8"))
     except (UnicodeDecodeError, ValueError, RecursionError):

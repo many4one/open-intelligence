@@ -388,8 +388,11 @@ def _stand_in(content: bytes, fmt: str, name: str | None, config: ExtractionConf
     """A stand-in of the tests, held to the rule of the protected worker (R4): only ok and partial are results;
     every other end is an abort with the fixed code the parent gives the worker's end (``docling_child.outcome``,
     ``docling_run.code_of_exit``); a memory error the conversion raised is ``memory_exhausted`` (``_docling_here``,
-    by the worker's rule ``docling_child._exhausted``). Not seen here: a memory error the stand-in itself catches
-    (in the worker the memory guard sees it)."""
+    by the worker's rule ``docling_child._exhausted``), and warnings are bounded the same way (``docling_run.capped``).
+    Not passed through here: the child itself, so neither the memory guard for an error the stand-in catches,
+    nor the check of the output (``docling_run.parsed``, ``OUTPUT_BYTES``), the limits, or the refusal of a staging
+    while a deletion is open. A test with a stand-in shows what is done with a result or an abort, not the
+    protection."""
     from open_intelligence.documents import docling_child, docling_run
     result = _docling_here(content, fmt, name, config, factory)
     ended = docling_child.outcome(result)
@@ -443,6 +446,8 @@ def _docling_here(content: bytes, fmt: str, name: str | None, config: Extraction
     if not result.blocks:
         result.status = "partial"
         result.warnings.append("no text found" + ("" if config.ocr else "; scanned PDFs need OCR (--ocr)"))
+    from open_intelligence.documents.docling_run import capped
+    result.warnings = capped(result.warnings)      # the same rule in the worker and for a stand-in (P2)
     return result
 
 
