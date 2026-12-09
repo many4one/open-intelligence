@@ -17,7 +17,11 @@ import shutil
 
 import pytest
 
+from open_intelligence.acquisition.common import PRIVATE_FILE_OPERATIONS
 from open_intelligence.cli_common import context
+from open_intelligence.core.foundation import Operation, SourceRestrictions
+from open_intelligence.data.original_store import StoreError
+from open_intelligence.data.scope import ScopeContext
 from open_intelligence.documents import cli as documents_cli, service
 from open_intelligence.documents.chunking import ChunkConfig
 from open_intelligence.documents.extract import ExtractionConfig
@@ -120,3 +124,89 @@ def test_the_outcome_of_processing_carries_no_warning_of_a_blocked_original(root
     assert outcome.warnings == [service.WARNINGS_WITHHELD] and outcome.message == service.WARNINGS_WITHHELD
     allowed = process(root, shown, HARMLESS)
     assert any(HARMLESS in w for w in allowed.warnings) and HARMLESS in allowed.message
+
+
+# -- after the independent review of d5ed4ec: the ways that no test held ---------------------------------------------
+
+def failing(sentence):
+    """A run of Docling that ends with an error whose text repeats text: no index, the reason is the outcome."""
+    return fake_docling(error=RuntimeError(f"cannot read near: {sentence}"))
+
+
+@pytest.mark.parametrize("as_json", [False, True], ids=["text", "json"])
+def test_a_failed_run_shows_no_warning_of_a_blocked_original(root, two, capsys, monkeypatch, as_json):  # noqa: F811
+    blocked, shown = two
+    block(root, blocked, delete=False)
+    monkeypatch.setattr(documents_cli, "DOCLING", failing(SECRET))
+    code, out = run(root, "process", blocked.retrieval_id, *(["--json"] if as_json else []), workspace="alpha",
+                    capsys=capsys)
+    assert code == 4 and "FAILED" in out.upper()
+    assert SECRET not in out, "the message of a failed run shows a warning of a blocked original"
+    assert service.WARNINGS_WITHHELD in out
+    monkeypatch.setattr(documents_cli, "DOCLING", failing(HARMLESS))
+    code, out = run(root, "process", shown.retrieval_id, *(["--json"] if as_json else []), workspace="alpha",
+                    capsys=capsys)
+    assert code == 4 and HARMLESS in out, "the reason of a failed run of an original that may be shown is gone"
+
+
+def test_the_outcome_of_a_failed_run_carries_no_warning_of_a_blocked_original(root, two):  # noqa: F811
+    blocked, _ = two
+    block(root, blocked, delete=False)
+    outcome = service.process(context(root, "alpha"), blocked.retrieval_id, authority=AUTHORITY,
+                              extraction=ExtractionConfig(), chunking=ChunkConfig(), docling=failing(SECRET))
+    assert outcome.status == "failed" and SECRET not in json.dumps(outcome.__dict__)
+    assert outcome.warnings == [service.WARNINGS_WITHHELD] and outcome.message == service.WARNINGS_WITHHELD
+
+
+@pytest.mark.parametrize("docling", [partial, failing], ids=["indexed", "failed"])
+def test_blocks_that_cannot_be_read_withhold_the_warnings(root, two, monkeypatch, docling):  # noqa: F811
+    _, shown = two
+
+    def unreadable(self):
+        raise StoreError("store_unavailable", "the blocks cannot be read")
+    monkeypatch.setattr(ScopeContext, "blocked_originals", unreadable)
+    outcome = service.process(context(root, "alpha"), shown.retrieval_id, authority=AUTHORITY,
+                              extraction=ExtractionConfig(), chunking=ChunkConfig(), docling=docling(SECRET))
+    assert SECRET not in json.dumps(outcome.__dict__), "warnings are shown although the blocks could not be read"
+    assert outcome.warnings == [service.WARNINGS_WITHHELD]
+
+
+def test_a_block_set_while_the_original_is_extracted_withholds_the_warnings(root, two):  # noqa: F811
+    """The blocks are read when the outcome is made, not when the run begins."""
+    blocked, _ = two
+    inner = partial(SECRET)
+
+    def docling(fmt, config):
+        converter = inner(fmt, config)
+
+        class Blocking:
+            def convert(self, source, **kwargs):
+                block(root, blocked, delete=False)
+                return converter.convert(source, **kwargs)
+        return Blocking()
+    outcome = service.process(context(root, "alpha"), blocked.retrieval_id, authority=AUTHORITY,
+                              extraction=ExtractionConfig(), chunking=ChunkConfig(), docling=docling)
+    assert outcome.status == "indexed" and SECRET not in json.dumps(outcome.__dict__)
+
+
+def test_the_index_keeps_the_warnings_and_no_warnings_stay_no_warnings(root, two):  # noqa: F811
+    """Only what is shown changes: the row of the index is written as before; an extraction without warnings of a
+    blocked original gets no note."""
+    blocked, shown = two
+    block(root, blocked, delete=False)
+    process(root, blocked, SECRET)
+    [row] = context(root, "alpha").document_index().documents()
+    assert any(SECRET in w for w in row["warnings"]) and row["status"] == "partial"
+    clean = service.process(context(root, "alpha"), blocked.retrieval_id, authority=AUTHORITY, force=True,
+                            extraction=ExtractionConfig(), chunking=ChunkConfig(), docling=fake_docling())
+    assert clean.status == "indexed" and clean.warnings == [] and clean.message == ""
+
+
+def test_the_status_withholds_the_warnings_of_an_original_that_may_no_longer_be_shown(root, capsys):  # noqa: F811
+    """Not blocked, but its rules do not permit referring to it: the decision of the search, as for ``STALE``."""
+    quiet = SourceRestrictions("open-source-research", frozenset(PRIVATE_FILE_OPERATIONS - {Operation.REFERENCE}))
+    original = store(root, "alpha", BLOCKED_PDF, name="still.pdf", content_type="application/pdf", restrictions=quiet)
+    assert process(root, original, SECRET).status == "indexed"
+    assert original.sha256 not in context(root, "alpha").blocked_originals()
+    code, out = run(root, "status", workspace="alpha", capsys=capsys)
+    assert code == 0 and SECRET not in out and service.WARNINGS_WITHHELD in out
