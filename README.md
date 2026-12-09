@@ -811,7 +811,8 @@ the text to the case and are checked strictly: `[[S16]]` (a document), `[[S16 > 
 Zitat"]]` (a passage, found verbatim in the stored text; it becomes visible and linked on the
 excerpt page) and `[[MinStG § 87]]` (a Vorschrift page); `[[…|eigener Text]]` sets the link
 text. An unknown mark, a quote that is not verbatim in the text or a missing fact stops the
-build and names the line. In the web version marks link to the case pages, in the PDF only to
+build and names the line. So does a mark in the title of the report: a title is shown as plain
+text and is not linked to a source, so a quote there would not be verified. In the web version marks link to the case pages, in the PDF only to
 the official sources; the PDF contains no originals and no text comparisons. The release note
 lists every checked quote with its byte offsets in the compared text.
 
@@ -1188,7 +1189,10 @@ uv run open-intelligence knowledge article export altersvorsorge --out ENTWURF.m
   lines joined, per list item, per table cell; a link or code span that begins first takes its characters), so a
   quote may run over a line break of a paragraph and is verified all the same. A released page is refused if it
   would show a source mark that was not verified as written, key and quote together; a verified mark of the same
-  document does not cover another quote from it. Only a preview shows such a mark, with „(nicht geprüft)“. Two `[` in a row always begin a mark, also inside a code span (an index such as `x[[0]]`,
+  document does not cover another quote from it. Only a preview shows such a mark, with „(nicht geprüft)“. A source mark in the title of an article is refused
+  (a title is shown as plain text and carries no note; cite the source in the text): saving refuses it, and a
+  version stored earlier with one has a problem, so it is not approved, an earlier approval no longer holds and it
+  is not exported; the text itself is never changed. Two `[` in a row always begin a mark, also inside a code span (an index such as `x[[0]]`,
   or the form of a mark itself). `[ [` with a space is accepted instead, but only as a substitute: the page shows
   `[ [`, not `[[`; a passage cannot show `[[` unchanged. A version saved
   before this rule that holds one has the problem „fehlerhafte Marke“: it is not approved, an earlier approval

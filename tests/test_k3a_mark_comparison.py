@@ -4,7 +4,9 @@ expressions give what the expressions gave.
 The expressions are the specification (``k3a_old_patterns``: ``MARK``, ``TOKEN``, ``CLAIM_MARK``, ``SHARE_MARK``,
 ``ANY_SHARE_MARK``, verbatim from before the change). Compared is everything the product took from them:
 
-- ``MARK``: ``finditer`` with ``group(1)`` (``marks.specs``): spans and insides, and the result of ``specs``;
+- ``MARK``: ``finditer`` with ``group(1)``: spans and insides (``mark_spans``). The result of ``marks.specs`` is
+  no longer compared with it: since the correction of N1 (#201) ``specs`` reads the parts the pages show, not the
+  lines, and is compared with the page itself in ``test_k3a_source_marks.py``;
 - ``TOKEN``: ``sub`` with a function of ``group(0)`` (``Renderer.inline`` of the report, ``inline`` of the
   article export): spans, and the text after a replacement;
 - ``CLAIM_MARK``: ``findall`` (its group, the number) and ``search`` as a yes or no: spans and numbers;
@@ -55,7 +57,7 @@ MARK_CASES = [                                  # the spans of ``mark_spans``
 SPEC_CASES = [                                  # ``marks.specs``
     ('[[S1|x]] und [[S1 > "q"]] [[A7]] [[G:u]] [[ § 5 ]] [[S1]]', ["S1", 'S1 > "q"', "§ 5"]),
     ("[[A7|x]] [[A7x]] [[ A7 ]] [[G:]] [[T2|]]", ["A7x", "T2"]),
-    ("[[S1\n]] [[S2", []),
+    ("[[S1\n]] [[S2", ["S1"]),                 # read as the page reads it: the lines of a paragraph joined (#201, N1)
 ]
 TOKEN_CASES = [                                 # the spans of ``token_spans``
     ("[a](u)", [[0, 6]]), ("[a]()", []), ("[](u)", []), ("[a](u v)", []), ("[a] (u)", []), ("[a\n](u)", []),
@@ -159,15 +161,13 @@ def wrapped(token):
     return "<" + token.upper() + ">"
 
 
-def specs_before(body):                         # ``marks.specs`` as it was, with the expression
-    found = [m.group(1).partition("|")[0].strip() for m in old.MARK.finditer(body)]
-    return list(dict.fromkeys(s for s in found if not marks.CLAIM.fullmatch(s) and not marks.SHARE.match(s)))
-
-
 def mark(s):
+    # ``marks.specs`` is no longer held to the expression: it read line by line, the pages per paragraph, and a
+    # mark only the page read was never verified (#201, N1). What ``specs`` must give is what the page shows:
+    # ``test_k3a_source_marks.py``.
     before = [(m.start(), m.end(), m.group(1)) for m in old.MARK.finditer(s)]
     now = [(a, b, s[a + 2:b - 2]) for a, b in report.mark_spans(s)]
-    return (before, specs_before(s)), (now, marks.specs(s)), len(before)
+    return (before,), (now,), len(before)
 
 
 def token(s):

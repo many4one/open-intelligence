@@ -288,6 +288,9 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^the claim mark of A(\d+) is not in its exact form$", "Die Aussagenmarke von A\\1 hat nicht die genaue Form"),
     (r"^a share mark is not in its exact form$", "Eine Teilungsmarke hat nicht die genaue Form"),
     (r"^\[\[ inside a code span$", "In einem Code-Abschnitt steht [["),
+    (r"^a source mark in the title \(a title is shown as plain text and carries no note: cite the source in the text\)$",
+     "Im Titel steht eine Quellenmarke. Ein Titel wird als reiner Text gezeigt und trägt keinen Beleg; die Quelle "
+     "bitte im Text zitieren"),
     (r"^the page would show (.+), not checked by the preflight$",
      "Die Seite würde \\1 zeigen, ohne dass die Prüfung vor der Ausgabe sie geprüft hat; keine Ausgabe."),
     (r"^passage (\d+): a share is cited as .*$",

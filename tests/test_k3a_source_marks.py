@@ -11,13 +11,16 @@ show one by one), and a released page is refused if it would show a source mark 
 whole mark counts, the document's key and the wording of its quote, not the key alone.
 """
 
+import html
+import itertools
 import json
+import random
 import re
 
 import pytest
 
 from open_intelligence.cases.report import mark_spans
-from open_intelligence.knowledge import marks as marks_module
+from open_intelligence.knowledge import articles as articles_module, marks as marks_module
 from open_intelligence.knowledge.collections import Collections
 from open_intelligence.knowledge.export import Exporter, ExportError
 from open_intelligence.knowledge.store import KnowledgeError
@@ -234,16 +237,167 @@ def test_a_quote_in_a_heading_or_a_table_head_is_read_and_verified(setup, name):
             review_and_approve(s)
 
 
-def test_an_invented_quote_in_the_title_is_not_approved(setup, tmp_path):  # noqa: F811
-    """The page shows the title as plain text, outside the last guard; the checks read it, so nothing is released."""
-    s = setup
+TITLE_MARKS = {"an invented quote": f'[[S1 > "{FAKE}"]]', "a real quote": f'[[S1 > "{OTHER}"]]',
+               "a real quote with a shown text": f'[[S1 > "{OTHER}"|so der Verband]]', "a document": "[[S1]]",
+               "a Vorschrift": "[[§ 1]]", "a quote over two words of the title": f'[[S1 > "{OTHER}"]] und mehr'}
+
+
+def with_title_mark(s, mark: str) -> str:
     title, _, rest = s["body"].partition("\n")
     assert title.startswith("# ")
-    body = f'{title} [[S1 > "{FAKE}"]]\n{rest}'
-    assert f'S1 > "{FAKE}"' in marks_module.specs(body)
-    s["articles"].save("bericht", body, actor="jutta")
+    return f"{title} {mark}\n{rest}"
+
+
+@pytest.mark.parametrize("name", TITLE_MARKS)
+def test_a_source_mark_in_the_title_is_refused_when_the_article_is_saved(setup, name):  # noqa: F811
+    """A title is shown as plain text and carries no note, so the page cannot show what a mark there cites: a
+    source mark in the title is refused, a real quote like an invented one, and nothing is taken out silently."""
+    s = setup
+    before = s["articles"].version("bericht")
+    with pytest.raises(KnowledgeError, match=r"passage 1: a source mark in the title") as refused:
+        s["articles"].save("bericht", with_title_mark(s, TITLE_MARKS[name]), actor="jutta")
+    assert FAKE not in str(refused.value) and OTHER not in str(refused.value)
+    assert s["articles"].version("bericht")["sha256"] == before["sha256"]
+
+
+@pytest.mark.parametrize("name", ["an invented quote", "a real quote", "a document"])
+def test_a_stored_version_with_a_source_mark_in_the_title_is_not_approved(setup, tmp_path, monkeypatch, name):  # noqa: F811
+    """A version stored before the rule (the rule is switched off while it is saved) has a problem."""
+    s = setup
+    with monkeypatch.context() as earlier:
+        earlier.setattr(articles_module, "title_marks", lambda text: [], raising=False)
+        s["articles"].save("bericht", with_title_mark(s, TITLE_MARKS[name]), actor="jutta")
+    assert TITLE_MARKS[name] in s["articles"].version("bericht")["body"]              # kept as written
+    problems = [p for p in s["articles"].problems("bericht") if p["code"] == "malformed_mark"]
+    assert [p["position"] for p in problems] == [1] and "source mark in the title" in problems[0]["problem"]
     with pytest.raises(KnowledgeError, match="cannot approve"):
         review_and_approve(s)
     with pytest.raises((KnowledgeError, ExportError)):
         s["exporter"].export("bericht", tmp_path / "out", purpose=PURPOSE, actor="jutta")
     nothing_released(s, tmp_path)
+
+
+@pytest.mark.parametrize("name", ["a real quote", "a document", "a Vorschrift"])
+def test_an_approval_given_before_the_rule_does_not_carry_an_export_of_a_title_with_a_source_mark(
+        setup, tmp_path, monkeypatch, name):  # noqa: F811
+    """Saved, approved and exported once while the rule was off (the mark is real, so every check passed); with the
+    rule the approval no longer holds and no further export is made. The stored text is not changed."""
+    s = setup
+    with monkeypatch.context() as earlier:
+        earlier.setattr(articles_module, "title_marks", lambda text: [], raising=False)
+        s["articles"].save("bericht", with_title_mark(s, TITLE_MARKS[name]), actor="jutta")
+        review_and_approve(s)
+        s["exporter"].export("bericht", tmp_path / "frueher", purpose=PURPOSE, actor="jutta")
+    body = s["articles"].version("bericht")["body"]
+    preflight = s["exporter"].preflight("bericht", purpose=PURPOSE)
+    assert any("source mark in the title" in o or "problem" in o for o in preflight["obstacles"]), preflight["obstacles"]
+    with pytest.raises((KnowledgeError, ExportError)):
+        s["exporter"].export("bericht", tmp_path / "out", purpose=PURPOSE, actor="jutta")
+    assert not (tmp_path / "out").exists()
+    assert s["articles"].version("bericht")["body"] == body and TITLE_MARKS[name] in body
+
+
+def test_a_title_without_a_source_mark_is_saved_as_before(setup):  # noqa: F811
+    s = setup
+    title, _, rest = s["body"].partition("\n")
+    s["articles"].save("bericht", f"{title} [eckig] und `[S1]` sowie a[0]\n{rest}", actor="jutta")
+    assert not [p for p in s["articles"].problems("bericht") if p["code"] == "malformed_mark"]
+
+
+# -- the checks against the page itself, over many composed texts ----------------------------------------------------
+
+PIECES = ["[[", "]]", "[", "]", "|", "`", "\n", "\n\n", " ", "S1", 'S1 > "x y"', "S1 > „x“", "§ 1", "a", "b c",
+          "[l](https://e.org/u)", "(https://e.org/u)", "> ", "- ", "  - ", "1. ", "## ", "| ", " | ", " |",
+          "\n|---|---|\n", " {: .einordnung}", "*", "**", '"', "<b>", "&amp;"]
+LISTED = ['x [[S1 > "x\ny"]] z', "[a [[S1|](https://e.org/u) [[S1]] ]]", "`a\n[[S1]] b`", "- a [[S1\n  - b]] c",
+          "| a | b |\n|---|---|\n| x `y | [[S1]] z` |", "> a [[S1 >\n> „x“]]", "## h [[§ 1]]\n\np [[S1|t\nu]]",
+          "[[S1]]\n[[S1 ]]\n[[ S1]]", '[[S1 > "x y"]] [[S1 > "x  y"]] [[S1 > „x y“]]', "a [[S1]](https://e.org/u)"]
+
+
+def shown_on_the_page(s, raw, shown, body: str) -> set[str]:
+    """The source marks the page of ``body`` shows, read from the page itself: a preview names each with a note
+    of its own, ``<spec> (nicht geprüft)``."""
+    page = s["exporter"]._page(raw, {**shown, "body": "# T\n\n" + body}, {
+        "claims": [], "marks": {}, "sources": [], "approval": None,
+        "review_state": {"total": 0, "valid": 0, "open": 0}}, preview=True)
+    notes = re.findall(r'<li id="beleg-\d+">(.*?) <strong>\(nicht geprüft\)</strong></li>', page, re.S)
+    return {html.unescape(note) for note in notes}
+
+
+def test_the_checks_read_exactly_the_source_marks_the_page_shows(setup):  # noqa: F811
+    """Over composed texts (all of up to three pieces, random ones of up to twelve, and listed ones): what
+    ``marks.specs`` gives is what the page shows as a source mark. A text the article refuses (a malformed mark)
+    is shown with that mark as plain text, so there the page may show fewer, never more."""
+    s = setup
+    raw = s["articles"]._raw_version("bericht", None)
+    shown, _ = s["articles"].output_subject("bericht", raw["number"], purpose=None).shown()
+    bodies = ["".join(parts) for n in range(1, 4) for parts in itertools.product(PIECES, repeat=n)
+              if "[[" in parts]
+    rng = random.Random(201)
+    bodies += ["".join(rng.choice(PIECES + ["[[", "]]", "[[", "]]"]) for _ in range(rng.randint(2, 12)))
+               for _ in range(6000)] + LISTED
+    # and texts made of whole marks and what may stand between and around them
+    whole = ["[[S1]]", '[[S1 > "x y"]]', '[[S1 > "x\ny"]]', "[[S1|t]]", "[[§ 1]]", "[[S1 > „x“|t\nu]]", "[[S1 ]]"]
+    between = [" ", "\n", "\n\n", " a ", "`", " | ", "\n- ", "\n> ", "[l](https://e.org/u)", "[a ", "](https://e.org/u)",
+               "\n| a | b |\n|---|---|\n| ", " {: .einordnung}", "\n## "]
+    bodies += ["".join(rng.choice(whole) if i % 2 else rng.choice(between) for i in range(rng.randint(2, 9)))
+               for _ in range(6000)]
+    equal = with_marks = 0
+    for body in bodies:
+        checked = set(marks_module.specs("# T\n\n" + body))
+        page = shown_on_the_page(s, raw, shown, body)
+        assert page <= checked, f"the page shows a source mark the checks do not read: {body!r}"
+        if not any(p["malformed_marks"] for p in articles_module.read("# T\n\n" + body)[1]):
+            assert page == checked, f"the checks read a source mark the page does not show: {body!r}"
+            equal += 1
+            with_marks += bool(page)
+    assert equal > 3000 and with_marks > 2000, (len(bodies), equal, with_marks)
+
+
+# -- gaps the second independent re-check found with its own mutations -----------------------------------------------
+
+def test_the_last_guard_holds_for_every_kind_of_source_mark_and_for_an_empty_preflight(setup):  # noqa: F811
+    """A document, a quote and a Vorschrift: each alone missing from what the preflight verified refuses the page,
+    and so does a preflight that verified no mark at all."""
+    s = setup
+    review_and_approve(s)
+    check = s["exporter"].preflight("bericht", purpose=PURPOSE)
+    raw = check["version"]
+    shown, _ = s["articles"].output_subject("bericht", raw["number"], purpose=PURPOSE).shown()
+    kinds = {entry["kind"] for entry in check["marks"].values()}
+    assert kinds == {"document", "quote", "provision"}
+    for missing in check["marks"]:
+        rest = {spec: entry for spec, entry in check["marks"].items() if spec != missing}
+        with pytest.raises(ExportError, match="1 source mark.*not checked"):
+            s["exporter"]._page(raw, shown, {**check, "marks": rest}, preview=False)
+    with pytest.raises(ExportError, match=f"{len(check['marks'])} source mark.*not checked"):
+        s["exporter"]._page(raw, shown, {**check, "marks": {}}, preview=False)
+
+
+def test_an_approval_that_did_not_bind_a_mark_does_not_carry_an_export_with_it(setup, tmp_path, monkeypatch):  # noqa: F811
+    """An approval given with the earlier reading bound only the marks that reading saw. A real quote over a line
+    break is read now and resolves, but it was not bound: the approval must be given again, nothing is exported."""
+    s = setup
+    save(s, embedded("a line break inside the quote", OTHER))
+    with monkeypatch.context() as earlier:
+        earlier.setattr(marks_module, "specs", line_by_line)
+        review_and_approve(s)
+    bound = s["articles"].approval("bericht")["approvals"][0]["binding"]["marks"]
+    assert f'S1 > "{OTHER}"' not in bound
+    obstacles = s["exporter"].preflight("bericht", purpose=PURPOSE)["obstacles"]
+    assert any("not bound at approval" in o for o in obstacles), obstacles
+    with pytest.raises((KnowledgeError, ExportError)):
+        s["exporter"].export("bericht", tmp_path / "out", purpose=PURPOSE, actor="jutta")
+    nothing_released(s, tmp_path)
+
+
+def test_the_checks_read_the_title_too_so_an_invented_quote_there_is_never_approved(setup, monkeypatch):  # noqa: F811
+    """A second line behind the title rule: were the rule not there (switched off here), the checks still read the
+    title as a part of the text, and an invented quote in it stops the approval."""
+    s = setup
+    monkeypatch.setattr(articles_module, "title_marks", lambda text: [], raising=False)
+    body = with_title_mark(s, TITLE_MARKS["an invented quote"])
+    assert f'S1 > "{FAKE}"' in marks_module.specs(body)
+    s["articles"].save("bericht", body, actor="jutta")
+    with pytest.raises(KnowledgeError, match="cannot approve"):
+        review_and_approve(s)

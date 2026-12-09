@@ -257,6 +257,18 @@ def malformed_marks(text: str) -> list[str]:
     return found
 
 
+TITLE_MARK = "a source mark in the title (a title is shown as plain text and carries no note: cite the source in the text)"
+
+
+def title_marks(text: str) -> list[str]:
+    """Why the title of an article may not stand as written: it holds a source mark (``marks.specs_in``, the one
+    reading). The pages show a title as plain text, in ``<h1>`` and ``<title>``, without a note, so a document, a
+    Vorschrift or a quote cited there would be shown as its raw form and outside the last guard of a released
+    page. Refused like a malformed mark (saving; a stored version has a problem, so no approval, an earlier
+    approval no longer holds, no export); nothing is taken out of the text. Never the wording of the mark."""
+    return [TITLE_MARK] if marks.specs_in(text) else []
+
+
 def _anchors(lines: list[str]) -> tuple[str | None, list[tuple]]:
     """(title, anchors) of the lines of a body: one anchor ``(line number, kind, text, heading level, cells of a
     table line or None)`` per part of the text that the pages show on its own, in the order of the text. The one
@@ -324,6 +336,8 @@ def read(body: str) -> tuple[str | None, list[dict]]:
         # What the pages would read otherwise than the checks, in the parts the pages show one by one: each cell
         # of a table line (the joined line could close in one cell a mark opened in another).
         malformed = [m for part in (cells if cells is not None else [text]) for m in malformed_marks(part)]
+        if kind == "title":
+            malformed += title_marks(text)
         text = " ".join(text.split())
         label = None
         if m := LABEL.search(text):
