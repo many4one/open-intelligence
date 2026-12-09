@@ -25,13 +25,10 @@ it runs) and asserts that none of them goes through a whole table that grows wit
     a search of that index for ``target_kind = 'text_version'``, which is every block of a text version and no
     whole table. The steps show it.
 
-On ``e65bf29`` every test marked ``not_yet`` fails at its last assertion, which names the statements and their
-plans (never at an import or in the set-up: what the entry point answers is asserted first, and holds today);
-``xfail(strict=True)`` records that while K3a is built, and a mark goes with the commit that makes its test pass.
-The tests without a mark hold already and must keep holding: the search by a prefix of a SHA-256, the state of a
-share in the workspace that gave it (``share_record``), the check whether an original may be passed on, which
-reads no knowledge database at all, and the few cases listed at ``NO_WHOLE_TABLE_ALREADY`` and
-``SAME_EFFORT_ALREADY``.
+On ``e65bf29`` most of these tests failed at their last assertion, which names the statements and their plans
+(never at an import or in the set-up: what the entry point answers is asserted first). While K3a was built they
+carried a strict expected-failure mark, taken away by the commit that made each pass: the indexes of schema step
+15 (work package 2) and the key-based queries of work package 3, step 3.1. None carries a mark any more.
 """
 
 from dataclasses import dataclass
@@ -54,7 +51,6 @@ from open_intelligence.knowledge.export import Exporter
 from open_intelligence.knowledge.store import KnowledgeError, KnowledgeStore
 from protection_fixtures import AUTHORITY, original, workspace_id
 
-not_yet = pytest.mark.xfail(strict=True, reason="K3a: this guarantee does not hold yet")
 
 WORKSPACE, LIBRARY, CASE = "fall", "bibliothek", "reform"
 KNOWLEDGE_DATABASE = "wissen.sqlite3"
@@ -467,31 +463,8 @@ CHECKS = {
     "share-content-for-its-target": (share_content_for_its_target, FROM_WORKSPACE),
     "passing-an-original-on": (passing_an_original_on, tuple(SCENES)),
 }
-# What holds on ``e65bf29`` already (no mark; it must keep passing): the two checks that ask no block at all, and
-# the content of a share whose claim got a new evidence state when its text version was blocked in its own
-# workspace (the answer is ``changed`` before anything of the claim is read).
-NO_WHOLE_TABLE_ALREADY = ({("share-in-its-workspace", scene) for scene in FROM_WORKSPACE}
-                          | {("passing-an-original-on", scene) for scene in SCENES}
-                          | {("share-content-for-its-target", "own-blocked")})
-# The same cases held the second assertion on ``e65bf29``: what they read, they read by a key.
-SAME_EFFORT_ALREADY = set(NO_WHOLE_TABLE_ALREADY)
-# What holds since the indexes of schema step 15 (work package 2), without any change of the reading ways: with
-# the index on ``blocks(target_kind, target_id)`` SQLite plans the join of all blocks with all text versions as
-# a search of that index, so these checks go through no whole table any more. Their **effort** still grows with
-# the holdings in all but three cases (the second assertion), which is what the key-based queries of work
-# package 3 are for.
-NO_WHOLE_TABLE_ALREADY |= (
-    {("status", scene) for scene in ("own-free", "public-free-from-workspace", "public-free-in-public")}
-    | {(check, scene) for check in ("original-blocked-read_permitted", "original-blocked-read_original",
-                                    "original-blocked-knowledge", "block-of-a-text-version") for scene in SCENES}
-    | {("share-seen-by-its-target", scene) for scene in ("own-blocked", "public-blocked-from-workspace")})
-SAME_EFFORT_ALREADY |= {("block-of-a-text-version", scene)
-                        for scene in ("own-blocked", "public-free-in-public", "public-blocked-in-public")}
-
-
-def single_checks(holds_already):
-    """Every single check in every scene. ``holds_already`` is what held before the key-based queries of work
-    package 3 (kept as the record of the starting point); since step 3.1 all of them hold, so none is marked."""
+def single_checks():
+    """Every single check in every scene."""
     return pytest.mark.parametrize("check, scene", [
         pytest.param(check, scene, id=f"{check}:{scene}")
         for check, (_, scenes) in CHECKS.items() for scene in scenes])
@@ -510,7 +483,7 @@ def whole_tables(log) -> list[str]:
     return list(dict.fromkeys(found))
 
 
-@single_checks(NO_WHOLE_TABLE_ALREADY)
+@single_checks()
 def test_t3b_a_single_check_goes_through_no_large_table(store, monkeypatch, check, scene):
     """T3 in full (P4a): asked for a free target and for one behind a real block of a text version (in the scope
     itself; in the public area, seen from a workspace), a single check sends no statement to any knowledge
@@ -533,7 +506,7 @@ def steps_of(monkeypatch, s: Store, check: str, scene: str) -> dict:
     return {names.get(database, f"public/{database}"): count for database, count in steps.items()}
 
 
-@single_checks(SAME_EFFORT_ALREADY)
+@single_checks()
 def test_t3b_the_effort_of_a_single_check_does_not_grow_with_the_holdings(store, grown, monkeypatch, check, scene):
     """#198 section 4.3 („jede punktuelle Prüfung fragt nach ihrem Schlüssel“), measured and not read off the
     statement: the check for one target takes no more steps in the knowledge databases of a store with

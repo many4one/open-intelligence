@@ -20,8 +20,8 @@ import pytest
 from open_intelligence.acquisition.common import PRIVATE_FILE_OPERATIONS
 from open_intelligence.cli_common import context
 from open_intelligence.core.foundation import Operation, SourceRestrictions
+from open_intelligence.data import blocks
 from open_intelligence.data.original_store import StoreError
-from open_intelligence.data.scope import ScopeContext
 from open_intelligence.documents import cli as documents_cli, service
 from open_intelligence.documents.chunking import ChunkConfig
 from open_intelligence.documents.extract import ExtractionConfig
@@ -158,15 +158,49 @@ def test_the_outcome_of_a_failed_run_carries_no_warning_of_a_blocked_original(ro
     assert outcome.warnings == [service.WARNINGS_WITHHELD] and outcome.message == service.WARNINGS_WITHHELD
 
 
-@pytest.mark.parametrize("docling", [partial, failing], ids=["indexed", "failed"])
-def test_blocks_that_cannot_be_read_withhold_the_warnings(root, two, monkeypatch, docling):  # noqa: F811
-    _, shown = two
+def _no_table(path):
+    """Block data that opens but cannot be read: a knowledge database without its ``blocks`` table."""
+    import sqlite3
+    db = sqlite3.connect(path)
+    try:
+        db.execute("CREATE TABLE IF NOT EXISTS text_versions (id INTEGER PRIMARY KEY, original_sha256 TEXT)")
+        db.execute("DROP TABLE IF EXISTS blocks")
+        db.execute("PRAGMA user_version = 1")
+        db.commit()
+    finally:
+        db.close()
 
-    def unreadable(self):
-        raise StoreError("store_unavailable", "the blocks cannot be read")
-    monkeypatch.setattr(ScopeContext, "blocked_originals", unreadable)
-    outcome = service.process(context(root, "alpha"), shown.retrieval_id, authority=AUTHORITY,
-                              extraction=ExtractionConfig(), chunking=ChunkConfig(), docling=docling(SECRET))
+
+DAMAGE = {"damaged": lambda path: path.write_bytes(b"this is no database " * 300),
+          "directory": lambda path: (path.unlink(missing_ok=True), path.mkdir()),
+          "no-table": _no_table}
+
+
+@pytest.mark.parametrize("damage", sorted(DAMAGE))
+@pytest.mark.parametrize("where", ["own", "public"])
+@pytest.mark.parametrize("docling", [partial, failing], ids=["indexed", "failed"])
+def test_blocks_that_cannot_be_read_withhold_the_warnings(root, two, docling, where, damage):  # noqa: F811
+    """The block data itself cannot be read when the outcome is made (the workspace's own or the public area's:
+    a damaged file, a directory in its place, a database without the table): no warning is shown. The data is
+    damaged while the original is extracted, so the run is not refused before."""
+    _, shown = two
+    ctx, inner = context(root, "alpha"), docling(SECRET)
+    path = (ctx.directory if where == "own" else ctx.root) / blocks.KNOWLEDGE_DATABASE
+
+    def damaging(fmt, config):
+        converter = inner(fmt, config)
+
+        class Damaging:
+            def convert(self, source, **kwargs):
+                DAMAGE[damage](path)
+                return converter.convert(source, **kwargs)
+        return Damaging()
+    outcome = service.process(ctx, shown.retrieval_id, authority=AUTHORITY,
+                              extraction=ExtractionConfig(), chunking=ChunkConfig(), docling=damaging)
+    with pytest.raises(StoreError):                 # the fault is real: both readings of the blocks fail on it
+        context(root, "alpha").original_blocked(shown.sha256)
+    with pytest.raises(StoreError):
+        context(root, "alpha").blocked_originals()
     assert SECRET not in json.dumps(outcome.__dict__), "warnings are shown although the blocks could not be read"
     assert outcome.warnings == [service.WARNINGS_WITHHELD]
 

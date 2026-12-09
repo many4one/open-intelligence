@@ -79,6 +79,70 @@ Teilungsmarken ausreichend zentralisiert? Lassen sich sämtliche veröffentlicht
 
 Jetzt wird keine entsprechende Architekturänderung vorgenommen.
 
+## Prüfauftrag 4: Integrität und Lesbarkeit der Sperrspeicher (seit Schritt 3.1, schlüsselbezogene Abfragen)
+
+**Sachverhalt.** Bis `b1d29c6` las jede Frage „ist dieses Original gesperrt“ alle Sperren eines Bereichs. Seit
+Schritt 3.1 fragen Einzelprüfungen über den Schlüssel: die Textfassungen des Originals über den Index
+`text_versions_original`, deren Sperren über den Index `blocks_target`. Listen und Suchen lesen weiter alle
+Sperren. Beide Wege lehnen ab, wenn die Datenbank nicht geöffnet werden kann oder eine Anweisung fehlschlägt.
+Eine Schlüsselabfrage berührt aber weniger Seiten als ein vollständiger Durchgang. Bei einem **teilweise**
+beschädigten Sperrspeicher können sich die beiden Wege deshalb unterscheiden.
+
+**Untersucht** (139 Schadensfälle in zwei Seitenlayouts, 126 Fragen je Fall, Stand vor und nach Schritt 3.1;
+Ausgangsentscheidung, Modellanfrage, Wissensspeicher, Teilungen, Bibliothek, Redaktion, Dokumentsuche; der Export
+erreicht dieselben Fragen und wurde gelesen, nicht ausgeführt):
+
+| Schaden | vor 3.1 | seit 3.1 |
+|---|---|---|
+| Schemaseite, abgeschnittene Datei, unterbrochener Schreibvorgang | lehnt ab | lehnt ab |
+| Tabelle `blocks`, beliebige Seite | unbemerkt (Antwort aus dem Index) | unbemerkt |
+| Index `blocks_target` unlesbar | lehnt ab | lehnt ab; antwortet aber für ein Original ohne Textfassung in dieser Datenbank und für „kein Original“ |
+| Index `text_versions_original` unlesbar | antwortet | lehnt ab (Listen und Suche antworten) |
+| Tabelle `text_versions` unlesbar | lehnt ab | antwortet richtig |
+| `blocks_target` formal gültig, aber ohne den Eintrag der Sperre | „nicht gesperrt“, überall | „nicht gesperrt“, überall |
+| `text_versions_original` formal gültig, aber ohne den Eintrag der gesperrten Textfassung | richtig | **„nicht gesperrt“ in Einzelprüfungen** (Ausgangsentscheidung, Modellanfrage, Lesen des Originals, Stand der Aussage, Teilung); Listen und Suche richtig |
+| Tabelle `text_versions` formal gültig, aber leer | „nicht gesperrt“ | Einzelprüfungen richtig; Listen und Suche falsch |
+
+Bei Nullen, Zufallsbytes, abgeschnittener Datei oder Journalresten gab es in keinem Stand eine falsche Antwort
+„nicht gesperrt“. Der neue Fall entsteht nur, wenn ein Index formal gültig bleibt, ihm aber ein Eintrag fehlt
+(fremdes Werkzeug, mitten im Schreiben kopierte und zurückgespielte Datei, verlorener Seitenschreibvorgang).
+`PRAGMA integrity_check` erkennt diesen Zustand; das Programm ruft ihn nirgends auf.
+
+**Einordnung.** ADR-079 § 1 verlangt von der Entscheidung, „the blocks of every partition it reads“ zu lesen,
+und „Fail closed“. Was „nicht lesbar“ bei Sperren heißt, legt das ADR nicht fest (§ 4 regelt es nur für die
+Schutzstufe); ADR-080 enthält keinen Satz zum Lesen von Sperren und schützt ausdrücklich nicht gegen jemanden,
+der die Datenbankdatei bearbeitet. Dem Wortlaut nach ist keine Garantie verletzt. Zwei Sätze außerhalb der ADRs
+gehen weiter und werden von keinem der beiden Stände ganz erfüllt: README „If block data cannot be read, nothing
+is shown“ und die Modulbeschreibung von `data/blocks.py` („cannot be read reliably (damaged, …)“). Neu ist allein
+die Abhängigkeit vom Index `text_versions_original`; die Abhängigkeit von `blocks_target` bestand schon, die von
+der Tabelle `text_versions` ist entfallen. Neu ist auch, dass Einzelprüfung und Liste auf demselben Bestand
+verschieden antworten können.
+
+**Zu entscheiden.**
+1. Heißt „Fail closed“: lehnt ab, wenn eine Anweisung fehlschlägt (gilt heute), oder: lehnt ab, solange die
+   Sperrdaten nicht nachweislich unversehrt sind (galt nie)?
+2. Muss eine Entscheidung alle Sperren eines Bereichs lesen oder nur die ihrer Originale?
+3. Mögliche Maßnahmen, jeweils mit Kosten und Wirkung zu bewerten (keine ist umgesetzt):
+   - Grenze dokumentieren und README-Satz genauer fassen;
+   - Integritätsprüfung in `knowledge verify`, beim Öffnen, oder nur bei der Ausgangsentscheidung
+     (`integrity_check('blocks')` und `('text_versions')` erkannten jeden konstruierten Fall, etwa 1 bis 2 ms
+     auf den kleinen Testbeständen; `quick_check` vergleicht nur Anzahlen);
+   - vollständige Lesung nur für Wege nach außen (behält die Abhängigkeit von `blocks_target`);
+   - beide Lesungen und Ablehnung bei Abweichung (blind für `blocks_target`);
+   - Prüfsumme über die Sperrzeilen.
+4. Gehört das zu Schritt D (ADR-079 § 12.15)?
+
+Die Proben und Rohergebnisse liegen im lokalen Messverzeichnis (`ap3/teilbeschaedigte-sperrspeicher.md`,
+`ap3/teilschaden-proben/`).
+
+Zum selben Thema, aus den Prüfungen von Schritt 3.1:
+
+- `KnowledgeStore.share()` lehnt eine Aussage als „not usable now“ ab, wenn irgendein Beleg, auch ein nicht mehr
+  aktiver, auf einem gesperrten Original ruht, obwohl `status()["usable"]` wahr ist. Bestand schon vor 3.1; ein
+  Test hält es jetzt fest (`tests/test_k3a_key_checks_gaps.py`).
+- Eine von Hand gebaute Tabelle `text_versions` mit leerem `original_sha256` oder eine Tabelle `shares` mit nicht
+  vergleichbaren Kennungen wird streng behandelt; mit vom Programm geschriebenen Daten nicht erreichbar.
+
 ## Testqualitätsbefunde (zufallsabhängige Fehlschläge)
 
 Beide Tests sind bestehende Tests und wurden nicht geändert.

@@ -426,7 +426,8 @@ def _sources(ctx, authority, facts: Facts, operations, *, passing_on: bool) -> N
     must be configured. ``passing_on``: also the rules for handing content to others (no internal upload
     without a public origin; what goes out in full may be passed on in full)."""
     try:
-        blocked = ctx.blocked_originals()
+        # asked by key, also for a subject without originals: the block data must be readable (#198, 4.3)
+        blocked = ctx.blocked_among(facts.originals)
     except (StoreError, OSError, sqlite3.Error):
         raise refused("the blocks of this workspace cannot be read now, so nothing may leave") from None
     for sha in facts.originals:

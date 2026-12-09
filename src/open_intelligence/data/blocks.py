@@ -1,10 +1,11 @@
-"""Which originals are blocked for a scope: the one reading of the knowledge layer's blocks, for every module.
+"""Which originals are blocked for a scope: the one place that reads the knowledge layer's blocks, for every module.
 
 A block is set in the knowledge database of a scope (``wissen.sqlite3``, table ``blocks``, written only by
 ``knowledge.store.KnowledgeStore.block``): the text of an original is blocked or deleted there (source
-withdrawn, privacy, legal requirement …). Whoever shows anything of an original asks here, through
-``ScopeContext.blocked_originals``: the knowledge store itself, the library, the search of the documents
-module, the review interface. The reading lives below all of them, so none needs another to know the blocks,
+withdrawn, privacy, legal requirement …). Whoever shows anything of an original asks here: for given originals
+by their key (``ScopeContext.blocked_among``, ``original_blocked``: every single check), for all of them where
+the holdings are listed or searched (``ScopeContext.blocked_originals``). The knowledge store itself, the
+library, the search of the documents module and the review interface all do. The reading lives below all of them, so none needs another to know the blocks,
 and there is no second list of them anywhere.
 
 Which blocks hold for a scope:
@@ -87,7 +88,8 @@ def among_statements(sha256s) -> list[tuple]:
 
 def asked(sha256s) -> list[tuple]:
     """The statements that answer for these originals; for none, one that asks for no original, so the block
-    data is still read and fails as it would for any (ADR-079: no decision passes block data it cannot read)."""
+    data is still opened and asked, and a statement that fails there refuses as it would for any original
+    (ADR-079, fail closed). What a key lookup does not touch it does not notice: see ``docs/audits``."""
     return among_statements(sha256s) or among_statements([NO_ORIGINAL])
 
 

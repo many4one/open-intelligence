@@ -571,8 +571,9 @@ class ScopeContext:
 
     def blocked_originals(self) -> frozenset[str]:
         """SHA-256 of the originals blocked for this scope in the knowledge layer: its own blocks and, for a
-        workspace, those of the public area it reads (``data.blocks``, the one reading for every module).
-        Whoever shows anything of an original asks here. Unreadable block data raises (fail closed)."""
+        workspace, those of the public area it reads (``data.blocks``, the one place that reads them for every
+        module): all of them, for whoever lists or searches the holdings. Unreadable block data raises (fail
+        closed)."""
         from open_intelligence.data import blocks
         return blocks.blocked_originals(self)
 

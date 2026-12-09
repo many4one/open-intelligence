@@ -11,7 +11,7 @@ import pytest
 
 from open_intelligence.data import blocks
 from open_intelligence.data.original_store import StoreError
-from test_k3a_query_plans import LIBRARY, WORKSPACE, prepared, store  # noqa: F401 - fixtures
+from test_k3a_query_plans import (LIBRARY, WORKSPACE, grown, prepared, prepared_grown, store)  # noqa: F401 - fixtures
 
 UNKNOWN = "0" * 64
 
@@ -181,3 +181,29 @@ def test_a_share_asked_by_uid_is_given_to_its_target_alone(store):  # noqa: F811
     assert third.shares_received() == [] and third.shares_received(uids) == []
     assert {(item["status"], item["known"]) for item in shared.standing(third, AUTHORITY, uids).values()} == {
         ("unavailable", False)}
+
+
+# == several shares asked by their uids (the test the interim review missed) ============================
+
+def test_several_shares_asked_by_uid_take_the_same_effort_whatever_else_is_shared(store, grown, monkeypatch):  # noqa: F811
+    """Asked for the shares of the set-up's claims, the store with ``ADDED`` more shares to the same workspace gives
+    as many records and takes no more steps: the statement finds them by the unique index on ``uid`` and
+    does not walk the shares addressed to the workspace (as SQLite planned it from three uids on, while the
+    statement also named the target)."""
+    from k3a_plans import counting
+    from test_k3a_query_plans import ADDED
+    steps, records = [], []
+    for holdings in (store, grown):
+        ctx = holdings.ctx(LIBRARY)
+        uids = sorted(item["share"]["uid"] for item in holdings.made.values()
+                      if isinstance(item, dict) and "share" in item)
+        assert len(uids) >= 3
+        with counting(monkeypatch, holdings.root, "wissen.sqlite3") as counted:
+            found = ctx.shares_received(uids)
+        steps.append(sum(counted.values()))
+        records.append([record for _, record in found])
+        assert sorted(record["uid"] for record in records[-1]) == uids
+        assert [r for _, r in ctx.shares_received() if r["uid"] in uids] == records[-1]      # the full reading
+    assert len(grown.ctx(LIBRARY).shares_received()) >= len(store.ctx(LIBRARY).shares_received()) + ADDED
+    assert len(records[0]) == len(records[1])
+    assert steps[1] - steps[0] < ADDED, f"steps grow with the shares of the workspace: {steps}"

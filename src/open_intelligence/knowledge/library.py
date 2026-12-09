@@ -9,7 +9,7 @@ with its text, its passages and the forms that quote it, only if
 - the operator and the stored and current source rules permit reading, processing and keeping derived text
   now (the knowledge layer's ``READ_OPERATIONS``) for **every copy of the same bytes in that partition**;
 - its text is not blocked or deleted in the knowledge layer of this scope or of the public area it reads
-  (``ScopeContext.blocked_originals``, the one reading of the blocks for every module).
+  (``data.blocks`` through ``ScopeContext``, the one place that reads the blocks for every module).
 
 Why every copy: what the library shows of a document is derived from its bytes (text version, passages,
 quotes), not from one retrieval, and derived content keeps the strictest restrictions of what it comes from

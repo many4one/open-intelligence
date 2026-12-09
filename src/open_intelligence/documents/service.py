@@ -81,7 +81,7 @@ def _shown_warnings(warnings: list, withheld) -> list:
     """The warnings of an extraction as a caller may show them: as they are, or one fixed note where ``withheld()``
     says that the original may not be shown now. No warnings stay no warnings. A decision that cannot be made
     (blocks or store unreadable, ``StoreError``) withholds. ``withheld`` is an existing decision, never a rule of
-    its own: the blocks of the knowledge layer (``ScopeContext.blocked_originals``, the one reading for every
+    its own: the blocks of the knowledge layer (``ScopeContext.original_blocked``, ``data.blocks``, for every
     module) for a run of ``process``, whose authority is one for processing; the decision of the search for an
     index record (``_Authorizer.problems``: those blocks first, then the rules of every stored copy) for the
     status report."""
@@ -128,7 +128,7 @@ def process(ctx: ScopeContext, retrieval_id: str, *, authority, extraction: Extr
                 return ProcessOutcome(retrieval.retrieval_id, "refused", DELETED_MEANWHILE)
             index.record_abort(retrieval.sha256, retrieval_id=retrieval.retrieval_id, engine=result.engine,
                                code=result.aborted["code"], number=result.aborted["number"])
-        shown = _shown_warnings(result.warnings, lambda: retrieval.sha256 in ctx.blocked_originals())
+        shown = _shown_warnings(result.warnings, lambda: ctx.original_blocked(retrieval.sha256))
         return ProcessOutcome(retrieval.retrieval_id, "failed", "; ".join(shown), retrieval.sha256,
                               result.format, result.engine, 0, shown, seconds, result.device)
     pieces = chunk(result.blocks, source_sha256=retrieval.sha256, config=chunking, processing_digest=configuration)
@@ -146,7 +146,7 @@ def process(ctx: ScopeContext, retrieval_id: str, *, authority, extraction: Extr
     status = {"ok": "indexed", "partial": "indexed"}.get(result.status, result.status)
     # What is returned is shown (command line, Redaktion): no warning of an original that may not be shown (A10).
     # The index keeps the warnings with the row, as it keeps the chunks; both are withheld where they are read.
-    shown = _shown_warnings(result.warnings, lambda: retrieval.sha256 in ctx.blocked_originals())
+    shown = _shown_warnings(result.warnings, lambda: ctx.original_blocked(retrieval.sha256))
     return ProcessOutcome(retrieval.retrieval_id, status, "; ".join(shown), retrieval.sha256, result.format,
                           result.engine, len(pieces), shown, seconds, result.device)
 

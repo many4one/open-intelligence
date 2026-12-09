@@ -282,14 +282,14 @@ def test_the_ftm_export_needs_every_source_the_graph_was_read_from(tmp_path, cap
     # one of the sources is blocked: the whole export stays in, also the entities of the other sources
     ctx = cli_common.context(str(tmp_path / "store"), None)
     blocked = ctx.find_original(next(iter(ids.values())), authority=rep.AUTH)[1]
-    real = type(ctx).blocked_originals
-    try:
-        type(ctx).blocked_originals = lambda self: real(self) | {blocked.sha256}
-        again = tmp_path / "ftm-2"
-        assert graph_cli.main(["export-ftm", "--output", str(again), *common]) != 0
-        assert "blocked" in capsys.readouterr().err and not again.exists()
-    finally:
-        type(ctx).blocked_originals = real
+    # a real block (a text version of the original, blocked in the knowledge layer), not a replaced reading
+    knowledge = KnowledgeStore(ctx, rep.AUTH)
+    version = knowledge.prepare_text(blocked.sha256, actor="t")
+    knowledge.block("text_version", version["id"], reason="privacy", actor="t")
+    assert ctx.blocked_originals() == {blocked.sha256} and ctx.original_blocked(blocked.sha256)
+    again = tmp_path / "ftm-2"
+    assert graph_cli.main(["export-ftm", "--output", str(again), *common]) != 0
+    assert "blocked" in capsys.readouterr().err and not again.exists()
 
 
 # == ways 9 and 10: preview and working copy =========================================================
