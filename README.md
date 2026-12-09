@@ -965,9 +965,11 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   whole, the original on standard input), never in the Redaktion or the command line itself. Values are
   provisional: wall time 30 min, CPU time 4 × 30 min (hard), 4 threads, memory budget 24 GiB (**watched on macOS
   and Linux, no hard limit**; under Linux also an address-space limit of 64 GiB), one file 1 GiB (hard), its
-  temporary folder 2 GiB (a folder whose size cannot be checked counts as past it), output 256 MiB with at most 8
-  million values (counted before it is parsed: parsing it takes up to about 2 GiB in the Redaktion or the command
-  line, measured), one run at a time per store. Its temporary folder is a staging in the
+  temporary folder 2 GiB (a folder whose size cannot be checked counts as past it), output 256 MiB (enforced while
+  it is read; what taking over such an output costs the Redaktion or the command line is not bounded beyond that:
+  measured between 1.2 and 7.2 GiB for made-up outputs of 256 MiB, 0.3 GiB for a real table of 1.2 million cells),
+  one run at a time per store. More than 50 warnings of a partial result are shortened to 49 and a sentence with
+  their number; the result stays partial. Its temporary folder is a staging in the
   store, removed after every run. If the Redaktion or the command line is killed, the child ends with it (measured
   within a quarter of a second; delayed while native code holds Python's interpreter lock). A run past a limit, one
   that cannot be isolated, and one that ends without a result (an error or a failure in Docling, Docling or its

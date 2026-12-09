@@ -134,8 +134,7 @@ During processing:
     start while a deletion of an original is not finished.
   - A run that passes a limit, cannot be isolated or **does not end with a result** is ended as a whole process
     group, and **nothing of it is used**. A result is only an output of exactly the form of an extraction with the
-    status ok or partial and at most 8 million values (counted in the bytes before they are parsed), from a child
-    that ended with 0, whose temporary folder is within its limit when it has ended (one last look, as the watch
+    status ok or partial, from a child that ended with 0, whose temporary folder is within its limit when it has ended (one last look, as the watch
     looks only every 0.5 s). A folder whose size cannot be checked completely (a folder in it made unreadable, or
     any other error of the walk but a file that is already gone) counts as past the limit. No result is: a
     conversion that raised, a failure
@@ -145,14 +144,22 @@ During processing:
     only report a page as failed; under Linux also an allocation past the address-space limit), any
     other status or exit code. A relative `OI_DOCLING_ARTIFACTS` is the folder relative to the calling process,
     as before F6. ``partial`` stays a result as before: Docling could not read some pages and says so in its
-    warnings. An earlier index of the document stays as it was; the reason
+    warnings, one for every page that failed. Up to 50 warnings are all kept; beyond, the first 49 and one sentence
+    that names how many are not shown and how many there were in all („451 further warnings are not shown here
+    (500 warnings in all)“). Only the number of single warnings is bounded: status (partial stays partial), pages
+    and blocks are unchanged. An earlier index of the document stays as it was; the reason
     is kept as a code in the index (table `aborted`, index format 3) and the Redaktion shows its German sentence
     („Die Aufbereitung für die Suche (Docling) dauerte länger als die Zeitgrenze von 1800 s …“). A later successful
     run removes it, and so do the deletion of the original and `rebuild-index` for a retrieval that is gone or no
     longer permitted. The table takes only the fixed codes and a number (a CHECK of the database). An index of
     format 3 with another table of aborts (the weaker check of unreleased states of this branch before 9 December
     2026) is refused on opening, as an unknown format is, and not changed; remove it and build it again.
-  - A stand-in of the tests (`docling=`) is held to the same rule: no result is an abort with the same codes.
+  - A stand-in of the tests (`docling=`) is held to the same rules: no result is an abort with the same codes,
+    and warnings are bounded the same way. What a stand-in does not pass through: the child itself, so not the
+    check of the output's form and size, not the limits, and not the refusal of a staging while a deletion is
+    open. Tests with a stand-in therefore show what is done with a result or an abort (index, record, messages),
+    not the protection; that is tested with the real worker or a stand-in program run as the child
+    (`tests/test_k3a_docling_limits.py`), and with real Docling (`tests/test_k3a_docling_real.py`).
   - Docling runs on the CPU in its child: the Apple GPU (MPS) is not reachable under the profile of macOS. The
     blocks are the same as without the protection (measured on macOS with the fixtures and real documents).
 
@@ -285,13 +292,35 @@ uv run --group documents --group embeddings python scripts/measure_devices.py \
   - **The watch of the temporary folder** walks the folder in the same round as the memory watch; a child that
     makes very many empty files slows every round, and with it the memory watch. A run is ended for the size of
     the folder only (and looked at once more after the child ended), not for the number of files.
-  - **Memory of the calling process.** The output is read only up to 256 MiB (more ends the run while it is read)
-    and holds at most 8 million values (counted before it is parsed; more is no extraction). Parsing it then takes,
-    measured at 256 MiB on macOS: paragraphs 0.95 GiB more, a table of 4 million empty rows with a long text 0.8
-    GiB, paragraphs that each hold one character outside the Basic Multilingual Plane (an emoji: every character
-    then takes 4 bytes) 1.8 GiB, in all 2.0 GiB with the output itself. That is the largest measured, not a proven
-    upper bound (by the sizes of Python's objects it lies near 2.6 GiB). Then the chunks of the index. This is not
-    counted in the budget of the child. A real document of 352 pages gave 1.1 MiB and about 67,000 values.
+  - **Memory of the calling process** (the Redaktion or the command line) while it takes over a result. Three
+    kinds of statement, kept apart:
+    - *Enforced:* the output is read only up to 256 MiB; more ends the run while it is read (`output_limit`).
+      Nothing else bounds what taking it over costs. A count of values before parsing (second correction round)
+      was removed again: it refused real tables (an XLSX of 1.2 million cells with commas in them).
+    - *Measured* (macOS, Python 3.12, peak resident memory of a fresh process above its start, the output itself
+      included; made-up outputs of 256 MiB that are valid extractions; first figure after parsing, second after the
+      blocks are made of it): paragraphs of 300 characters 1.2 / 1.3 GiB; one paragraph of 256 MiB with one emoji
+      at its start 2.5 / 2.5 GiB (one character outside the Basic Multilingual Plane makes every character of a
+      text take 4 bytes); 2 million rows of three short cells and such a paragraph 2.9 / 3.1 GiB (the independent
+      review measured 3.2 GiB after parsing and 0.14 GiB more for the blocks in this case); a table of 49 million
+      cells of two characters 3.9 / 4.9 GiB; a table of 89 million empty rows 6.5 / 7.2 GiB. An output of 256 MiB
+      that is no extraction (only empty lists) 6.5 GiB before it is refused. Real: the XLSX of 1.2 million cells
+      (74 MiB of output) about 0.3 GiB; a real document of 352 pages gives 1.1 MiB of output.
+    - *Estimated, not proven:* the cost follows the number of values, not the bytes (an empty list is 3 bytes of
+      JSON and about 80 bytes in Python). None of the figures above is an upper bound; the largest measured is
+      7.2 GiB. Chunking and writing the index come on top and are not measured here.
+    This memory is not counted in the budget of the child. A bound for it is an open architecture point for the
+    audit after K3a.
+  - **The size check of the temporary folder fails closed, sometimes for a wrong reason.** Any error of the walk
+    ends the run as `temp_limit`, also one that is not the child's doing (a folder replaced by a file between
+    listing and reading, no more file descriptors or memory in the calling process); the sentence then names the
+    limit although the size was not measured. During a run a child could keep a large folder out of sight of the
+    watch (renaming it back and forth; under Linux its `TMPDIR` may be made a link, which slows the watch); the
+    look after it ended is what counts before anything is taken.
+  - **Any memory error ends the run** (`memory_exhausted`), also one a library catches on purpose to try again
+    with less. If the guard cannot be switched on, the run is not made (`limits_not_set`).
+  - **Index format 3 is bound to the list of codes**: the table of aborts is compared as text on opening. A new
+    code therefore needs a new format version; without one, every existing index of format 3 would be refused.
   - **A page that failed** inside Docling for a reason it caught (other than memory) stays a page that failed in
     a partial result, as before F6; under the macOS profile a refused file access would look like that (not
     seen in the 59 documents compared).
