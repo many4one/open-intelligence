@@ -507,3 +507,69 @@ def test_the_redaktion_says_the_title_rule_and_the_last_guard_in_german(setup): 
     guard = german("the page would show 2 source mark(s) not checked by the preflight (a quote or a document that "
                    "was not verified)")
     assert guard.startswith("Die Seite würde 2 Quellenmarke(n) zeigen") and "preflight" not in guard
+
+
+# -- fourth re-check (B-1a and its test gaps) -------------------------------------------------------------------------
+
+BROKEN_TITLES = {"a line break before the quote": f'Bericht [[S1 >\n"{FAKE}"]]',
+                 "a line break inside the quote": 'Bericht [[S1 > "frei erfundener\nWortlaut"]]',
+                 "a line break in a document mark": "Bericht [[S1\n]]",
+                 "a line break and a carriage return": f'Bericht [[S1 >\r\n"{FAKE}"]]'}
+
+
+@pytest.mark.parametrize("name", BROKEN_TITLES)
+def test_a_line_break_inside_a_mark_of_the_title_does_not_pass_the_rule(setup, tmp_path, monkeypatch, name):  # noqa: F811
+    """A page shows a line break of a title as a space, so the title is read with its white space joined."""
+    s = setup
+    title = BROKEN_TITLES[name]
+    assert articles_module.title_marks(title) != []
+    with pytest.raises(KnowledgeError, match="a source mark in the title"):
+        s["articles"].create("zwei", title=title, actor="jutta")
+    with pytest.raises(KnowledgeError, match="a source mark in the title"):
+        s["articles"].save("bericht", body_without_heading(s), actor="jutta", title=title)
+    # stored before the rule: a problem, and nothing is released
+    with monkeypatch.context() as earlier:
+        earlier.setattr(articles_module, "title_marks", lambda text: [], raising=False)
+        s["articles"].create("zwei", title=title, actor="jutta")
+        s["articles"].save("zwei", body_without_heading(s), actor="jutta")
+    assert [p["code"] for p in s["articles"].problems("zwei")].count("malformed_mark") == 1
+    with pytest.raises((KnowledgeError, ExportError)):
+        review_and_approve(s, slug="zwei", case="f")
+        s["exporter"].export("zwei", tmp_path / "out", purpose=PURPOSE, actor="jutta")
+    assert not (tmp_path / "out").exists()
+
+
+def test_the_title_problem_is_that_of_the_version_and_stands_beside_other_malformed_marks(setup, monkeypatch):  # noqa: F811
+    s = setup
+    mark = TITLE_MARKS["a real quote"]
+    with monkeypatch.context() as earlier:
+        earlier.setattr(articles_module, "title_marks", lambda text: [], raising=False)
+        earlier.setattr(articles_module, "malformed_marks", lambda text: [], raising=False)
+        # the article's own title holds a mark, the version's title (its heading) does not
+        s["articles"].create("zwei", title=f"Bericht {mark}", actor="jutta")
+        s["articles"].save("zwei", s["body"], actor="jutta")
+        # the article's title is clean, the version's title (given beside the body) holds a mark, and a passage
+        # of the body holds another malformed mark
+        s["articles"].create("drei", title="Bericht", actor="jutta")
+        s["articles"].save("drei", body_without_heading(s) + "\nOffen [[S1 bleibt. {: .einordnung}\n", actor="jutta",
+                           title=f"Bericht {mark}")
+    assert not [p for p in s["articles"].problems("zwei") if p["code"] == "malformed_mark"]
+    found = [p for p in s["articles"].problems("drei") if p["code"] == "malformed_mark"]
+    assert sorted("title" in p["problem"] for p in found) == [False, True]
+    assert [p["position"] for p in found if "title" in p["problem"]] == [None]
+
+
+def test_a_title_problem_without_a_passage_is_told_in_german_and_without_none(setup, monkeypatch):  # noqa: F811
+    from open_intelligence.redaktion.messages import german
+    s = setup
+    stored_title(s, monkeypatch, TITLE_MARKS["a real quote"], body_without_heading(s), approve=False)
+    [problem] = [p for p in s["articles"].problems("zwei") if p["code"] == "malformed_mark"]
+    assert german(problem["problem"]).startswith("fehlerhafte Marke: Im Titel steht eine Quellenmarke.")
+    with pytest.raises(KnowledgeError) as refused:
+        review_and_approve(s, slug="zwei", case="f")
+    assert "None" not in str(refused.value) and "None" not in german(str(refused.value))
+    assert "Im Titel steht eine Quellenmarke" in german(str(refused.value))
+    obstacles = s["exporter"].preflight("zwei", purpose=PURPOSE)["obstacles"]
+    assert obstacles and not any("None" in o for o in obstacles)
+    assert german("the page would show a source mark in the title (a title is shown as plain text and carries no "
+                  "note: cite the source in the text)").startswith("Die Seite würde im Titel eine Quellenmarke zeigen")

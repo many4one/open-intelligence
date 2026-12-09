@@ -268,7 +268,8 @@ def title_marks(text: str) -> list[str]:
     Vorschrift or a quote cited there would be shown as its raw form and outside the last guard of a released
     page. Refused like a malformed mark (saving; a stored version has a problem, so no approval, an earlier
     approval no longer holds, no export); nothing is taken out of the text. Never the wording of the mark."""
-    return [TITLE_MARK] if marks.specs_in_plain_text(text or "") else []
+    # white space joined first: a page shows a line break of a title as a space, and a mark ends at a line end
+    return [TITLE_MARK] if marks.specs_in_plain_text(" ".join((text or "").split())) else []
 
 
 def _anchors(lines: list[str]) -> tuple[str | None, list[tuple]]:
@@ -1234,7 +1235,8 @@ class Articles:
         # The title as stored and shown, when the body's own heading did not already say so (a title from the
         # article or given beside the body; a version stored before the rule).
         if title_marks(version["title"]) and not any(TITLE_MARK in found_in for found_in in malformed.values()):
-            found.append({"position": None, "code": "malformed_mark", "problem": f"malformed mark: {TITLE_MARK}"})
+            found.append({"position": None, "code": "malformed_mark",
+                          "problem": f"malformed mark: {TITLE_MARK} ({MARK_FORMS})"})
         for p in passages:
             where = p["position"]
             if p["hidden"]:
@@ -1344,7 +1346,7 @@ class Articles:
             problems = self.problems(slug)
             if problems:
                 raise KnowledgeError(f"cannot approve: {len(problems)} problems, e.g. passage "
-                                     f"{problems[0]['position']}: {problems[0]['problem']}")
+                                     f"{problems[0]['position'] or '–'}: {problems[0]['problem']}")
             reviews = self._valid_reviews(version)  # what the approval rests on; compared again below
             binding = {}
             if marks.specs(version["body"]):

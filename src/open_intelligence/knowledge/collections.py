@@ -222,7 +222,7 @@ class Collections:
                                                                  "another text"})
         for problem in approval["problems"]:
             found.append({"code": "part_problem", "detail": problem,
-                          "problem": f"passage {problem['position']}: {problem['problem']}"})
+                          "problem": f"passage {problem['position'] or '–'}: {problem['problem']}"})
         return found
 
     def _problems(self, version: dict, readings: list, purpose: str | None) -> list[dict]:
