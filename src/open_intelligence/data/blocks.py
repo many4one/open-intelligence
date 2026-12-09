@@ -85,13 +85,20 @@ def among_statements(sha256s) -> list[tuple]:
             for part in (wanted[at:at + PORTION] for at in range(0, len(wanted), PORTION))]
 
 
+def asked(sha256s) -> list[tuple]:
+    """The statements that answer for these originals; for none, one that asks for no original, so the block
+    data is still read and fails as it would for any (ADR-079: no decision passes block data it cannot read)."""
+    return among_statements(sha256s) or among_statements([NO_ORIGINAL])
+
+
 def blocked_among_in(directory, sha256s) -> set[str]:
     """Which of these originals are blocked in the knowledge database of the partition stored in ``directory``:
     asked by their key (the index on ``text_versions(original_sha256)``, then the blocks of those text versions
     alone), so the effort follows the number asked for and not the holdings (K3a, #198 section 4.3). The block
     data is opened and must be readable also when nothing is asked: a decision that reads no original still
     fails closed on block data that cannot be read, as with the full reading (ADR-079)."""
-    return _read(directory, among_statements(sha256s) or among_statements([NO_ORIGINAL]))
+    wanted = set(sha256s)
+    return _read(directory, asked(wanted)) & wanted   # only what was asked: never the stand-in for nothing
 
 
 def blocked_among(ctx, sha256s) -> frozenset[str]:

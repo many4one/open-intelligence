@@ -1413,8 +1413,9 @@ class KnowledgeStore:
         asked by their key (#198 section 4.3: the effort follows what is asked for, not the holdings). The
         scope's own blocks are read in ``db``, so one set in the open transaction counts already."""
         wanted = set(sha256s)
-        found = {row[0] for sql, parameters in blocks.among_statements(wanted) for row in db.execute(sql, parameters)}
-        if self.ctx.is_private:   # also for nothing asked: unreadable block data fails closed (ADR-079)
+        # also for nothing asked (``blocks.asked``): block data that cannot be read fails closed, here and below
+        found = {row[0] for sql, parameters in blocks.asked(wanted) for row in db.execute(sql, parameters)} & wanted
+        if self.ctx.is_private:
             found |= blocks.blocked_among_in(self.ctx.root, wanted)
         return found
 

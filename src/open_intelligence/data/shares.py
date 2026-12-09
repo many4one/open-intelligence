@@ -58,12 +58,12 @@ def addressed_to(root, workspace_id: str, uids=None) -> list[tuple[object, dict]
                         f"SELECT {', '.join(FIELDS)} FROM shares WHERE uid IN "
                         # by the unique index on ``uid`` alone; ``_sound`` holds the target of every row
                         f"({','.join('?' * len(wanted[at:at + 500]))})", wanted[at:at + 500])]
-                    rows.sort(key=lambda row: row["id"])
             finally:
                 db.close()
         except (sqlite3.Error, OSError, ScopeError):
             continue
-        found += [(workspace, row) for row in rows if _sound(row, workspace_id)]
+        # asked by uid in portions: in the order of the full reading, and only once a row is known to be sound
+        found += sorted(((workspace, row) for row in rows if _sound(row, workspace_id)), key=lambda item: item[1]["id"])
     return found
 
 

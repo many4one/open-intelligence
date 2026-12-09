@@ -121,3 +121,63 @@ def test_block_data_that_cannot_be_read_gives_no_view_of_the_shares(store):  # n
         shared.wording(ctx, AUTHORITY, uids)
     standing = shared.standing(ctx, AUTHORITY, uids)
     assert {(item["status"], item["known"]) for item in standing.values()} == {("unavailable", False)}
+
+
+# == after the independent re-check of d4d5678 ============================================================
+
+def _without_table(path, table):
+    import sqlite3
+    db = sqlite3.connect(path)
+    try:
+        db.execute("PRAGMA foreign_keys=OFF")
+        db.execute(f"DROP TABLE {table}")
+        db.commit()
+    finally:
+        db.close()
+
+
+@pytest.mark.parametrize("table", ["blocks", "text_versions"])
+@pytest.mark.parametrize("where", ["own", "public"])
+def test_nothing_asked_fails_closed_also_when_only_a_table_of_the_block_data_is_gone(store, where, table):  # noqa: F811
+    """The database opens, so only a statement that reads the block data notices: asked for no original, one is
+    still run (as the full reading ran one)."""
+    ctx = store.ctx(LIBRARY)
+    _without_table((ctx.directory if where == "own" else ctx.root) / blocks.KNOWLEDGE_DATABASE, table)
+    for ask in ([], [UNKNOWN]):
+        with pytest.raises(StoreError) as refused:
+            ctx.blocked_among(ask)
+        assert refused.value.code == "store_unavailable"
+
+
+def test_the_knowledge_store_asked_for_nothing_reads_its_own_block_data_too(store):  # noqa: F811
+    import sqlite3
+    from open_intelligence.knowledge.store import KnowledgeStore
+    from test_k3a_query_plans import AUTHORITY
+    knowledge = KnowledgeStore(store.ctx("public"), AUTHORITY)
+    with knowledge._db() as db:
+        assert knowledge._blocked_among(db, []) == set()
+        db.execute("PRAGMA foreign_keys=OFF")
+        db.execute("ALTER TABLE text_versions RENAME TO gone")        # in this connection only, never committed
+        with pytest.raises(sqlite3.Error):
+            knowledge._blocked_among(db, [])
+        db.rollback()
+
+
+def test_the_stand_in_for_no_original_is_never_an_answer(store):  # noqa: F811
+    assert blocks.NO_ORIGINAL not in store.ctx(LIBRARY).blocked_among([])
+    assert store.ctx(LIBRARY).blocked_among([blocks.NO_ORIGINAL]) == frozenset()
+
+
+def test_a_share_asked_by_uid_is_given_to_its_target_alone(store):  # noqa: F811
+    """Asked by uid the statement no longer names the target; a third workspace that knows the uids still gets
+    no record and no standing."""
+    from open_intelligence.data.scope import WorkspaceRegistry
+    from open_intelligence.knowledge import shared
+    from test_k3a_query_plans import AUTHORITY
+    uids = [record["uid"] for _, record in store.ctx(LIBRARY).shares_received()]
+    assert uids
+    WorkspaceRegistry(store.root).create("dritte", actor="tester", purpose="open-source-research")
+    third = store.ctx("dritte")
+    assert third.shares_received() == [] and third.shares_received(uids) == []
+    assert {(item["status"], item["known"]) for item in shared.standing(third, AUTHORITY, uids).values()} == {
+        ("unavailable", False)}
