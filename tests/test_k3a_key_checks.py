@@ -71,3 +71,53 @@ def test_the_shares_addressed_to_a_workspace_asked_by_uid_are_those_of_the_full_
     assert [r["uid"] for _, r in one] == [uids[0]] and one[0][1] == full[0][1]
     assert ctx.shares_received([]) == [] and ctx.shares_received(["no-such-uid", None, 7]) == []
     assert store.ctx(WORKSPACE).shares_received(uids) == []       # addressed to the library, not to the giver
+
+
+# == after the independent interim review of 678f476 ====================================================
+
+def _damage(store, where):  # noqa: F811
+    ctx = store.ctx(LIBRARY)
+    ((ctx.directory if where == "own" else ctx.root) / blocks.KNOWLEDGE_DATABASE).write_bytes(b"no database " * 500)
+    return ctx
+
+
+@pytest.mark.parametrize("where", ["own", "public"])
+def test_nothing_asked_still_fails_closed_on_block_data_that_cannot_be_read(store, where):  # noqa: F811
+    """A decision about a subject without any original read the blocks before and was refused when they could
+    not be read (ADR-079); asking by key for no original must not let it through."""
+    ctx = _damage(store, where)
+    for nothing in ([], (), set(), iter(())):
+        with pytest.raises(StoreError) as refused:
+            ctx.blocked_among(nothing)
+        assert refused.value.code == "store_unavailable"
+
+
+def test_the_knowledge_store_asked_for_nothing_reads_the_public_area_too(store):  # noqa: F811
+    from open_intelligence.knowledge.store import KnowledgeStore
+    from test_k3a_query_plans import AUTHORITY
+    knowledge = KnowledgeStore(store.ctx(LIBRARY), AUTHORITY)
+    with knowledge._db() as db:
+        assert knowledge._blocked_among(db, []) == set()
+    _damage(store, "public")
+    with knowledge._db() as db, pytest.raises(StoreError):
+        knowledge._blocked_among(db, [])
+    with knowledge._db() as db, pytest.raises(StoreError):
+        knowledge._block(db, "text_version", 10 ** 9)       # no such text version: the blocks are read all the same
+
+
+def test_block_data_that_cannot_be_read_gives_no_view_of_the_shares(store):  # noqa: F811
+    """As before the key-based reading: the view raises, it does not list the shares as unavailable or changed;
+    ``standing`` knows none of them."""
+    from open_intelligence.knowledge import shared
+    from test_k3a_query_plans import AUTHORITY
+    ctx = store.ctx(LIBRARY)
+    uids = [item["share"] for item in shared.received(ctx, AUTHORITY)]
+    assert uids
+    _damage(store, "public")
+    with pytest.raises(StoreError) as refused:
+        shared.received(ctx, AUTHORITY)
+    assert refused.value.code == "store_unavailable"
+    with pytest.raises(StoreError):
+        shared.wording(ctx, AUTHORITY, uids)
+    standing = shared.standing(ctx, AUTHORITY, uids)
+    assert {(item["status"], item["known"]) for item in standing.values()} == {("unavailable", False)}

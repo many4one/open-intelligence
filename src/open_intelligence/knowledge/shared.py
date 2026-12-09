@@ -111,6 +111,7 @@ def _view(ctx: ScopeContext, authority, only=None) -> list[dict]:
     workspace (``only``: among these uids), each checked as the module says, the checks last."""
     if not ctx.is_private:
         return []
+    ctx.blocked_among(())   # block data that cannot be read gives no view at all (fail closed), whatever is shared
     read = []
     for workspace, row in ctx.shares_received(only):   # ``only``: asked by the uids (#198, 4.3)
         if only is not None and row["uid"] not in only:
@@ -144,6 +145,7 @@ def _settled(ctx: ScopeContext, authority, read: list[tuple], only=None) -> list
 
     The content is read twice per active share (once to have it, once in 1 to confirm it), never a third
     time: 2 and 3 read records, manifests and blocks only."""
+    ctx.blocked_among(())   # as in ``_view``: unreadable block data raises here, it is not one share's state
     confirmed = []
     for workspace, row, found in read:
         if found["status"] == ACTIVE:

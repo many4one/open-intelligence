@@ -56,8 +56,8 @@ def addressed_to(root, workspace_id: str, uids=None) -> list[tuple[object, dict]
                     wanted = sorted({uid for uid in uids if isinstance(uid, str)})
                     rows = [dict(row) for at in range(0, len(wanted), 500) for row in db.execute(
                         f"SELECT {', '.join(FIELDS)} FROM shares WHERE uid IN "
-                        f"({','.join('?' * len(wanted[at:at + 500]))}) AND target = ? ORDER BY id",
-                        (*wanted[at:at + 500], workspace_id))]
+                        # by the unique index on ``uid`` alone; ``_sound`` holds the target of every row
+                        f"({','.join('?' * len(wanted[at:at + 500]))})", wanted[at:at + 500])]
                     rows.sort(key=lambda row: row["id"])
             finally:
                 db.close()

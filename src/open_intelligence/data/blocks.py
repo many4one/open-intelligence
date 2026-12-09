@@ -39,6 +39,7 @@ BLOCKED_ORIGINALS = ("SELECT DISTINCT t.original_sha256 FROM text_versions t JOI
 BLOCKED_AMONG = ("SELECT t.original_sha256 FROM text_versions t WHERE t.original_sha256 IN ({marks}) "
                  "AND EXISTS (SELECT 1 FROM blocks b WHERE b.target_kind = 'text_version' AND b.target_id = t.id)")
 PORTION = 500  # SHA-256 per statement
+NO_ORIGINAL = ""  # no SHA-256: asked for when nothing is asked, so the block data is still opened and read
 
 
 def _read(directory, statements) -> set[str]:
@@ -87,10 +88,10 @@ def among_statements(sha256s) -> list[tuple]:
 def blocked_among_in(directory, sha256s) -> set[str]:
     """Which of these originals are blocked in the knowledge database of the partition stored in ``directory``:
     asked by their key (the index on ``text_versions(original_sha256)``, then the blocks of those text versions
-    alone), so the effort follows the number asked for and not the holdings (K3a, #198 section 4.3). Nothing
-    asked, nothing read."""
-    statements = among_statements(sha256s)
-    return _read(directory, statements) if statements else set()
+    alone), so the effort follows the number asked for and not the holdings (K3a, #198 section 4.3). The block
+    data is opened and must be readable also when nothing is asked: a decision that reads no original still
+    fails closed on block data that cannot be read, as with the full reading (ADR-079)."""
+    return _read(directory, among_statements(sha256s) or among_statements([NO_ORIGINAL]))
 
 
 def blocked_among(ctx, sha256s) -> frozenset[str]:

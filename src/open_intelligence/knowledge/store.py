@@ -1360,7 +1360,7 @@ class KnowledgeStore:
             return None
         # the public area's blocks of this one original, asked by its key (#198 section 4.3)
         row = db.execute("SELECT original_sha256 FROM text_versions WHERE id = ?", (target,)).fetchone()
-        return "blocked" if row is not None and blocks.blocked_among_in(self.ctx.root, [row[0]]) else None
+        return "blocked" if blocks.blocked_among_in(self.ctx.root, [] if row is None else [row[0]]) else None
 
     # -- originals and their current permission -------------------------------------------------
 
@@ -1414,7 +1414,7 @@ class KnowledgeStore:
         scope's own blocks are read in ``db``, so one set in the open transaction counts already."""
         wanted = set(sha256s)
         found = {row[0] for sql, parameters in blocks.among_statements(wanted) for row in db.execute(sql, parameters)}
-        if wanted and self.ctx.is_private:
+        if self.ctx.is_private:   # also for nothing asked: unreadable block data fails closed (ADR-079)
             found |= blocks.blocked_among_in(self.ctx.root, wanted)
         return found
 
