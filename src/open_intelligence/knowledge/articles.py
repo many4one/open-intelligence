@@ -219,7 +219,9 @@ def malformed_marks(text: str) -> list[str]:
 
     - a ``[[`` outside every mark, link and code span: a mark not closed with ``]]`` on its line;
     - a link whose label begins with ``[`` (an unclosed mark before a link);
-    - a mark that holds ``[`` before its ``|`` or ``[[`` anywhere (a mark inside a mark, three brackets);
+    - a mark that begins with a third ``[`` (white space before it included) or holds ``[[`` anywhere (a mark
+      inside a mark, three brackets). A single ``[`` after that is text: in the quote of a source mark
+      (``[[S1 > "Liste [um] Fonds"]]``) and in a shown text;
     - a mark that begins like a claim mark (``A`` and a digit, white space before it included) or a share mark
       (``G:``) but is not, as a whole, one in its exact form (``claim_mark``, ``share_mark``): white space inside
       the brackets or before ``|``, ``]`` or a link in the shown text;
@@ -241,7 +243,10 @@ def malformed_marks(text: str) -> list[str]:
         else:
             inside = token[2:-2]
             spec = inside.partition("|")[0]
-            if "[" in spec or "[[" in inside:
+            # A third bracket (``[[[A1]]``, ``[[ [A1]]``) or ``[[`` inside: the checks could read a mark that the
+            # page, which begins the token at the first ``[[``, does not. A single ``[`` later in a source mark is
+            # its text (a quote is verbatim); claim and share marks are held to their exact form below.
+            if spec.lstrip().startswith("[") or "[[" in inside:
                 found.append("a mark inside a mark or with three brackets")
             elif _CLAIM_LIKE.match(spec) and claim_mark(token) is None:
                 found.append(f"the claim mark of {_CLAIM_LIKE.match(spec).group(1)} is not in its exact form")

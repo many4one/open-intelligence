@@ -160,3 +160,18 @@ def test_a_share_that_ends_after_the_approval_is_not_released_and_not_previewed(
     # the ended share is never shown as if it were valid: there is no preview of the version at all
     with pytest.raises(KnowledgeError, match="no preview: nothing of version 1 of notiz may leave now"):
         exporter.preview_html("notiz")
+
+
+def test_a_released_page_that_would_show_a_share_the_preflight_did_not_check_is_refused(root, made):  # noqa: F811
+    """The last guard of a released page, for shares (re-check of 9f0e233: untested until then)."""
+    uid = share(root, made["fall"]["claim"])["uid"]
+    articles = saved(root, body(f"[[G:{uid}]]"))
+    approved(articles)
+    exporter = Exporter(articles)
+    check = exporter.preflight("notiz", purpose=RELEASE)
+    assert check["obstacles"] == [] and [s["share"] for s in check["shares"]] == [uid]
+    raw = check["version"]
+    shown, _ = articles.output_subject("notiz", raw["number"], purpose=RELEASE).shown()
+    exporter._page(raw, shown, check, preview=False)                       # checked: the page is made
+    with pytest.raises(ExportError, match=f"share {uid}, not checked"):
+        exporter._page(raw, shown, {**check, "shares": []}, preview=False)
