@@ -257,17 +257,11 @@ def malformed_marks(text: str) -> list[str]:
     return found
 
 
-def read(body: str) -> tuple[str | None, list[dict]]:
-    """(title, passages) of an article body. A passage is {position, kind, text, label, section,
-    table_head, claims, neighbours, start, end, text_sha256, context_sha256}; ``start``/``end`` are the
-    character offsets of its source in ``body``; ``neighbours`` the positions of its direct neighbours
-    in the same section."""
-    lines = body.split("\n")
-    offsets, total = [], 0
-    for line in lines:
-        offsets.append(total)
-        total += len(line) + 1
-    anchors, title = [], None  # (line number, kind, text, heading level, cells of a table line or None)
+def _anchors(lines: list[str]) -> tuple[str | None, list[tuple]]:
+    """(title, anchors) of the lines of a body: one anchor ``(line number, kind, text, heading level, cells of a
+    table line or None)`` per part of the text that the pages show on its own, in the order of the text. The one
+    walk over the blocks for ``read`` (the passages) and ``parts`` (what is read for marks)."""
+    anchors, title = [], None
     for block in markdown_blocks(lines, 1):
         kind = block[0]
         if kind == "h":
@@ -287,6 +281,31 @@ def read(body: str) -> tuple[str | None, list[dict]]:
         elif kind == "hr":
             anchors.append((block[1], "hr", "", None, None))
     anchors.sort(key=lambda a: a[0])
+    return title, anchors
+
+
+def parts(body: str) -> list[str]:
+    """The parts of a body that a page shows one by one, as texts: a paragraph or block quote with its lines
+    joined, a heading, a list item with its sub-items, and every cell of a table line on its own. Marks are read
+    in these (``malformed_marks`` in ``read``, ``marks.specs``), never across two of them."""
+    found = []
+    for _, kind, text, _, cells in _anchors(body.split("\n"))[1]:
+        if kind != "hr":
+            found += cells if cells is not None else [text]
+    return found
+
+
+def read(body: str) -> tuple[str | None, list[dict]]:
+    """(title, passages) of an article body. A passage is {position, kind, text, label, section,
+    table_head, claims, neighbours, start, end, text_sha256, context_sha256}; ``start``/``end`` are the
+    character offsets of its source in ``body``; ``neighbours`` the positions of its direct neighbours
+    in the same section."""
+    lines = body.split("\n")
+    offsets, total = [], 0
+    for line in lines:
+        offsets.append(total)
+        total += len(line) + 1
+    title, anchors = _anchors(lines)
     passages, headings, table_head = [], {}, ""
     for index, (number, kind, text, level, cells) in enumerate(anchors):
         if kind == "hr":

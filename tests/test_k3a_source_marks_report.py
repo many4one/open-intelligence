@@ -1,0 +1,47 @@
+"""K3a, N-1 (#201), second re-check: the report of an Auswertungspaket shows no quote it did not verify.
+
+The report has one reading of its marks by construction: the renderer resolves every mark token it shows while it
+shows it (``cases.report.Renderer._token`` → ``Marks.resolve``), and a quote that is not verbatim in the document
+stops the build. So the gap of the article export (checks that read line by line, pages that read per paragraph)
+does not exist here. These tests hold that for the two ways the gap was shown with.
+"""
+
+import json
+
+import pytest
+
+from test_case_package import REPORT, case, fake_pdf, no_network, package, root, write_report  # noqa: F401 - fixtures
+
+REAL = "in der Praxis ergeben sich"          # in S1, cited by no mark of the base report
+FAKE = "frei erfundener Wortlaut"
+LINK = "[a [[S1|](https://example.org/q)"
+FORMS = {
+    "a line break inside the quote": 'Dort heißt es [[S1 > "{first}\n{rest}"]] im Text.',
+    "behind a link that takes a [[": "Dort " + LINK + ' [[S1 > "{q}"]] ]] im Text.',
+    "a line break before the quote": 'Dort heißt es [[S1 >\n"{q}"]] im Text.',
+}
+
+
+def build(root, tmp_path, name, quote):
+    first, _, rest = quote.partition(" ")
+    text = FORMS[name].format(q=quote, first=first, rest=rest)
+    out = tmp_path / "paket"
+    report = write_report(tmp_path, REPORT + f"\n\n## Gegenprobe\n\n{text}\n")
+    return package(root, out, "--confirm-report-origin", "--report", report), out
+
+
+@pytest.mark.parametrize("name", FORMS)
+def test_an_invented_quote_stops_the_build_of_the_report_however_it_is_written(root, case, tmp_path, fake_pdf,
+                                                                               capsys, name):
+    code, out = build(root, tmp_path, name, FAKE)
+    assert code != 0 and "quote not found verbatim in S1" in capsys.readouterr().err
+    assert not out.exists() and fake_pdf == []
+
+
+@pytest.mark.parametrize("name", FORMS)
+def test_a_real_quote_is_verified_shown_and_recorded_however_it_is_written(root, case, tmp_path, fake_pdf, name):
+    code, out = build(root, tmp_path, name, REAL)
+    assert code == 0
+    assert f"„{REAL}“</a>" in (out / "index.html").read_text()
+    [report] = json.loads((out / "freigabe.json").read_text())["reports"]
+    assert REAL in [q["text"] for q in report["quotes"]] and len(report["quotes"]) == 4

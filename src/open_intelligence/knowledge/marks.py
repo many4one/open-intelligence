@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 
-from open_intelligence.cases.report import mark_spans
+from open_intelligence.cases.report import token_kind, token_spans
 from open_intelligence.cases.store import CaseError, CaseStore
 from open_intelligence.core.foundation import digest
 from open_intelligence.data.original_store import StoreError
@@ -29,11 +29,37 @@ CLAIM = re.compile(r"^A\d+$")
 SHARE = re.compile(r"^G:")  # a share another workspace gave this one (C2.2); checked by ``knowledge.shared``
 
 
+def source_mark(token: str) -> str | None:
+    """What a token of running text (``cases.report.token_spans``) names if it is a source mark: the mark
+    without its brackets and without a shown text, white space at its ends removed (``S16``,
+    ``S16 > "Zitat"``, ``MinStG § 87``). ``None`` for a link, a code span, a claim mark and a share mark.
+
+    The one reading of a source mark: the checks (``specs``, so ``resolve``, the binding of an approval and the
+    preflight of an export) and the pages (``knowledge.export``) both ask here, so a page shows no source mark
+    the checks read otherwise. The whole mark is what counts: the key of the document **and** the wording of
+    the quote."""
+    if token_kind(token) != "mark":
+        return None
+    spec = token[2:-2].partition("|")[0].strip()
+    return None if CLAIM.fullmatch(spec) or SHARE.match(spec) else spec
+
+
+def specs_in(part: str) -> list[str]:
+    """The source marks of one part of a text that a page shows on its own (a paragraph with its lines joined,
+    a list item, a heading, one cell of a table), in order: its tokens are read as the page reads them, so a
+    link or a code span that begins first takes its characters, and a mark may run over the joined lines."""
+    found = (source_mark(part[start:end]) for start, end in token_spans(part))
+    return [spec for spec in found if spec is not None]
+
+
 def specs(body: str) -> list[str]:
-    """The source marks of a text (claim marks ``[[A7]]`` and share marks ``[[G:…]]`` excluded), in order,
-    without the shown text. In time that grows with the text and no faster (``cases.report.mark_spans``)."""
-    found = [body[start + 2:end - 2].partition("|")[0].strip() for start, end in mark_spans(body)]
-    return list(dict.fromkeys(s for s in found if not CLAIM.fullmatch(s) and not SHARE.match(s)))
+    """The source marks of an article body (claim marks ``[[A7]]`` and share marks ``[[G:…]]`` excluded), in
+    order, each once, without the shown text: those of every part the pages show (``articles.parts``, the
+    blocks of ``cases.report.markdown_blocks``), read as the pages read them (``specs_in``). Before K3a the
+    body was read line by line, so a mark over two lines of a paragraph, or behind a link that takes a ``[[``,
+    was shown by the page and never checked (#201). In time that grows with the text and no faster."""
+    from open_intelligence.knowledge.articles import parts  # articles imports this module
+    return list(dict.fromkeys(spec for part in parts(body) for spec in specs_in(part)))
 
 
 def documents(ctx, case: str) -> dict[str, dict]:

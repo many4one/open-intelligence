@@ -5,13 +5,16 @@ of a source mark (``[[S1 > "Positivliste [um] Aktienfonds"]]``). A quote is verb
 passage of an original with a square bracket (an insertion, an omission, a footnote sign) could not be cited at
 all; before N-1 it could. Malformed is only what the readers would read differently: a mark that begins with a
 third bracket (``[[[A1]]``, ``[[ [A1]]``) and ``[[`` anywhere inside a mark. A single ``[`` after the first
-character of a source mark is text of that mark: the pages and the checks read source marks with one reader.
+character of a source mark is text of that mark. (When this was written the checks still read source marks line
+by line and the pages per paragraph, so the two did not read them with one reader; that was the next finding and
+is corrected and tested in ``test_k3a_source_marks.py``: since then both ask ``marks.source_mark``.)
 
-The gaps: an open ``[[`` before a later token, a mark cut by the border of a table cell, and the last guard of a
-released page for shares (that one in ``test_k3a_share_marks.py``).
+The gaps: an open ``[[`` before a later token, marks in a table checked in each cell as the page shows it, and the
+last guard of a released page for shares (that one in ``test_k3a_share_marks.py``).
 """
 
 import json
+import re
 
 import pytest
 
@@ -89,12 +92,25 @@ def test_an_open_mark_before_a_later_code_span_link_or_mark_is_refused(bracketed
         s["articles"].save("bericht", s["body"] + f"\n{text}. {{: .einordnung}}\n", actor="jutta")
 
 
-def test_a_mark_cut_by_the_border_of_a_table_cell_is_refused(bracketed):
-    """The page shows every cell on its own: ``[[A1`` in one cell and ``Text]]`` in the next are no mark there, and
-    read as one line they would be one for the checks."""
+def test_marks_in_a_table_are_checked_in_each_cell_as_the_page_shows_it(bracketed):
+    """The page shows every cell on its own, so the checks read every cell on its own and never the joined line.
+    (A ``|`` inside ``[[…]]`` does not end a cell, ``cases.report._cells``, so a mark itself is never cut by the
+    border of a cell; a code span is.) Two rows that the joined line and the cells read differently:
+
+    - a backtick in the cell before and ```[[A1]]``` in a cell: in the cell a mark inside a code span (refused);
+      the joined line would close the code span at the border and read a plain claim mark;
+    - a code span cut by the border around a claim mark: in its cell a plain claim mark (accepted, cited, shown
+      with its note); the joined line would read ``[[`` inside a code span and refuse the row."""
     s = bracketed
-    table = f"\n| Wer | Was |\n|---|---|\n| Verband [[A{s['claim']} | Text]] |\n"
-    with pytest.raises(KnowledgeError, match=r"passage \d+: .*mark"):
-        s["articles"].save("bericht", s["body"] + table, actor="jutta")
-    whole = f"\n| Wer | Was |\n|---|---|\n| Verband | Deckel [[A{s['claim']}]] |\n"
-    s["articles"].save("bericht", s["body"] + whole, actor="jutta")        # a mark inside one cell counts
+    n, head = s["claim"], "\n| Wer | Was |\n|---|---|\n"
+    cells_only = f"| x `y | `[[A{n}]]` z |"
+    joined_only = f"| a `x | [[A{n}]] y` |"
+    assert articles_module.malformed_marks(" | ".join(["x `y", f"`[[A{n}]]` z"])) == []          # the joined lines
+    assert articles_module.malformed_marks(" | ".join(["a `x", f"[[A{n}]] y`"])) != []
+    with pytest.raises(KnowledgeError, match=r"passage \d+: .*code span"):
+        s["articles"].save("bericht", s["body"] + head + cells_only + "\n", actor="jutta")
+    s["articles"].save("bericht", s["body"] + head + joined_only + "\n", actor="jutta")
+    row = s["articles"].passages("bericht")[-1]
+    assert row["kind"] == "table_row" and row["claims"] == [n]
+    page = Exporter(s["articles"]).preview_html("bericht")
+    assert re.search(r"<td>\s*<sup><a href=\"#beleg-\d+\">\[\d+\]</a></sup> y`\s*</td>", page), "the claim's note"

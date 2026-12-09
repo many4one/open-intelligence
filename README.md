@@ -1184,7 +1184,11 @@ uv run open-intelligence knowledge article export altersvorsorge --out ENTWURF.m
   `[Quelle](…)` holds a `]`; a single `[` is kept as written, so `[[A7|Text [ offen]]` cites A7). For every mark:
   not closed with `]]` on its line, a third bracket at its beginning (`[[[A7]]`), a mark inside another mark. A
   single `[` inside a source mark is its text, so a quote that holds square brackets can be cited as it stands
-  (`[[S16 > "die Liste [um] Fonds"]]`); a quote cannot hold `]]`. Two `[` in a row always begin a mark, also inside a code span (an index such as `x[[0]]`,
+  (`[[S16 > "die Liste [um] Fonds"]]`); a quote cannot hold `]]`. Source marks are read by the checks exactly as the page reads them (per paragraph with its
+  lines joined, per list item, per table cell; a link or code span that begins first takes its characters), so a
+  quote may run over a line break of a paragraph and is verified all the same. A released page is refused if it
+  would show a source mark that was not verified as written, key and quote together; a verified mark of the same
+  document does not cover another quote from it. Only a preview shows such a mark, with „(nicht geprüft)“. Two `[` in a row always begin a mark, also inside a code span (an index such as `x[[0]]`,
   or the form of a mark itself). `[ [` with a space is accepted instead, but only as a substitute: the page shows
   `[ [`, not `[[`; a passage cannot show `[[` unchanged. A version saved
   before this rule that holds one has the problem „fehlerhafte Marke“: it is not approved, an earlier approval

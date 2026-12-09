@@ -60,7 +60,6 @@ LABEL_NAMES = {"tatsache": "Tatsache", "quellenaussage": "Quellenaussage", "hypo
 KIND_NAMES = {"registerangabe": "Registerangabe (Selbstangabe)", "quellenaussage": "Quellenaussage",
               "tatsache": "Tatsache", "uebereinstimmung": "Übereinstimmung", "einordnung": "Einordnung",
               "hypothese": "Hypothese"}
-_QUOTE = re.compile(r'^(\w+)\s*>\s*["„“](.+?)["“”]$', re.S)
 _ENV = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"),
                    autoescape=select_autoescape(["html", "j2"]), keep_trailing_newline=True)
 
@@ -357,7 +356,7 @@ class Exporter:
                 return f'<span class="zitat">„{_e(entry["quote"])}“</span>{_e(page)} – ' + source_label(entry["sha256"])
             return source_label(entry["sha256"])
 
-        rendered = {"claims": set(), "shares": set()}   # what this page refers to, compared below (#201)
+        rendered = {"claims": set(), "shares": set(), "marks": set()}   # what this page refers to (#201)
 
         def token(text: str) -> str:
             # What a token is, the pages decide as the checks do (``malformed_marks``, ``claim_mark``,
@@ -369,8 +368,11 @@ class Exporter:
             if token_kind(text) == "mark":
                 _, _, shown_text = text[2:-2].partition("|")
                 claim, share = claim_mark(text), share_mark(text)
+                # a source mark is read by the function the checks read it with (``marks.source_mark``)
                 spec = f"A{claim}" if claim is not None else f"G:{share}" if share is not None \
-                    else text[2:-2].partition("|")[0].strip()
+                    else marks_module.source_mark(text)
+                if spec is None:   # claim-like or share-like and not exact: ``malformed_marks`` refused it above
+                    return f"{_e(text)} <strong>(fehlerhafte Marke, nicht geprüft)</strong>"
                 if claim is not None:
                     rendered["claims"].add(row_number(claim))
                     number = note_for(spec, lambda: claim_note(row_number(claim)))
@@ -385,9 +387,10 @@ class Exporter:
                         + ". Wortlaut und Belege liegen dort und werden hier nicht wiedergegeben."))
                     shown_label = _e(shown_text.strip()) if shown_text.strip() else ""
                 else:
+                    rendered["marks"].add(spec)
                     number = note_for(spec, lambda: mark_note(spec))
                     entry = check["marks"].get(spec, {})
-                    quote = _QUOTE.match(spec)
+                    quote = marks_module.QUOTE.match(spec)
                     shown_label = _e(shown_text.strip() or (f"„{' '.join(quote.group(2).split())}“" if quote
                                                             else entry.get("label", spec)))
                 return f'{shown_label}<sup><a href="#beleg-{number}">[{number}]</a></sup>'
@@ -443,6 +446,13 @@ class Exporter:
                                 - {s["share"] for s in check.get("shares", [])})
             if unchecked:
                 raise ExportError([f"the page would show {', '.join(unchecked)}, not checked by the preflight"])
+            # Nor a source mark that was not verified: the whole mark counts (the document's key and the wording
+            # of its quote), so a verified mark of the same document covers no other. Counted, not named: a mark
+            # holds the wording of its quote.
+            unverified = rendered["marks"] - set(check["marks"])
+            if unverified:
+                raise ExportError([f"the page would show {len(unverified)} source mark(s) not checked by the "
+                                   "preflight (a quote or a document that was not verified)"])
         title = shown["title"]
         title_label = ""
         if m := LABEL.search(title or ""):
