@@ -330,7 +330,12 @@ uv run --group documents --group embeddings python scripts/measure_devices.py \
     before with 4 threads. The Apple GPU is not used.
   - What Docling reports as warnings of a run that ended normally (for example „Docling: Page 2 failed to parse.“)
     is kept as before F6, in English and possibly with text of the document (open point O-3); the reasons of an
-    abort are fixed codes with German sentences.
+    abort are fixed codes with German sentences. Because a warning may repeat text, it is shown only where its
+    original may be shown: `documents status` (also `--json`) prints one fixed note instead of the warnings of an
+    original that is blocked or no longer permitted (the decision of the search for an index record), and
+    `documents process` prints that note for an original whose text version is blocked or deleted in the
+    knowledge layer. The index keeps the warnings with the row, as it keeps the chunks; a block does not remove
+    them, `originals delete` does. A blocked original is still processed when asked (not changed here).
   - A document index of format 3 cannot be opened by a program from before F6 (“unsupported document index
     format”); it can be rebuilt from the originals (`rebuild-index --reprocess`).
 - Separation of scopes is for one local operator, as everywhere in the store. It is not access control between users.

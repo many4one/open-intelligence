@@ -72,6 +72,25 @@ def _capture(retrieval) -> dict:
 
 
 DELETED_MEANWHILE = "the original was deleted while it was processed; nothing of it was kept"
+# What stands in the place of the warnings of an extraction where its original may not be shown now (K3a, A10).
+# A warning is derived from the original: Docling's own messages are kept, shortened, and may repeat its text.
+WARNINGS_WITHHELD = "warnings withheld: the original may not be shown now (blocked or no longer permitted)"
+
+
+def _shown_warnings(warnings: list, withheld) -> list:
+    """The warnings of an extraction as a caller may show them: as they are, or one fixed note where ``withheld()``
+    says that the original may not be shown now. No warnings stay no warnings. A decision that cannot be made
+    (blocks or store unreadable, ``StoreError``) withholds. ``withheld`` is an existing decision, never a rule of
+    its own: the blocks of the knowledge layer (``ScopeContext.blocked_originals``, the one reading for every
+    module) for a run of ``process``, whose authority is one for processing; the decision of the search for an
+    index record (``_Authorizer.problems``: those blocks first, then the rules of every stored copy) for the
+    status report."""
+    if not warnings:
+        return warnings
+    try:
+        return [WARNINGS_WITHHELD] if withheld() else warnings
+    except StoreError:
+        return [WARNINGS_WITHHELD]
 
 
 def process(ctx: ScopeContext, retrieval_id: str, *, authority, extraction: ExtractionConfig,
@@ -109,8 +128,9 @@ def process(ctx: ScopeContext, retrieval_id: str, *, authority, extraction: Extr
                 return ProcessOutcome(retrieval.retrieval_id, "refused", DELETED_MEANWHILE)
             index.record_abort(retrieval.sha256, retrieval_id=retrieval.retrieval_id, engine=result.engine,
                                code=result.aborted["code"], number=result.aborted["number"])
-        return ProcessOutcome(retrieval.retrieval_id, "failed", "; ".join(result.warnings), retrieval.sha256,
-                              result.format, result.engine, 0, result.warnings, seconds, result.device)
+        shown = _shown_warnings(result.warnings, lambda: retrieval.sha256 in ctx.blocked_originals())
+        return ProcessOutcome(retrieval.retrieval_id, "failed", "; ".join(shown), retrieval.sha256,
+                              result.format, result.engine, 0, shown, seconds, result.device)
     pieces = chunk(result.blocks, source_sha256=retrieval.sha256, config=chunking, processing_digest=configuration)
     seconds = round(time.monotonic() - started, 3)
     with deletion_lock(ctx.root, exclusive=False):  # no deletion between this check and the commit (#163)
@@ -124,8 +144,11 @@ def process(ctx: ScopeContext, retrieval_id: str, *, authority, extraction: Extr
                               **chunking.describe(), **({"device": result.device} if result.device else {})},
             "duration_seconds": seconds})
     status = {"ok": "indexed", "partial": "indexed"}.get(result.status, result.status)
-    return ProcessOutcome(retrieval.retrieval_id, status, "; ".join(result.warnings), retrieval.sha256, result.format,
-                          result.engine, len(pieces), result.warnings, seconds, result.device)
+    # What is returned is shown (command line, Redaktion): no warning of an original that may not be shown (A10).
+    # The index keeps the warnings with the row, as it keeps the chunks; both are withheld where they are read.
+    shown = _shown_warnings(result.warnings, lambda: retrieval.sha256 in ctx.blocked_originals())
+    return ProcessOutcome(retrieval.retrieval_id, status, "; ".join(shown), retrieval.sha256, result.format,
+                          result.engine, len(pieces), shown, seconds, result.device)
 
 
 class _Authorizer:
@@ -449,6 +472,10 @@ def status(ctx: ScopeContext, *, authority) -> dict:
     documents = index.documents()
     stale = [{"sha256": d["sha256"], "problems": authorizer.problems(d["sha256"], d["captures"])}
              for d in documents if authorizer.problems(d["sha256"], d["captures"])]
+    # The report is shown as it is (``documents status``, also as JSON): no warning of an original that may not
+    # be shown now (A10); the document stays listed, with its status and its counts.
+    documents = [{**d, "warnings": _shown_warnings(
+        d["warnings"], lambda d=d: bool(authorizer.problems(d["sha256"], d["captures"])))} for d in documents]
     by_status: dict = {}
     for d in documents:
         by_status[d["status"]] = by_status.get(d["status"], 0) + 1
