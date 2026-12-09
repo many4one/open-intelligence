@@ -1,0 +1,114 @@
+# K3a: zurückgestellte Befunde und Prüfaufträge für das Architekturaudit
+
+Stand 9.12.2026, Commit `c6cfbc8` (K3a, #198, PR #200). Diese Datei hält fest, was in K3a gefunden, aber
+bewusst nicht entschieden oder geändert wurde. Alle Punkte sind vor einer produktiven Veröffentlichung fachlich
+zu entscheiden. Bis dahin werden bestehende Garantien weder abgeschwächt noch stillschweigend umdefiniert. Die
+Entscheidungen folgen dem unabhängigen Architekturaudit. Die Nachweise (Skripte, Ausgaben, Prüfberichte) liegen
+außerhalb des Repositorys im Messverzeichnis der Betreiberin; die Dateinamen unten beziehen sich darauf.
+
+## Prüfauftrag 1 (A10): Wiederentstehung gelöschter Inhalte im Dokumentindex
+
+**Beobachtetes Verhalten (synthetisch nachgestellt, Stand `d5ed4ec`):**
+- `knowledge block text_version … --delete` löscht die Textfassung (Datei und Wortlaut in der Wissensdatenbank). Eine neue Textfassung desselben Originals wird danach verweigert.
+- Der Dokumentindex ist eine eigene Datei. Die Abschnitte mit dem Text des Dokuments bleiben dort nach der Löschung stehen.
+- `documents process` (auch `rebuild-index --reprocess`) verarbeitet ein gesperrtes Original weiter und schreibt die Abschnitte neu, auch wenn der Index vorher keinen Abschnitt hatte. Der gelöschte Inhalt entsteht dort also erneut.
+- Gezeigt wird der Inhalt nirgends: Suche, Redaktion und Prüfoberfläche halten ihn zurück; Vektoren werden für gesperrte Originale nicht berechnet. Seit `d5ed4ec` geben auch `documents status` und `documents process` keine Warnungen gesperrter Originale aus.
+- Vollständig entfernt wird der Inhalt nur mit `originals delete`.
+
+**Nachweise:** `a10/nebenbefund.py`, `a10/nebenbefund-ausgabe.txt`, `a10/befund-a10.md`, `a10/pruefung-a10-unabhaengig.md`.
+
+**Zu prüfen und zu entscheiden:**
+1. Abgrenzung von Sperrung und Löschung: Was sagt `block` zu, was `block --delete`, was `originals delete`, jeweils für Wissensdatenbank, Textfassungen, Dokumentindex und Vektoren?
+2. Übereinstimmung von Dokumentation und Verhalten: README und `KnowledgeStore.block` sprechen vom Tilgen des Wortlauts „überall in der Datenbank“; `docs/documents.md` sagt, der Index bleibe und nur die Anzeige halte zurück.
+3. Verhältnis zu K1 (ADR-079) und K2 (ADR-080): K2 verlangt die Prüfung „Original noch gehalten“ für abgeleitete Schreibvorgänge nach der Löschung eines **Originals**; das ist erfüllt. Für die Löschung einer Textfassung gibt es keine geschriebene Garantie über den Dokumentindex. Ist das eine Lücke der Garantie oder gewollt?
+4. Entscheidung: Soll ein gesperrtes Original weiter verarbeitet werden dürfen? Soll `block --delete` die Abschnitte im Dokumentindex mit entfernen und ihre Neuerzeugung verhindern? Oder wird die Dokumentation auf das tatsächliche Verhalten berichtigt?
+5. Offene geringfügige Punkte der unabhängigen Prüfung von A10 (G2, G3, H1, H2), darunter: `documents status --json` nennt weiterhin Kennung und Indexpfad gesperrter Originale.
+
+## Prüfauftrag 2: Quellenmarken und Zitatsemantik
+
+**Beobachtetes Verhalten (Stand `4972221`):**
+- Eine Quellenmarke darf einen angezeigten Text tragen: `[[S1|Text]]`, `[[S1 > "Zitat"|Text]]`, `[[§ 1|Text]]`. Geprüft wird die Marke (Dokument, Wortlaut des Zitats, Vorschrift), nicht der angezeigte Text.
+- Steht der angezeigte Text in Anführungszeichen, zeigt die freigegebene Seite ihn in Anführungszeichen, gefolgt von der Belegnummer einer geprüften Marke. Ein ungeprüfter Wortlaut kann so wie ein geprüftes wörtliches Zitat aussehen.
+- Das ist die dokumentierte Bedeutung des angezeigten Textes und älter als K3a. Die Korrektur der Quellenmarken (`338affc`, `4972221`) hat daran nichts geändert.
+
+**Nachweis:** `n1-pruefung/nachpruefung-338affc.md`, Befund W3.
+
+**Zu prüfen und zu entscheiden:**
+1. Welche Zusage gilt für Text in Anführungszeichen neben einer Belegnummer? Heute zugesagt: Der Wortlaut eines Zitats **in der Marke** steht wörtlich im gespeicherten Text.
+2. Mögliche Regeln, jeweils mit Folgen für bestehende Artikel und Fallberichte: angezeigten Text bei Zitatmarken nicht zulassen; angezeigten Text in Anführungszeichen ablehnen oder ebenfalls gegen den gespeicherten Text prüfen; angezeigten Text auf der Seite sichtbar vom Zitat unterscheiden.
+3. Dieselbe Frage für den Fallbericht (`cases/report.py`), der `[[…|eigener Text]]` als Linktext zeigt.
+4. Abgrenzung zur zweiten Prüfung nach AGENTS.md (inhaltliche Stützung): Die Zitatprüfung zeigt nur, dass die Quelle den Wortlaut enthält.
+5. Weitere offene Punkte der Nachprüfungen: Ältere Meldungen nennen die Marke samt Wortlaut; ein Text mit Steuerzeichen (NUL-Platzhalter) lässt den Export abbrechen; `cases/report.py` hat ein eigenes Zitatmuster.
+
+## Nachtrag zu Prüfauftrag 2 (Stand `c6cfbc8`): roher Text, der eine Marke zeigt
+
+Seit `4972221`/`c3aab30`/`c6cfbc8` werden Quellenmarken in Artikeltiteln und Fallberichtstiteln abgelehnt (auch bei bestehenden Freigaben, ohne stilles Entfernen). Dieselbe Art von Stelle, an der reiner Text eine Marke roh zeigen kann, bleibt offen und gehört zu diesem Prüfauftrag:
+1. **Titel einer Sammlung:** wird nicht auf Marken gelesen; eine Marke erscheint roh auf der Sammlungsseite und im Manifest.
+2. **Kopfblock des Fallberichts** (`Autorin`, `Stand`, `Hilfsmittel`, `Geprüft durch`): reiner Text; eine Marke erscheint roh auf den Seiten und in `freigabe.json`.
+3. **Aussagen- und Teilungsmarken im Artikeltitel:** werden angenommen und roh gezeigt.
+4. **Linktext:** kann die rohe Schreibweise einer Marke zeigen; der README-Satz, eine Passage könne `[[` nicht unverändert zeigen, stimmt dafür nicht.
+5. **Unsichtbare Zeichen zwischen den Klammern** (U+200B, U+2060, U+FEFF, U+00AD, U+200C): Der Text ist keine Marke, sieht für Leser aber wie eine aus; in Titel und Passage angenommen und gezeigt.
+
+Nachweise: `n1-pruefung/nachpruefung-4972221.md` (I-1, I-3, I-4, Minor), `n1-pruefung/nachpruefung-c6cfbc8.md` (M-1).
+
+## Prüfauftrag 3 (übergreifend): Zentralisierung der Markenregeln und Veröffentlichungsgrenze
+
+**Fragestellung:** Sind die Regeln zur Interpretation, Prüfung und Veröffentlichung von Quellen-, Aussagen- und
+Teilungsmarken ausreichend zentralisiert? Lassen sich sämtliche veröffentlichten Inhalte einschließlich Metadaten
+über ein gemeinsames Inhaltsmodell und eine verbindliche Veröffentlichungsgrenze absichern?
+
+**Insbesondere zu untersuchen:**
+1. Anzahl und Notwendigkeit verteilter Prüfstellen.
+2. Umgehungsmöglichkeiten über alternative Schreib- und Ausgabewege.
+3. Unterscheidung zwischen geprüftem Zitat, Paraphrase und beliebigem Anzeigetext.
+4. Unicode-Zeichen und visuell irreführende Darstellungen.
+5. Möglichkeiten zur Reduzierung von Code- und Testkomplexität bei unveränderten oder stärkeren Garantien.
+
+**Ausgangslage am Stand `c6cfbc8` (Beobachtung, keine Bewertung):**
+- Lesen einer Quellenmarke: `knowledge/marks.py` (`source_mark`, `specs_in`, `specs_in_plain_text`, `specs`);
+  Aussagen- und Teilungsmarken: `knowledge/articles.py` (`claim_marks`, `share_marks`, `claim_mark`, `share_mark`,
+  `malformed_marks`); Leser der Tokens: `cases/report.py` (`mark_spans`, `token_spans`, `token_kind`).
+- Prüfstellen für einen Artikel: Speichern (`Articles._protect`, `create`, `save`), Probleme einer Fassung
+  (`Articles.problems`), Freigabe (Bindung über `marks.resolve`), Vorabprüfung (`Exporter.preflight`), letzte
+  Schutzprüfung der Seite (`Exporter._page`: Aussagen, Teilungen, Quellenmarken, Titel).
+- Der Fallbericht (`cases/report.py`) löst Marken beim Zeigen auf und hat ein eigenes Zitatmuster; sein Titel
+  und sein Kopfblock sind reiner Text.
+- Metadaten außerhalb der Seitenerzeugung: Titel in Manifesten, Sammlungsseite, `freigabe.json`.
+- Die Korrektur der Quellenmarken brauchte vier Nachprüfungen, weil jeweils ein weiterer Weg zum gezeigten
+  Inhalt gefunden wurde (Zeilenumbruch, Link, Titel aus dem Text, gespeicherter Titel, Umbruch im Titel).
+
+Jetzt wird keine entsprechende Architekturänderung vorgenommen.
+
+## Testqualitätsbefunde (zufallsabhängige Fehlschläge)
+
+Beide Tests sind bestehende Tests und wurden nicht geändert.
+
+1. **`tests/test_ways_out.py::test_wording_in_a_manipulated_expect_file_appears_nowhere[format]`**
+   - Der Test sucht die Zeichenfolge `4711` in der Ausgabe. Enthält eine Prüfsumme der Ausgabe zufällig diese
+     Ziffernfolge, schlägt er fehl, ohne dass Wortlaut ausgegeben wurde.
+   - Beobachtet: einmal im Volllauf am Stand `c3aab30`; allein wiederholt grün.
+   - Zu entscheiden: ein Suchwort, das in hexadezimalen Prüfsummen nicht vorkommen kann.
+2. **`tests/test_case_package.py::test_a_real_chrome_prints_without_leaving_anything_outside_the_scratch_directory`**
+   - Der Test vergleicht den Inhalt des temporären Systemverzeichnisses vor und nach dem Druck. Legt gleichzeitig
+     ein anderer Prozess dort einen Ordner `oi-…` an (ein zweiter Testlauf), schlägt er fehl.
+   - Beobachtet: in zwei gleichzeitig gestarteten Vollläufen am Stand `338affc`; allein wiederholt grün.
+   - Folge bis zur Entscheidung: vollständige Testläufe nacheinander ausführen.
+   - Zu entscheiden: den Vergleich auf die Ordner des eigenen Prozesses beschränken.
+
+## Weitere zurückgestellte Befunde
+
+- **N-1-Laufzeittests:** Seit der Umstellung auf Prozessrechenzeit (genehmigte Ausnahme von T12) erkennt der
+  Wachstumstest alle 13 früheren Rückschritte am alten Stand `37cc439`; der 100-ms-Test erkennt fünf klare Fälle
+  immer, vier Grenzfälle (76 bis 104 ms Rechenzeit) nur manchmal.
+- **F6, Restbefunde A11 und folgende:** zurückgestellt mit der Abnahme von F6 am Stand `9ba7a1a`; fehlende
+  Linux-Nachweise zu A5 und A6 bleiben dokumentiert.
+- **N-1-Nachprüfung:** geringfügige Lücken G3, G4, G6, N2, N3 (darunter ein bestehender Test, der beide Ausgänge
+  zulässt).
+- **A10-Prüfung:** geringfügige Hinweise G2, G3, H1, H2 (siehe Prüfauftrag 1, Punkt 5).
+- Ältere Meldungen („cannot approve: …“, „no longer resolves“, „quote not found verbatim …“) nennen die Marke samt
+  Wortlaut.
+- Eine Fassung mit einer Marke, die nur das frühere zeilenweise Lesen sah, braucht eine neue Freigabe.
+
+## Weitere Punkte für das Audit
+
+- Die Sammelmeldung „no export: N obstacles, e.g. …“ und die Form `part 1 (…): …` bleiben in der Redaktion englisch (für alle Hindernisse).
