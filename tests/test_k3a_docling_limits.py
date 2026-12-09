@@ -336,7 +336,7 @@ extract(here.DOCX, None, "vermerk.docx", config=ExtractionConfig(store=sys.argv[
 """
 
 
-def test_when_the_parent_is_killed_the_child_ends_at_once_and_its_folder_goes_with_the_next_run(
+def test_when_the_parent_is_killed_the_child_ends_by_its_lifeline_and_its_folder_goes_with_the_next_run(
         protected, installed, monkeypatch, root):
     """The parent (the Redaktion, the command line) killed with SIGKILL cannot end its child; the lifeline does
     (``docling_child``), under the real isolation. The staging the parent left is removed by the next run."""

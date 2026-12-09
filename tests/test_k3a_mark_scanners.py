@@ -96,7 +96,11 @@ USES = {
 
 def bounded(work, n, limit, cold):
     """The shortest of up to three runs in seconds, or None when a run did not end within the limit. A run of
-    more than 0.1 s is not repeated: the old expressions need no second measurement to be too slow."""
+    more than 0.1 s is not repeated: the old expressions need no second measurement to be too slow.
+
+    Measured is the computing time of this process (``time.process_time``), not the wall clock: the uses compute
+    only, and a wall clock also counts the time the process was not running (other processes of a shared
+    runner). The limit that ends a run stays the wall clock (``ITIMER_REAL``)."""
     def stop(*_):
         raise Stop
     signal.signal(signal.SIGALRM, stop)
@@ -105,10 +109,10 @@ def bounded(work, n, limit, cold):
         if cold:
             re.purge()
         signal.setitimer(signal.ITIMER_REAL, limit)
-        started = time.perf_counter()
+        started = time.process_time()
         try:
             work(n)
-            took = time.perf_counter() - started
+            took = time.process_time() - started
         except Stop:
             return None
         finally:
