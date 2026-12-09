@@ -47,6 +47,7 @@ from open_intelligence.data.protection import Output
 from open_intelligence.data.scope import PROTECTION_LEVELS
 from open_intelligence.knowledge import erasure, marks as marks_module, texts
 from open_intelligence.knowledge import shared
+from open_intelligence.knowledge import articles as articles_module
 from open_intelligence.knowledge.articles import (HIDDEN, LABEL, Articles, claim_mark, claim_marks, malformed_marks,
                                                   share_mark, share_marks)
 from open_intelligence.knowledge.store import BASIS_HOLDS, KnowledgeError, row_number
@@ -454,6 +455,9 @@ class Exporter:
                 raise ExportError([f"the page would show {len(unverified)} source mark(s) not checked by the "
                                    "preflight (a quote or a document that was not verified)"])
         title = shown["title"]
+        if not preview and articles_module.title_marks(title):
+            # the title is plain text outside the tokens above: no released page with a source mark in it
+            raise ExportError([f"the page would show {articles_module.TITLE_MARK}"])
         title_label = ""
         if m := LABEL.search(title or ""):
             title = title[:m.start()].rstrip()

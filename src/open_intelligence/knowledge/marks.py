@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 
-from open_intelligence.cases.report import token_kind, token_spans
+from open_intelligence.cases.report import mark_spans, token_kind, token_spans
 from open_intelligence.cases.store import CaseError, CaseStore
 from open_intelligence.core.foundation import digest
 from open_intelligence.data.original_store import StoreError
@@ -50,6 +50,14 @@ def specs_in(part: str) -> list[str]:
     link or a code span that begins first takes its characters, and a mark may run over the joined lines."""
     found = (source_mark(part[start:end]) for start, end in token_spans(part))
     return [spec for spec in found if spec is not None]
+
+
+def specs_in_plain_text(text: str) -> list[str]:
+    """The source marks in a text that is shown as it stands, without tokens: a title (``<h1>``, ``<title>``, the
+    list of a collection). There a code span or a link takes nothing, so every ``[[…]]`` of the text counts
+    (``cases.report.mark_spans``) beside what ``specs_in`` reads; the same ``source_mark`` says what each names."""
+    found = [source_mark(text[start:end]) for start, end in mark_spans(text)]
+    return list(dict.fromkeys([spec for spec in found if spec is not None] + specs_in(text)))
 
 
 def specs(body: str) -> list[str]:

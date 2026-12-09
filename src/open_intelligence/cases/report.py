@@ -122,8 +122,10 @@ def parse(raw: bytes, source: str) -> Report:
     blocks.remove(heading)
     # The title is shown as plain text (``<h1>``, ``<title>``, the facts of the package) and never passes the
     # renderer, which resolves and verifies every mark it shows. A mark there would be shown as written and a
-    # quote in it never verified, so the build stops; the wording of the mark is not repeated.
-    if any(token_kind(heading[2][a:b]) == "mark" for a, b in token_spans(heading[2])):
+    # quote in it never verified, so the build stops; the wording of the mark is not repeated. Read as the plain
+    # text it is: every ``[[…]]`` counts, also inside a code span or behind a link.
+    if any(True for _ in mark_spans(heading[2])) or any(token_kind(heading[2][a:b]) == "mark"
+                                                         for a, b in token_spans(heading[2])):
         raise ReportError(f"{source}, line {heading[3]}: a mark in the title (a title is shown as plain text and "
                           "is not linked to a source: cite the source in the text)")
     report = Report(source, facts, heading[2], blocks, raw=raw)

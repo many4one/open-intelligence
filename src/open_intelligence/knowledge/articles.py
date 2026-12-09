@@ -261,12 +261,14 @@ TITLE_MARK = "a source mark in the title (a title is shown as plain text and car
 
 
 def title_marks(text: str) -> list[str]:
-    """Why the title of an article may not stand as written: it holds a source mark (``marks.specs_in``, the one
-    reading). The pages show a title as plain text, in ``<h1>`` and ``<title>``, without a note, so a document, a
+    """Why the title of an article may not stand as written: it holds a source mark (``marks.specs_in_plain_text``:
+    read as the plain text it is shown as, with the one ``marks.source_mark``). Asked of the title as stored and
+    shown, wherever it comes from: the body's first heading (``read``), a title given beside the body or the
+    article's own (``create``, ``save``, ``problems``), and once more by the last guard of a released page. The pages show a title as plain text, in ``<h1>`` and ``<title>``, without a note, so a document, a
     Vorschrift or a quote cited there would be shown as its raw form and outside the last guard of a released
     page. Refused like a malformed mark (saving; a stored version has a problem, so no approval, an earlier
     approval no longer holds, no export); nothing is taken out of the text. Never the wording of the mark."""
-    return [TITLE_MARK] if marks.specs_in(text) else []
+    return [TITLE_MARK] if marks.specs_in_plain_text(text or "") else []
 
 
 def _anchors(lines: list[str]) -> tuple[str | None, list[tuple]]:
@@ -561,6 +563,8 @@ class Articles:
             raise KnowledgeError(f"kind of an article must be one of {', '.join(KINDS)}")
         if not (title or "").strip():
             raise KnowledgeError("an article needs a title")
+        if title_marks(title):
+            raise KnowledgeError(title_marks(title)[0])
         with self.k._transaction() as db:
             if db.execute("SELECT 1 FROM articles WHERE slug = ?", (slug,)).fetchone():
                 raise KnowledgeError(f"an article {slug} already exists")
@@ -691,6 +695,8 @@ class Articles:
         heading, passages = read(body)
         self._protect(body, passages)
         title = (heading or title or article["title"]).strip()
+        if title_marks(title):   # the title as it will be stored and shown, also when it is not the body's
+            raise KnowledgeError(title_marks(title)[0])
         sha = hash_rules.article_version(body)
         latest = self._raw_version(slug)
         latest_number = latest["number"] if latest else 0
@@ -1225,6 +1231,10 @@ class Articles:
         # version saved before the correction may hold one; such a version cannot be approved, an earlier approval
         # no longer holds (``approval``) and no export is made of it (``Exporter.preflight``).
         malformed = {p["position"]: p["malformed_marks"] for p in read(version["body"])[1]}
+        # The title as stored and shown, when the body's own heading did not already say so (a title from the
+        # article or given beside the body; a version stored before the rule).
+        if title_marks(version["title"]) and not any(TITLE_MARK in found_in for found_in in malformed.values()):
+            found.append({"position": None, "code": "malformed_mark", "problem": f"malformed mark: {TITLE_MARK}"})
         for p in passages:
             where = p["position"]
             if p["hidden"]:

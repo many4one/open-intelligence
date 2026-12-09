@@ -291,6 +291,12 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^a source mark in the title \(a title is shown as plain text and carries no note: cite the source in the text\)$",
      "Im Titel steht eine Quellenmarke. Ein Titel wird als reiner Text gezeigt und trägt keinen Beleg; die Quelle "
      "bitte im Text zitieren"),
+    (r"^the page would show (\d+) source mark\(s\) not checked by the preflight \(a quote or a document that was not "
+     r"verified\)$",
+     "Die Seite würde \\1 Quellenmarke(n) zeigen, die die Prüfung vor der Ausgabe nicht geprüft hat (ein Zitat oder "
+     "ein Dokument, das nicht geprüft wurde); keine Ausgabe."),
+    (r"^the page would show a source mark in the title .*$",
+     "Die Seite würde im Titel eine Quellenmarke zeigen; keine Ausgabe."),
     (r"^the page would show (.+), not checked by the preflight$",
      "Die Seite würde \\1 zeigen, ohne dass die Prüfung vor der Ausgabe sie geprüft hat; keine Ausgabe."),
     (r"^passage (\d+): a share is cited as .*$",

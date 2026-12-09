@@ -72,3 +72,16 @@ def test_a_title_of_the_report_with_brackets_that_are_no_mark_is_built_as_before
     out = tmp_path / "paket"
     assert package(root, out, "--confirm-report-origin", "--report", write_report(tmp_path, text)) == 0
     assert "Was der Verband [2026] wollte und a[0]" in (out / "index.html").read_text()
+
+
+@pytest.mark.parametrize("title", ['`[[S1 > "{q}"]]`', "[a [[S1|](https://example.org/q) [[S1 > \"{q}\"]] ]]",
+                                   "`[[S1]]`"])
+def test_a_mark_in_the_title_of_the_report_is_read_as_the_plain_text_it_is_shown_as(root, case, tmp_path, fake_pdf,
+                                                                                    capsys, title):
+    """A title is never read by tokens, so a code span or a link around a mark does not hide it there."""
+    text = REPORT.replace("# Was der Verband wollte\n", "# Was der Verband wollte " + title.replace("{q}", FAKE) + "\n", 1)
+    out = tmp_path / "paket"
+    code = package(root, out, "--confirm-report-origin", "--report", write_report(tmp_path, text))
+    err = capsys.readouterr().err
+    assert code != 0 and "bericht.md, line 8: a mark in the title" in err and FAKE not in err
+    assert not out.exists() and fake_pdf == []

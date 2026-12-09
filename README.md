@@ -1190,7 +1190,9 @@ uv run open-intelligence knowledge article export altersvorsorge --out ENTWURF.m
   quote may run over a line break of a paragraph and is verified all the same. A released page is refused if it
   would show a source mark that was not verified as written, key and quote together; a verified mark of the same
   document does not cover another quote from it. Only a preview shows such a mark, with „(nicht geprüft)“. A source mark in the title of an article is refused
-  (a title is shown as plain text and carries no note; cite the source in the text): saving refuses it, and a
+  (a title is shown as plain text and carries no note; cite the source in the text), wherever the title comes
+  from (the first heading of the text, the title the article was created with, the `Titel` line of an imported
+  file) and also inside a code span: creating and saving refuse it, and a
   version stored earlier with one has a problem, so it is not approved, an earlier approval no longer holds and it
   is not exported; the text itself is never changed. Two `[` in a row always begin a mark, also inside a code span (an index such as `x[[0]]`,
   or the form of a mark itself). `[ [` with a space is accepted instead, but only as a substitute: the page shows

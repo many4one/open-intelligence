@@ -401,3 +401,109 @@ def test_the_checks_read_the_title_too_so_an_invented_quote_there_is_never_appro
     s["articles"].save("bericht", body, actor="jutta")
     with pytest.raises(KnowledgeError, match="cannot approve"):
         review_and_approve(s)
+
+
+# -- the stored title, wherever it comes from (third independent re-check, B-1) ---------------------------------------
+
+def body_without_heading(s) -> str:
+    title, _, rest = s["body"].partition("\n")
+    assert title.startswith("# ")
+    return rest.lstrip("\n")
+
+
+STORED_TITLE_MARKS = {**TITLE_MARKS, "a quote in a code span": f'`[[S1 > "{FAKE}"]]`',
+                      "behind a link that takes a [[": LINK + f' [[S1 > "{FAKE}"]] ]]'}
+
+
+@pytest.mark.parametrize("name", STORED_TITLE_MARKS)
+def test_an_article_is_not_created_with_a_source_mark_in_its_title(setup, name):  # noqa: F811
+    s = setup
+    with pytest.raises(KnowledgeError, match="a source mark in the title") as refused:
+        s["articles"].create("zwei", title=f"Bericht {STORED_TITLE_MARKS[name]}", actor="jutta")
+    assert FAKE not in str(refused.value) and OTHER not in str(refused.value)
+    assert "zwei" not in [a["slug"] for a in s["articles"].articles()]
+
+
+@pytest.mark.parametrize("name", STORED_TITLE_MARKS)
+def test_a_title_given_beside_the_body_is_refused_with_a_source_mark(setup, name):  # noqa: F811
+    """``save(title=…)`` with a body that has no heading: the title of the version is the one given."""
+    s = setup
+    before = s["articles"].version("bericht")["sha256"]
+    with pytest.raises(KnowledgeError, match="a source mark in the title"):
+        s["articles"].save("bericht", body_without_heading(s), actor="jutta",
+                           title=f"Bericht {STORED_TITLE_MARKS[name]}")
+    assert s["articles"].version("bericht")["sha256"] == before
+
+
+@pytest.mark.parametrize("name", ["an invented quote", "a real quote", "a document"])
+def test_an_imported_file_with_a_source_mark_in_its_title_line_is_refused(setup, name):  # noqa: F811
+    s = setup
+    text = f"---\nTitel: Bericht {TITLE_MARKS[name]}\n---\n\n{body_without_heading(s)}"
+    with pytest.raises(KnowledgeError, match="a source mark in the title"):
+        s["articles"].import_markdown(text.encode(), name="bericht.md", slug="drei", actor="jutta")
+    assert "drei" not in [a["slug"] for a in s["articles"].articles()]
+
+
+def stored_title(s, monkeypatch, mark: str, body: str, approve: bool):
+    """An article whose stored title holds ``mark`` and whose body does not: saved while the rule was off."""
+    with monkeypatch.context() as earlier:
+        earlier.setattr(articles_module, "title_marks", lambda text: [], raising=False)
+        s["articles"].create("zwei", title=f"Bericht {mark}", actor="jutta")
+        s["articles"].save("zwei", body, actor="jutta")
+        if approve:
+            review_and_approve(s, slug="zwei", case="f")
+    assert mark in s["articles"].version("zwei")["title"]
+
+
+@pytest.mark.parametrize("name", ["an invented quote", "a real quote", "a document", "a quote in a code span"])
+@pytest.mark.parametrize("body", ["no heading", "a heading that is only a label"])
+def test_a_stored_title_with_a_source_mark_is_a_problem_and_nothing_is_released(setup, tmp_path, monkeypatch,  # noqa: F811
+                                                                                 name, body):
+    """The title of a version that does not come from its body (the article's title, or the body's heading is
+    empty): the rule holds for the title as stored and shown. An approval given before does not carry an export;
+    the last guard of the page refuses too; the stored title and body are not changed."""
+    s = setup
+    text = body_without_heading(s) if body == "no heading" else "# {: .einordnung}\n\n" + body_without_heading(s)
+    stored_title(s, monkeypatch, STORED_TITLE_MARKS[name], text, approve=True)
+    version = s["articles"].version("zwei")
+    problems = [p for p in s["articles"].problems("zwei") if p["code"] == "malformed_mark"]
+    assert len(problems) == 1 and "source mark in the title" in problems[0]["problem"]
+    assert not any(a["holds"] for a in s["articles"].approval("zwei")["approvals"])
+    assert s["exporter"].preflight("zwei", purpose=PURPOSE)["obstacles"]
+    with pytest.raises((KnowledgeError, ExportError)):
+        s["exporter"].export("zwei", tmp_path / "out", purpose=PURPOSE, actor="jutta")
+    assert not (tmp_path / "out").exists() and s["exporter"].exports("zwei") == []
+    after = s["articles"].version("zwei")
+    assert (after["title"], after["sha256"]) == (version["title"], version["sha256"])
+
+
+def test_the_last_guard_refuses_a_released_page_with_a_source_mark_in_its_title(setup):  # noqa: F811
+    s = setup
+    review_and_approve(s)
+    check = s["exporter"].preflight("bericht", purpose=PURPOSE)
+    raw = check["version"]
+    shown, _ = s["articles"].output_subject("bericht", raw["number"], purpose=PURPOSE).shown()
+    s["exporter"]._page(raw, shown, check, preview=False)
+    with pytest.raises(ExportError, match="source mark in the title") as refused:
+        s["exporter"]._page(raw, {**shown, "title": f'Bericht [[S1 > "{FAKE}"]]'}, check, preview=False)
+    assert FAKE not in str(refused.value)
+    working = {**check, "review_state": {"total": 0, "valid": 0, "open": 0}}
+    assert "Bericht [[S1" in s["exporter"]._page(raw, {**shown, "title": f'Bericht [[S1 > "{FAKE}"]]'}, working,
+                                                 preview=True)   # a preview shows the article as it stands
+
+
+# -- the German wording of the Redaktion ------------------------------------------------------------------------------
+
+def test_the_redaktion_says_the_title_rule_and_the_last_guard_in_german(setup):  # noqa: F811
+    from open_intelligence.redaktion.messages import german
+    s = setup
+    with pytest.raises(KnowledgeError) as refused:
+        s["articles"].save("bericht", with_title_mark(s, TITLE_MARKS["a real quote"]), actor="jutta")
+    told = german(str(refused.value))
+    assert told.startswith("Passage 1: Im Titel steht eine Quellenmarke.") and "a source mark" not in told
+    with pytest.raises(KnowledgeError) as refused:
+        s["articles"].create("zwei", title=f"Bericht {TITLE_MARKS['a real quote']}", actor="jutta")
+    assert german(str(refused.value)).startswith("Im Titel steht eine Quellenmarke.")
+    guard = german("the page would show 2 source mark(s) not checked by the preflight (a quote or a document that "
+                   "was not verified)")
+    assert guard.startswith("Die Seite würde 2 Quellenmarke(n) zeigen") and "preflight" not in guard
