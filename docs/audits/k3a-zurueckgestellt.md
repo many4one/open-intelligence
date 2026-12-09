@@ -103,6 +103,22 @@ erreicht dieselben Fragen und wurde gelesen, nicht ausgeführt):
 | `text_versions_original` formal gültig, aber ohne den Eintrag der gesperrten Textfassung | richtig | **„nicht gesperrt“ in Einzelprüfungen** (Ausgangsentscheidung, Modellanfrage, Lesen des Originals, Stand der Aussage, Teilung); Listen und Suche richtig |
 | Tabelle `text_versions` formal gültig, aber leer | „nicht gesperrt“ | Einzelprüfungen richtig; Listen und Suche falsch |
 
+Im neuen Fall (Zeile „`text_versions_original` … ohne den Eintrag“) im Einzelnen, in der Abschlussprüfung von
+Schritt 3.1 an drei Ständen nachvollzogen:
+
+- Die Ausgangsentscheidung (`decide_output`, beide Wege, Sperre im eigenen oder öffentlichen Bereich, Modus
+  gesperrt oder gelöscht) stellt eine Erlaubnis aus, wo sie zuvor ablehnte. Sie ist erst seit dem letzten Commit
+  von Schritt 3.1 (`02843c6`) betroffen, mit dem auch sie nach Schlüssel fragt; die Modellanfrage geht denselben
+  Weg (gelesen, nicht ausgeführt).
+- Ein Arbeitsbereich kann für ein im öffentlichen Bereich gesperrtes **oder gelöschtes** Original eine neue,
+  lesbare Textfassung anlegen (`prepare_text`; seit `678f476`). ADR-080 § 6.3 bindet das Wiederanlegen an
+  `ScopeContext.holds` und ist dem Wortlaut nach nicht berührt; der Sache nach entsteht gelöschter Text wieder.
+- Ebenso betroffen: `show_state`, das Lesen des Originals und seines Textes, der Stand einer Aussage, die
+  Teilung bei ihrem Ziel, die Einzelabfrage der Bibliothek, die Dokumente eines Themas in der Redaktion und die
+  Einzelentscheidung der Dokumentverarbeitung.
+
+„ADR-079 nicht abgeschwächt“ gilt für Schritt 3.1 damit nur für eine in sich stimmige Datenbank.
+
 Bei Nullen, Zufallsbytes, abgeschnittener Datei oder Journalresten gab es in keinem Stand eine falsche Antwort
 „nicht gesperrt“. Der neue Fall entsteht nur, wenn ein Index formal gültig bleibt, ihm aber ein Eintrag fehlt
 (fremdes Werkzeug, mitten im Schreiben kopierte und zurückgespielte Datei, verlorener Seitenschreibvorgang).
@@ -140,6 +156,15 @@ Zum selben Thema, aus den Prüfungen von Schritt 3.1:
 - `KnowledgeStore.share()` lehnt eine Aussage als „not usable now“ ab, wenn irgendein Beleg, auch ein nicht mehr
   aktiver, auf einem gesperrten Original ruht, obwohl `status()["usable"]` wahr ist. Bestand schon vor 3.1; ein
   Test hält es jetzt fest (`tests/test_k3a_key_checks_gaps.py`).
+- README: Der Satz „If block data cannot be read, nothing is shown“ gilt für „lässt sich nicht öffnen“ und
+  „eine Anweisung schlägt fehl“, in keinem Stand für jeden Teilschaden; seit 3.1 hält zudem ein unlesbarer
+  Sperrindex des öffentlichen Bereichs die Frage nach einem Original ohne Textfassung dort nicht mehr auf. Der
+  Satz ist unverändert und mit der Entscheidung zu Frage 1 genauer zu fassen.
+- `KnowledgeStore.link` führt ohne Originale die Sperrabfrage der eigenen Datenbank nicht mehr aus (vorher
+  immer); nur gelesen.
+- Das Messskript `scripts/audit/measure.py` zählt seit 3.1 die schlüsselbezogenen Sperrabfragen
+  (`_blocked_among`, `blocked_among`, `blocked_among_in`) statt `_blocked_here`; Zählungen vor und nach 3.1 sind
+  in diesen Spalten nicht unmittelbar vergleichbar.
 - Eine von Hand gebaute Tabelle `text_versions` mit leerem `original_sha256` oder eine Tabelle `shares` mit nicht
   vergleichbaren Kennungen wird streng behandelt; mit vom Programm geschriebenen Daten nicht erreichbar.
 

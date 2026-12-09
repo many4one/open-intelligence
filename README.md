@@ -1317,7 +1317,7 @@ without a case (uploads and what the connectors fetched into it); the public are
   entry point (`knowledge/library.py`): list, page, stored original, search and forms decide alike. The
   same bytes stored twice in the workspace are shown only if every copy may be read (what the library
   shows is derived from the bytes; the strictest copy decides).
-- Blocks hold everywhere, by one reading (`data/blocks.py`): an original whose text version is blocked in
+- Blocks hold everywhere, read in one place (`data/blocks.py`): an original whose text version is blocked in
   the knowledge layer is shown by no library page, text version, claim, evidence view, stored-original
   view or search (`documents search` and every other caller, [docs/documents.md](docs/documents.md)), and
   not by the review interface. A block set in the public area holds for every workspace that reads it; a

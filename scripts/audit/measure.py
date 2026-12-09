@@ -286,8 +286,12 @@ def _timed_transaction(self):
 # What is counted (issue #198, 4.14): every call of these functions in one measured operation is the
 # denominator; the numerator is the calls whose function and arguments (the scope they ask in included, the
 # database connection and a cache handed along excluded) occurred earlier in the same operation.
-CHECKED = ("_permission", "_block", "_own_block", "_blocked_here", "blocked_originals", "blocked_in", "_active",
-           "_status_now", "_hidden_texts", "rests_on", "_basis_now", "permitted_copies")
+# Since step 3.1 of work package 3 the single checks ask the blocks by key (``_blocked_among``, ``blocked_among``,
+# ``blocked_among_in``); ``_blocked_here`` is gone. ``original_blocked`` is ``blocked_among`` for one and is
+# counted there.
+CHECKED = ("_permission", "_block", "_own_block", "_blocked_among", "blocked_originals", "blocked_among",
+           "blocked_in", "blocked_among_in", "_active", "_status_now", "_hidden_texts", "rests_on", "_basis_now",
+           "permitted_copies")
 
 
 class Checks:
@@ -354,7 +358,13 @@ def _install_checks() -> None:
     wrap(KnowledgeStore, "_block", lambda self, db, kind, target: (scope_of(self), kind, target))
     wrap(KnowledgeStore, "_own_block", lambda db, kind, target: (getattr(db, "oi_path", "?"), kind, target),
          static=True)
-    wrap(KnowledgeStore, "_blocked_here", lambda self, db: scope_of(self))
+    blocked_among_store = KnowledgeStore._blocked_among
+
+    def _blocked_among_store(self, db, sha256s):
+        sha256s = sorted(set(sha256s))      # handed on as a list: a generator would be used up by the key
+        CHECKS.note("_blocked_among", (scope_of(self), tuple(sha256s)))
+        return blocked_among_store(self, db, sha256s)
+    KnowledgeStore._blocked_among = _blocked_among_store
     wrap(KnowledgeStore, "_active", lambda self, db, claim: (scope_of(self), claim))
     wrap(KnowledgeStore, "_status_now", lambda self, claim_id: (scope_of(self), claim_id))
     wrap(KnowledgeStore, "_basis_now", lambda self, claim_id: (scope_of(self), claim_id))
@@ -363,6 +373,20 @@ def _install_checks() -> None:
     wrap(ScopeContext, "permitted_copies",
          lambda self, sha256, operations, authority=None: (self.scope, sha256, tuple(sorted(map(str, operations))),
                                                            getattr(authority, "actor", None)))
+    blocked_among_ctx = ScopeContext.blocked_among
+
+    def _blocked_among_ctx(self, sha256s):
+        sha256s = sorted(set(sha256s))
+        CHECKS.note("blocked_among", (self.scope, tuple(sha256s)))
+        return blocked_among_ctx(self, sha256s)
+    ScopeContext.blocked_among = _blocked_among_ctx
+    blocked_among_in = block_sets.blocked_among_in
+
+    def _blocked_among_in(directory, sha256s):
+        sha256s = sorted(set(sha256s))
+        CHECKS.note("blocked_among_in", (str(directory), tuple(sha256s)))
+        return blocked_among_in(directory, sha256s)
+    block_sets.blocked_among_in = _blocked_among_in
     blocked_in = block_sets.blocked_in
 
     def _blocked_in(directory):

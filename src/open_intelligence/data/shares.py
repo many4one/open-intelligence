@@ -1,5 +1,5 @@
-"""Which shares are addressed to a workspace: the one reading of the knowledge layer's shares across workspaces
-(C2.1, ADR-076), as ``data.blocks`` is the one reading of its blocks.
+"""Which shares are addressed to a workspace: the one place that reads the knowledge layer's shares across
+workspaces (C2.1, ADR-076), as ``data.blocks`` is the one place that reads its blocks.
 
 A share is stored in the knowledge database of the workspace that shares (``wissen.sqlite3``, table ``shares``,
 written only by ``knowledge.store.KnowledgeStore.share`` and ``revoke_share``). The workspace it names as its
@@ -33,8 +33,9 @@ AUTHORIZING = ("uid", "id", "claim", "state", "target", "source_protection", "ca
 def addressed_to(root, workspace_id: str, uids=None) -> list[tuple[object, dict]]:
     """(sharing workspace, share record) of every share another workspace of this store addressed to
     ``workspace_id``, revoked ones included, in a stable order. With ``uids`` only the shares of these uids,
-    asked by that key in every workspace (#198 section 4.3: the state of one share does not read all shares). The record holds what the share names (``FIELDS``:
-    no content, and not the reason of a revocation, which is the sharing workspace's own note)."""
+    asked by that key in every workspace (#198 section 4.3: the state of one share does not read all shares).
+    The record holds what the share names (``FIELDS``: no content, and not the reason of a revocation, which is
+    the sharing workspace's own note)."""
     registry = WorkspaceRegistry(root)
     found = []
     for workspace in registry.list()[0]:

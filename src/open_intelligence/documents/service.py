@@ -166,7 +166,9 @@ class _Authorizer:
 
     def problems(self, sha256_hex: str, captures: list) -> list[str]:
         # a search gives the blocks it read at its start; a single decision asks for this original by its key
-        if (sha256_hex in self.blocked) if self.blocked is not None else self.ctx.original_blocked(sha256_hex):  # blocked in the knowledge layer: no rule of a source lets it out
+        blocked = (sha256_hex in self.blocked if self.blocked is not None
+                   else self.ctx.original_blocked(sha256_hex))
+        if blocked:  # blocked in the knowledge layer: no rule of a source lets it out
             return ["blocked"]
         key = (sha256_hex, json.dumps(captures, sort_keys=True, default=str))
         if key in self.cache:

@@ -5,8 +5,8 @@ A block is set in the knowledge database of a scope (``wissen.sqlite3``, table `
 withdrawn, privacy, legal requirement …). Whoever shows anything of an original asks here: for given originals
 by their key (``ScopeContext.blocked_among``, ``original_blocked``: every single check), for all of them where
 the holdings are listed or searched (``ScopeContext.blocked_originals``). The knowledge store itself, the
-library, the search of the documents module and the review interface all do. The reading lives below all of them, so none needs another to know the blocks,
-and there is no second list of them anywhere.
+library, the search of the documents module and the review interface all do. The reading lives below all of
+them, so none needs another to know the blocks, and there is no second list of them anywhere.
 
 Which blocks hold for a scope:
 
