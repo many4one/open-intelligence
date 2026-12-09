@@ -147,7 +147,8 @@ During processing:
     warnings, one for every page that failed. Up to 50 warnings are all kept; beyond, the first 49 and one sentence
     that names how many are not shown and how many there were in all („451 further warnings are not shown here
     (500 warnings in all)“). Only the number of single warnings is bounded: status (partial stays partial), pages
-    and blocks are unchanged. An earlier index of the document stays as it was; the reason
+    and blocks are unchanged. The number counts warnings, not exactly pages; a warning added last (for example
+    that no text was found and a scan needs OCR) is among those not shown. An earlier index of the document stays as it was; the reason
     is kept as a code in the index (table `aborted`, index format 3) and the Redaktion shows its German sentence
     („Die Aufbereitung für die Suche (Docling) dauerte länger als die Zeitgrenze von 1800 s …“). A later successful
     run removes it, and so do the deletion of the original and `rebuild-index` for a retrieval that is gone or no
@@ -295,8 +296,7 @@ uv run --group documents --group embeddings python scripts/measure_devices.py \
   - **Memory of the calling process** (the Redaktion or the command line) while it takes over a result. Three
     kinds of statement, kept apart:
     - *Enforced:* the output is read only up to 256 MiB; more ends the run while it is read (`output_limit`).
-      Nothing else bounds what taking it over costs. A count of values before parsing (second correction round)
-      was removed again: it refused real tables (an XLSX of 1.2 million cells with commas in them).
+      Nothing else bounds what taking it over costs.
     - *Measured* (macOS, Python 3.12, peak resident memory of a fresh process above its start, the output itself
       included; made-up outputs of 256 MiB that are valid extractions; first figure after parsing, second after the
       blocks are made of it): paragraphs of 300 characters 1.2 / 1.3 GiB; one paragraph of 256 MiB with one emoji
@@ -304,8 +304,9 @@ uv run --group documents --group embeddings python scripts/measure_devices.py \
       text take 4 bytes); 2 million rows of three short cells and such a paragraph 2.9 / 3.1 GiB (the independent
       review measured 3.2 GiB after parsing and 0.14 GiB more for the blocks in this case); a table of 49 million
       cells of two characters 3.9 / 4.9 GiB; a table of 89 million empty rows 6.5 / 7.2 GiB. An output of 256 MiB
-      that is no extraction (only empty lists) 6.5 GiB before it is refused. Real: the XLSX of 1.2 million cells
-      (74 MiB of output) about 0.3 GiB; a real document of 352 pages gives 1.1 MiB of output.
+      that is no extraction (only empty lists) 6.5 GiB before it is refused. With real Docling on the product
+      path: a generated XLSX of 1.2 million cells (74 MiB of output) about 0.3 GiB; a real document of 352 pages
+      gives 1.1 MiB of output.
     - *Estimated, not proven:* the cost follows the number of values, not the bytes (an empty list is 3 bytes of
       JSON and about 80 bytes in Python). None of the figures above is an upper bound; the largest measured is
       7.2 GiB. Chunking and writing the index come on top and are not measured here.

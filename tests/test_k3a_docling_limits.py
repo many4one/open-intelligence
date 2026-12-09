@@ -1094,3 +1094,31 @@ def test_a_partial_result_with_many_warnings_is_indexed_as_partial(protected, in
     (document,) = index.documents()
     assert outcome.status == "indexed" and document["status"] == "partial" and index.aborted(original.sha256) is None
     assert len(document["warnings"]) == 50 and "500" in document["warnings"][-1] and "451" in document["warnings"][-1]
+
+
+def test_while_a_deletion_is_not_finished_docling_is_not_started_for_another_original(protected, installed,
+                                                                                      monkeypatch, root):
+    """K2 on the way of Docling (gap named by the third review): while a deletion of an original is open (here:
+    a staging that could not be removed), no staging is made, so Docling is not started for any original; the
+    run is refused, nothing is indexed and no abort is recorded. After the restart path it runs again."""
+    from open_intelligence.acquisition.deletion import delete_original, purge_derived
+    first = store(root, None, DOCX, name="vermerk.docx", content_type=None)
+    other = store(root, None, docx_bytes() + b"\n", name="anderes.docx", content_type=None)
+    ctx = context(root, None)
+
+    def process(retrieval):
+        return service.process(ctx, retrieval.retrieval_id, authority=AUTHORITY, extraction=ExtractionConfig(),
+                               chunking=ChunkConfig(), force=True)
+    stand_in_code(monkeypatch, protected, UNREADABLE_FOLDER)
+    try:
+        assert process(first).status == "failed"
+        assert not delete_original(ctx, AUTHORITY, first.retrieval_id, actor="tester").complete
+        stand_in(monkeypatch, protected)
+        outcome = process(other)
+        index = DocumentIndex(root, scope="public")
+        assert outcome.status == "refused", (outcome.status, outcome.message)
+        assert index.current(other.sha256) is None and index.aborted(other.sha256) is None
+    finally:
+        free(root)
+    assert purge_derived(ctx, AUTHORITY, retrieval_id=first.retrieval_id, actor="tester").complete
+    assert process(other).status == "indexed"
