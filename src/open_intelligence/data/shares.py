@@ -30,9 +30,10 @@ FIELDS = ("uid", "id", "claim", "state", "target", "purpose", "source_protection
 AUTHORIZING = ("uid", "id", "claim", "state", "target", "source_protection", "carried", "created_at", "created_by")
 
 
-def addressed_to(root, workspace_id: str) -> list[tuple[object, dict]]:
+def addressed_to(root, workspace_id: str, uids=None) -> list[tuple[object, dict]]:
     """(sharing workspace, share record) of every share another workspace of this store addressed to
-    ``workspace_id``, revoked ones included, in a stable order. The record holds what the share names (``FIELDS``:
+    ``workspace_id``, revoked ones included, in a stable order. With ``uids`` only the shares of these uids,
+    asked by that key in every workspace (#198 section 4.3: the state of one share does not read all shares). The record holds what the share names (``FIELDS``:
     no content, and not the reason of a revocation, which is the sharing workspace's own note)."""
     registry = WorkspaceRegistry(root)
     found = []
@@ -48,8 +49,16 @@ def addressed_to(root, workspace_id: str) -> list[tuple[object, dict]]:
                 db.row_factory = sqlite3.Row
                 if not db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'shares'").fetchone():
                     continue
-                rows = [dict(row) for row in db.execute(
-                    f"SELECT {', '.join(FIELDS)} FROM shares WHERE target = ? ORDER BY id", (workspace_id,))]
+                if uids is None:
+                    rows = [dict(row) for row in db.execute(
+                        f"SELECT {', '.join(FIELDS)} FROM shares WHERE target = ? ORDER BY id", (workspace_id,))]
+                else:
+                    wanted = sorted({uid for uid in uids if isinstance(uid, str)})
+                    rows = [dict(row) for at in range(0, len(wanted), 500) for row in db.execute(
+                        f"SELECT {', '.join(FIELDS)} FROM shares WHERE uid IN "
+                        f"({','.join('?' * len(wanted[at:at + 500]))}) AND target = ? ORDER BY id",
+                        (*wanted[at:at + 500], workspace_id))]
+                    rows.sort(key=lambda row: row["id"])
             finally:
                 db.close()
         except (sqlite3.Error, OSError, ScopeError):

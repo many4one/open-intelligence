@@ -25,7 +25,7 @@ KIND_OF_FORM = {"aussage": "claim", "fall": "case"}
 
 def _documents(ctx, config: Config, knowledge, shas: list[str]) -> list[dict]:
     """The originals among ``shas`` that pass the library's gate now, as the library describes them."""
-    blocked, found = knowledge.blocked_originals(), []
+    blocked, found = knowledge.ctx.blocked_among(shas), []   # the blocks of these originals, by key
     for sha256 in shas:
         hit = library.of_sha(knowledge, sha256, blocked)
         if hit is not None:

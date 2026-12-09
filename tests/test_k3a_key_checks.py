@@ -1,0 +1,73 @@
+"""K3a (#198 section 4.3), work package 3, step 3.1: the blocks of given originals, asked by their key.
+
+``ScopeContext.blocked_among`` (``data.blocks``) answers for the originals it is asked about what
+``blocked_originals`` answers for all: the same blocks (the scope's own and, for a workspace, the public area's),
+the same failing closed. The single checks of the knowledge layer use it (``test_k3a_query_plans.py`` holds that
+their effort no longer grows with the holdings); here that the two readings never disagree, and that the shares
+addressed to a workspace asked by uid are those of the full reading.
+"""
+
+import pytest
+
+from open_intelligence.data import blocks
+from open_intelligence.data.original_store import StoreError
+from test_k3a_query_plans import LIBRARY, WORKSPACE, prepared, store  # noqa: F401 - fixtures
+
+UNKNOWN = "0" * 64
+
+
+def everything(s) -> list[str]:
+    return sorted({item["sha256"] for item in s.made.values() if isinstance(item, dict) and "sha256" in item})
+
+
+@pytest.mark.parametrize("scope", [WORKSPACE, "public", LIBRARY])
+def test_asked_by_key_the_blocks_are_those_of_the_full_reading(store, scope):  # noqa: F811
+    ctx, all_of_them = store.ctx(scope), everything(store)
+    full = ctx.blocked_originals()
+    assert ctx.blocked_among(all_of_them + [UNKNOWN]) == full & set(all_of_them)
+    for sha256 in all_of_them + [UNKNOWN]:
+        assert ctx.original_blocked(sha256) is (sha256 in full)
+        assert ctx.blocked_among([sha256]) == ({sha256} & full)
+    assert ctx.blocked_among([]) == frozenset() and ctx.blocked_among(iter(all_of_them)) == full & set(all_of_them)
+
+
+def test_a_block_of_the_public_area_holds_for_a_workspace_and_a_workspace_block_only_there(store):  # noqa: F811
+    own, public = store.made["own_blocked"]["sha256"], store.made["public_blocked"]["sha256"]
+    assert store.ctx(WORKSPACE).blocked_among([own, public]) == {own, public}
+    assert store.ctx("public").blocked_among([own, public]) == {public}
+    assert store.ctx(LIBRARY).blocked_among([own, public]) == {public}
+
+
+def test_many_originals_are_asked_in_portions_and_nothing_is_lost(store, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(blocks, "PORTION", 2)
+    ctx, all_of_them = store.ctx(WORKSPACE), everything(store)
+    assert len(blocks.among_statements(all_of_them)) == (len(all_of_them) + 1) // 2
+    assert ctx.blocked_among(all_of_them) == ctx.blocked_originals() & set(all_of_them)
+
+
+@pytest.mark.parametrize("where", ["own", "public"])
+def test_block_data_that_cannot_be_read_fails_closed_for_a_single_original_too(store, where):  # noqa: F811
+    ctx = store.ctx(WORKSPACE)
+    database = (ctx.directory if where == "own" else ctx.root) / blocks.KNOWLEDGE_DATABASE
+    database.write_bytes(b"this is no database " * 300)
+    for ask in (lambda: ctx.original_blocked(store.made["own_free"]["sha256"]),
+                lambda: ctx.blocked_among([UNKNOWN]), ctx.blocked_originals,
+                lambda: ctx.show_state(store.made["own_free"]["sha256"], (), authority=None)):
+        try:
+            answer = ask()
+        except StoreError as error:
+            assert error.code == "store_unavailable"
+        else:
+            assert answer == "unavailable"      # ``show_state`` says so instead of raising
+
+
+def test_the_shares_addressed_to_a_workspace_asked_by_uid_are_those_of_the_full_reading(store):  # noqa: F811
+    ctx = store.ctx(LIBRARY)
+    full = ctx.shares_received()
+    assert full, "the set-up gives the library shares"
+    uids = [record["uid"] for _, record in full]
+    assert [(w.workspace_id, r) for w, r in ctx.shares_received(uids)] == [(w.workspace_id, r) for w, r in full]
+    one = ctx.shares_received([uids[0]])
+    assert [r["uid"] for _, r in one] == [uids[0]] and one[0][1] == full[0][1]
+    assert ctx.shares_received([]) == [] and ctx.shares_received(["no-such-uid", None, 7]) == []
+    assert store.ctx(WORKSPACE).shares_received(uids) == []       # addressed to the library, not to the giver

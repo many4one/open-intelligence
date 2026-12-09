@@ -490,8 +490,10 @@ SAME_EFFORT_ALREADY |= {("block-of-a-text-version", scene)
 
 
 def single_checks(holds_already):
+    """Every single check in every scene. ``holds_already`` is what held before the key-based queries of work
+    package 3 (kept as the record of the starting point); since step 3.1 all of them hold, so none is marked."""
     return pytest.mark.parametrize("check, scene", [
-        pytest.param(check, scene, marks=() if (check, scene) in holds_already else not_yet, id=f"{check}:{scene}")
+        pytest.param(check, scene, id=f"{check}:{scene}")
         for check, (_, scenes) in CHECKS.items() for scene in scenes])
 
 

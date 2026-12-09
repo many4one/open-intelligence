@@ -33,11 +33,17 @@ KNOWLEDGE_DATABASE = "wissen.sqlite3"
 # so a block set in a transaction that is still open counts there at once.
 BLOCKED_ORIGINALS = ("SELECT DISTINCT t.original_sha256 FROM text_versions t JOIN blocks b "
                      "ON b.target_kind = 'text_version' AND b.target_id = t.id")
+# The same for given originals: the text versions of each are found by the index on ``original_sha256``, their
+# blocks by the index on ``blocks(target_kind, target_id)``. An original with several blocked text versions is
+# given once per version; whoever asks collects a set.
+BLOCKED_AMONG = ("SELECT t.original_sha256 FROM text_versions t WHERE t.original_sha256 IN ({marks}) "
+                 "AND EXISTS (SELECT 1 FROM blocks b WHERE b.target_kind = 'text_version' AND b.target_id = t.id)")
+PORTION = 500  # SHA-256 per statement
 
 
-def blocked_in(directory) -> set[str]:
-    """SHA-256 of the originals of which a text version is blocked or deleted in the knowledge database of the
-    partition stored in ``directory``."""
+def _read(directory, statements) -> set[str]:
+    """The first column of every row ``statements`` (``[(sql, parameters)]``) give in the knowledge database of
+    the partition stored in ``directory``; the one way this module opens it (fail closed, see above)."""
     path = Path(directory) / KNOWLEDGE_DATABASE
     unavailable = f"the blocks of {path.parent.name or 'this scope'} cannot be read"
     try:
@@ -58,11 +64,43 @@ def blocked_in(directory) -> set[str]:
             if db.execute("PRAGMA user_version").fetchone()[0] == 0 and not db.execute(
                     "SELECT 1 FROM sqlite_master LIMIT 1").fetchone():
                 return set()  # created but still empty: nothing can be blocked in it
-            return {row[0] for row in db.execute(BLOCKED_ORIGINALS)}
+            return {row[0] for sql, parameters in statements for row in db.execute(sql, parameters)}
         finally:
             db.close()
     except sqlite3.Error as error:
         raise StoreError("store_unavailable", f"{unavailable} ({type(error).__name__})") from None
+
+
+def blocked_in(directory) -> set[str]:
+    """SHA-256 of the originals of which a text version is blocked or deleted in the knowledge database of the
+    partition stored in ``directory``: all of them, for whoever lists or filters the holdings."""
+    return _read(directory, [(BLOCKED_ORIGINALS, ())])
+
+
+def among_statements(sha256s) -> list[tuple]:
+    """``BLOCKED_AMONG`` for these SHA-256, in portions SQLite takes as parameters of one statement."""
+    wanted = sorted(set(sha256s))
+    return [(BLOCKED_AMONG.format(marks=",".join("?" * len(part))), part)
+            for part in (wanted[at:at + PORTION] for at in range(0, len(wanted), PORTION))]
+
+
+def blocked_among_in(directory, sha256s) -> set[str]:
+    """Which of these originals are blocked in the knowledge database of the partition stored in ``directory``:
+    asked by their key (the index on ``text_versions(original_sha256)``, then the blocks of those text versions
+    alone), so the effort follows the number asked for and not the holdings (K3a, #198 section 4.3). Nothing
+    asked, nothing read."""
+    statements = among_statements(sha256s)
+    return _read(directory, statements) if statements else set()
+
+
+def blocked_among(ctx, sha256s) -> frozenset[str]:
+    """Which of these originals are blocked for the scope ``ctx`` (its own blocks and, for a workspace, the public
+    area's), asked by their key. The single check „is this original blocked“ is the same question for one."""
+    wanted = set(sha256s)
+    found = blocked_among_in(ctx.directory, wanted)
+    if ctx.is_private:
+        found |= blocked_among_in(ctx.root, wanted)
+    return frozenset(found)
 
 
 def blocked_originals(ctx) -> frozenset[str]:

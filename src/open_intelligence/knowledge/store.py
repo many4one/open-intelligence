@@ -1358,11 +1358,9 @@ class KnowledgeStore:
             return "blocked"
         if not self.ctx.is_private:
             return None
-        outside = blocks.blocked_in(self.ctx.root)
-        if not outside:
-            return None
+        # the public area's blocks of this one original, asked by its key (#198 section 4.3)
         row = db.execute("SELECT original_sha256 FROM text_versions WHERE id = ?", (target,)).fetchone()
-        return "blocked" if row is not None and row[0] in outside else None
+        return "blocked" if row is not None and blocks.blocked_among_in(self.ctx.root, [row[0]]) else None
 
     # -- originals and their current permission -------------------------------------------------
 
@@ -1398,7 +1396,7 @@ class KnowledgeStore:
         from a partition in which every copy of the bytes permits reading, processing and keeping derived
         text (the newest such copy). ``sha256`` may be an unambiguous prefix."""
         _, found = source_text.find_by_sha(self.ctx, self.authority, sha256)
-        if found.sha256 in self.ctx.blocked_originals():
+        if self.ctx.original_blocked(found.sha256):
             raise KnowledgeError(f"the text of original {found.sha256[:12]} is blocked here")
         return source_text.read_permitted(self.ctx, self.authority, found.sha256, READ_OPERATIONS)
 
@@ -1410,18 +1408,23 @@ class KnowledgeStore:
         inputs = db.execute("SELECT inputs FROM history_refs WHERE id = ?", (row["history_ref"],)).fetchone()[0]
         return [item["sha256"] for item in json.loads(inputs)]
 
-    def _blocked_here(self, db) -> set[str]:
-        """SHA-256 of the originals blocked for this scope, as ``ScopeContext.blocked_originals`` gives them;
-        the scope's own blocks are read in ``db``, so one set in the open transaction counts already."""
-        found = {row[0] for row in db.execute(blocks.BLOCKED_ORIGINALS)}
-        if self.ctx.is_private:
-            found |= blocks.blocked_in(self.ctx.root)
+    def _blocked_among(self, db, sha256s) -> set[str]:
+        """Which of these originals are blocked for this scope, as ``ScopeContext.blocked_among`` gives them,
+        asked by their key (#198 section 4.3: the effort follows what is asked for, not the holdings). The
+        scope's own blocks are read in ``db``, so one set in the open transaction counts already."""
+        wanted = set(sha256s)
+        found = {row[0] for sql, parameters in blocks.among_statements(wanted) for row in db.execute(sql, parameters)}
+        if wanted and self.ctx.is_private:
+            found |= blocks.blocked_among_in(self.ctx.root, wanted)
         return found
 
-    def _rests_on(self, db, row, originals) -> bool:
-        """Whether a piece of evidence rests on one of these originals: the original of a quote's text
-        version, or any Fassung a Verlauf finding was computed from (``_sources``)."""
-        return bool(originals) and any(sha in originals for sha in self._sources(db, row))
+    def _rests_on_blocked(self, db, rows) -> set[int]:
+        """The ids of those pieces of evidence that rest on an original blocked for this scope: the original of
+        a quote's text version, or any Fassung a Verlauf finding was computed from (``_sources``). One question
+        for all ``rows`` together."""
+        sources = {row["id"]: self._sources(db, row) for row in rows}
+        blocked = self._blocked_among(db, {sha for found in sources.values() for sha in found})
+        return {evidence for evidence, found in sources.items() if blocked.intersection(found)}
 
     def rests_on(self, claims) -> dict[int, dict]:
         """Per claim what it rests on **now**, for the protection decision (ADR-079): ``uid``, ``state_uid``,
@@ -1475,12 +1478,9 @@ class KnowledgeStore:
             # evidence state counts, for this object, as not checkable (hidden, never usable).
             self._unverifiable.update(row["id"] for row, _ in found)
             with self._db() as db:
-                blocked = self._blocked_here(db)
-                if blocked:
-                    self._unverifiable.update(
-                        row["id"] for claim in claims for row in db.execute(
-                            "SELECT * FROM evidence WHERE claim = ?", (claim,)).fetchall()
-                        if self._rests_on(db, row, blocked))
+                self._unverifiable.update(self._rests_on_blocked(db, [
+                    row for claim in claims for row in db.execute(
+                        "SELECT * FROM evidence WHERE claim = ?", (claim,)).fetchall()]))
             return
         if found:
             with self._transaction() as db:
@@ -1499,12 +1499,13 @@ class KnowledgeStore:
         the findings of a Verlauf that was computed from the blocked original (every original of the
         evidence counts, ``_sources``). Nothing is deleted: evidence, findings and decisions stay."""
         with self._db() as db:
-            blocked = self._blocked_here(db)
-            if not blocked:
+            evidence = {claim: db.execute("SELECT * FROM evidence WHERE claim = ?", (claim,)).fetchall()
+                        for claim in sorted(set(claims))}
+            resting = self._rests_on_blocked(db, [row for rows in evidence.values() for row in rows])
+            if not resting:
                 return
-            stale = [claim for claim in sorted(set(claims))
-                     if any(self._rests_on(db, row, blocked) for row in db.execute(
-                         "SELECT * FROM evidence WHERE claim = ?", (claim,)).fetchall())
+            stale = [claim for claim, rows in evidence.items()
+                     if any(row["id"] in resting for row in rows)
                      and json.loads(self._current_state(db, claim)["evidence"]) != self._active(db, claim)]
         if stale:
             with self._transaction() as db:
@@ -2292,7 +2293,7 @@ class KnowledgeStore:
                     raise KnowledgeError(f"the protection level that goes with claim {claim} through its basis "
                                          "became stricter meanwhile; share it again")
                 if (not now["usable"] or state["number"] != usable[claim]["status"]["state"]
-                        or sources & self._blocked_here(db)
+                        or self._blocked_among(db, sources)
                         or any(self._permission(sha256)[0] != "ok" for sha256 in sources)):
                     raise KnowledgeError(f"claim {claim} is not usable now; only a usable claim is shared")
                 if db.execute("SELECT 1 FROM shares WHERE claim = ? AND state = ? AND target = ? AND revoked_at "
@@ -2946,7 +2947,7 @@ class KnowledgeStore:
             # block or a deletion of **any** text version of this original stops here, before the file is
             # written and before a row is made: a text version of another representation would make the same
             # content readable again. Read in this transaction, so a block set since ``_original`` looked counts.
-            if retrieval.sha256 in self._blocked_here(db):
+            if self._blocked_among(db, [retrieval.sha256]):
                 raise KnowledgeError(f"the text of original {retrieval.sha256[:12]} is blocked here; no text "
                                      "version of it is made")
             if seen is not None and seen != self._versions_of_field(db, retrieval.sha256, pointer):
@@ -2995,7 +2996,7 @@ class KnowledgeStore:
             with self._shared_lock(), self._transaction() as db:
                 if not self.ctx.holds(retrieval.retrieval_id, authority=self.authority):
                     raise NotRecorded
-                if retrieval.sha256 in self._blocked_here(db):
+                if self._blocked_among(db, [retrieval.sha256]):
                     raise NotRecorded
                 key = (retrieval.sha256, pointer, representation)
                 if db.execute("SELECT 1 FROM text_versions WHERE original_sha256 = ? AND pointer = ? AND "
@@ -3018,7 +3019,7 @@ class KnowledgeStore:
         ``texts.failure_note``). Shown under the limits of its text versions: nothing while the text of the
         original is blocked here (also by the public area), and nothing unless the original may be read now."""
         with self._db() as db:
-            if sha256 in self._blocked_here(db):
+            if self._blocked_among(db, [sha256]):
                 return []
             rows = [dict(r) for r in db.execute("SELECT * FROM text_failures WHERE original_sha256 = ? "
                                                 "ORDER BY pointer, representation", (sha256,))]
@@ -3198,7 +3199,7 @@ class KnowledgeStore:
 
         - the text version is not blocked and not deleted, here or by the public area, and neither is another
           text version of the same original with the same text (``_block``);
-        - no text version of its original at all is blocked or deleted for this scope (``_blocked_here``);
+        - no text version of its original at all is blocked or deleted for this scope (``_blocked_among``);
         - no deletion of an original of this store is open in its journal (``scopes.deletions_open``): what was
           derived from a deleted original may still wait for its removal;
         - the original is still stored and every copy of it permits reading, processing and keeping derived
@@ -3227,7 +3228,7 @@ class KnowledgeStore:
             mode = self._block(db, "text_version", version_id)
             if mode:
                 raise KnowledgeError(f"text version {version_id} is {mode}; its text is not written again")
-            if row["original_sha256"] in self._blocked_here(db):
+            if self._blocked_among(db, [row["original_sha256"]]):
                 raise KnowledgeError(f"the text of original {row['original_sha256'][:12]} is blocked here; no "
                                      "text file of it is written again")
             return dict(row)
@@ -3511,13 +3512,15 @@ class KnowledgeStore:
         nor its history reference blocked, and none of the originals it rests on blocked for this scope."""
         rows = db.execute("SELECT * FROM evidence WHERE claim = ? ORDER BY id", (claim,)).fetchall()
         replaced = {r["replaces"] for r in rows if r["replaces"] is not None}
-        invalid = {r[0] for r in db.execute("SELECT evidence FROM invalidations")}
-        blocked = self._blocked_here(db)
+        # asked by key (#198 section 4.3): the invalidations of this claim's evidence, the blocks of its originals
+        invalid = {r["id"] for r in rows if db.execute("SELECT 1 FROM invalidations WHERE evidence = ?",
+                                                        (r["id"],)).fetchone()}
+        resting = self._rests_on_blocked(db, rows)
         return [r["id"] for r in rows if r["id"] not in replaced and r["id"] not in invalid
                 and not self._block(db, "evidence", r["id"])
                 and not (r["text_version"] and self._block(db, "text_version", r["text_version"]))
                 and not (r["history_ref"] and self._block(db, "history_ref", r["history_ref"]))
-                and not self._rests_on(db, r, blocked)]
+                and r["id"] not in resting]
 
     def _state_digest(self, db, evidence_ids: list[int]) -> str:
         items = []
@@ -3565,7 +3568,7 @@ class KnowledgeStore:
                     and "text version " + self._block(db, "text_version", row["text_version"]))
                 or (row["history_ref"] and self._block(db, "history_ref", row["history_ref"])
                     and "history reference " + self._block(db, "history_ref", row["history_ref"]))
-                or (self._rests_on(db, row, self._blocked_here(db)) and "original blocked")
+                or (self._rests_on_blocked(db, [row]) and "original blocked")
                 or (db.execute("SELECT 1 FROM invalidations WHERE evidence = ? AND cause = 'withdrawn'",
                                (row["id"],)).fetchone() and "withdrawn")
                 or (row["id"] in self._unverifiable and "permission not checkable")
@@ -3914,7 +3917,8 @@ class KnowledgeStore:
             # Checked again under the write lock: a block of this scope committed since ``_end`` looked (blocks and
             # relationships are written in the same database, so one waits for the other), a block of the public
             # area, a withdrawn permission or a deletion.
-            here = {row[0] for row in db.execute(blocks.BLOCKED_ORIGINALS)}
+            here = {row[0] for sql, parameters in blocks.among_statements(originals)
+                    for row in db.execute(sql, parameters)}
             for sha256 in originals:
                 if sha256 in here or not self.ctx.may_show(sha256, READ_OPERATIONS, authority=self.authority):
                     raise KnowledgeError(f"original {sha256[:12]} may not be read here now; nothing is related "
@@ -4135,7 +4139,7 @@ class KnowledgeStore:
         causes = [self._hidden_evidence(db, dict(r))
                   for r in db.execute("SELECT * FROM evidence WHERE history_ref = ?", (ref_id,)).fetchall()]
         originals = [item["sha256"] for item in json.loads(row["inputs"])]
-        if set(originals) & self._blocked_here(db):
+        if self._blocked_among(db, originals):
             causes.append("original blocked")
         outcomes = [self._permission(sha256)[0] for sha256 in originals]
         causes += ["withdrawn" for outcome in outcomes if outcome == "withdrawn"]
@@ -4787,7 +4791,7 @@ class KnowledgeStore:
             if error.code in ("store_unavailable", "integrity_failed"):
                 raise
             raise StoreError("restricted", f"the original may not be read here now ({error.code})") from None
-        if retrieval.sha256 in self.ctx.blocked_originals():  # here or in the public area this scope reads
+        if self.ctx.original_blocked(retrieval.sha256):  # here or in the public area this scope reads
             raise StoreError("blocked", "the text of this original is blocked here; the original is not shown")
         return store.read(retrieval.retrieval_id, authority=self.authority)
 
