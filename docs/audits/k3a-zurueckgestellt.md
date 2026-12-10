@@ -151,6 +151,78 @@ verschieden antworten können.
 Die Proben und Rohergebnisse liegen im lokalen Messverzeichnis (`ap3/teilbeschaedigte-sperrspeicher.md`,
 `ap3/teilschaden-proben/`).
 
+### Nachtrag: zwei Lesungen je Sperrfrage (Abschluss von Schritt 3.1)
+
+Der neue Fall und die ältere Schwachstelle an `blocks_target` sind mit der Abnahme von Schritt 3.1 behoben
+worden. Entschieden wurde eine der oben genannten Maßnahmen in erweiterter Form: beide Lesungen und Ablehnung
+bei Abweichung, die zweite Lesung aber ohne jeden Index.
+
+**Was jetzt gilt** (`data/blocks.py`, die eine Stelle, über die jede Sperrfrage läuft):
+
+- Jede Frage wird zweimal beantwortet. Die **Indexlesung** fragt wie bisher (Schlüsselabfrage über
+  `text_versions_original` und `blocks_target`, ganze Menge, Sperre eines einzelnen Ziels, Zwilling über den
+  eindeutigen Schlüssel von `text_versions`). Die **Gegenlesung** benutzt keinen Index: Sie geht durch alle
+  Zeilen der Tabelle `blocks` und erreicht eine Textfassung nur über ihre Zeilennummer.
+- Beide Lesungen sehen denselben Stand der Datenbank (ein Sicherungspunkt um beide; außerhalb einer Transaktion
+  ist das eine Lesetransaktion, innerhalb der Transaktion des Wissensspeichers bleibt diese unverändert).
+- **Abweichungen** werden so erkannt und behandelt: Unterscheiden sich die Antworten der beiden Lesungen, nennt
+  eine Sperre eine Textfassung, die in der Tabelle fehlt, oder zählt der Index eine andere Zahl von Sperren als
+  die Tabelle, dann gilt der Sperrspeicher als beschädigt. Die Frage wird mit `store_unavailable` abgelehnt, wie
+  bei nicht lesbaren Sperrdaten. Eine von nur einer Lesung gefundene Sperre bleibt damit wirksam: Es wird nichts
+  gezeigt, erlaubt oder neu angelegt. Es wird aber auch nicht „gesperrt“ geantwortet, weil ein Speicher, der
+  sich widerspricht, für keine Antwort verlässlich ist. Der Zählvergleich fasst den Sperrindex bei jeder Frage
+  an, auch wenn kein Original oder eines ohne dortige Textfassung gefragt ist.
+- Verglichen wird je Frage, was die Frage betrifft, und dazu die Zahl der Sperren. Ein Index mit gleich vielen,
+  aber anderen Einträgen wird bei der ganzen Menge und bei jeder Frage nach einem betroffenen Original oder Ziel
+  erkannt. Eine Frage nach einem Original, das keine der beiden Lesungen nennt, wird auch dann beantwortet
+  (beide Lesungen stimmen für sie überein); der Schaden bleibt bei dieser einen Frage unbemerkt.
+- Der Aufwand der Gegenlesung folgt der Zahl der Sperren und sonst nichts. Bei gleicher Sperrzahl wächst kein
+  Schritt mit Originalen, Textfassungen, Aussagen oder Teilungen; je weitere Sperre kommt derselbe Betrag hinzu
+  (`tests/test_k3a_two_readings.py`). Die Abfrageplan-Tests lassen den Durchgang durch `blocks` nur für die drei
+  benannten Gegenlesungen zu.
+
+**Nachgewiesen** (Tests in `tests/test_k3a_two_readings.py`; die Schadensprobe mit 91 beschädigten Beständen und
+je 126 Fragen am Endstand wiederholt): Antworten, die mehr öffnen als der unversehrte Bestand: 171 vor
+Schritt 3.1, 215 am Stand `b94d6de`, 0 jetzt. Auf dem unversehrten Bestand sind alle 126 Antworten unverändert.
+Der zusätzliche Fall der Zwillingsprüfung (Index des eindeutigen Schlüssels liest sich als leer): am Stand
+`b94d6de` wurde der Text der anderen Textfassung gelesen, auch wenn der Zwilling gelöscht war; jetzt abgelehnt.
+Dieser Fall bestand seit Schema 16 und war in der ersten Untersuchung nicht nachgestellt.
+
+**Strenger als zuvor.** Rund 2.200 Antworten der Schadensprobe, die der Stand `b94d6de` noch gab, werden jetzt
+abgelehnt, weil die Gegenlesung Seiten liest, die eine Schlüsselabfrage nie berührte. Ein Sperrspeicher mit
+einer erkannten Abweichung beantwortet keine Sperrfrage mehr, auch nicht für Originale, die der Schaden nicht
+betrifft, und lässt deshalb auch keine neue Sperre zu. Das Programm bietet keinen Weg, ihn wiederherzustellen
+(siehe unten).
+
+**Die Tabelle oben** gilt für die Stände vor und bei `b94d6de`. Am Endstand lautet jede ihrer Zeilen „lehnt ab“.
+
+**Offen für das Architekturaudit** (der Prüfauftrag bleibt bestehen):
+
+1. **Gleichzeitiger Verlust aus Tabelle und Index.** Fehlt eine Sperre in der Tabelle `blocks` und im Index
+   zugleich (zurückgespielte ältere Datei, gelöschte Zeile), stimmen beide Lesungen überein und antworten „nicht
+   gesperrt“. Keine der untersuchten Maßnahmen erkennt das, auch `integrity_check` nicht. Dafür bräuchte es
+   einen Nachweis außerhalb der Datenbank (Prüfsumme oder Zähler der Sperrzeilen, Abgleich mit den
+   Löschprotokollen).
+2. **Integrität und Wiederherstellung aller sicherheitsrelevanten Speicher.** Die zwei Lesungen gelten nur für
+   Sperren. Erlaubnisse, Teilungen, Ungültigkeiten, Freigaben, Löschprotokolle, der Dokumentindex und die
+   Originalspeicher hängen weiter an ihren Indizes. Zu klären: welche davon eine Gegenprüfung brauchen, ob
+   `knowledge verify` eine Integritätsprüfung bekommt (`integrity_check` kostete auf einem synthetisch
+   erweiterten Bestand mit 500.000 Textfassungen 1,7 s und scheidet je Frage aus, nicht als Wartungslauf), und
+   wie ein als beschädigt erkannter Speicher wiederhergestellt wird (heute: von Hand, `REINDEX` oder Sicherung).
+3. **Widersprüchliche Speicherzustände.** Einheitliche Regel dafür, was das Programm tut, wenn zwei Quellen
+   desselben Sachverhalts sich widersprechen (hier: ablehnen), und wie die Person davon erfährt. Heute sieht sie
+   die Meldung der abgelehnten Frage; eine Übersicht „dieser Speicher ist beschädigt“ gibt es nicht.
+4. **Dokumentierte Garantien und nachweisbares Verhalten.** README („If block data cannot be read, nothing is
+   shown“) und die Modulbeschreibung von `data/blocks.py` sind für die nachgestellten Schäden jetzt erfüllt; für
+   Punkt 1 nicht. Zu entscheiden bleibt Frage 1 oben („Fail closed“ als „Anweisung schlägt fehl“ oder als
+   „nachweislich unversehrt“) und ob ADR-079 den Satz zum Lesen von Sperren bekommt, den es heute nicht hat.
+5. **Kosten bei sehr vielen Sperren.** Die Sperre eines einzelnen Ziels wird je Aussage und Beleg gefragt; eine
+   Liste über viele Aussagen geht deshalb je Eintrag einmal durch die Sperrtabelle. Für Schritt 3.2 ist
+   vorgemerkt, ob `statuses(ids)` die wiederholte Gegenlesung in einer Stapelabfrage auf einem Stand vermeiden
+   kann.
+
+Die Messungen, Prototypen, Rot- und Mutationsnachweise liegen im lokalen Messverzeichnis (`ap3/sperrzustand/`).
+
 Zum selben Thema, aus den Prüfungen von Schritt 3.1:
 
 - `KnowledgeStore.share()` lehnt eine Aussage als „not usable now“ ab, wenn irgendein Beleg, auch ein nicht mehr
@@ -159,7 +231,8 @@ Zum selben Thema, aus den Prüfungen von Schritt 3.1:
 - README: Der Satz „If block data cannot be read, nothing is shown“ gilt für „lässt sich nicht öffnen“ und
   „eine Anweisung schlägt fehl“, in keinem Stand für jeden Teilschaden; seit 3.1 hält zudem ein unlesbarer
   Sperrindex des öffentlichen Bereichs die Frage nach einem Original ohne Textfassung dort nicht mehr auf. Der
-  Satz ist unverändert und mit der Entscheidung zu Frage 1 genauer zu fassen.
+  Satz ist unverändert und mit der Entscheidung zu Frage 1 genauer zu fassen. (Am Endstand von Schritt 3.1 hält der
+  unlesbare Sperrindex die Frage wieder auf, siehe Nachtrag.)
 - `KnowledgeStore.link` führt ohne Originale die Sperrabfrage der eigenen Datenbank nicht mehr aus (vorher
   immer); nur gelesen.
 - Das Messskript `scripts/audit/measure.py` zählt seit 3.1 die schlüsselbezogenen Sperrabfragen

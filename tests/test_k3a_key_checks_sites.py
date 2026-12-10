@@ -69,7 +69,7 @@ def test_the_decision_asks_for_the_blocks_of_its_originals_alone(store, no_whole
 
 def test_the_effort_of_the_decision_does_not_grow_with_the_holdings(store, grown, monkeypatch):  # noqa: F811
     """As T3b for the other single checks: the same refusal for the same blocked original takes no more steps in
-    the knowledge databases of a store with ``ADDED`` more originals, text versions, claims and blocks."""
+    the knowledge databases of a store with ``ADDED`` more originals, text versions and claims (and the same blocks)."""
     steps = []
     for holdings in (store, grown):
         ctx = holdings.ctx(WORKSPACE)

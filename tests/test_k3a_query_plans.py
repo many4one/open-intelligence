@@ -16,11 +16,15 @@ it runs) and asserts that none of them goes through a whole table that grows wit
   database the check reads (its own and the public area's):
 
   - it goes through none of the large tables as a whole (the criterion P4a), and through no other table that is
-    not on the reasoned list ``ALLOWED``;
+    not on the reasoned list ``ALLOWED``. One exception, by name: the counter-readings of the blocks
+    (``data.blocks.COUNTER_READINGS``) go through the table ``blocks``, and through that table alone, because
+    they must not use an index (``whole_tables``);
   - its effort does not grow with the holdings (4.3, „jede punktuelle Prüfung fragt nach ihrem Schlüssel“): the
     same check for the same target takes the same number of steps of SQLite's virtual machine on a store that
-    holds ``ADDED`` more originals, text versions, claims, shares and blocks which the target has nothing to do
-    with (``k3a_plans.counting``). The plans alone do not hold this once the index on
+    holds ``ADDED`` more originals, text versions, claims and shares which the target has nothing to do
+    with (``k3a_plans.counting``), and the same number of blocks. With the number of blocks the effort of the
+    counter-readings grows, and of nothing else: ``tests/test_k3a_two_readings.py`` holds that it grows by the
+    same amount for every further block. The plans alone do not hold this once the index on
     ``blocks(target_kind, target_id)`` exists: the join of all blocks with all text versions is then planned as
     a search of that index for ``target_kind = 'text_version'``, which is every block of a text version and no
     whole table. The steps show it.
@@ -41,6 +45,7 @@ from k3a_plans import counting, recording
 from open_intelligence.acquisition.common import LOCAL_FILE
 from open_intelligence.cases.store import CaseStore, FoundBy
 from open_intelligence.cli_common import context
+from open_intelligence.data import blocks
 from open_intelligence.data.original_store import OriginalStore, StoreError
 from open_intelligence.data.scope import WorkspaceRegistry
 from open_intelligence.documents import source_text
@@ -81,12 +86,15 @@ ORIGINALS = {"own_free": (WORKSPACE, 1), "own_blocked": (WORKSPACE, 2), "public_
 
 
 # The holdings a grown store has beyond the plain one: this many more originals (half of them the workspace's own,
-# half public), each with its text versions, confirmed claims and a share, and the text version of every second
-# one blocked where it is stored. None of them has anything to do with the four originals the checks ask for.
+# half public), each with its text versions, confirmed claims and a share. None of them has anything to do with
+# the four originals the checks ask for. A grown store has the blocks of the plain one and no more (``blocked``
+# of ``build``): the text versions of the added originals are blocked only in the stores that are built to
+# measure what further blocks cost (every second one, or every one).
 ADDED = 24
+NO_MORE_BLOCKS, EVERY_SECOND, EVERY_ONE = "none", "every second", "every one"
 
 
-def build(root, added: int = 0) -> dict:
+def build(root, added: int = 0, blocked: str = NO_MORE_BLOCKS) -> dict:
     """A store filled through the domain modules. The workspace ``fall`` holds two originals of its own and
     reads two of the public area; of each it has a text version, a confirmed claim of the case ``reform`` that
     quotes it, and a share of that claim with the workspace ``bibliothek`` (which has a knowledge database of its
@@ -135,7 +143,7 @@ def build(root, added: int = 0) -> dict:
         own = claim(here, retrieval.sha256, number, CASE)
         theirs = claim(public, retrieval.sha256, number) if where is None else None
         here.share([own["claim"]], LIBRARY, purpose="Positionen zusammenführen", actor="tester")
-        if n % 4 < 2:
+        if blocked == EVERY_ONE or (blocked == EVERY_SECOND and n % 4 < 2):
             more.append((here, own) if where else (public, theirs))
     articles = Articles(here)
     articles.create("notiz", title="Notiz", actor="tester")
@@ -185,8 +193,9 @@ def store(tmp_path, prepared) -> Store:
 
 @pytest.fixture(scope="module")
 def prepared_grown(tmp_path_factory, prepared):
-    """The same store with ``ADDED`` more holdings, built in the same order (the four originals first, the
-    blocks last), so the four originals, their claims, text versions and shares have the same ids."""
+    """The same store with ``ADDED`` more holdings and the same blocks, built in the same order (the four
+    originals first, the blocks last), so the four originals, their claims, text versions and shares have the
+    same ids."""
     root = tmp_path_factory.mktemp("k3a-plaene-gewachsen") / "store"
     made = build(root, ADDED)
     plain = {key: {k: v for k, v in item.items() if k not in ("sha256", "retrieval_id", "share")}
@@ -255,7 +264,10 @@ def test_t3a_a_lookup_by_this_key_goes_through_an_index_not_through_the_table(st
     made = [statement for statement in in_knowledge(log)
             if all(statement.looks_up(table, column) for column in columns)]
     assert made, f"the entry point no longer looks {table} up by {', '.join(columns)}; name one that does"
-    whole = [statement for statement in made if statement.passes_of({table})]
+    # the counter-reading of the same lookup goes through the table on purpose (``data.blocks``)
+    whole = [statement for statement in made
+             if statement.passes_of({table}) and not counter_reading(statement, table)]
+    assert any(not statement.passes_of({table}) for statement in made), f"{lookup}: no lookup by an index is left"
     assert not whole, f"{lookup}: the lookup goes through the whole table\n{shown(whole)}"
 
 
@@ -470,12 +482,21 @@ def single_checks():
         for check, (_, scenes) in CHECKS.items() for scene in scenes])
 
 
+def counter_reading(statement, table: str) -> bool:
+    """Whether this pass is the one whole table a statement may go through although the table is large: the
+    table ``blocks`` in one of the counter-readings of ``data.blocks``, word for word. Those must not use an
+    index, so they visit every block (their effort follows the number of blocks and nothing else). Any other
+    table in the same statement, and ``blocks`` in any other statement, is not excused."""
+    return table == "blocks" and statement.sql in blocks.COUNTER_READINGS
+
+
 def whole_tables(log) -> list[str]:
     """Every statement of a knowledge database that goes through a whole table which is large, or which is not
-    on the list of allowed small tables, each with its plan."""
+    on the list of allowed small tables, each with its plan. The one exception: ``counter_reading``."""
     found = []
     for statement in in_knowledge(log):
-        passes = [(table, line) for table, line in statement.full_passes() if table not in ALLOWED]
+        passes = [(table, line) for table, line in statement.full_passes()
+                  if table not in ALLOWED and not counter_reading(statement, table)]
         if passes:
             kinds = ", ".join(sorted({f"{table} ({'large' if table in LARGE else 'not on the allowed list'})"
                                       for table, _ in passes}))
@@ -510,8 +531,8 @@ def steps_of(monkeypatch, s: Store, check: str, scene: str) -> dict:
 def test_t3b_the_effort_of_a_single_check_does_not_grow_with_the_holdings(store, grown, monkeypatch, check, scene):
     """#198 section 4.3 („jede punktuelle Prüfung fragt nach ihrem Schlüssel“), measured and not read off the
     statement: the check for one target takes no more steps in the knowledge databases of a store with
-    ``ADDED`` more holdings than in the plain store. What the check answers is the same in both (asserted by
-    the check itself). The steps are exact, so the bound is strict: fewer than one step for every added
+    ``ADDED`` more holdings (and the same blocks) than in the plain store. What the check answers is the same in
+    both (asserted by the check itself). The steps are exact, so the bound is strict: fewer than one step for every added
     holding, where a pass over them takes several for each."""
     small, large = steps_of(monkeypatch, store, check, scene), steps_of(monkeypatch, grown, check, scene)
     grew = {database: (small.get(database, 0), steps) for database, steps in large.items()

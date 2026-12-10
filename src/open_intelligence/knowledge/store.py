@@ -900,15 +900,6 @@ def _takeover_problem(record, outcome: str, run_id: int, claims: int, earlier) -
     return None
 
 
-# Whether another text version of the same original with the same text (the same content-addressed file, another
-# representation; schema 16) is blocked or deleted. By the table's unique key and ``blocks_target``: one
-# lookup, whatever the holdings.
-_TWIN_BLOCKED = ("SELECT 1 FROM text_versions o WHERE o.sha256 = (SELECT sha256 FROM text_versions WHERE id = ?1) "
-                 "AND o.original_sha256 = (SELECT original_sha256 FROM text_versions WHERE id = ?1) AND o.id != ?1 "
-                 "AND EXISTS (SELECT 1 FROM blocks b WHERE b.target_kind = 'text_version' AND b.target_id = o.id) "
-                 "LIMIT 1")
-
-
 _statements = sqlite_schema.statements  # the statements of a schema script one by one (now shared, #169)
 
 # What can be wrong with the file of a text version (``KnowledgeStore._file_state``), as ``knowledge verify`` words it.
@@ -1336,9 +1327,7 @@ class KnowledgeStore:
 
     @staticmethod
     def _own_block(db, kind: str, target) -> str | None:
-        row = db.execute("SELECT mode FROM blocks WHERE target_kind = ? AND target_id = ? ORDER BY id DESC LIMIT 1",
-                         (kind, target)).fetchone()
-        return row["mode"] if row else None
+        return blocks.mode_of(db, kind, target)     # by the index and by the table (``data.blocks``)
 
     def _block(self, db, kind: str, target) -> str | None:
         """The mode of the block on a target (``blocked`` or ``deleted``), or None. A text version also counts
@@ -1346,7 +1335,7 @@ class KnowledgeStore:
         as if it had blocked its own text version, in every view and check that asks here (text, evidence,
         claims that rest on it). The workspace's own rows stay as they are. The same holds when another text
         version of the same original with the same text (another representation, one text file) is blocked or
-        deleted here (``_TWIN_BLOCKED``)."""
+        deleted here (``blocks.twin_blocked``)."""
         own = self._own_block(db, kind, target)
         if own or kind != "text_version":
             return own
@@ -1354,7 +1343,7 @@ class KnowledgeStore:
         # representation (schema 16). A block or a deletion of one of them holds for the others as a block: the
         # content is not read through the other row. (As a block, also where the twin is deleted: this row is
         # not deleted, and its file stays while a row that is not deleted names it.)
-        if db.execute(_TWIN_BLOCKED, (target,)).fetchone() is not None:
+        if blocks.twin_blocked(db, target):
             return "blocked"
         if not self.ctx.is_private:
             return None
@@ -1413,8 +1402,8 @@ class KnowledgeStore:
         asked by their key (#198 section 4.3: the effort follows what is asked for, not the holdings). The
         scope's own blocks are read in ``db``, so one set in the open transaction counts already."""
         wanted = set(sha256s)
-        # also for nothing asked (``blocks.asked``): block data that cannot be read fails closed, here and below
-        found = {row[0] for sql, parameters in blocks.asked(wanted) for row in db.execute(sql, parameters)} & wanted
+        # also for nothing asked (``blocks.among``): block data that cannot be read fails closed, here and below
+        found = blocks.among(db, wanted)
         if self.ctx.is_private:
             found |= blocks.blocked_among_in(self.ctx.root, wanted)
         return found
@@ -3918,8 +3907,7 @@ class KnowledgeStore:
             # Checked again under the write lock: a block of this scope committed since ``_end`` looked (blocks and
             # relationships are written in the same database, so one waits for the other), a block of the public
             # area, a withdrawn permission or a deletion.
-            here = {row[0] for sql, parameters in blocks.among_statements(originals)
-                    for row in db.execute(sql, parameters)}
+            here = blocks.among(db, originals) if originals else set()
             for sha256 in originals:
                 if sha256 in here or not self.ctx.may_show(sha256, READ_OPERATIONS, authority=self.authority):
                     raise KnowledgeError(f"original {sha256[:12]} may not be read here now; nothing is related "

@@ -1321,7 +1321,11 @@ without a case (uploads and what the connectors fetched into it); the public are
   the knowledge layer is shown by no library page, text version, claim, evidence view, stored-original
   view or search (`documents search` and every other caller, [docs/documents.md](docs/documents.md)), and
   not by the review interface. A block set in the public area holds for every workspace that reads it; a
-  workspace's own block holds in that workspace. If block data cannot be read, nothing is shown.
+  workspace's own block holds in that workspace. If block data cannot be read, nothing is shown. Every
+  question about blocks is read twice, through the indexes and from the tables alone; if the two readings
+  differ, the block data counts as damaged and nothing is shown until it is repaired (the command then
+  fails with `store_unavailable`). A block that is missing from the table and from its index alike is not
+  noticed ([docs/audits/k3a-zurueckgestellt.md](docs/audits/k3a-zurueckgestellt.md), Prüfauftrag 4).
 - The same bytes stored more than once: within a partition the strictest copy decides (ADR-036), in the
   library, the knowledge layer (text versions, evidence, claims), the cases and for external AI; one
   readable copy beside a forbidding one is not enough. A workspace's copies and the public area's are
