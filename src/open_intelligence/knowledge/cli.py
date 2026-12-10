@@ -1096,7 +1096,9 @@ def _main(argv) -> int:
                       for f in store.text_failures_of(sha256)]
             _print(args, {"prepared": prepared, "versions": versions} if prepared else versions, lines)
         elif action == "claim list":
-            claims = [{**c, "status": store.status(c["id"])} for c in store.claims(case=args.case)]
+            claims = store.claims(case=args.case)
+            statuses = store.statuses([c["id"] for c in claims])
+            claims = [{**c, "status": statuses[c["id"]]} for c in claims]
             _print(args, claims, [f"{c['id']}: {c['text'] if c['text'] is not None else HIDDEN} – "
                                   f"{_status_line(c['status'])}" for c in claims]
                    or [f"keine Aussagen in {ctx.label}"])

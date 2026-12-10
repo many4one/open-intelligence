@@ -242,6 +242,17 @@ Menge nicht, sie antwortet dort weiter, und zwar richtig.
    vorgemerkt, ob `statuses(ids)` die wiederholte Gegenlesung in einer Stapelabfrage auf einem Stand vermeiden
    kann.
 
+   **Schritt 3.2 (10.12.2026):** Ja, für die Stapelwege. `statuses(ids)`, `claims()`, `usable_claims()` und der
+   Abgleich für gesperrte Originale lesen je Portion von 200 Aussagen in einer Lesetransaktion; darin wird die
+   Sperrtabelle für die Gegenlesung einmal durchgegangen (`blocks.Reading`) und dient allen Fragen der Portion.
+   Die Indexlesung je Frage bleibt, ebenso jede Ablehnung aus Schritt 3.1. Nichts davon überdauert die Portion.
+   Auf synthetischen Beständen (4.480 Aussagen): Status aller Aussagen 34,2 s → 0,56 s bei 14 Sperren und
+   48,3 s → 0,90 s bei 7.514 Sperren. Offen bleiben: (a) die Einzelwege ohne Lesung (`_block` an den übrigen
+   Stellen, Artikel, Export; vorgesehen für Schritt 3.4) kosten weiter einen Durchgang je Frage; (b) während
+   einer Portion wartet ein anderer Prozess, der in dieselbe Datenbank schreiben will (Rollback-Journal), auch
+   auf der Datenbank des öffentlichen Bereichs; (c) meldet SQLite innerhalb einer Lesung einen Schaden, wird die
+   ganze Lesung abgelehnt, nicht nur die betroffene Frage.
+
 Die Messungen, Prototypen, Rot- und Mutationsnachweise liegen im lokalen Messverzeichnis (`ap3/sperrzustand/`).
 
 Zum selben Thema, aus den Prüfungen von Schritt 3.1:

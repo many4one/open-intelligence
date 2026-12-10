@@ -42,7 +42,7 @@ not looked for. What neither reading can see: a block that is gone from the tabl
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import os
 from pathlib import Path
 import sqlite3
@@ -89,7 +89,15 @@ TWIN_BY_TABLE = ("SELECT o.id FROM blocks b NOT INDEXED LEFT JOIN text_versions 
                  "AND o.original_sha256 = (SELECT original_sha256 FROM text_versions NOT INDEXED WHERE id = ?1)))")
 # The only statements of the package that may go through the whole table ``blocks`` (the tests of the query
 # plans allow it for exactly these, and for no other table).
-COUNTER_READINGS = (ORIGINALS_BY_TABLE, MODE_BY_TABLE, TWIN_BY_TABLE)
+# The fourth is the counter-reading of a ``Reading`` (several questions in one state of the database): every
+# block once, each with its text version where it is one, oldest first. What the three above find per question
+# is taken from these rows. ``OWN_BY_TABLE`` gives the text and the original of the text version a twin is asked
+# for, by its rowid.
+ROWS_BY_TABLE = ("SELECT b.target_kind, b.target_id, b.mode, t.id, t.original_sha256, t.sha256 "
+                 "FROM blocks b NOT INDEXED LEFT JOIN text_versions t NOT INDEXED "
+                 "ON t.id = b.target_id AND b.target_kind = 'text_version' ORDER BY b.id")
+OWN_BY_TABLE = "SELECT sha256, original_sha256 FROM text_versions NOT INDEXED WHERE id = ?"
+COUNTER_READINGS = (ORIGINALS_BY_TABLE, MODE_BY_TABLE, TWIN_BY_TABLE, ROWS_BY_TABLE)
 _SAVEPOINT = "open_intelligence_block_reading"
 
 
@@ -118,7 +126,17 @@ def _one_state(db):
                 pass                  # the first failure is the one to report
         raise
     else:
-        db.execute(f"RELEASE {_SAVEPOINT}")
+        try:
+            db.execute(f"RELEASE {_SAVEPOINT}")
+        except sqlite3.Error:
+            # Damage that SQLite reported to a question whose failure the caller took (a ``Reading`` serves
+            # several): the state cannot be left in order, so what was read in it does not count. As above,
+            # the read transaction is ended and the failure is reported.
+            try:
+                db.execute(f"ROLLBACK TO {_SAVEPOINT}" if inside else "ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise
 
 
 def _by_table(db) -> set[str]:
@@ -132,11 +150,138 @@ def _by_table(db) -> set[str]:
     return set(rows)
 
 
+class Reading:
+    """Several block questions in **one** state of a knowledge database (K3a, #198 section 4.4): made by
+    ``reading(db)``, passed where the connection is passed, and asked through ``among``, ``every``, ``mode_of``
+    and ``twin_blocked`` like a connection. Every question is still read both ways and refused where the two
+    differ. The index reading is asked per question, as always; the counter-reading goes through the table
+    ``blocks`` once (``ROWS_BY_TABLE``) and serves every question of this reading, because all of them see the
+    state of the one transaction the reading holds open.
+
+    Nothing is kept beyond that state. The rows are read again when this connection has changed the database
+    since they were read (a block set in the caller's own transaction counts at once). A question after the
+    reading was closed, or after the transaction it holds was ended, is refused: no answer comes from rows of
+    an earlier state. The reading holds a read transaction for as long as it is open (no commit of another
+    connection is seen, and in a rollback journal none is made, until it closes): keep it short.
+
+    Every other attribute is the connection's, so the reading is used where a connection is expected."""
+
+    def __init__(self, db):
+        self._db, self._rows, self._changes, self._open, self._beside = db, None, None, True, {}
+        self._stack = ExitStack()
+
+    def __getattr__(self, name):
+        return getattr(self._db, name)
+
+    def _close(self) -> None:
+        self._open, self._rows = False, None
+        self._stack.close()
+
+    def _table(self) -> dict:
+        """The rows of ``ROWS_BY_TABLE`` in the state this reading holds, sorted for the questions."""
+        if not self._open or not self._db.in_transaction:
+            raise _unreliable("the state they were read in has ended")
+        if self._rows is None or self._changes != self._db.total_changes:
+            modes, versions, twins, missing = {}, 0, {}, False
+            for kind, target, mode, version, original, text in self._db.execute(ROWS_BY_TABLE):
+                modes[kind, target] = mode                  # oldest first: the latest block of a target stays
+                if kind == "text_version":
+                    versions += 1
+                    missing = missing or version is None
+                    twins.setdefault((text, original), set()).add(version)
+            self._rows = {"modes": modes, "versions": versions, "twins": twins, "missing": missing,
+                          "originals": {original for _, original in twins},
+                          "counted": self._db.execute(COUNTED).fetchone()[0]}
+            self._changes = self._db.total_changes
+        return self._rows
+
+    def _originals(self) -> set[str]:
+        """As ``_by_table``: the originals of every block of a text version, from the rows of this reading."""
+        table = self._table()
+        if table["missing"]:
+            raise _unreliable("a block names a text version that is not there")
+        if table["counted"] != table["versions"]:
+            raise _unreliable("the index of the blocks and their table disagree")
+        return table["originals"]
+
+    def _among(self, wanted: set) -> set[str]:
+        by_table = self._originals() & wanted
+        by_index = {row[0] for sql, parameters in asked(wanted) for row in self._db.execute(sql, parameters)} & wanted
+        if by_index != by_table:
+            raise _unreliable("the index of the text versions and the tables disagree")
+        return by_index
+
+    def _every(self) -> set[str]:
+        by_table = self._originals()
+        by_index = {row[0] for row in self._db.execute(BLOCKED_ORIGINALS)}
+        if by_index != by_table:
+            raise _unreliable("the index of the blocks and the tables disagree")
+        return by_index
+
+    def _mode_of(self, kind: str, target) -> str | None:
+        by_table = self._table()["modes"].get((kind, _number(target)))
+        by_index = self._db.execute(MODE, (kind, target)).fetchone()
+        if (by_index and by_index[0]) != by_table:
+            raise _unreliable("the index of the blocks and their table disagree")
+        return by_table
+
+    def _twin_blocked(self, text_version) -> bool:
+        table = self._table()
+        if table["missing"]:
+            raise _unreliable("a block names a text version that is not there")
+        own = self._db.execute(OWN_BY_TABLE, (text_version,)).fetchone()
+        by_table = own is not None and bool(table["twins"].get((own[0], own[1]), set()) - {_number(text_version)})
+        by_index = self._db.execute(TWIN, (text_version,)).fetchone() is not None
+        if by_index != by_table:
+            raise _unreliable("the key of the text versions and the tables disagree")
+        return by_index
+
+    def _among_beside(self, directory, wanted: set) -> set[str]:
+        """``blocked_among_in`` for another partition's knowledge database (a workspace asks the public area):
+        opened once and read in one state of its own for as long as this reading is open."""
+        path = Path(directory) / KNOWLEDGE_DATABASE
+        if not self._open:
+            raise _unreliable("the state they were read in has ended")
+        try:
+            if directory not in self._beside:
+                other = self._stack.enter_context(_opened(directory))
+                self._beside[directory] = other and self._stack.enter_context(reading(other))
+            other = self._beside[directory]
+            return set() if other is None else among(other, wanted)
+        except sqlite3.Error as error:
+            raise StoreError("store_unavailable", f"{_unavailable(path)} ({type(error).__name__})") from None
+
+
+def _number(target):
+    """The id of a target as the column ``target_id`` holds it (an integer; SQLite compares the text of a number
+    as that number). Anything else is in no row of the table."""
+    if isinstance(target, str) and target.isascii() and target.strip().lstrip("+-").isdigit():
+        try:
+            return int(target)
+        except ValueError:
+            return target
+    return target
+
+
+@contextmanager
+def reading(db):
+    """A ``Reading`` of the knowledge database ``db`` is open on, in one state of it (``_one_state``: a read
+    transaction of its own, or nested in the caller's). Closed at the end: it answers nothing afterwards."""
+    with _one_state(db):
+        held = Reading(db)
+        try:
+            yield held
+        finally:
+            held._close()
+
+
 def among(db, sha256s) -> set[str]:
     """Which of these originals are blocked in the knowledge database ``db`` is open on: by their key, and by
     the counter-reading; refused where the two differ (module docstring). Also for no original at all, so
     block data that cannot be read refuses then too (ADR-079, fail closed)."""
     wanted = set(sha256s)
+    if isinstance(db, Reading):
+        return db._among(wanted)
     with _one_state(db):
         by_index = {row[0] for sql, parameters in asked(wanted) for row in db.execute(sql, parameters)} & wanted
         by_table = _by_table(db) & wanted
@@ -147,6 +292,8 @@ def among(db, sha256s) -> set[str]:
 
 def every(db) -> set[str]:
     """Every original the knowledge database ``db`` is open on blocks, read both ways as in ``among``."""
+    if isinstance(db, Reading):
+        return db._every()
     with _one_state(db):
         by_index = {row[0] for row in db.execute(BLOCKED_ORIGINALS)}
         by_table = _by_table(db)
@@ -158,6 +305,8 @@ def every(db) -> set[str]:
 def mode_of(db, kind: str, target) -> str | None:
     """The mode of the block on one target (``blocked`` or ``deleted``) in ``db``, or None: by the index and by
     the table; refused where the two differ."""
+    if isinstance(db, Reading):
+        return db._mode_of(kind, target)
     with _one_state(db):
         by_index = db.execute(MODE, (kind, target)).fetchone()
         by_table = db.execute(MODE_BY_TABLE, (kind, target)).fetchone()
@@ -171,6 +320,8 @@ def twin_blocked(db, text_version) -> bool:
     """Whether another text version of the same original with the same text is blocked or deleted in ``db``: by
     the unique key of ``text_versions`` and the index of the blocks, and by the tables alone; refused where the
     two differ, and where a block names a text version the table does not hold (it may have been the twin)."""
+    if isinstance(db, Reading):
+        return db._twin_blocked(text_version)
     with _one_state(db):
         by_index = db.execute(TWIN, (text_version,)).fetchone() is not None
         twins = [row[0] for row in db.execute(TWIN_BY_TABLE, (text_version,))]
@@ -182,11 +333,16 @@ def twin_blocked(db, text_version) -> bool:
     return by_index
 
 
-def _read(directory, reading) -> set[str]:
-    """What ``reading`` (``among`` or ``every``, given the open connection) finds in the knowledge database of
-    the partition stored in ``directory``; the one way this module opens it (fail closed, see above)."""
+def _unavailable(path: Path) -> str:
+    return f"the blocks of {path.parent.name or 'this scope'} cannot be read"
+
+
+@contextmanager
+def _opened(directory):
+    """The knowledge database of the partition stored in ``directory``, open for reading only, or None where
+    there is none or it has no schema yet (nothing can be blocked in it); the one way this module opens it
+    (fail closed, see above)."""
     path = Path(directory) / KNOWLEDGE_DATABASE
-    unavailable = f"the blocks of {path.parent.name or 'this scope'} cannot be read"
     try:
         # Only "nothing there at all" means no blocks. Anything else at this path that is not a readable regular
         # file (a directory, a link to nothing or to itself, a path that cannot be examined) may hide blocks
@@ -194,22 +350,38 @@ def _read(directory, reading) -> set[str]:
         try:
             os.lstat(path)
         except FileNotFoundError:
-            return set()
+            yield None
+            return
         if not path.is_file():
-            raise StoreError("store_unavailable", f"{unavailable} (not a regular file)")
+            raise StoreError("store_unavailable", f"{_unavailable(path)} (not a regular file)")
     except OSError as error:
-        raise StoreError("store_unavailable", f"{unavailable} ({type(error).__name__})") from None
+        raise StoreError("store_unavailable", f"{_unavailable(path)} ({type(error).__name__})") from None
     try:
         db = sqlite_schema.open_read_only(path)
         try:
             if db.execute("PRAGMA user_version").fetchone()[0] == 0 and not db.execute(
                     "SELECT 1 FROM sqlite_master LIMIT 1").fetchone():
-                return set()  # created but still empty: nothing can be blocked in it
-            return reading(db)
+                yield None   # created but still empty
+            else:
+                yield db
         finally:
             db.close()
     except sqlite3.Error as error:
-        raise StoreError("store_unavailable", f"{unavailable} ({type(error).__name__})") from None
+        raise StoreError("store_unavailable", f"{_unavailable(path)} ({type(error).__name__})") from None
+
+
+def _read(directory, reading) -> set[str]:
+    """What ``reading`` (``among`` or ``every``, given the open connection) finds in the knowledge database of
+    the partition stored in ``directory``."""
+    with _opened(directory) as db:
+        return set() if db is None else reading(db)
+
+
+def blocked_among_beside(db, directory, sha256s) -> set[str]:
+    """``blocked_among_in(directory, sha256s)``, asked while ``db`` is read: inside a ``Reading`` the other
+    database is opened once and read in one state of its own for all questions of that reading."""
+    wanted = set(sha256s)
+    return db._among_beside(directory, wanted) if isinstance(db, Reading) else blocked_among_in(directory, wanted)
 
 
 def blocked_in(directory) -> set[str]:

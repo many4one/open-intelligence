@@ -979,6 +979,15 @@ class FassungChanged(KnowledgeError):
     """The document key chosen for a history reference names another original than the one expected."""
 
 
+# Claims read in one state of the database (``statuses``, ``claims``): a read transaction is held for one
+# portion and no longer, so a writer waits for a portion at most, never for a whole list.
+STATUS_PORTION = 200
+
+
+def _portions(ids: list) -> list[list]:
+    return [ids[at:at + STATUS_PORTION] for at in range(0, len(ids), STATUS_PORTION)]
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -1349,7 +1358,7 @@ class KnowledgeStore:
             return None
         # the public area's blocks of this one original, asked by its key (#198 section 4.3)
         row = db.execute("SELECT original_sha256 FROM text_versions WHERE id = ?", (target,)).fetchone()
-        return "blocked" if blocks.blocked_among_in(self.ctx.root, [] if row is None else [row[0]]) else None
+        return "blocked" if blocks.blocked_among_beside(db, self.ctx.root, [] if row is None else [row[0]]) else None
 
     # -- originals and their current permission -------------------------------------------------
 
@@ -1405,7 +1414,7 @@ class KnowledgeStore:
         # also for nothing asked (``blocks.among``): block data that cannot be read fails closed, here and below
         found = blocks.among(db, wanted)
         if self.ctx.is_private:
-            found |= blocks.blocked_among_in(self.ctx.root, wanted)
+            found |= blocks.blocked_among_beside(db, self.ctx.root, wanted)
         return found
 
     def _rests_on_blocked(self, db, rows) -> set[int]:
@@ -1488,15 +1497,17 @@ class KnowledgeStore:
         block itself could not reach when it was set: a block of the public area, seen from a workspace, and
         the findings of a Verlauf that was computed from the blocked original (every original of the
         evidence counts, ``_sources``). Nothing is deleted: evidence, findings and decisions stay."""
-        with self._db() as db:
-            evidence = {claim: db.execute("SELECT * FROM evidence WHERE claim = ?", (claim,)).fetchall()
-                        for claim in sorted(set(claims))}
-            resting = self._rests_on_blocked(db, [row for rows in evidence.values() for row in rows])
-            if not resting:
-                return
-            stale = [claim for claim, rows in evidence.items()
-                     if any(row["id"] in resting for row in rows)
-                     and json.loads(self._current_state(db, claim)["evidence"]) != self._active(db, claim)]
+        stale = []
+        # read in portions, each in one state of the database, so the blocks are gone through once for a
+        # portion and not for every block question of every claim that rests on a blocked original (#198 4.4)
+        for portion in _portions(sorted(set(claims))) or [[]]:   # for no claim too: the block data is read
+            with self._db() as connection, blocks.reading(connection) as db:
+                evidence = {claim: db.execute("SELECT * FROM evidence WHERE claim = ?", (claim,)).fetchall()
+                            for claim in portion}
+                resting = self._rests_on_blocked(db, [row for rows in evidence.values() for row in rows])
+                stale += [claim for claim, rows in evidence.items()
+                          if any(row["id"] in resting for row in rows)
+                          and json.loads(self._current_state(db, claim)["evidence"]) != self._active(db, claim)]
         if stale:
             with self._transaction() as db:
                 for claim in stale:
@@ -2158,8 +2169,10 @@ class KnowledgeStore:
             ids = [r["id"] for r in db.execute(sql + " ORDER BY id", args)]
         self._sweep(ids)
         present = self._case_presence()
-        with self._db() as db:
-            rows = [self._claim_row(db, claim_id, present) for claim_id in ids]
+        rows = []
+        for portion in _portions(ids):
+            with self._db() as connection, blocks.reading(connection) as db:
+                rows += [self._claim_row(db, claim_id, present) for claim_id in portion]
         # the claims of a case are those of the case that exists now, not of a deleted one of the same name
         return rows if case is None else [row for row in rows if row["case_name"] == case]
 
@@ -2172,20 +2185,18 @@ class KnowledgeStore:
         if ids is None:
             rows = self.claims()
         else:
-            rows = []
-            for claim_id in dict.fromkeys(ids):
-                try:
-                    rows.append(self.claim(claim_id))
-                except KnowledgeError:
-                    continue
-        found = []
-        for claim in rows:
-            if claim["hidden"] or claim["text_hidden"] or claim["text"] is None:
-                continue
-            status = self.status(claim["id"])
-            if status["usable"]:
-                found.append({**claim, "status": status})
-        return found
+            wanted = list(dict.fromkeys(ids))
+            self._sweep(wanted)
+            present, rows = self._case_presence(), []
+            for portion in _portions(wanted):
+                with self._db() as connection, blocks.reading(connection) as db:
+                    rows += [self._claim_row(db, claim_id, present) for claim_id in portion
+                             if db.execute("SELECT 1 FROM claims WHERE id = ?", (claim_id,)).fetchone()]
+        rows = [claim for claim in rows
+                if not (claim["hidden"] or claim["text_hidden"] or claim["text"] is None)]
+        statuses = self.statuses([claim["id"] for claim in rows])
+        return [{**claim, "status": statuses[claim["id"]]} for claim in rows
+                if claim["id"] in statuses and statuses[claim["id"]]["usable"]]
 
     # -- shares (C2.1, ADR-076) -----------------------------------------------------------------
 
@@ -2409,7 +2420,7 @@ class KnowledgeStore:
         uids = sorted(set(uids))
         return shared.standing(self.ctx, self.authority, uids) if uids else {}
 
-    def _basis_now(self, claim_id: int) -> dict:
+    def _basis_now(self, claim_id: int, read: dict | None = None) -> dict:
         """Every basis a claim has or had, oldest first, and what follows for the claim now. Reads only.
 
         Per basis: ``ended`` and ``released`` (a person decided after its end that the claim stands without
@@ -2430,17 +2441,12 @@ class KnowledgeStore:
         a basis is never undercut by a later reading, and where it cannot be told (no record, an inherited
         dependency) the strictest level counts. What was written on a protected claim does not lose the
         protection because the share was revoked, became unreadable, or the reference to it was ended."""
-        with self._db() as db:
-            rows = [dict(r) for r in db.execute("SELECT * FROM claim_bases WHERE claim = ? ORDER BY id", (claim_id,))]
-            inherited = self._uncovered(db, claim_id)
-            if not rows and not inherited:
-                return {"state": "none", "protection": None, "bases": []}
-            # every level recorded along the chain of corrections, whether or not this claim has a row of its
-            # own for that share: a level that held for a predecessor holds for every claim that corrects it
-            history = [self._level(r["level"]) for r in self._predecessor_bases(db, claim_id)]
-            state_uid = self._current_state(db, claim_id)["uid"]
-            decided = {r["basis"] for r in db.execute(
-                "SELECT basis FROM basis_releases WHERE claim = ? AND state_uid = ?", (claim_id, state_uid))}
+        if read is None:       # ``read``: what ``_basis_rows`` took from the database with the claim's status rows
+            with self._db() as db:
+                read = self._basis_rows(db, claim_id)
+        if not read["rows"] and not read["inherited"]:
+            return {"state": "none", "protection": None, "bases": []}
+        rows, inherited, history, decided = read["rows"], read["inherited"], read["history"], read["decided"]
         standing = self._standing(row["share"] for row in rows if row["ended_at"] is None)
         strictest = scopes.PROTECTION_LEVELS[-1]
         bases, levels = [], list(history)
@@ -2472,6 +2478,20 @@ class KnowledgeStore:
         if any(base["ended"] and not base["released"] for base in bases):
             return {"state": "ended", "protection": protection, "bases": bases}
         return {"state": "ok" if live else "released", "protection": protection, "bases": bases}
+
+    def _basis_rows(self, db, claim_id: int) -> dict:
+        """What ``_basis_now`` takes from this database, read in ``db``."""
+        rows = [dict(r) for r in db.execute("SELECT * FROM claim_bases WHERE claim = ? ORDER BY id", (claim_id,))]
+        inherited = self._uncovered(db, claim_id)
+        if not rows and not inherited:
+            return {"rows": [], "inherited": [], "history": [], "decided": set()}
+        # every level recorded along the chain of corrections, whether or not this claim has a row of its
+        # own for that share: a level that held for a predecessor holds for every claim that corrects it
+        history = [self._level(r["level"]) for r in self._predecessor_bases(db, claim_id)]
+        state_uid = self._current_state(db, claim_id)["uid"]
+        decided = {r["basis"] for r in db.execute(
+            "SELECT basis FROM basis_releases WHERE claim = ? AND state_uid = ?", (claim_id, state_uid))}
+        return {"rows": rows, "inherited": inherited, "history": history, "decided": decided}
 
     def _repeats_shared_wording(self, text: str, share_uids) -> str | None:
         """The uid of a share among these whose claim text or quote ``text`` repeats (without regard to case
@@ -2757,10 +2777,13 @@ class KnowledgeStore:
     def text_version(self, version_id: int) -> dict:
         """The metadata of a text version (no text), with whether it is blocked."""
         with self._db() as db:
-            row = db.execute("SELECT * FROM text_versions WHERE id = ?", (version_id,)).fetchone()
-            if row is None:
-                raise KnowledgeError(f"no text version {version_id}")
-            return {**dict(row), "blocked": self._block(db, "text_version", version_id)}
+            return self._text_version_row(db, version_id)
+
+    def _text_version_row(self, db, version_id: int) -> dict:
+        row = db.execute("SELECT * FROM text_versions WHERE id = ?", (version_id,)).fetchone()
+        if row is None:
+            raise KnowledgeError(f"no text version {version_id}")
+        return {**dict(row), "blocked": self._block(db, "text_version", version_id)}
 
     def _text_file(self, version: dict) -> str:
         """The text of a text version from its file: a regular file, no link, with the SHA-256 the text version
@@ -3691,7 +3714,7 @@ class KnowledgeStore:
             ref[key] = json.loads(ref[key])
         return ref
 
-    def _recheck(self, quotes: list[dict], purpose: str = TEXT_CHECK) -> dict[int, dict]:
+    def _recheck(self, quotes: list[dict], purpose: str = TEXT_CHECK, versions: dict | None = None) -> dict[int, dict]:
         """Whether quotes that rest on a superseded text version (the page source of an HTML original) still
         stand in the text the original gives today: its stored text version of today's form (``stored_text``).
         Per evidence id that does not:
@@ -3729,7 +3752,10 @@ class KnowledgeStore:
 
         for item in quotes:
             try:
-                version = self.text_version(item["text_version"])
+                version = (self.text_version(item["text_version"]) if versions is None
+                           else versions[item["text_version"]])   # read with the claim (``_status_rows``)
+                if isinstance(version, Exception):
+                    raise version
                 if version["representation"] != source_text.PAGE_SOURCE:
                     continue  # only an older HTML text version can be superseded; nothing is read for the others
                 found = today(version)
@@ -3764,33 +3790,88 @@ class KnowledgeStore:
         an article. Nothing is combined into one seal (ADR-064): ``quote`` covers quotes in stored
         texts, ``finding`` computed findings of a Verlauf; ``support`` and ``corroboration`` are
         people's assessments."""
-        self._sweep([claim_id])
-        return self._status_for(claim_id, TEXT_RECHECK)
+        found = self.statuses([claim_id])
+        if claim_id not in found:
+            raise KnowledgeError(f"no claim {claim_id} in {self.ctx.label}")
+        return found[claim_id]
+
+    def statuses(self, ids) -> dict:
+        """``status`` of each of these claims, by its id (K3a, #198 section 4.4): one rule, ``status(id)`` is
+        ``statuses([id])[id]``. An id named twice is answered once; an id no claim has is not in the answer;
+        no id, no answer. The evidence of all of them is brought up to date first (``_sweep``), as before
+        every read.
+
+        The claims are read in portions (``STATUS_PORTION``), each in one state of the database (and, for a
+        workspace, one of the public area's): its block questions are read both ways as everywhere, and the
+        counter-reading goes through the blocks once per portion instead of once per question
+        (``data.blocks.Reading``). Nothing of a portion is used for the next one, and nothing is kept after
+        the call. If the block data cannot be read reliably, the whole call is refused."""
+        wanted = list(dict.fromkeys(ids))
+        self._sweep(wanted)
+        return self._statuses_for(wanted, TEXT_RECHECK)
 
     def _status_now(self, claim_id: int) -> dict:
         """``status`` from what is recorded now, without bringing the evidence up to date first (``_sweep``,
         which may write). For a check inside a write transaction of this store: it only reads, and it gains no
         text (``TEXT_CHECK``, see ``_recheck``): a quote on an older HTML text version whose text of today is
         not stored is ``unavailable`` there, so the claim is not usable (K3a, #198 4.8)."""
-        return self._status_for(claim_id, TEXT_CHECK)
+        found = self._statuses_for([claim_id], TEXT_CHECK)
+        if claim_id not in found:
+            raise KnowledgeError(f"no claim {claim_id} in {self.ctx.label}")
+        return found[claim_id]
 
-    def _status_for(self, claim_id: int, purpose: str) -> dict:
-        """The checks of a claim from what is recorded now; ``purpose`` says whether today's text of an older
-        HTML quote may be gained when it is not stored (``_recheck``)."""
-        with self._db() as db:
-            claim = self._claim_row(db, claim_id)
-            state = self._current_state(db, claim_id)
-            evidence = [dict(db.execute("SELECT * FROM evidence WHERE id = ?", (e,)).fetchone())
-                        for e in json.loads(state["evidence"])]
-            for item in evidence:
-                last = db.execute("SELECT method, result, detail FROM verifications WHERE evidence = ? "
-                                  "ORDER BY id DESC LIMIT 1", (item["id"],)).fetchone()
-                item["last_check"] = dict(last) if last else None
-            assessments = self._assessment_rows(db, claim_id)
-            superseded_by = [r["id"] for r in db.execute("SELECT id FROM claims WHERE supersedes = ?", (claim_id,))]
+    def _statuses_for(self, ids: list, purpose: str) -> dict:
+        """The checks of these claims from what is recorded now, by id (none for an id no claim has);
+        ``purpose`` says whether today's text of an older HTML quote may be gained when it is not stored
+        (``_recheck``). What the database says is read per portion in one state of it; the rest (today's text
+        of older HTML quotes, the bases) is asked per claim afterwards, as for a single claim."""
+        found, presence = {}, []
+
+        def present(**row) -> bool:   # the case store is asked once, and only if a claim names a case
+            if not presence:
+                presence.append(self._case_presence())
+            return presence[0](**row)
+
+        for portion in _portions(ids):
+            read = {}
+            with self._db() as connection, blocks.reading(connection) as db:
+                for claim_id in portion:
+                    if db.execute("SELECT 1 FROM claims WHERE id = ?", (claim_id,)).fetchone():
+                        read[claim_id] = self._status_rows(db, claim_id, present)
+            for claim_id, rows in read.items():
+                found[claim_id] = self._status_of(claim_id, purpose, **rows)
+        return found
+
+    def _status_rows(self, db, claim_id: int, present) -> dict:
+        """What the status of a claim takes from the database, read in ``db``."""
+        claim = self._claim_row(db, claim_id, present)
+        state = self._current_state(db, claim_id)
+        evidence = [dict(db.execute("SELECT * FROM evidence WHERE id = ?", (e,)).fetchone())
+                    for e in json.loads(state["evidence"])]
+        versions = {}
+        for item in evidence:
+            last = db.execute("SELECT method, result, detail FROM verifications WHERE evidence = ? "
+                              "ORDER BY id DESC LIMIT 1", (item["id"],)).fetchone()
+            item["last_check"] = dict(last) if last else None
+            if (item["direction"] == "supports" and item["kind"] == "quote" and item["quote_status"] == "verified"
+                    and item["text_version"] not in versions):
+                # for ``_recheck``: the text version of the quote, or what keeps it from being read (kept for
+                # this claim alone, as ``_recheck`` keeps every failure)
+                try:
+                    versions[item["text_version"]] = self._text_version_row(db, item["text_version"])
+                except Exception as error:  # noqa: BLE001 - raised again where the quote is checked
+                    versions[item["text_version"]] = error
+        return {"claim": claim, "state": state, "evidence": evidence, "versions": versions,
+                "basis": self._basis_rows(db, claim_id), "assessments": self._assessment_rows(db, claim_id),
+                "superseded_by": [r["id"] for r in db.execute("SELECT id FROM claims WHERE supersedes = ?",
+                                                              (claim_id,))]}
+
+    def _status_of(self, claim_id: int, purpose: str, *, claim: dict, state: dict, evidence: list, versions: dict,
+                   basis: dict, assessments: list, superseded_by: list) -> dict:
+        """The status of a claim from its rows (``_status_rows``)."""
         supporting = [e for e in evidence if e["direction"] == "supports"]
         today = self._recheck([e for e in supporting if e["kind"] == "quote" and e["quote_status"] == "verified"
-                               and e["id"] not in self._unverifiable], purpose)
+                               and e["id"] not in self._unverifiable], purpose, versions)
 
         def quote_state(e):
             if e["quote_status"] != "verified":
@@ -3849,7 +3930,7 @@ class KnowledgeStore:
         # A claim on the basis of a share (C2.2, ADR-077): a condition on top, never evidence. While a basis
         # may not be used, the claim is not usable, whatever its own evidence and decisions say. Asked from the
         # live view now; ``basis_protection`` is the strictest level that goes with its bases.
-        basis = self._basis_now(claim_id)
+        basis = self._basis_now(claim_id, basis)
         own = usable  # usable on its own evidence and decisions, whatever its bases say
         usable = usable and basis["state"] in BASIS_HOLDS
         return {"usable_on_its_own": own, "basis": basis["state"], "basis_protection": basis["protection"], "bases": basis["bases"],

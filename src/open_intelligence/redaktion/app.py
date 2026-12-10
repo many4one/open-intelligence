@@ -373,7 +373,9 @@ def _guarded(handler):
 async def overview(request: Request):
     from open_intelligence.knowledge.articles import Articles
     _, cases, knowledge = _stores(request.app.state.config)
-    claims = [{**c, "status": knowledge.status(c["id"])} for c in knowledge.claims()]
+    claims = knowledge.claims()
+    statuses = knowledge.statuses([c["id"] for c in claims])   # one question for the list (#198 section 4.4)
+    claims = [{**c, "status": statuses[c["id"]]} for c in claims]
     articles = Articles(knowledge).articles()
     return _page(request, "overview.html.j2", cases=cases.list(), articles=articles,
                  counts={"claims": len(claims), "usable": sum(1 for c in claims if c["status"]["usable"]),
@@ -412,7 +414,9 @@ async def case_page(request: Request):
     query = request.query_params.get("q", "").strip().lower()
     if query:
         members = [m for m in members if query in m["label"].lower()]
-    claims = [{**c, "status": knowledge.status(c["id"])} for c in knowledge.claims(case=name)]
+    claims = knowledge.claims(case=name)
+    statuses = knowledge.statuses([c["id"] for c in claims])
+    claims = [{**c, "status": statuses[c["id"]]} for c in claims]
     documents = _documents(ctx, name)
     return _page(request, "case.html.j2", case=case, members=members, claims=claims, kinds=CLAIM_KINDS, query=query,
                  removals=cases.removals(name, authority=knowledge.authority), topics=knowledge.topics_of("case", name),

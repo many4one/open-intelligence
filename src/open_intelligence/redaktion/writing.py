@@ -145,7 +145,9 @@ async def article_page(request: Request):
     by_position = {}
     for problem in problems:
         by_position.setdefault(problem["position"], []).append(problem)
-    usable = [c for c in articles.k.claims() if articles.k.status(c["id"])["usable"]]
+    usable = articles.k.claims()
+    statuses = articles.k.statuses([c["id"] for c in usable])
+    usable = [c for c in usable if statuses[c["id"]]["usable"]]
     batch = len(articles.batch_candidates(slug)) if version else 0
     exported = [e for e in Exporter(_articles_of(request.app.state.config, reference=True)).exports(slug)
                 if not e["holds"]] if version else []
@@ -491,8 +493,10 @@ async def open_reviews(request: Request):
     _, articles = _articles(request)
     knowledge = articles.k
     claims = []
-    for claim in knowledge.claims():
-        status = knowledge.status(claim["id"])
+    listed = knowledge.claims()
+    statuses = knowledge.statuses([claim["id"] for claim in listed])
+    for claim in listed:
+        status = statuses[claim["id"]]
         # Only what a person must decide (the knowledge store's rule, also counted on the overview); a
         # request for more research is listed with its note.
         if status["needs_decision"]:

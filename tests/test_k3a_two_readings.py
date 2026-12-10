@@ -440,7 +440,7 @@ def test_the_plan_of_a_counter_reading_names_no_index(store, statement):  # noqa
     assert "blocks" in statement and statement.count("NOT INDEXED") == statement.count("blocks") + statement.count(
         "text_versions"), "every table a counter-reading names is named NOT INDEXED"
     parameters = {blocks.ORIGINALS_BY_TABLE: (), blocks.MODE_BY_TABLE: ("text_version", 1),
-                  blocks.TWIN_BY_TABLE: (1,)}[statement]
+                  blocks.TWIN_BY_TABLE: (1,), blocks.ROWS_BY_TABLE: ()}[statement]
     for scope in (WORKSPACE, "public"):
         db = sqlite3.connect(database(store, scope))
         try:
