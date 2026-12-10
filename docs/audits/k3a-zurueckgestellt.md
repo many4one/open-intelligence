@@ -171,7 +171,8 @@ bei Abweichung, die zweite Lesung aber ohne jeden Index.
   bei nicht lesbaren Sperrdaten. Eine von nur einer Lesung gefundene Sperre bleibt damit wirksam: Es wird nichts
   gezeigt, erlaubt oder neu angelegt. Es wird aber auch nicht „gesperrt“ geantwortet, weil ein Speicher, der
   sich widerspricht, für keine Antwort verlässlich ist. Der Zählvergleich fasst den Sperrindex bei jeder Frage
-  an, auch wenn kein Original oder eines ohne dortige Textfassung gefragt ist.
+  nach gesperrten Originalen an, auch wenn kein Original oder eines ohne dortige Textfassung gefragt ist; die
+  Frage nach der Sperre eines einzelnen Ziels und die Zwillingsprüfung zählen nicht.
 - Verglichen wird je Frage, was die Frage betrifft, und dazu die Zahl der Sperren. Ein Index mit gleich vielen,
   aber anderen Einträgen wird bei der ganzen Menge und bei jeder Frage nach einem betroffenen Original oder Ziel
   erkannt. Eine Frage nach einem Original, das keine der beiden Lesungen nennt, wird auch dann beantwortet
@@ -202,7 +203,8 @@ bietet keinen Weg, einen als beschädigt erkannten Speicher wiederherzustellen (
 
 **Die Tabelle oben** gilt für die Stände vor und bei `b94d6de`. Am Endstand lehnen die Einzelprüfungen in jeder
 ihrer Zeilen ab oder antworten richtig. Listen und Suche lehnen ab, außer bei einem Schaden allein am Index
-`text_versions_original`: Den benutzt die ganze Menge nicht, sie antwortet dort weiter, und zwar richtig.
+`text_versions_original` oder allein am eindeutigen Schlüsselindex von `text_versions`: Beide benutzt die ganze
+Menge nicht, sie antwortet dort weiter, und zwar richtig.
 
 **Offen für das Architekturaudit** (der Prüfauftrag bleibt bestehen):
 
@@ -225,7 +227,8 @@ ihrer Zeilen ab oder antworten richtig. Listen und Suche lehnen ab, außer bei e
 3. **Widersprüchliche Speicherzustände.** Einheitliche Regel dafür, was das Programm tut, wenn zwei Quellen
    desselben Sachverhalts sich widersprechen (hier: ablehnen), und wie die Person davon erfährt. Heute sieht sie
    die Meldung der abgelehnten Frage; eine Übersicht „dieser Speicher ist beschädigt“ gibt es nicht, und
-   `knowledge verify` meldet eine solche Abweichung nicht. In der Redaktion erscheint jede Ablehnung mit
+   `knowledge verify` führt eine solche Abweichung nicht als Befund; es bricht meist selbst mit
+   `store_unavailable` ab. In der Redaktion erscheint jede Ablehnung mit
    `store_unavailable` als „Der Speicher der Originale ist derzeit nicht lesbar“, auch wenn die
    Wissensdatenbank beschädigt ist (`redaktion/messages.py`; bestand schon, weist jetzt öfter auf den falschen
    Speicher).

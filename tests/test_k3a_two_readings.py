@@ -586,8 +586,8 @@ def test_the_twin_of_a_blocked_text_version_stays_closed_when_the_unique_key_lac
     db = sqlite3.connect(path, isolation_level=None)
     try:
         assert db.execute(blocks.TWIN, (made.old,)).fetchone() is None, "the fault does not hide the twin"
-        assert db.execute(blocks.TWIN_BY_TABLE, (made.old,)).fetchall() == [(made.new,)]
-        with pytest.raises(StoreError, match="disagree") as refused:
+        assert db.execute(blocks.TWIN_BY_TABLE, (made.old,)).fetchone() is not None
+        with pytest.raises(StoreError) as refused:
             blocks.twin_blocked(db, made.old)
         assert refused.value.code == "store_unavailable"
     finally:
@@ -678,6 +678,26 @@ def test_only_a_text_version_of_the_same_original_with_the_same_text_is_a_twin(r
     finally:
         db.close()
     assert made.knowledge.text_version(made.old)["blocked"] is None
+
+
+def test_a_block_of_another_kind_with_the_number_of_the_twin_is_no_block_of_the_twin(root):  # noqa: F811
+    """Only a block of a text version closes its twin, in both readings: a block of a claim that happens to
+    carry the number of the other text version does not (the numbers of the kinds are counted apart)."""
+    made = both_forms(root)
+    made.knowledge.block("text_version", made.new, reason="privacy", actor="jutta")
+    db = sqlite3.connect(made.knowledge.path, isolation_level=None)
+    try:
+        for (trigger,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'trigger' "
+                                     "AND tbl_name = 'blocks'").fetchall():
+            db.execute(f"DROP TRIGGER {trigger}")
+        assert blocks.twin_blocked(db, made.old) is True
+        assert db.execute("UPDATE blocks SET target_kind = 'claim' WHERE target_kind = 'text_version' "
+                          "AND target_id = ?", (made.new,)).rowcount == 1
+        assert db.execute(blocks.TWIN, (made.old,)).fetchone() is None
+        assert db.execute(blocks.TWIN_BY_TABLE, (made.old,)).fetchall() == []
+        assert blocks.twin_blocked(db, made.old) is False
+    finally:
+        db.close()
 
 
 def test_a_text_version_without_a_blocked_twin_has_none_in_both_readings(root):  # noqa: F811
