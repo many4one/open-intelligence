@@ -176,6 +176,10 @@ bei Abweichung, die zweite Lesung aber ohne jeden Index.
   aber anderen Einträgen wird bei der ganzen Menge und bei jeder Frage nach einem betroffenen Original oder Ziel
   erkannt. Eine Frage nach einem Original, das keine der beiden Lesungen nennt, wird auch dann beantwortet
   (beide Lesungen stimmen für sie überein); der Schaden bleibt bei dieser einen Frage unbemerkt.
+- Nennt eine Sperre eine Textfassung, deren Zeile fehlt, lehnen die Schlüsselabfrage, die ganze Menge und die
+  Zwillingsprüfung ab (die fehlende Fassung kann der Zwilling gewesen sein). Die Zwillingsprüfung tat das am
+  Stand `c3e4d9a` noch nicht; die unabhängige Nachprüfung fand es (der Text der anderen Fassung wurde gelesen),
+  der Folgecommit schließt es.
 - Der Aufwand der Gegenlesung folgt der Zahl der Sperren und sonst nichts. Bei gleicher Sperrzahl wächst kein
   Schritt mit Originalen, Textfassungen, Aussagen oder Teilungen; je weitere Sperre kommt derselbe Betrag hinzu
   (`tests/test_k3a_two_readings.py`). Die Abfrageplan-Tests lassen den Durchgang durch `blocks` nur für die drei
@@ -189,19 +193,28 @@ Der zusätzliche Fall der Zwillingsprüfung (Index des eindeutigen Schlüssels l
 Dieser Fall bestand seit Schema 16 und war in der ersten Untersuchung nicht nachgestellt.
 
 **Strenger als zuvor.** Rund 2.200 Antworten der Schadensprobe, die der Stand `b94d6de` noch gab, werden jetzt
-abgelehnt, weil die Gegenlesung Seiten liest, die eine Schlüsselabfrage nie berührte. Ein Sperrspeicher mit
-einer erkannten Abweichung beantwortet keine Sperrfrage mehr, auch nicht für Originale, die der Schaden nicht
-betrifft, und lässt deshalb auch keine neue Sperre zu. Das Programm bietet keinen Weg, ihn wiederherzustellen
-(siehe unten).
+abgelehnt, weil die Gegenlesung Seiten liest, die eine Schlüsselabfrage nie berührte. Schlägt der Zählvergleich
+an (dem Sperrindex fehlt der Eintrag einer Sperre auf eine Textfassung, oder die Tabelle liest sich als leer),
+beantwortet der Speicher keine Frage nach gesperrten Originalen mehr, auch nicht für Originale, die der Schaden
+nicht betrifft. Betrifft der Schaden nur eine Sperre auf eine Aussage oder einen Beleg, wird nur die Frage nach
+diesem Ziel abgelehnt; andere Fragen und eine neue Sperre auf ein anderes Ziel gehen weiter. Das Programm
+bietet keinen Weg, einen als beschädigt erkannten Speicher wiederherzustellen (siehe unten).
 
-**Die Tabelle oben** gilt für die Stände vor und bei `b94d6de`. Am Endstand lautet jede ihrer Zeilen „lehnt ab“.
+**Die Tabelle oben** gilt für die Stände vor und bei `b94d6de`. Am Endstand lehnen die Einzelprüfungen in jeder
+ihrer Zeilen ab oder antworten richtig. Listen und Suche lehnen ab, außer bei einem Schaden allein am Index
+`text_versions_original`: Den benutzt die ganze Menge nicht, sie antwortet dort weiter, und zwar richtig.
 
 **Offen für das Architekturaudit** (der Prüfauftrag bleibt bestehen):
 
 1. **Gleichzeitiger Verlust aus Tabelle und Index.** Fehlt eine Sperre in der Tabelle `blocks` und im Index
    zugleich (zurückgespielte ältere Datei, gelöschte Zeile), stimmen beide Lesungen überein und antworten „nicht
-   gesperrt“. Keine der untersuchten Maßnahmen erkennt das, auch `integrity_check` nicht. Dafür bräuchte es
-   einen Nachweis außerhalb der Datenbank (Prüfsumme oder Zähler der Sperrzeilen, Abgleich mit den
+   gesperrt“. Die unabhängige Nachprüfung hat das an verlorenen Seitenschreibvorgängen nachgestellt (alle 127
+   Teilmengen der sieben Seiten, die eine neue Sperre ändert, an zwei Orten): 95 Teilmengen werden abgelehnt,
+   32 antworten „nicht gesperrt“, genau die mit der Tabellenseite von `blocks` und der Seite von
+   `blocks_target`. In 16 dieser 32 hält der dritte Index `blocks_uid` den Eintrag noch; `integrity_check` und
+   `quick_check` melden diese Hälfte, und ein weiterer Zählvergleich über `blocks_uid` würde sie schließen
+   (nicht umgesetzt, zu entscheiden). Die andere Hälfte erkennt auch `integrity_check` nicht. Dafür bräuchte
+   es einen Nachweis außerhalb der Datenbank (Prüfsumme oder Zähler der Sperrzeilen, Abgleich mit den
    Löschprotokollen).
 2. **Integrität und Wiederherstellung aller sicherheitsrelevanten Speicher.** Die zwei Lesungen gelten nur für
    Sperren. Erlaubnisse, Teilungen, Ungültigkeiten, Freigaben, Löschprotokolle, der Dokumentindex und die
@@ -211,7 +224,11 @@ betrifft, und lässt deshalb auch keine neue Sperre zu. Das Programm bietet kein
    wie ein als beschädigt erkannter Speicher wiederhergestellt wird (heute: von Hand, `REINDEX` oder Sicherung).
 3. **Widersprüchliche Speicherzustände.** Einheitliche Regel dafür, was das Programm tut, wenn zwei Quellen
    desselben Sachverhalts sich widersprechen (hier: ablehnen), und wie die Person davon erfährt. Heute sieht sie
-   die Meldung der abgelehnten Frage; eine Übersicht „dieser Speicher ist beschädigt“ gibt es nicht.
+   die Meldung der abgelehnten Frage; eine Übersicht „dieser Speicher ist beschädigt“ gibt es nicht, und
+   `knowledge verify` meldet eine solche Abweichung nicht. In der Redaktion erscheint jede Ablehnung mit
+   `store_unavailable` als „Der Speicher der Originale ist derzeit nicht lesbar“, auch wenn die
+   Wissensdatenbank beschädigt ist (`redaktion/messages.py`; bestand schon, weist jetzt öfter auf den falschen
+   Speicher).
 4. **Dokumentierte Garantien und nachweisbares Verhalten.** README („If block data cannot be read, nothing is
    shown“) und die Modulbeschreibung von `data/blocks.py` sind für die nachgestellten Schäden jetzt erfüllt; für
    Punkt 1 nicht. Zu entscheiden bleibt Frage 1 oben („Fail closed“ als „Anweisung schlägt fehl“ oder als

@@ -305,6 +305,27 @@ def test_the_knowledge_store_reads_twice_in_its_own_connection_too(store, scope,
         assert refused.value.code == "store_unavailable"
 
 
+def test_the_knowledge_store_of_a_workspace_adds_the_public_blocks_to_its_own(store):  # noqa: F811
+    """Asked for an original blocked in the workspace and one blocked in the public area at once: both are
+    found. The public area is asked also when the workspace's own database already named a block."""
+    own, public = store.made["own_blocked"]["sha256"], store.made["public_blocked"]["sha256"]
+    knowledge = store.knowledge(WORKSPACE)
+    with knowledge._db() as db:
+        assert knowledge._blocked_among(db, [own, public, store.made["own_free"]["sha256"]]) == {own, public}
+        assert knowledge._blocked_among(db, [public]) == {public} and knowledge._blocked_among(db, [own]) == {own}
+
+
+@pytest.mark.parametrize("scope", [WORKSPACE, "public"])
+def test_an_index_of_the_originals_that_cannot_be_read_refuses_also_when_nothing_is_asked(store, scope):  # noqa: F811
+    """Asked for no original, the index reading still asks the index on ``text_versions(original_sha256)`` (for
+    the stand-in ``NO_ORIGINAL``): an index that cannot be read refuses then as for any original."""
+    faults.unreadable(database(store, scope), "text_versions_original")
+    for asked in ([], [store.made["own_free"]["sha256"]]):
+        with pytest.raises(StoreError) as refused:
+            store.ctx(scope).blocked_among(asked)
+        assert refused.value.code == "store_unavailable"
+
+
 @pytest.mark.parametrize("asked_for", ["no original", "an original without a text version there"])
 @pytest.mark.parametrize("scope", [WORKSPACE, LIBRARY])
 def test_a_public_block_index_that_cannot_be_read_refuses_also_when_no_original_of_it_is_asked(
@@ -565,8 +586,8 @@ def test_the_twin_of_a_blocked_text_version_stays_closed_when_the_unique_key_lac
     db = sqlite3.connect(path, isolation_level=None)
     try:
         assert db.execute(blocks.TWIN, (made.old,)).fetchone() is None, "the fault does not hide the twin"
-        assert db.execute(blocks.TWIN_BY_TABLE, (made.old,)).fetchone() is not None
-        with pytest.raises(StoreError) as refused:
+        assert db.execute(blocks.TWIN_BY_TABLE, (made.old,)).fetchall() == [(made.new,)]
+        with pytest.raises(StoreError, match="disagree") as refused:
             blocks.twin_blocked(db, made.old)
         assert refused.value.code == "store_unavailable"
     finally:
@@ -594,6 +615,69 @@ def test_a_twin_the_indexes_name_and_the_table_of_blocks_does_not_is_refused(roo
         db.close()
     with pytest.raises(REFUSALS):
         made.knowledge.read_text(made.old)
+
+
+@pytest.mark.parametrize("delete", [False, True], ids=["blocked", "deleted"])
+def test_the_twin_stays_closed_when_the_row_of_the_blocked_text_version_is_gone(root, delete):  # noqa: F811
+    """Missing data a block refers to, at the twin lookup (found by the independent review of ``c3e4d9a``): the
+    row of the blocked or deleted text version is gone from ``text_versions``, table and indexes alike, and its
+    block is still there. Whether the remaining text version is its twin cannot be said any more: both lookups
+    find no twin and agree, and the text was read. Refused, as the key lookup of the same database refuses."""
+    made = both_forms(root)
+    made.knowledge.block("text_version", made.new, reason="privacy", actor="jutta", delete=delete)
+    db = sqlite3.connect(made.knowledge.path, isolation_level=None)
+    try:
+        db.execute("PRAGMA foreign_keys=OFF")
+        for (trigger,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'trigger' "
+                                     "AND tbl_name = 'text_versions'").fetchall():
+            db.execute(f"DROP TRIGGER {trigger}")
+        assert db.execute("DELETE FROM text_versions WHERE id = ?", (made.new,)).rowcount == 1
+        assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+        assert db.execute(blocks.TWIN, (made.old,)).fetchone() is None
+        assert db.execute(blocks.TWIN_BY_TABLE, (made.old,)).fetchall() == [(None,)]
+        with pytest.raises(StoreError, match="not there") as refused:
+            blocks.twin_blocked(db, made.old)
+        assert refused.value.code == "store_unavailable" and not db.in_transaction
+    finally:
+        db.close()
+    for way in (lambda: made.knowledge.read_text(made.old), lambda: made.knowledge.text_version(made.old),
+                lambda: made.knowledge.text_versions_of(made.page.sha256)):
+        with pytest.raises(StoreError) as refused:
+            way()
+        assert refused.value.code == "store_unavailable"
+
+
+def test_only_a_text_version_of_the_same_original_with_the_same_text_is_a_twin(root):  # noqa: F811
+    """Both conditions of the twin, in both readings: a blocked text version of the same original with another
+    text, and one with the same text of another original, are no twins. A sound store is not refused for them."""
+    made = both_forms(root)
+    db = sqlite3.connect(made.knowledge.path, isolation_level=None)
+    try:
+        db.execute("PRAGMA foreign_keys=OFF")
+        columns = [row[1] for row in db.execute("PRAGMA table_info(text_versions)")]
+        row = dict(zip(columns, db.execute("SELECT * FROM text_versions WHERE id = ?", (made.old,)).fetchone()))
+        others = {}
+        for name, change in (("another text", {"sha256": "1" * 64}),
+                             ("another original", {"original_sha256": "2" * 64})):
+            copy = {**row, **change, "id": None}
+            if "uid" in copy:
+                copy["uid"] = None
+            others[name] = db.execute(f"INSERT INTO text_versions ({', '.join(copy)}) VALUES "
+                                      f"({', '.join('?' * len(copy))})", list(copy.values())).lastrowid
+    finally:
+        db.close()
+    for other in others.values():
+        made.knowledge.block("text_version", other, reason="privacy", actor="jutta")
+    db = sqlite3.connect(made.knowledge.path, isolation_level=None)
+    try:
+        assert db.execute("SELECT count(*) FROM blocks WHERE target_kind = 'text_version'").fetchone()[0] == 2
+        for version in (made.old, made.new):
+            assert db.execute(blocks.TWIN, (version,)).fetchone() is None
+            assert db.execute(blocks.TWIN_BY_TABLE, (version,)).fetchall() == []
+            assert blocks.twin_blocked(db, version) is False
+    finally:
+        db.close()
+    assert made.knowledge.text_version(made.old)["blocked"] is None
 
 
 def test_a_text_version_without_a_blocked_twin_has_none_in_both_readings(root):  # noqa: F811

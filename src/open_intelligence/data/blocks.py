@@ -33,8 +33,10 @@ blocks is answered twice in the same state of the database (``_one_state``), and
 A block that either reading finds stays in force: where the two differ, the block data is damaged, and the
 question is refused with ``StoreError("store_unavailable")``, so nothing is shown or given out, and nobody is
 told „blocked“ or „free“ by a store that contradicts itself. The same refusal meets a block that names a text
-version the table does not hold, and an index that counts another number of blocks of text versions than the
-table. What neither reading can see: a block that is gone from the table and from the index alike (see
+version the table does not hold (asked for originals, for all of them or for a twin), and, where originals are
+asked for, an index that counts another number of blocks of text versions than the table. What is compared is
+what the question concerns: a difference that touches neither the asked originals or target nor that count is
+not looked for. What neither reading can see: a block that is gone from the table and from the index alike (see
 ``docs/audits/k3a-zurueckgestellt.md``, Prüfauftrag 4).
 """
 
@@ -79,11 +81,12 @@ ORIGINALS_BY_TABLE = ("SELECT t.original_sha256 FROM blocks b NOT INDEXED LEFT J
                       "ON t.id = b.target_id WHERE b.target_kind = 'text_version'")
 MODE_BY_TABLE = ("SELECT mode FROM blocks NOT INDEXED WHERE target_kind = ? AND target_id = ? "
                  "ORDER BY id DESC LIMIT 1")
-TWIN_BY_TABLE = ("SELECT 1 FROM blocks b NOT INDEXED CROSS JOIN text_versions o NOT INDEXED ON o.id = b.target_id "
-                 "WHERE b.target_kind = 'text_version' AND o.id != ?1 "
+# The third gives the id of every blocked twin of a text version, and NULL for every block whose text version is
+# not in the table: whether that one was a twin cannot be said any more.
+TWIN_BY_TABLE = ("SELECT o.id FROM blocks b NOT INDEXED LEFT JOIN text_versions o NOT INDEXED ON o.id = b.target_id "
+                 "WHERE b.target_kind = 'text_version' AND (o.id IS NULL OR (o.id != ?1 "
                  "AND o.sha256 = (SELECT sha256 FROM text_versions NOT INDEXED WHERE id = ?1) "
-                 "AND o.original_sha256 = (SELECT original_sha256 FROM text_versions NOT INDEXED WHERE id = ?1) "
-                 "LIMIT 1")
+                 "AND o.original_sha256 = (SELECT original_sha256 FROM text_versions NOT INDEXED WHERE id = ?1)))")
 # The only statements of the package that may go through the whole table ``blocks`` (the tests of the query
 # plans allow it for exactly these, and for no other table).
 COUNTER_READINGS = (ORIGINALS_BY_TABLE, MODE_BY_TABLE, TWIN_BY_TABLE)
@@ -167,10 +170,13 @@ def mode_of(db, kind: str, target) -> str | None:
 def twin_blocked(db, text_version) -> bool:
     """Whether another text version of the same original with the same text is blocked or deleted in ``db``: by
     the unique key of ``text_versions`` and the index of the blocks, and by the tables alone; refused where the
-    two differ."""
+    two differ, and where a block names a text version the table does not hold (it may have been the twin)."""
     with _one_state(db):
         by_index = db.execute(TWIN, (text_version,)).fetchone() is not None
-        by_table = db.execute(TWIN_BY_TABLE, (text_version,)).fetchone() is not None
+        twins = [row[0] for row in db.execute(TWIN_BY_TABLE, (text_version,))]
+    if None in twins:
+        raise _unreliable("a block names a text version that is not there")
+    by_table = bool(twins)
     if by_index != by_table:
         raise _unreliable("the key of the text versions and the tables disagree")
     return by_index
