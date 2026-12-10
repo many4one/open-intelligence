@@ -215,7 +215,8 @@ Menge nicht, sie antwortet dort weiter, und zwar richtig.
    32 antworten „nicht gesperrt“, genau die mit der Tabellenseite von `blocks` und der Seite von
    `blocks_target`. In 16 dieser 32 hält der dritte Index `blocks_uid` den Eintrag noch; `integrity_check` und
    `quick_check` melden diese Hälfte, und ein weiterer Zählvergleich über `blocks_uid` würde sie schließen
-   (nicht umgesetzt, zu entscheiden). Die andere Hälfte erkennt auch `integrity_check` nicht. Dafür bräuchte
+   (entschieden am 10.12.2026: in Schritt 3.1 nicht umgesetzt; der nachgewiesene Nutzen, 16 von 32
+   nachgestellten Fällen, und die verbleibende Grenze bleiben Gegenstand dieses Prüfauftrags). Die andere Hälfte erkennt auch `integrity_check` nicht. Dafür bräuchte
    es einen Nachweis außerhalb der Datenbank (Prüfsumme oder Zähler der Sperrzeilen, Abgleich mit den
    Löschprotokollen).
 2. **Integrität und Wiederherstellung aller sicherheitsrelevanten Speicher.** Die zwei Lesungen gelten nur für
