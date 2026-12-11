@@ -1458,6 +1458,25 @@ article versions of one workspace; it holds no text of its own and never has mor
 - `knowledge collection show|problems|approval|exports` read the state now. A revoked share, a block, a deletion
   or a withdrawn permission below any part shows on the collection, its approval and its exports, part by part.
 
+**Long lists and long checks in the Redaktion** (K3a, issue #198).
+- The claims on a case page, the list of exports and the selection „Aussage übernehmen“ on an article page show
+  50 rows per page (`?seite=N`, with „vorige Seite“ and „nächste Seite“) and compute the status for these rows
+  only. The selection lists the claims by number; a claim that is not usable or is blocked keeps its place but
+  cannot be chosen (a blocked one without its text), and a field takes the number of a claim directly. The
+  selection has no text search: a match would give away words of a blocked claim. Search claims on the page
+  „Recherche“ and enter the number.
+- A page reads the hidden wordings of the workspace once and uses that reading for everything it shows. Saving,
+  approving and exporting read them anew and never use what a page read.
+- Approving and exporting a collection run as a job with its own page, like the export of an article. A refusal
+  known within three seconds is answered on the form as before; one known later is worded the same on the page
+  of the job. One job per collection at a time; a second one is refused with a message.
+- The list of articles and the overview say „Freigabe gilt nicht mehr“ for an approved version whose approval
+  no longer holds (a block, a deletion, an ended share or a withdrawn permission below it), and the overview
+  counts it no longer as approved.
+- Still growing with the holdings: the overview, the page „Prüfungen“, the one reading of hidden wordings per
+  article page and the approval question per approved article in the list of articles
+  ([docs/audits/k3a-zurueckgestellt.md](docs/audits/k3a-zurueckgestellt.md)).
+
 **Importing a document** (C1.1, „Dokument aufnehmen“ on the same page). The upload uses the same import core as
 `originals import` and the same rules:
 - PDF with a text layer, HTML, Markdown or text up to 64 MB. The kind is decided from the content, not the

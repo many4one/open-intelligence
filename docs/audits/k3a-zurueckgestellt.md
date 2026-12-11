@@ -351,6 +351,35 @@ Beide Tests sind bestehende Tests und wurden nicht geändert.
   Wortlaut.
 - Eine Fassung mit einer Marke, die nur das frühere zeilenweise Lesen sah, braucht eine neue Freigabe.
 
+## Benannte Ausnahme beim Abschluss von K3a: Artikelseiten bei großem Bestand (11.12.2026)
+
+Messung auf einem synthetischen Bestand mit 100.000 Dokumenten, 100.000 Aussagen und 100 Sperren, Stand
+`885d630`, MacBook; die Artikelseiten mit einem kurzen Artikel und je einem Aufruf.
+
+| Seite oder Vorgang | vorher | nachher |
+|---|---|---|
+| Seite einer Aussage | 24,8 s | 0,04 s |
+| Liste der Fälle | 23,0 s | 0,03 s |
+| Öffentliche Quellenliste | 290,6 s | 1,2 s |
+| Öffentliche Quellensuche | 299,5 s | 11,7 s |
+| Recherche in Dokumenten, in Aussagen | 4,2 s, 3,7 s | 4,2 s, 3,7 s |
+| Eine Seite von 50 Aussagen (`claims_page`) | 25,0 s (alle Aussagen) | 0,05 s |
+| Exportliste | 0,006 s | 0,008 s |
+| Übersicht, Prüfliste | 74,0 s, 73,1 s | 74,4 s, 74,6 s |
+| Artikelseite, Bearbeiten-Seite, Artikelliste | je über 500 s (Abbruch nach 25 Minuten für drei Aufrufe) | 520 s, 519 s, 520 s |
+| Vollständige Bestandsprüfung (`verify_store`) | 334,8 s | 339,4 s |
+
+**Nicht erfüllt:** Die Artikelseiten (Anzeigen, Bearbeiten, Liste) sind bei 100.000 Aussagen nicht benutzbar.
+Schritt 3.3 liest die verborgenen Wortlaute einmal je Aufruf statt mehrfach; dieses eine Lesen geht aber durch
+jede Aussage und jedes Zitat und dauert knapp neun Minuten. Speichern, Freigeben und Exportieren lesen sie frisch
+und brauchen mindestens so lang. Der Punkt war als (j) und (o) geführt, ohne gemessen zu sein. Übersicht und
+Prüfliste sind unverändert (l). Die öffentliche Quellensuche braucht noch 11,7 s.
+
+**Entscheidung der Eigentümerin (11.12.2026):** K3a wird mit dieser Ausnahme abgeschlossen. Direkt danach, vor
+dem Architekturaudit, folgt der Umbau der verborgenen Wortlaute: Kandidaten über einen gespeicherten
+Fingerabdruck des Textanfangs vom Artikeltext aus, frische Prüfung nur für diese (Schemaschritt, Löschregel,
+ADR). Prüfliste und Übersicht folgen ebenfalls nach K3a.
+
 ## Weitere Punkte für das Audit
 
 - Die Sammelmeldung „no export: N obstacles, e.g. …“ und die Form `part 1 (…): …` bleiben in der Redaktion englisch (für alle Hindernisse).
