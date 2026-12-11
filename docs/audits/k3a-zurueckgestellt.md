@@ -246,12 +246,21 @@ Menge nicht, sie antwortet dort weiter, und zwar richtig.
    Abgleich für gesperrte Originale lesen je Portion von 200 Aussagen in einer Lesetransaktion; darin wird die
    Sperrtabelle für die Gegenlesung einmal durchgegangen (`blocks.Reading`) und dient allen Fragen der Portion.
    Die Indexlesung je Frage bleibt, ebenso jede Ablehnung aus Schritt 3.1. Nichts davon überdauert die Portion.
-   Auf synthetischen Beständen (4.480 Aussagen): Status aller Aussagen 34,2 s → 0,56 s bei 14 Sperren und
-   48,3 s → 0,90 s bei 7.514 Sperren. Offen bleiben: (a) die Einzelwege ohne Lesung (`_block` an den übrigen
+   Offen bleiben: (a) die Einzelwege ohne Lesung (`_block` an den übrigen
    Stellen, Artikel, Export; vorgesehen für Schritt 3.4) kosten weiter einen Durchgang je Frage; (b) während
    einer Portion wartet ein anderer Prozess, der in dieselbe Datenbank schreiben will (Rollback-Journal), auch
    auf der Datenbank des öffentlichen Bereichs; (c) meldet SQLite innerhalb einer Lesung einen Schaden, wird die
    ganze Lesung abgelehnt, nicht nur die betroffene Frage.
+
+   Aus der unabhängigen Zwischenprüfung von Schritt 3.2 bleiben offen, ohne Änderung am Code: (d) für Aussagen,
+   deren Grundlage aus einer Teilung stammt, wird die Grundlage weiter je Aussage einzeln geprüft
+   (`_basis_now`), mit eigenen Durchgängen durch die Sperrtabelle; vorgesehen für Schritt 3.4; (e) die
+   Ablehnung „Sperre nennt eine Textfassung, deren Zeile fehlt“ ist für die Lesung im Code vorhanden, aber von
+   keinem Test festgehalten, ebenso wenige weitere Stellen (Schließen der Datenbank des öffentlichen Bereichs,
+   Standardgröße der Portion, Belege auf zwei Textfassungen); (f) eine Lesung bemerkt nicht, wenn ihre
+   Transaktion endet und sofort eine neue beginnt; kein Aufrufer im Code tut das; (g) `usable_claims(ids)` mit
+   Kennungen gemischter Typen (Zahl und Zeichenkette, oder `None`) bricht jetzt mit einem Typfehler ab, statt
+   wie zuvor Zeilen zu liefern; kein Aufrufer im Code übergibt solche Listen.
 
 Die Messungen, Prototypen, Rot- und Mutationsnachweise liegen im lokalen Messverzeichnis (`ap3/sperrzustand/`).
 
