@@ -367,7 +367,7 @@ def _install_checks() -> None:
     KnowledgeStore._blocked_among = _blocked_among_store
     wrap(KnowledgeStore, "_active", lambda self, db, claim: (scope_of(self), claim))
     wrap(KnowledgeStore, "_status_now", lambda self, claim_id: (scope_of(self), claim_id))
-    wrap(KnowledgeStore, "_basis_now", lambda self, claim_id: (scope_of(self), claim_id))
+    wrap(KnowledgeStore, "_basis_now", lambda self, claim_id, read=None: (scope_of(self), claim_id))
     wrap(Articles, "_hidden_texts", lambda self, record=True: (scope_of(self.k), record))
     wrap(ScopeContext, "blocked_originals", lambda self: self.scope)
     wrap(ScopeContext, "permitted_copies",
