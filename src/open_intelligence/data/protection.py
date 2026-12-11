@@ -107,7 +107,9 @@ WAYS = (
     WayOut(15, "saving model proposals", (), DECIDED,
            "no output itself: KnowledgeStore.propose takes a run that names originals only with the proof of the "
            "run (record_run); C2.4 is its first caller"),
-    WayOut(16, "report export (frozen)", ("reports/cli.py",), DECIDED),
+    WayOut(16, "report export (removed)", (), EXEMPT,
+           "the report command was removed from the repository on 2026-12-11; the stored reports of existing "
+           "stores stay covered by the deletion (reports/store.py)"),
     WayOut(17, "connector requests", ("acquisition/http.py", "tls.py"), EXEMPT,
            "search terms and identifiers to public sources; planned with R1 (ADR-075)"),
     # The numbers of the ways are quoted in ADR-079 and the audits, so a way that no longer exists keeps its

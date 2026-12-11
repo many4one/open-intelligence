@@ -16,11 +16,9 @@ import pytest
 from open_intelligence import cli_common
 from open_intelligence.acquisition import cli as acquisition_cli
 from open_intelligence.acquisition.imports import import_original
-from open_intelligence.ai import cli as ai_cli
 from open_intelligence.cases import cli as case_cli
 from open_intelligence.comparison import cli as comparison_cli
 from open_intelligence.data.scope import WorkspaceRegistry
-from open_intelligence.knowledge.store import KnowledgeStore
 
 _spec = importlib.util.spec_from_file_location("audit_reproduce",
                                                Path(__file__).resolve().parents[1] / "scripts/audit/reproduce.py")
@@ -148,84 +146,3 @@ def test_the_operators_own_working_outputs_stay_possible_for_an_internal_upload(
         assert json.loads((out / "ergebnis.json").read_text())["output"].startswith("internal working output")
     else:
         assert "personal working copy, not for passing on" in line
-
-
-class Sent(BaseException):
-    """Raised by the recording model instead of sending: the request was complete and about to leave."""
-
-
-@pytest.fixture
-def recording_model(monkeypatch):
-    seen = {}
-
-    def factory(config):
-        class Model:
-            def __init__(self):
-                self.config = config
-
-            def complete(self, messages):
-                seen["host"], seen["text"] = config.host, " ".join(m["content"] for m in messages)
-                raise Sent
-        return Model()
-    monkeypatch.setattr(ai_cli, "MODEL_FACTORY", factory)
-    for name, value in (("OI_MODEL_BASE_URL", "https://models.example.net/v1"), ("OI_MODEL", "m"),
-                        ("OI_MODEL_API_KEY", "nachstellung")):
-        monkeypatch.setenv(name, value)
-    monkeypatch.delenv("OI_TRUSTED_MODEL_ENDPOINTS", raising=False)
-    return seen
-
-
-def analyse(root, workspace, retrieval_id, seen, *extra):
-    """('sent', host) if a request with the document's wording was ready to leave, else ('refused', message)."""
-    seen.clear()
-    try:
-        code, line = rep.quiet(ai_cli.main, [retrieval_id, "--max-chunks", "1", *extra, *rep.common(root, workspace)])
-    except Sent:
-        return "sent", seen["host"] if MARKER in seen["text"] else "(without the wording)"
-    return "refused", f"exit {code}: {line}"
-
-
-def expert_opinion(root, workspace, **options):
-    text = f"Gutachten. {MARKER}. " + "Weiterer Text des Gutachtens. " * 30
-    ctx = cli_common.context(str(root), workspace)
-    return ctx, import_original(ctx, rep.AUTH, content=text.encode(), name="gutachten.txt", **options).retrieval
-
-
-def test_a_permitted_external_analysis_still_reaches_the_model(tmp_path, recording_model):
-    """Scenario ``gesperrt-extern``, part a, before the block: allowed, and it must stay so."""
-    root = tmp_path / "store"
-    WorkspaceRegistry(root).create("offen", actor=rep.ACTOR, purpose="Nachstellung", protection="standard")
-    _, made = expert_opinion(root, "offen", public_url="https://example.org/gutachten.txt", allow_external=True)
-    assert analyse(root, "offen", made.retrieval_id, recording_model, "--allow-external") == ("sent", "models.example.net")
-
-
-def test_a_blocked_original_is_not_sent_to_an_external_model(tmp_path, recording_model):
-    """Scenario ``gesperrt-extern``, part a (B-06): the text version is blocked after the import."""
-    root = tmp_path / "store"
-    WorkspaceRegistry(root).create("offen", actor=rep.ACTOR, purpose="Nachstellung", protection="standard")
-    ctx, made = expert_opinion(root, "offen", public_url="https://example.org/gutachten.txt", allow_external=True)
-    knowledge = KnowledgeStore(ctx, rep.AUTH)
-    knowledge.add_verbatim_claim(sha256=made.sha256, quote=MARKER, actor=rep.ACTOR)
-    knowledge.block("text_version", knowledge.text_versions_of(made.sha256)[0]["id"], reason="privacy", actor=rep.ACTOR)
-    assert made.sha256 in ctx.blocked_originals()
-    outcome, detail = analyse(root, "offen", made.retrieval_id, recording_model, "--allow-external")
-    assert outcome == "refused" and "blocked" in detail, (outcome, detail)
-
-
-def test_keine_externe_ki_refuses_an_endpoint_that_is_not_listed(tmp_path, recording_model):
-    """Scenario ``gesperrt-extern``, part b, first half: refused today as well, and it must stay so."""
-    root = tmp_path / "store"
-    WorkspaceRegistry(root).create("streng", actor=rep.ACTOR, purpose="Nachstellung", protection="keine_externe_ki")
-    _, inner = expert_opinion(root, "streng")
-    assert analyse(root, "streng", inner.retrieval_id, recording_model, "--allow-external")[0] == "refused"
-
-
-def test_keine_externe_ki_refuses_a_listed_remote_endpoint(tmp_path, recording_model, monkeypatch):
-    """Scenario ``gesperrt-extern``, part b (B-07): the same call to an endpoint the operator listed."""
-    root = tmp_path / "store"
-    WorkspaceRegistry(root).create("streng", actor=rep.ACTOR, purpose="Nachstellung", protection="keine_externe_ki")
-    _, inner = expert_opinion(root, "streng")
-    monkeypatch.setenv("OI_MODEL_BASE_URL", "https://gpu.example.net/v1")
-    monkeypatch.setenv("OI_TRUSTED_MODEL_ENDPOINTS", "https://gpu.example.net/v1")
-    outcome, detail = analyse(root, "streng", inner.retrieval_id, recording_model)
-    assert outcome == "refused" and "keine_externe_ki" in detail, (outcome, detail)

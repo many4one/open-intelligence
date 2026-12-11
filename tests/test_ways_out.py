@@ -15,7 +15,6 @@ from ways_scan import data_imports, scan
 # module -> why its calls let nothing out of a workspace
 INSIDE = {
     "acquisition/deletion.py": "the deletion journal, inside the store",
-    "ai/cli.py": "analysis records in the workspace's own directory (a .tmp file, then os.replace)",
     "cases/report.py": "Chrome prints a case page to PDF; its profile, cache, crash data and temporary files lie in "
                        "the staging of the store, reached by a short link (examined: appendix D). The socket is bound "
                        "and never used: the port the page's requests are pointed at",
@@ -52,7 +51,6 @@ INVENTORY = {
     "acquisition/deletion.py": {"write": 5},
     "acquisition/http.py": {"network": 3},
     "acquisition/originals_cli.py": {"write": 1},
-    "ai/cli.py": {"write": 3},
     "ai/model.py": {"network": 2, "process": 2},
     "cases/coverage.py": {"write": 1},
     "cases/package.py": {"write": 18},
@@ -81,7 +79,6 @@ INVENTORY = {
     "redaktion/cli.py": {"network": 3},
     "redaktion/sources.py": {"response": 2},
     "redaktion/writing.py": {"response": 3},
-    "reports/cli.py": {"write": 4},
     "reports/store.py": {"write": 2},
     "tls.py": {"network": 3},
 }

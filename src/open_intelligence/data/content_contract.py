@@ -238,7 +238,7 @@ AREA_FILES: tuple[tuple[str, str, str], ...] = (
     ("wissen/texte/<sha>.txt", CONTENT, "Textfassungen"),
     ("wissen/texte/.tmp-<id>", CONTENT, "Textfassung beim Schreiben (knowledge/store.py: _write_text)"),
     ("analyses/*.json", CONTENT, "Analyseergebnisse"),
-    ("analyses/.*.json.<id>.tmp", CONTENT, "Analyse beim Schreiben (ai/cli.py)"),
+    ("analyses/.*.json.<id>.tmp", CONTENT, "Analyse beim Schreiben (bis 11.12.2026: ai/cli.py; Altbestand)"),
     ("reports/*/report.json", CONTENT, "gespeicherter Bericht"),
     ("reports/*/.report.json.*.tmp", CONTENT, "Bericht beim Schreiben (reports/store.py)"),
     ("reports/**", CONTENT, "weitere Dateien eines gespeicherten Berichts"),
@@ -262,7 +262,6 @@ INTERMEDIATE_FILES: dict[str, str] = {
                      "deletion_identifier/.kennung.<hex>.neu: a random identifier (NONE)",
     "data/original_store.py": "objects/../.tmp-<hex>: the original (CONTENT)",
     "knowledge/store.py": "wissen/texte/.tmp-<hex>: the text version (CONTENT)",
-    "ai/cli.py": "analyses/.<name>.<hex>.tmp: the analysis (CONTENT)",
     "reports/store.py": "reports/<run>/.report.json.<pid>.tmp: the report (CONTENT)",
     "data/protection.py": "modell-laeufe/<run>.<hex>.unfertig: the proof under its own name (WORDING)",
     "data/output.py": "ausgaben/.<uid>.lock.neu: an empty lock file (NONE); ausgaben/<uid>/geprueft: content (CONTENT); "

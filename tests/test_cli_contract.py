@@ -25,7 +25,6 @@ def test_cli_contract_is_unchanged():
 
 def _leaf_parsers():
     from open_intelligence.acquisition import cli as acquisition
-    from open_intelligence.ai import cli as ai
     from open_intelligence.graph import cli as graph
 
     def walk(parser, path):
@@ -37,11 +36,8 @@ def _leaf_parsers():
                 yield from walk(sub, path + (name,))
     yield from walk(acquisition.build_parser(), ())
     yield from walk(graph.build_parser(), ("graph",))
-    yield ("analyze-original",), ai.build_parser()
     from open_intelligence.documents import cli as documents
     yield from walk(documents.build_parser(), ("documents",))
-    from open_intelligence.reports import cli as report
-    yield ("report",), report.build_parser()
     from open_intelligence.cases import cli as case
     from open_intelligence.comparison import cli as compare
     from open_intelligence.knowledge import cli as knowledge
@@ -66,9 +62,8 @@ def test_common_options_mean_the_same_everywhere(option):
 def test_exit_codes_are_shared():
     from open_intelligence import cli_common
     from open_intelligence.acquisition import cli as acquisition, documents, lobby, originals_cli
-    from open_intelligence.ai import cli as ai
     from open_intelligence.graph import cli as graph
-    for module in (acquisition, documents, lobby, originals_cli, ai, graph):
+    for module in (acquisition, documents, lobby, originals_cli, graph):
         for name in ("OK", "NOTHING", "USAGE", "PARTIAL", "FAILED", "INTEGRITY"):
             if hasattr(module, name):
                 assert getattr(module, name) == getattr(cli_common, name), (module.__name__, name)
@@ -90,8 +85,7 @@ def _imported_modules(path: Path, package: str) -> set[str]:
     return found
 
 
-@pytest.mark.parametrize("relative,package", [("graph/cli.py", "open_intelligence.graph"),
-                                              ("ai/cli.py", "open_intelligence.ai")])
+@pytest.mark.parametrize("relative,package", [("graph/cli.py", "open_intelligence.graph")])
 def test_graph_and_analysis_do_not_depend_on_the_acquisition_cli(relative, package):
     path = Path(__file__).resolve().parents[1] / "src/open_intelligence" / relative
     imported = _imported_modules(path, package)
@@ -127,15 +121,13 @@ def test_command_table_matches_the_real_parsers():
 def test_every_advertised_command_is_dispatched_to_its_module(monkeypatch):
     from open_intelligence import cli
     from open_intelligence.acquisition import cli as acquisition
-    from open_intelligence.ai import cli as ai
     from open_intelligence.cases import cli as case
     from open_intelligence.comparison import cli as compare
     from open_intelligence.documents import cli as documents
     from open_intelligence.graph import cli as graph
     from open_intelligence.knowledge import cli as knowledge
     from open_intelligence.redaktion import cli as redaktion
-    from open_intelligence.reports import cli as report
-    targets = {"acquisition": acquisition, "graph": graph, "analysis": ai, "documents": documents, "report": report,
+    targets = {"acquisition": acquisition, "graph": graph, "documents": documents,
                "compare": compare, "case": case, "knowledge": knowledge,
                "redaktion": redaktion}
     for name, target, _ in cli.COMMANDS:
