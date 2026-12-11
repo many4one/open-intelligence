@@ -298,12 +298,12 @@ def _first_kept_second_undone(world, plan) -> bool:
 
 @pytest.mark.parametrize("fault", [faults.BUSY_SNAPSHOT, faults.LOCKED_SHAREDCACHE], ids=_name)
 def test_t9b2_redaktion_what_the_first_transaction_stored_is_never_called_nothing(world, monkeypatch, fault):
-    """The list of cases brings the evidence of every claim up to date first; here that takes two transactions
+    """The review list brings the evidence of every claim up to date first; here that takes two transactions
     (``two_transactions_to_sweep``), and the second fails inside, with an extended result code."""
     two_transactions_to_sweep(world)
     client, _ = browser(world)
     plan = faults.watch(monkeypatch, faults.Plan(world.path, fault, in_transaction=2))
-    answer = client.get("/faelle")
+    answer = client.get("/pruefungen")
     assert _first_kept_second_undone(world, plan)             # held before K3a too
     assert SAVED in told(answer) and not says_nothing_saved(told(answer)), told(answer)
 
@@ -346,7 +346,7 @@ def test_t9c_redaktion_the_second_transaction_cannot_begin_and_the_first_is_repo
     two_transactions_to_sweep(world)
     client, _ = browser(world)
     plan = faults.watch(monkeypatch, faults.Plan(world.path, faults.BUSY, at_begin=2))
-    answer = client.get("/faelle")
+    answer = client.get("/pruefungen")
     assert plan.raised and (plan.committed, plan.rolled_back) == (1, 0)
     assert len(rows(world, "SELECT evidence FROM invalidations")) == 1
     assert SAVED in told(answer) and not says_nothing_saved(told(answer)), told(answer)
@@ -493,7 +493,7 @@ def test_t9_redaktion_an_uncertain_second_transaction_is_not_reported_as_stored_
     two_transactions_to_sweep(world)
     client, _ = browser(world)
     plan = faults.watch(monkeypatch, faults.Plan(world.path, faults.BUSY, at_commit=2, rollback_too=True))
-    answer = client.get("/faelle")
+    answer = client.get("/pruefungen")
     assert _no_answer_at_commit(plan, 2) and len(rows(world, "SELECT evidence FROM invalidations")) == 1
     assert UNCERTAIN in told(answer), told(answer)
     assert _claims_nothing_about_what_is_stored(told(answer)), told(answer)

@@ -2161,12 +2161,16 @@ class KnowledgeStore:
         with self._db() as db:
             return self._claim_row(db, claim_id)
 
-    def claims(self, *, case: str | None = None) -> list[dict]:
+    def claims(self, *, case: str | None = None, supersedes: int | None = None) -> list[dict]:
+        """The claims, in the order of their ids. ``case``: only those of this case as it exists now;
+        ``supersedes``: only those that correct this claim (K3a: the page of a claim asks for these alone and
+        no longer reads every claim of the case to pick them out)."""
         with self._db() as db:
-            sql, args = "SELECT id FROM claims", ()
-            if case is not None:
-                sql, args = sql + " WHERE case_name = ?", (case,)
-            ids = [r["id"] for r in db.execute(sql + " ORDER BY id", args)]
+            wanted = [(name, value) for name, value in (("case_name", case), ("supersedes", supersedes))
+                      if value is not None]
+            sql = "SELECT id FROM claims" + (" WHERE " + " AND ".join(f"{name} = ?" for name, _ in wanted)
+                                             if wanted else "")
+            ids = [r["id"] for r in db.execute(sql + " ORDER BY id", [value for _, value in wanted])]
         self._sweep(ids)
         present = self._case_presence()
         rows = []
@@ -2175,6 +2179,18 @@ class KnowledgeStore:
                 rows += [self._claim_row(db, claim_id, present) for claim_id in portion]
         # the claims of a case are those of the case that exists now, not of a deleted one of the same name
         return rows if case is None else [row for row in rows if row["case_name"] == case]
+
+    def claim_counts(self) -> dict[str, int]:
+        """How many claims each case has now, by its name, and under ``""`` how many belong to no case: the
+        numbers ``claims()`` gives when its rows are counted by ``case_name`` (a claim of a deleted case counts
+        as belonging to none), read from the claims alone. For a page that shows only these numbers (K3a): it
+        reads no evidence, no block and no permission, and shows nothing of a claim."""
+        present, counts = self._case_presence(), {}
+        with self._db() as db:
+            for row in db.execute("SELECT id, case_name, created_at FROM claims"):
+                name = row["case_name"] if row["case_name"] and present(claim=row) else ""
+                counts[name] = counts.get(name, 0) + 1
+        return counts
 
     # -- claim index (derived, C1.4) ------------------------------------------------------------
 

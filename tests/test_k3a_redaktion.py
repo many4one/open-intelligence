@@ -156,7 +156,6 @@ def test_t6_the_library_shows_one_page_and_the_number_of_all_documents(root, ful
         assert f"{full_library} von {full_library} Dokumenten" in text(page) and f"Seite {number} von 2" in text(page)
 
 
-@not_yet
 @pytest.mark.parametrize("page, shown", [("/quellen", sources.PAGE_SIZE), ("/quellen?seite=2", 10)],
                          ids=["first page", "second page"])
 def test_t6_the_library_computes_the_state_only_for_the_rows_it_shows(root, full_library, tmp_path, monkeypatch,
@@ -169,7 +168,6 @@ def test_t6_the_library_computes_the_state_only_for_the_rows_it_shows(root, full
         f"{shown} rows shown of {full_library} originals, state computed for: {counted.per_kind()}"
 
 
-@not_yet
 def test_t6_an_original_the_page_does_not_show_costs_no_state_computation(root, tmp_path, monkeypatch):
     """The same page with more originals behind it: the first page asks for the state of no original more."""
     _, client = redaktion(root, tmp_path)

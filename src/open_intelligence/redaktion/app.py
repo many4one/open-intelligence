@@ -388,11 +388,10 @@ async def overview(request: Request):
 async def home(request: Request):
     ctx, cases, knowledge = _stores(request.app.state.config)
     rows = cases.list()
-    claims = knowledge.claims()
+    counts = knowledge.claim_counts()   # the numbers alone: no claim is read for this page (K3a)
     for row in rows:
-        row["claims"] = sum(1 for c in claims if c["case_name"] == row["name"])
-    return _page(request, "cases.html.j2", cases=rows, label=ctx.label,
-                 other=sum(1 for c in claims if not c["case_name"]))
+        row["claims"] = counts.get(row["name"], 0)
+    return _page(request, "cases.html.j2", cases=rows, label=ctx.label, other=counts.get("", 0))
 
 
 def _documents(ctx, name: str) -> dict[str, dict]:
@@ -457,7 +456,7 @@ async def claim_page(request: Request):
                  assessments=knowledge.assessments(claim_id), decisions=DECISIONS, documents=documents,
                  shares=_shares(request.app.state.config, knowledge, claim_id), private=ctx.is_private,
                  bases=knowledge.bases(claim_id) if ctx.is_private else [],
-                 successors=[c for c in knowledge.claims(case=claim["case_name"]) if c["supersedes"] == claim_id])
+                 successors=knowledge.claims(case=claim["case_name"], supersedes=claim_id))
 
 
 @_guarded

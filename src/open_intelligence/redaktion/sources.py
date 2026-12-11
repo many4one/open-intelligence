@@ -101,8 +101,10 @@ def _memberships(cases) -> dict[str, list[dict]]:
     return found
 
 
-def _described(ctx, config: Config, store, retrieval) -> dict:
-    """What the stored data says about one original: title, author, date, origin, format and its rules."""
+def _described(ctx, config: Config, store, retrieval, *, external: bool = True) -> dict:
+    """What the stored data says about one original: title, author, date, origin, format and its rules.
+    ``external=False`` (the list, for rows it may not show): without the decision about external models, which
+    the list asks only for the rows of the page shown (``_external_ai``)."""
     meta = retrieval.metadata or {}
     dates = meta.get("dates") if isinstance(meta.get("dates"), dict) else {}
     kind = (retrieval.content_type or "").split(";")[0].strip().lower()
@@ -119,7 +121,7 @@ def _described(ctx, config: Config, store, retrieval) -> dict:
             "author": meta.get("author") or "", "date": meta.get("date") or next(iter(dates.values()), ""),
             "origin": origin, "provider": retrieval.provider, "format": FORMATS.get(kind, kind or "unbekannt"),
             "format_code": kind, "passing_on": passing_on,
-            "external": _external_ai(ctx, config, store, retrieval),
+            "external": _external_ai(ctx, config, store, retrieval) if external else None,
             "level": LEVELS.get(ctx.protection, ctx.protection or "nicht festgelegt")}
 
 
@@ -238,23 +240,38 @@ def _matches(row: dict, params) -> bool:
         return False
     if case not in ("", "-") and case not in {c["name"] for c in row["cases"]}:
         return False
+    if not params.get("stand", ""):   # no filter by state: the row needs no state (``sources_page``)
+        return True
     current = any(not v["superseded"] for v in row["versions"])
     in_index = row["index"]["code"] in ("indexed", "partial")
-    return {"": True, "text": current, "ohne-text": not current, "index": in_index,
-            "offen": not in_index}.get(params.get("stand", ""), False)
+    return {"text": current, "ohne-text": not current, "index": in_index,
+            "offen": not in_index}.get(params["stand"], False)
 
 
 @_guarded
 async def sources_page(request: Request):
     """The library: every original of this scope that passes the gate of ``knowledge.library``, narrowed by the
-    filters and, with ``q``, to the originals the full-text search finds (best first, with the passages)."""
+    filters and, with ``q``, to the originals the full-text search finds (best first, with the passages).
+
+    Text version, search index and the decision about external models are read for the rows of the page shown
+    alone (K3a, measured at 100,000 documents); only the filter ``stand`` needs text version and index of every
+    row, because it selects by them. What a row shows is the same either way."""
     config: Config = request.app.state.config
     ctx, cases, knowledge = _stores(config, reference=True)  # a search shows excerpts, as ``documents search``
     params = request.query_params
     member_of, topics = _memberships(cases), knowledge.topics_by_original()
-    rows = [{"retrieval": r, "cases": member_of.get(r.sha256, []), "topics": topics.get(r.sha256, []),
-             **_described(ctx, config, store, r),
-             **_state(request, ctx, knowledge, r)} for store, r in library.originals(knowledge)]
+    by_state = bool(params.get("stand", ""))
+    holders, rows = {}, []
+    for store, r in library.originals(knowledge):
+        holders[r.retrieval_id] = store
+        rows.append({"retrieval": r, "cases": member_of.get(r.sha256, []), "topics": topics.get(r.sha256, []),
+                     **_described(ctx, config, store, r, external=False),
+                     **(_state(request, ctx, knowledge, r) if by_state else {})})
+
+    def shown(row: dict) -> dict:
+        retrieval = row["retrieval"]
+        return {**row, **({} if by_state else _state(request, ctx, knowledge, retrieval)),
+                "external": _external_ai(ctx, config, holders[retrieval.retrieval_id], retrieval)}
     options = {"herkunft": sorted({row["provider"] for row in rows}),
                "format": sorted({(row["format_code"], row["format"]) for row in rows}),
                "fall": sorted({(c["name"], c["title"]) for row in rows for c in row["cases"]}),
@@ -274,7 +291,8 @@ async def sources_page(request: Request):
     page = min(max(_plain_number(params.get("seite")) or 1, 1), pages)
     kept = {k: params[k] for k in ("q", "titel", "herkunft", "format", "fall", "thema", "stand") if params.get(k)}
     return _page(request, "sources.html.j2", private=ctx.is_private, cases=cases.list(), options=options,
-                 rows=found[(page - 1) * PAGE_SIZE:page * PAGE_SIZE], found=len(found), total=len(rows),
+                 rows=[shown(row) for row in found[(page - 1) * PAGE_SIZE:page * PAGE_SIZE]],
+                 found=len(found), total=len(rows),
                  states=STATES, chosen=kept, query=query, more=result.more, incomplete=result.incomplete,
                  page=page, pages=pages,
                  address="/quellen?" + urlencode(kept) + ("&" if kept else ""),

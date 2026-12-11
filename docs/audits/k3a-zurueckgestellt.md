@@ -262,6 +262,17 @@ Menge nicht, sie antwortet dort weiter, und zwar richtig.
    Kennungen gemischter Typen (Zahl und Zeichenkette, oder `None`) bricht jetzt mit einem Typfehler ab, statt
    wie zuvor Zeilen zu liefern; kein Aufrufer im Code übergibt solche Listen.
 
+   **Seitenkosten (11.12.2026, #198 4.6):** Drei Seiten lesen nicht mehr den ganzen Bestand. Die Seite einer
+   Aussage fragt nur nach den Aussagen, die sie korrigieren (`claims(supersedes=…)`); die Seite der Fälle zählt
+   die Aussagen je Fall (`claim_counts`), ohne eine zu lesen; die Quellenliste liest Textfassung, Suchindex und
+   die Entscheidung zu externen Modellen nur für die Zeilen der gezeigten Seite, außer beim Filter nach Stand.
+   Die Schutzprüfung selbst ist unverändert. Zwei Folgen für die Seite der Fälle, von der Eigentümerin am
+   11.12.2026 so entschieden: (h) sie gleicht die Belege nicht mehr bei jedem Aufruf ab; ein Rückzug wird
+   vermerkt, wenn die betroffene Aussage das nächste Mal gelesen wird (Aussageseite, Fallseite, Prüfliste,
+   Übersicht, jede Verwendung), der Endzustand ist derselbe; (i) sind die Sperrdaten des öffentlichen Bereichs
+   nicht lesbar, zeigt sie Fallnamen und Zahlen trotzdem, statt abzulehnen; beides hängt nicht an Sperren, jede
+   Seite, die Inhalte zeigt, lehnt weiter ab. Prüfliste und Übersicht lesen weiter den ganzen Bestand.
+
 Die Messungen, Prototypen, Rot- und Mutationsnachweise liegen im lokalen Messverzeichnis (`ap3/sperrzustand/`).
 
 Zum selben Thema, aus den Prüfungen von Schritt 3.1:
