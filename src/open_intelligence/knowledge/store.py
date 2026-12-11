@@ -46,7 +46,7 @@ import uuid
 
 from open_intelligence.comparison import run as comparison
 from open_intelligence.core.foundation import Operation, digest
-from open_intelligence.data import sqlite_schema
+from open_intelligence.data import sqlite_busy, sqlite_schema
 from open_intelligence.data import blocks
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data import protection
@@ -81,6 +81,11 @@ REASONS = {"source_withdrawn": "Quelle zurückgezogen", "permission_revoked": "B
 DELETED = "[gelöscht]"
 # the note of a relationship that ended because its case was deleted
 CASE_DELETED = "case deleted"
+# A newly entered quote (evidence of a claim, a verbatim claim; command line, Redaktion and model proposals) has
+# at most this many characters, counted as it is stored, with white space collapsed (K3a, #198 decision E-3). The
+# limit is for new input only: a stored quote is verified, a quote in an article is resolved and a deleted wording
+# is erased whatever its length.
+MAX_QUOTE_CHARS = 2000
 # Hidden or deleted wording is searched for verbatim only from this length on (shorter texts give too many false
 # hits); the same bound decides what is hidden as repeated wording and what is erased on a deletion.
 MIN_REUSE_CHARS = 20
@@ -273,7 +278,10 @@ VALID_UID = f"(typeof({{v}}) = 'text' AND {{v}} GLOB '{UID_GLOB}')"
 UNIQUE_KEYS = {t: [("id",)] for t in UID_TABLES} | {
     "invalidations": [("evidence",)], "link_removals": [("link",)], "comment_resolutions": [("comment",)],
     "proposal_decisions": [("proposal",)]}
-for _table, _keys in (("entries", [("identity",)]), ("text_versions", [("sha256", "original_sha256", "pointer")]),
+# ``text_versions``: the key of schema 16 (ADR-068, addendum of 6 December 2026). The table of schema 1 above
+# still has the key without the representation; the step to 16 rebuilds it (``_text_versions_16``).
+for _table, _keys in (("entries", [("identity",)]),
+                      ("text_versions", [("sha256", "original_sha256", "pointer", "representation")]),
                       ("evidence_states", [("claim", "number")]), ("articles", [("slug",)]),
                       ("article_versions", [("article", "number")]), ("passages", [("version", "position")])):
     UNIQUE_KEYS[_table] = UNIQUE_KEYS[_table] + _keys
@@ -541,11 +549,258 @@ def _collections(db) -> None:
     db.execute("PRAGMA user_version = 13")
 
 
+# Version 15 (K3a, #198 section 4.2): indexes for the lookups by a key that had none, so a single check does not go
+# through a whole table that grows with the holdings. Indexes only: no table, column, trigger or row changes.
+LOOKUP_INDEXES = """
+CREATE INDEX IF NOT EXISTS blocks_target ON blocks(target_kind, target_id);
+CREATE INDEX IF NOT EXISTS text_releases_claim ON text_releases(claim);
+CREATE INDEX IF NOT EXISTS verifications_evidence ON verifications(evidence);
+CREATE INDEX IF NOT EXISTS claims_supersedes ON claims(supersedes);
+CREATE INDEX IF NOT EXISTS text_versions_original ON text_versions(original_sha256);
+CREATE INDEX IF NOT EXISTS article_events_version ON article_events(version);
+CREATE INDEX IF NOT EXISTS collection_events_version ON collection_events(version);
+CREATE INDEX IF NOT EXISTS shares_claim ON shares(claim);
+CREATE INDEX IF NOT EXISTS claims_case ON claims(case_name);
+"""
+
+
+def _lookup_indexes(db) -> None:
+    """Version 14 to 15: the indexes of ``LOOKUP_INDEXES``, created only where missing. The step must be able to
+    run again on a database that has them: ``erasure.install`` (13 to 14) is repeatable and always leaves the
+    version at 14, so wherever it is run again on a current database this step follows at the next opening."""
+    for statement in sqlite_schema.statements(LOOKUP_INDEXES):
+        db.execute(statement)
+    db.execute("PRAGMA user_version = 15")
+
+
+# Version 16 (K3a, #198; ADR-068, addendum of 6 December 2026). The step is a list of parts (``SCHEMA_16``), each of
+# which looks at the database first and does nothing where its work is done: so the step can run again on a
+# database that has it (``erasure.install`` sets the version back to 14), and a part added later runs on a
+# database that already has the earlier parts.
+#
+# Part 1, ``text_versions``: the representation becomes part of a text version's identity, and each text version
+# says what the program that read the PDF reported (finding B-21).
+#
+# - Identity: (text SHA-256, original SHA-256, field, representation). An HTML original without markup has the
+#   same text as its page source; with the key of schema 1 its older page-source version stood in the way of
+#   today's HTML text version for ever. Text versions of different representations may name one text file
+#   (``wissen/texte/<sha>.txt``), as text versions of different originals with the same text always could.
+# - Diagnostics of the parser, counted by class and never kept as text (``documents.source_text``): three
+#   states that are never merged. All six columns NULL: nothing is known (every text version made before this
+#   step, every one not read by pdftotext). Otherwise every one is a number, and ``possibly_incomplete`` is 1
+#   exactly when a diagnostic line was counted or the stream was not read whole (``diag_complete`` 0: the counts
+#   are lower bounds). The CHECK holds that; no column takes free text. None of the states shows that the text is
+#   complete. What failed attempts to gain a text leave is not kept here (a table of its own, a later part).
+#
+# SQLite cannot change a table's UNIQUE rule, so the table is made anew inside the migration's transaction. The
+# columns of schema 15 keep their order, the new ones follow ``uid``.
+TEXT_VERSION_COLUMNS = ("id", "sha256", "original_sha256", "retrieval_id", "pointer", "representation", "tool",
+                        "tool_version", "chars", "pages", "created_at", "created_by", "uid")
+DIAGNOSTIC_COUNTS = tuple(texts.DIAGNOSTIC_COUNTS.values())
+DIAGNOSTIC_COLUMNS = texts.DIAGNOSTIC_COLUMNS
+_COUNTED = " AND ".join(f"typeof({c}) = 'integer' AND {c} >= 0" for c in DIAGNOSTIC_COUNTS)
+TEXT_VERSIONS_16 = f"""
+CREATE TABLE text_versions (
+    id INTEGER PRIMARY KEY, sha256 TEXT NOT NULL, original_sha256 TEXT NOT NULL, retrieval_id TEXT NOT NULL,
+    pointer TEXT NOT NULL DEFAULT '', representation TEXT NOT NULL, tool TEXT NOT NULL, tool_version TEXT NOT NULL,
+    chars INTEGER NOT NULL, pages INTEGER, created_at TEXT NOT NULL, created_by TEXT NOT NULL, uid TEXT,
+    diag_syntax_errors INTEGER, diag_internal_errors INTEGER, diag_syntax_warnings INTEGER, diag_other INTEGER,
+    diag_complete INTEGER, possibly_incomplete INTEGER,
+    UNIQUE (sha256, original_sha256, pointer, representation),
+    CHECK (({" AND ".join(f"{c} IS NULL" for c in DIAGNOSTIC_COLUMNS)})
+        OR ({_COUNTED}
+            AND typeof(diag_complete) = 'integer' AND diag_complete IN (0, 1)
+            AND typeof(possibly_incomplete) = 'integer'
+            AND possibly_incomplete = ({" + ".join(DIAGNOSTIC_COUNTS)} > 0 OR diag_complete = 0))));
+"""
+# Everything that hangs on the table and goes with it when it is dropped: the unique index of the uid (schema 5),
+# the lookup index of schema 15, and the four triggers of ``_uid_triggers`` with the key of ``UNIQUE_KEYS``.
+TEXT_VERSIONS_16_AROUND = ("CREATE UNIQUE INDEX text_versions_uid ON text_versions(uid);\n"
+                           "CREATE INDEX text_versions_original ON text_versions(original_sha256);"
+                           + _uid_triggers("text_versions"))
+_TEXT_VERSIONS_COPY = "text_versions_before_16"
+
+
+def _flat(sql: str | None) -> str:
+    return " ".join((sql or "").split()).rstrip(";").rstrip()
+
+
+def _text_versions_16(db) -> None:
+    """Part 1 of the step to 16: ``text_versions`` in the shape of ``TEXT_VERSIONS_16`` with every row it held,
+    no value changed (id, uid, checksums, representation, tool and times as they were; the new columns NULL:
+    nothing is known about a text version made before), and its indexes and triggers as a database made from
+    nothing has them.
+
+    Nothing is done to a table that has the shape already; what is missing around it is made, what differs is
+    made again. Otherwise, in the transaction of the migration: the rows are copied aside, the table is dropped
+    and made anew, the rows are put back and compared with the copy, the copy is dropped. ``evidence`` refers to
+    the table by a foreign key, and foreign keys cannot be switched off inside a transaction; they are deferred
+    for this transaction instead (``defer_foreign_keys``, which SQLite sets back at its end): dropping the table
+    counts every reference to it as open, putting each row back closes them again, and the ``COMMIT`` fails if
+    one stayed open. ``foreign_key_check`` is asked here as well. Any error rolls the whole migration back."""
+    def stored(kind: str, name: str):
+        row = db.execute("SELECT sql FROM sqlite_master WHERE type = ? AND name = ?", (kind, name)).fetchone()
+        return row[0] if row else None
+
+    if _flat(stored("table", "text_versions")) != _flat(TEXT_VERSIONS_16):
+        present = [r[1] for r in db.execute("PRAGMA table_info(text_versions)")]
+        if tuple(present) != TEXT_VERSION_COLUMNS:
+            raise RuntimeError(f"text_versions has unexpected columns ({', '.join(present)}); it is not rebuilt")
+        if stored("table", _TEXT_VERSIONS_COPY) is not None:
+            raise RuntimeError(f"a table {_TEXT_VERSIONS_COPY} exists; text_versions is not rebuilt")
+        columns = ", ".join(TEXT_VERSION_COLUMNS)
+        db.execute("PRAGMA defer_foreign_keys = ON")
+        db.execute(f"CREATE TABLE {_TEXT_VERSIONS_COPY} AS SELECT {columns} FROM text_versions ORDER BY id")
+        db.execute("DROP TABLE text_versions")          # its indexes and triggers go with it
+        db.execute(TEXT_VERSIONS_16)
+        db.execute(f"INSERT INTO text_versions ({columns}) SELECT {columns} FROM {_TEXT_VERSIONS_COPY} ORDER BY id")
+        lost = db.execute(f"SELECT (SELECT count(*) FROM {_TEXT_VERSIONS_COPY}) - (SELECT count(*) FROM text_versions), "
+                          f"(SELECT count(*) FROM (SELECT {columns} FROM {_TEXT_VERSIONS_COPY} EXCEPT "
+                          f"SELECT {columns} FROM text_versions))").fetchone()
+        if tuple(lost) != (0, 0):
+            raise RuntimeError("text_versions: the rebuilt table does not hold every row as it was")
+        db.execute(f"DROP TABLE {_TEXT_VERSIONS_COPY}")
+    for statement in sqlite_schema.statements(TEXT_VERSIONS_16_AROUND):
+        kind, name = re.match(r"\s*CREATE (?:UNIQUE )?(INDEX|TRIGGER) (\w+)", statement).groups()
+        found = stored(kind.lower(), name)
+        if found is not None and _flat(found) != _flat(statement):
+            db.execute(f"DROP {kind} {name}")
+            found = None
+        if found is None:
+            db.execute(statement)
+    broken = db.execute("PRAGMA foreign_key_check").fetchall()
+    if broken:
+        raise RuntimeError(f"text_versions: {len(broken)} reference(s) to a row that is missing after the rebuild")
+
+
+# Part 2 of the step to 16: text extractions that failed. One row for an original, a field of it and the
+# representation that was tried (known before anything is gained: ``source_text.form_of``), holding the reason as a
+# code of a closed set (``texts.FAILURES``) and structured values only: the one figure of the code (a limit, a
+# return code, a signal), the tool and its version, the time and who asked. Nothing an original or a child process
+# wrote, no message, no path. It is a state, not a stored object: the last attempt replaces the one before, a
+# text version of the same key ends it, and it goes with its original. So it has no uid and no triggers that keep
+# it; two triggers hold the one rule that a failure never stands beside a text version of its key:
+# ``text_failures_not_beside_a_text_version`` refuses such a row (an attempt that failed while another one
+# succeeded is not recorded), ``text_versions_end_failure`` removes the row with the INSERT of the text version,
+# in its transaction.
+_QUOTED = lambda values: ", ".join("'" + value.replace("'", "''") + "'" for value in values)  # noqa: E731
+_FAILURE_KEY = ("original_sha256 = NEW.original_sha256 AND pointer = NEW.pointer AND "
+                "representation = NEW.representation")
+TEXT_FAILURE_COLUMNS = ("id", "original_sha256", "pointer", "representation", "code", "number", "tool",
+                        "tool_version", "at", "actor")
+TEXT_FAILURES_16 = f"""
+CREATE TABLE text_failures (
+    id INTEGER PRIMARY KEY,
+    original_sha256 TEXT NOT NULL,
+    pointer TEXT NOT NULL DEFAULT '',
+    representation TEXT NOT NULL,
+    code TEXT NOT NULL,
+    number,
+    tool TEXT NOT NULL,
+    tool_version TEXT NOT NULL,
+    at TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    UNIQUE (original_sha256, pointer, representation),
+    CHECK (code IN ({_QUOTED(texts.FAILURE_CODES)})),
+    CHECK (number IS NULL OR typeof(number) IN ('integer', 'real')),
+    CHECK (tool IN ({_QUOTED(texts.TOOLS)})),
+    CHECK (typeof(original_sha256) = 'text' AND length(original_sha256) = 64
+           AND original_sha256 NOT GLOB '*[^0-9a-f]*'),
+    CHECK (typeof(pointer) = 'text' AND typeof(representation) = 'text' AND typeof(tool_version) = 'text'
+           AND typeof(at) = 'text' AND typeof(actor) = 'text'),
+    CHECK (representation IN ({_QUOTED((source_text.PDF_TEXT, source_text.HTML_TEXT, source_text.PAGE_SOURCE))})
+           OR representation = 'JSON field ' || CASE pointer WHEN '' THEN '/text' ELSE pointer END),
+    CHECK (at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]*'
+           AND length(at) <= 40),
+    CHECK (length(tool_version) <= 200 AND length(pointer) <= 1000)
+)"""
+TEXT_FAILURES_16_AROUND = f"""
+CREATE TRIGGER text_failures_not_beside_a_text_version BEFORE INSERT ON text_failures
+WHEN EXISTS (SELECT 1 FROM text_versions WHERE {_FAILURE_KEY})
+BEGIN SELECT RAISE(ABORT, 'a text version of this original, field and representation is stored'); END;
+CREATE TRIGGER text_failures_key_kept BEFORE UPDATE OF original_sha256, pointer, representation ON text_failures
+WHEN NEW.original_sha256 IS NOT OLD.original_sha256 OR NEW.pointer IS NOT OLD.pointer
+     OR NEW.representation IS NOT OLD.representation
+BEGIN SELECT RAISE(ABORT, 'the key of a failed text extraction is not changed'); END;
+CREATE TRIGGER text_versions_end_failure AFTER INSERT ON text_versions
+BEGIN DELETE FROM text_failures WHERE {_FAILURE_KEY}; END;
+"""
+_TEXT_FAILURES_COPY = "text_failures_before_16"
+# Asked at every opening (``sqlite_schema.complete``): per table of the step the wording it must have. One look
+# into the schema table for each (``sqlite_master``, a handful of rows), so the cost does not depend on what is
+# stored. A table lacks when it is missing **or stored in another wording**: the set of codes is part of the
+# wording (a CHECK), so a database that reached 16 with an earlier set gets today's when it is next opened for
+# writing (``_text_failures_16`` makes the table anew with its rows), and is refused until then by whoever only
+# reads. SQLite keeps the wording of a ``CREATE TABLE`` as it was given, so the comparison (``_flat``) is exact.
+# The comparison knows no direction: a database written by a **later** version of the program with more codes
+# is made anew in this version's wording as well, and that fails (and is rolled back, at every opening) while a
+# row with a code unknown here is stored. Going back to an older program is not supported by this.
+_SCHEMA_16_PROBES = (("text_failures", TEXT_FAILURES_16),)
+
+
+def _text_failures_16(db) -> None:
+    """Part 2 of the step to 16: the table ``text_failures`` in the wording of ``TEXT_FAILURES_16`` and its
+    triggers. Nothing is done to what is there in that wording. A table of another wording (an earlier set of
+    codes) is made anew with every row it held, inside the transaction of the caller; a row the new wording
+    refuses fails the step, which is then rolled back whole. No other table refers to this one."""
+    def stored(kind: str, name: str):
+        row = db.execute("SELECT sql FROM sqlite_master WHERE type = ? AND name = ?", (kind, name)).fetchone()
+        return row[0] if row else None
+
+    found = stored("table", "text_failures")
+    if found is None:
+        db.execute(TEXT_FAILURES_16)
+    elif _flat(found) != _flat(TEXT_FAILURES_16):
+        present = [r[1] for r in db.execute("PRAGMA table_info(text_failures)")]
+        if tuple(present) != TEXT_FAILURE_COLUMNS:
+            raise RuntimeError(f"text_failures has unexpected columns ({', '.join(present)}); it is not rebuilt")
+        if stored("table", _TEXT_FAILURES_COPY) is not None:
+            raise RuntimeError(f"a table {_TEXT_FAILURES_COPY} exists; text_failures is not rebuilt")
+        columns = ", ".join(TEXT_FAILURE_COLUMNS)
+        db.execute(f"CREATE TABLE {_TEXT_FAILURES_COPY} AS SELECT {columns} FROM text_failures ORDER BY id")
+        db.execute("DROP TABLE text_failures")          # its own triggers go with it
+        db.execute(TEXT_FAILURES_16)
+        db.execute(f"INSERT INTO text_failures ({columns}) SELECT {columns} FROM {_TEXT_FAILURES_COPY} ORDER BY id")
+        db.execute(f"DROP TABLE {_TEXT_FAILURES_COPY}")
+    for statement in sqlite_schema.statements(TEXT_FAILURES_16_AROUND):
+        name = re.match(r"\s*CREATE TRIGGER (\w+)", statement).group(1)
+        found = stored("trigger", name)
+        if found is not None and _flat(found) != _flat(statement):
+            db.execute(f"DROP TRIGGER {name}")
+            found = None
+        if found is None:
+            db.execute(statement)
+
+
+# The parts of the step to 16, in their order. Each can run on a database that has it. A database that reached
+# version 16 with fewer parts gets the others when it is next opened for writing (``_lacks_of_16``).
+SCHEMA_16 = (_text_versions_16, _text_failures_16)
+
+
+def _lacks_of_16(db) -> bool:
+    """Whether a database at version 16 lacks a part of the step: a table of ``_SCHEMA_16_PROBES`` is missing
+    or has another wording than today's (an earlier set of failure codes)."""
+    if SCHEMA_VERSION < 16:         # a store held at an earlier version (tests of the earlier steps)
+        return False
+    for table, wording in _SCHEMA_16_PROBES:
+        found = db.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone()
+        if found is None or _flat(found[0]) != _flat(wording):
+            return True
+    return False
+
+
+def _schema_16(db) -> None:
+    """Version 15 to 16: every part of ``SCHEMA_16``, then the version."""
+    for part in SCHEMA_16:
+        part(db)
+    db.execute("PRAGMA user_version = 16")
+
+
 # What ``status()["basis"]`` may be for a usable claim: no basis ever, every basis holds, or every basis ended
 # and a person released the claim from it. ``affected`` (a basis may not be used) and ``ended`` (a basis was
 # ended and no person decided yet) are not.
 BASIS_HOLDS = ("none", "ok", "released")
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 16
 
 
 # The record of a failed model run during which an original was deleted (#192 6.10, A2): values of the code only,
@@ -555,11 +810,101 @@ DISCARDED_RUN = {"provider": "verworfen", "model": "verworfen", "model_version":
                  "detail": "verworfen: während des Laufs wurde ein Original gelöscht"}
 
 
+# What became of the proposals of a model run, kept with the run (K3a): ``model_runs.configuration[TAKEOVER]`` as
+# ``{"format": 1, "received", "accepted", "reason", "previous_run"}``.
+#
+# - ``received``: how many proposals were handed in with the run; ``accepted``: how many of them were stored. A run
+#   is taken over whole or not at all, so ``accepted`` is ``received`` for a stored run and 0 for a failed one. It
+#   is ``null`` only where an error came at or after the commit (``outcome_uncertain``): then it is not known.
+# - ``reason``: ``null`` for a stored run; for a failed one a code of ``TAKEOVER_CODES`` and, by the code, whole
+#   numbers under the names of ``TAKEOVER_NUMBERS`` (proposal and evidence counted from 1; length and limit in
+#   characters). Never a wording, a name or a path: the free text of a failure stays in ``model_runs.detail``.
+# - ``previous_run``: the latest earlier row of ``model_runs`` with the same list of inputs (a non-empty one), or
+#   ``null``. A later run over the same originals names the one before it and never changes it.
+#
+# The record says what was stored, and nothing about a proposal's content: whether a quote was found is the
+# evidence's ``quote_status``, semantic support stays unassessed, and nothing is corroborated by it.
+# A run recorded before K3a has no such record, and the record of constants of a run during which an original was
+# deleted (``DISCARDED_RUN``) never gets one; every reader takes its absence as "not recorded".
+TAKEOVER = "takeover"
+TAKEOVER_FORMAT = 1
+TAKEOVER_CODES = {
+    "run_failed": (),               # the caller reported the run as failed (the model gave no usable answer)
+    "run_refused": (),              # the run as a whole is not accepted (its proof, its answer, its originals, a case)
+    "quote_too_long": ("proposal", "evidence", "length", "limit"),      # a quote over ``MAX_QUOTE_CHARS``
+    "proposal_refused": ("proposal",),      # any other rule one proposal breaks
+    "store_error": (),              # a database error; the transaction of the proposals was rolled back
+    "outcome_uncertain": ()}        # an error at or after the commit: not known whether the proposals were stored
+TAKEOVER_NUMBERS = ("proposal", "evidence", "length", "limit")
+
+
 class KnowledgeError(ValueError):
     pass
 
 
+class _ProposalRefused(KnowledgeError):
+    """A proposal of a model run that is not taken over. ``reason`` is what the record of the run keeps of it
+    (``TAKEOVER``): a code and numbers. The message is worded as before."""
+
+    def __init__(self, message: str, code: str, **numbers: int):
+        super().__init__(message)
+        self.reason = {"code": code, **numbers}
+
+
+def _quote_chars(quote) -> int:
+    """The length a new quote is measured by: its characters as it is stored, white space counted once."""
+    return len(" ".join(str(quote or "").split()))
+
+
+def takeover_of(run: dict) -> dict | None:
+    """The record of the takeover of a stored model run (a row of ``model_runs``), or None where the run has none
+    (recorded before K3a, or the record of constants of a discarded run) or its configuration cannot be read."""
+    try:
+        configuration = json.loads(run.get("configuration") or "{}")
+    except (TypeError, ValueError):
+        return None
+    return configuration.get(TAKEOVER) if isinstance(configuration, dict) else None
+
+
+def _takeover_problem(record, outcome: str, run_id: int, claims: int, earlier) -> str | None:
+    """Why the record of a takeover contradicts itself or its run, or None. Worded with fixed words and numbers of
+    the row only; nothing that stands in the record is repeated."""
+    def number(value) -> bool:
+        return type(value) is int and value >= 0
+    if not isinstance(record, dict) or set(record) != {"format", "received", "accepted", "reason", "previous_run"} \
+            or record["format"] != TAKEOVER_FORMAT:
+        return "it is not a record of this format"
+    reason, accepted, previous = record["reason"], record["accepted"], record["previous_run"]
+    if not number(record["received"]) or not (accepted is None or number(accepted)):
+        return "received or accepted is not a number"
+    if reason is not None:
+        if not isinstance(reason, dict) or not isinstance(reason.get("code"), str) \
+                or reason["code"] not in TAKEOVER_CODES:
+            return "its reason has no code of the fixed codes"
+        if set(reason) - {"code"} != set(TAKEOVER_CODES[reason["code"]]) \
+                or not all(number(reason[name]) for name in TAKEOVER_CODES[reason["code"]]):
+            return "its reason holds something else than the numbers of its code"
+    if previous is not None and not (type(previous) is int and 0 < previous < run_id and earlier(previous)):
+        return "the earlier run it names is no earlier run"
+    uncertain = reason is not None and reason["code"] == "outcome_uncertain"
+    if (accepted is None) != uncertain:
+        return "accepted is missing, or stated for an outcome that is not certain"
+    if accepted is not None and accepted > record["received"]:
+        return "more proposals accepted than received"
+    if outcome == "ok" and (reason is not None or accepted != record["received"]):
+        return "the run is stored, but its record names a reason or not every proposal as accepted"
+    if outcome != "ok" and (reason is None or accepted not in (0, None)):
+        return "the run failed, but its record names no reason or accepted proposals"
+    if accepted is not None and claims > accepted:
+        return "more claims name the run than it accepted proposals"
+    return None
+
+
 _statements = sqlite_schema.statements  # the statements of a schema script one by one (now shared, #169)
+
+# What can be wrong with the file of a text version (``KnowledgeStore._file_state``), as ``knowledge verify`` words it.
+TEXT_FILE_STATES = {"missing": "its text file is missing", "link": "its text file is a link, not a regular file",
+                    "mismatch": "its text file does not match its SHA-256"}
 
 
 def table_digests(path: Path, columns: dict[str, list[str]] | None = None) -> dict:
@@ -590,12 +935,106 @@ def table_digests(path: Path, columns: dict[str, list[str]] | None = None) -> di
         db.close()
 
 
+class TextMissing(KnowledgeError):
+    """No text version of an original is stored, and the call that asked for its text makes none (K3a, #198 4.8
+    and 4.9): the store is only read, the call is a check inside a write transaction, or the store gains text
+    only when it is told to (``gain_text`` false: the Redaktion). Nothing was gained and nothing stored.
+
+    The message names the way to make the text version: the job „Text gewinnen“ of the Redaktion (started with
+    „Textfassung und Suchindex nachholen“ on the page of the document) and ``knowledge text prepare`` with the
+    SHA-256 of the original."""
+
+
+class TextNotRestorable(KnowledgeError):
+    """``repair_text`` wrote nothing: today's tool gives another text of the original than the one the text
+    version names, or no text. ``wording`` is the fixed sentence for the person (``texts.NOT_RESTORABLE``),
+    ``reason`` a code: ``differs`` or the code of the failed extraction (``texts.FAILURES``). The message names
+    the text version, the code and versions of the tool, never text, a path or what a child process wrote."""
+
+    wording = texts.NOT_RESTORABLE
+
+    def __init__(self, message: str, reason: str):
+        super().__init__(message)
+        self.reason = reason
+
+
+# What the text of an original is asked for (``KnowledgeStore.stored_text``). A stored text version is used for
+# every purpose alike. The purpose says what happens when **none** is stored (K3a, #198 4.8 and 4.9):
+# whether the text may be gained ("always", "allowed": where the store may gain, "never"), and whether what was
+# gained is stored as the text version of the original.
+TEXT_PREPARE = "prepare"    # ``prepare_text``: the job „Text gewinnen“, ``knowledge text prepare``
+TEXT_QUOTE = "quote"        # a newly entered quote: evidence, a verbatim claim, a proposal of a model run
+TEXT_MARK = "mark"          # a quote mark of an article (``marks.resolve``)
+TEXT_RECHECK = "recheck"    # today's check of a quote on an older HTML text version (``status``)
+TEXT_CHECK = "check"        # the same inside a write transaction (the last check of an approval): reads only
+TEXT_PURPOSES = {TEXT_PREPARE: ("always", True), TEXT_QUOTE: ("allowed", True), TEXT_MARK: ("allowed", False),
+                 TEXT_RECHECK: ("allowed", False), TEXT_CHECK: ("never", False)}
+
+
+# What may keep today's tool from gaining a text (the errors ``_make_text_version`` keeps as a failure).
+GAIN_ERRORS = (source_text.OriginalError, ValueError, OSError, subprocess.TimeoutExpired)
+
+
 class FassungChanged(KnowledgeError):
     """The document key chosen for a history reference names another original than the one expected."""
 
 
+# Claims read in one state of the database (``statuses``, ``claims``): a read transaction is held for one
+# portion and no longer, so a writer waits for a portion at most, never for a whole list.
+STATUS_PORTION = 200
+
+
+def _portions(ids: list) -> list[list]:
+    return [ids[at:at + STATUS_PORTION] for at in range(0, len(ids), STATUS_PORTION)]
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+# The number no stored row has: SQLite numbers the rows of a table from 1 on. Not 0, which a mark ``[[A0]]``
+# may name itself; a negative number no mark can name.
+NO_ROW = -1
+_LARGEST_ROW = 2 ** 63 - 1      # the largest INTEGER of SQLite; it has 19 digits
+_SHOWN_DIGITS = 12              # what a message repeats of a number no row can have
+
+
+class NoRow(int):
+    """A number from outside (``row_number``) that no stored row can have. It is ``NO_ROW`` in every lookup and
+    comparison, so every caller treats it as a number nothing is stored under; in a message (``str``, ``format``,
+    ``repr``) it is its first 12 digits and the number of its digits, never all of them and never another
+    number."""
+
+    shown: str
+
+    def __new__(cls, digits: str):
+        number = super().__new__(cls, NO_ROW)
+        number.shown = f"{digits[:_SHOWN_DIGITS]}… ({len(digits)} digits)"
+        return number
+
+    def __str__(self) -> str:
+        return self.shown
+
+    __repr__ = __str__
+
+    def __format__(self, spec: str) -> str:
+        return format(self.shown, spec)
+
+
+def row_number(digits: str) -> int:
+    """The number a run of digits from an article names (the claim of a mark ``[[A7]]``, a version of a part of
+    a collection), or a ``NoRow`` when no stored row can have it: above the largest INTEGER of SQLite.
+
+    Leading zeros do not count ("007" is 7, as ``int`` reads it). A number no row can have is never shortened
+    and never reaches ``int`` (which refuses more than 4,300 digits with a ValueError) or SQLite (which refuses
+    it with an OverflowError): at most 19 digits are converted, whatever the length of the run (leading ASCII
+    zeros are skipped; any other digit counts). So a mark of such a number is refused or reported exactly as a
+    mark of a claim that does not exist, and a message names it shortened (``NoRow``)."""
+    significant = digits.lstrip("0")
+    if len(significant) > 19:
+        return NoRow(digits)
+    number = int(significant or "0")
+    return number if number <= _LARGEST_ROW else NoRow(digits)
 
 
 def _text(value: str, what: str) -> str:
@@ -614,16 +1053,17 @@ def _workspace_of(ctx) -> str | None:
     return ctx.scope.split(":", 1)[1] if ctx.is_private else None
 
 
-def recompute_case(ctx, case: str, actor: str) -> dict:
+def recompute_case(ctx, case: str, actor: str, *, text=None) -> dict:
     """The comparison result of ``case`` computed now from the stored originals, as ``case compare``
-    computes it (same order, validated and hashed the same way)."""
+    computes it (same order, validated and hashed the same way). ``text``: where the text of a document comes
+    from (``comparison.load``); without it every text is gained from the bytes."""
     from open_intelligence.cases.store import CaseStore
     workspace = _workspace_of(ctx)
     order = CaseStore(ctx).order(case, workspace=workspace)
     # Checked from bytes as ``case compare`` checks its file; no temporary file outside the workspace.
     raw = (json.dumps(order, indent=1, ensure_ascii=False) + "\n").encode("utf-8")
     order = comparison.load_order_bytes(raw, "auftrag.json")
-    return comparison.run(order, store=str(ctx.root), actor=actor, workspace=workspace).record
+    return comparison.run(order, store=str(ctx.root), actor=actor, workspace=workspace, text=text).record
 
 
 def _answer_proposals(result: str) -> list[dict]:
@@ -688,9 +1128,10 @@ class KnowledgeStore:
     opens the database for one operation; changes that belong together are one transaction.
 
     ``compute(case, actor)`` returns the comparison result of a case computed now; by default
-    ``recompute_case``. It is code, never data: no file can stand in for it."""
+    ``recompute_case`` with the stored text versions of this store (``_verlauf_text``). It is code, never
+    data: no file can stand in for it."""
 
-    def __init__(self, ctx, authority, *, compute=None, read_only: bool = False):
+    def __init__(self, ctx, authority, *, compute=None, read_only: bool = False, gain_text: bool = True):
         for operation in READ_OPERATIONS:
             authority.require(operation)
         self.ctx, self.authority = ctx, authority
@@ -700,7 +1141,13 @@ class KnowledgeStore:
         # no longer permitted, ``_sweep``) is only held in memory for this object, with the same effect on
         # what is shown: such evidence counts as not checkable, its claim is not usable and has no text.
         self.read_only = read_only
-        self.compute = compute or (lambda case, actor: recompute_case(ctx, case, actor))
+        # ``gain_text``: whether a call that needs the text of an original of which **no** text version is stored
+        # may gain it on the spot (a new quote, a quote mark, today's check of an older quote, a Verlauf). The
+        # command line does, as before. The Redaktion does not (K3a, #198 4.9): there such a call ends with
+        # ``TextMissing``, and the text version is made by the job „Text gewinnen“ (``prepare_text``, which
+        # gains whatever this says). A store that is only read never gains.
+        self.gain_text = gain_text
+        self.compute = compute or (lambda case, actor: recompute_case(ctx, case, actor, text=self._verlauf_text))
         self.path = ctx.directory / "wissen.sqlite3"
         self.texts = ctx.directory / "wissen" / "texte"
         # Evidence whose originals' permission could not be checked at the last read: shown nowhere and
@@ -723,7 +1170,7 @@ class KnowledgeStore:
             db.execute("PRAGMA foreign_keys=ON")
             db.execute("PRAGMA secure_delete=ON")       # every connection, reading ones too (ADR-080 section 5)
             if self.read_only:
-                if sqlite_schema.version(db) != SCHEMA_VERSION:
+                if sqlite_schema.version(db) != SCHEMA_VERSION or _lacks_of_16(db):
                     raise KnowledgeError(f"the knowledge database of {self.ctx.label} is not at the current "
                                          "schema version; it is not changed while only reading")
             else:
@@ -738,7 +1185,8 @@ class KnowledgeStore:
 
     def _upgrade(self, db) -> None:
         """Bring the database to SCHEMA_VERSION in one transaction (``data.sqlite_schema.upgrade``). Each step adds
-        tables or columns; existing rows keep every value (v5 only adds and fills ``uid``). The version read
+        tables, columns or indexes; existing rows keep every value (v5 only adds and fills ``uid``; v16 makes
+        ``text_versions`` anew with every row as it was). The version read
         before is only a hint: another process may be upgrading at the same moment, so it is read again once
         the write lock is held, and only the steps still missing run. An interruption leaves the database
         as it was."""
@@ -755,9 +1203,15 @@ class KnowledgeStore:
                  10: _bases_gain_level,                                   # 10 -> 11: the level that stays
                  11: _bases_gain_releases,                                # 11 -> 12: decisions after a basis ended
                  12: _collections,                                        # 12 -> 13: collections (C2.3)
-                 13: erasure.install}                                     # 13 -> 14: erasure records (K2)
+                 13: erasure.install,                                     # 13 -> 14: erasure records (K2)
+                 14: _lookup_indexes,                                     # 14 -> 15: indexes of lookups (K3a)
+                 15: _schema_16}                                          # 15 -> 16: identity of text versions
         sqlite_schema.upgrade(db, SCHEMA_VERSION, steps, unknown=lambda version: KnowledgeError(
             f"{self.path} has an unknown schema version {version}"))
+        # The step to 16 got a second part (``text_failures``) after databases had reached 16 with the first,
+        # and the set of failure codes in that table's CHECK grew after that: what such a database lacks is made
+        # now, in one transaction, by the parts of the step.
+        sqlite_schema.complete(db, _lacks_of_16, SCHEMA_16)
 
     def migrate(self) -> dict:
         """Bring this scope's knowledge database to the current schema and show that nothing was lost: row
@@ -796,49 +1250,115 @@ class KnowledgeStore:
     def verify_store(self) -> dict:
         """What ``knowledge verify`` reports (K2, ADR-080 section 2, amendment E-2): the triggers of the erasure
         records present and unchanged, no open record, every erased hash by its table's rule
-        (``erasure.check``). Read under the shared deletion lock, so no erasure is seen half done."""
+        (``erasure.check``). Read under the shared deletion lock, so no erasure is seen half done.
+
+        Also every text version whose file is missing, a link, or has another SHA-256 than the text version
+        names (K3a, #198 4.8: a damaged file is reported; ``_text_file_problems``). Reported only: nothing is
+        repaired, written or gained here. The line names the order that writes such a file again
+        (``knowledge text repair``, ``repair_text``).
+
+        Also every model run whose record of the takeover of its proposals contradicts itself or the run (K3a,
+        ``_takeover_problems``): more accepted than received, a failed run with accepted proposals or without a
+        reason, a reason that is not a fixed code with its numbers. A run without the record is no problem."""
         if not self.path.exists():
             with self._shared_lock():
                 return {"path": str(self.path), "erasures": 0, "problems": erasure.unmarked_problems(self.ctx)}
         with self._shared_lock(), self._db() as db:
             count = db.execute("SELECT count(*) FROM erasures").fetchone()[0]
             problems = erasure.check(db) + erasure.check_run_proofs(db, self.ctx) + erasure.unmarked_problems(self.ctx)
+            problems += self._text_file_problems(db)
+            problems += self._text_failure_problems(db)
+            problems += self._takeover_problems(db)
         problems += [f"unfinished deletion: {item} ('originals purge-derived --confirm' finishes it)"
                      for item in self.unfinished_deletions() if "proof of run" not in item]
         return {"path": str(self.path), "erasures": count, "problems": sorted(problems)}
 
+    def _text_file_problems(self, db) -> list[str]:
+        """One line for every text version whose file is not what the text version names: missing, a link, not
+        readable, or with another SHA-256 (the rule of ``_text_file``, for all of them at once). A text version
+        that is blocked or deleted, here or by the public area (``_block``), is left out: the file of a deleted
+        one was removed on purpose, and the text of a blocked one is not read. The files are read and nothing
+        else: no repair, no write, no text gained. A line names the text version, its original, the reason and
+        the order that writes the file again (``repair_text``), never anything of the text."""
+        problems = []
+        for row in db.execute("SELECT id, sha256, original_sha256 FROM text_versions ORDER BY id").fetchall():
+            if self._block(db, "text_version", row["id"]):
+                continue
+            found = self._file_state(row["sha256"])
+            if found is not None:
+                problems.append(f"text version {row['id']} of original {row['original_sha256'][:12]}: "
+                                f"{TEXT_FILE_STATES.get(found, 'its text file cannot be read (' + found + ')')} "
+                                f"('knowledge text repair {row['id']}' writes it again if today's extraction gives "
+                                "exactly this text)")
+        return problems
+
+    def _file_state(self, sha: str) -> str | None:
+        """What is wrong with the content-addressed file of a text (the rule of ``_text_file``): None if it is
+        a regular file with this SHA-256, else ``missing``, ``link``, ``mismatch``, or the type of the error
+        that kept it from being read. Reads the file and nothing else."""
+        path = self._text_path(sha)
+        if path.is_symlink():
+            return "link"
+        if not path.is_file():
+            return "missing"
+        try:
+            return None if digest(path.read_bytes()) == sha else "mismatch"
+        except OSError as error:
+            return type(error).__name__
+
     @contextmanager
     def _transaction(self):
+        """One write transaction. Its boundaries are what they were; it also tells the running call
+        (``data.sqlite_busy``) how it ended, so that a busy database later in the same call is never reported as
+        „nichts gespeichert“ after a ``COMMIT`` (K3a, #198 4.11). A ``COMMIT`` that fails counts as not known until
+        the ``ROLLBACK`` has succeeded: only then has the database confirmed that the transaction is undone. A
+        ``COMMIT`` counts only if the transaction changed a row (``total_changes`` of the connection grew inside it):
+        an empty transaction changed nothing (4.11, Änderungserfassung)."""
         if self.read_only:
             raise KnowledgeError(f"{self.ctx.label} is only read here; nothing is stored in it")
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
+            before = db.total_changes
+            committing = False
             try:
                 yield db
+                changes = db.total_changes != before
+                committing = True
                 db.execute("COMMIT")
             except BaseException:
+                if committing:
+                    sqlite_busy.commit_failed()
                 db.execute("ROLLBACK")
+                if committing:
+                    sqlite_busy.commit_undone()
                 raise
+            sqlite_busy.committed(changes=changes)
 
     @staticmethod
     def _own_block(db, kind: str, target) -> str | None:
-        row = db.execute("SELECT mode FROM blocks WHERE target_kind = ? AND target_id = ? ORDER BY id DESC LIMIT 1",
-                         (kind, target)).fetchone()
-        return row["mode"] if row else None
+        return blocks.mode_of(db, kind, target)     # by the index and by the table (``data.blocks``)
 
     def _block(self, db, kind: str, target) -> str | None:
         """The mode of the block on a target (``blocked`` or ``deleted``), or None. A text version also counts
         as blocked when the public area has blocked the text of its original: for a workspace that is exactly
         as if it had blocked its own text version, in every view and check that asks here (text, evidence,
-        claims that rest on it). The workspace's own rows stay as they are."""
+        claims that rest on it). The workspace's own rows stay as they are. The same holds when another text
+        version of the same original with the same text (another representation, one text file) is blocked or
+        deleted here (``blocks.twin_blocked``)."""
         own = self._own_block(db, kind, target)
-        if own or kind != "text_version" or not self.ctx.is_private:
+        if own or kind != "text_version":
             return own
-        outside = blocks.blocked_in(self.ctx.root)
-        if not outside:
+        # Text versions of one original that name the same text file are the same content in another
+        # representation (schema 16). A block or a deletion of one of them holds for the others as a block: the
+        # content is not read through the other row. (As a block, also where the twin is deleted: this row is
+        # not deleted, and its file stays while a row that is not deleted names it.)
+        if blocks.twin_blocked(db, target):
+            return "blocked"
+        if not self.ctx.is_private:
             return None
+        # the public area's blocks of this one original, asked by its key (#198 section 4.3)
         row = db.execute("SELECT original_sha256 FROM text_versions WHERE id = ?", (target,)).fetchone()
-        return "blocked" if row is not None and row[0] in outside else None
+        return "blocked" if blocks.blocked_among_beside(db, self.ctx.root, [] if row is None else [row[0]]) else None
 
     # -- originals and their current permission -------------------------------------------------
 
@@ -874,7 +1394,7 @@ class KnowledgeStore:
         from a partition in which every copy of the bytes permits reading, processing and keeping derived
         text (the newest such copy). ``sha256`` may be an unambiguous prefix."""
         _, found = source_text.find_by_sha(self.ctx, self.authority, sha256)
-        if found.sha256 in self.ctx.blocked_originals():
+        if self.ctx.original_blocked(found.sha256):
             raise KnowledgeError(f"the text of original {found.sha256[:12]} is blocked here")
         return source_text.read_permitted(self.ctx, self.authority, found.sha256, READ_OPERATIONS)
 
@@ -886,18 +1406,24 @@ class KnowledgeStore:
         inputs = db.execute("SELECT inputs FROM history_refs WHERE id = ?", (row["history_ref"],)).fetchone()[0]
         return [item["sha256"] for item in json.loads(inputs)]
 
-    def _blocked_here(self, db) -> set[str]:
-        """SHA-256 of the originals blocked for this scope, as ``ScopeContext.blocked_originals`` gives them;
-        the scope's own blocks are read in ``db``, so one set in the open transaction counts already."""
-        found = {row[0] for row in db.execute(blocks.BLOCKED_ORIGINALS)}
+    def _blocked_among(self, db, sha256s) -> set[str]:
+        """Which of these originals are blocked for this scope, as ``ScopeContext.blocked_among`` gives them,
+        asked by their key (#198 section 4.3: the effort follows what is asked for, not the holdings). The
+        scope's own blocks are read in ``db``, so one set in the open transaction counts already."""
+        wanted = set(sha256s)
+        # also for nothing asked (``blocks.among``): block data that cannot be read fails closed, here and below
+        found = blocks.among(db, wanted)
         if self.ctx.is_private:
-            found |= blocks.blocked_in(self.ctx.root)
+            found |= blocks.blocked_among_beside(db, self.ctx.root, wanted)
         return found
 
-    def _rests_on(self, db, row, originals) -> bool:
-        """Whether a piece of evidence rests on one of these originals: the original of a quote's text
-        version, or any Fassung a Verlauf finding was computed from (``_sources``)."""
-        return bool(originals) and any(sha in originals for sha in self._sources(db, row))
+    def _rests_on_blocked(self, db, rows) -> set[int]:
+        """The ids of those pieces of evidence that rest on an original blocked for this scope: the original of
+        a quote's text version, or any Fassung a Verlauf finding was computed from (``_sources``). One question
+        for all ``rows`` together."""
+        sources = {row["id"]: self._sources(db, row) for row in rows}
+        blocked = self._blocked_among(db, {sha for found in sources.values() for sha in found})
+        return {evidence for evidence, found in sources.items() if blocked.intersection(found)}
 
     def rests_on(self, claims) -> dict[int, dict]:
         """Per claim what it rests on **now**, for the protection decision (ADR-079): ``uid``, ``state_uid``,
@@ -951,12 +1477,9 @@ class KnowledgeStore:
             # evidence state counts, for this object, as not checkable (hidden, never usable).
             self._unverifiable.update(row["id"] for row, _ in found)
             with self._db() as db:
-                blocked = self._blocked_here(db)
-                if blocked:
-                    self._unverifiable.update(
-                        row["id"] for claim in claims for row in db.execute(
-                            "SELECT * FROM evidence WHERE claim = ?", (claim,)).fetchall()
-                        if self._rests_on(db, row, blocked))
+                self._unverifiable.update(self._rests_on_blocked(db, [
+                    row for claim in claims for row in db.execute(
+                        "SELECT * FROM evidence WHERE claim = ?", (claim,)).fetchall()]))
             return
         if found:
             with self._transaction() as db:
@@ -974,14 +1497,17 @@ class KnowledgeStore:
         block itself could not reach when it was set: a block of the public area, seen from a workspace, and
         the findings of a Verlauf that was computed from the blocked original (every original of the
         evidence counts, ``_sources``). Nothing is deleted: evidence, findings and decisions stay."""
-        with self._db() as db:
-            blocked = self._blocked_here(db)
-            if not blocked:
-                return
-            stale = [claim for claim in sorted(set(claims))
-                     if any(self._rests_on(db, row, blocked) for row in db.execute(
-                         "SELECT * FROM evidence WHERE claim = ?", (claim,)).fetchall())
-                     and json.loads(self._current_state(db, claim)["evidence"]) != self._active(db, claim)]
+        stale = []
+        # read in portions, each in one state of the database, so the blocks are gone through once for a
+        # portion and not for every block question of every claim that rests on a blocked original (#198 4.4)
+        for portion in _portions(sorted(set(claims))) or [[]]:   # for no claim too: the block data is read
+            with self._db() as connection, blocks.reading(connection) as db:
+                evidence = {claim: db.execute("SELECT * FROM evidence WHERE claim = ?", (claim,)).fetchall()
+                            for claim in portion}
+                resting = self._rests_on_blocked(db, [row for rows in evidence.values() for row in rows])
+                stale += [claim for claim, rows in evidence.items()
+                          if any(row["id"] in resting for row in rows)
+                          and json.loads(self._current_state(db, claim)["evidence"]) != self._active(db, claim)]
         if stale:
             with self._transaction() as db:
                 for claim in stale:
@@ -1326,6 +1852,14 @@ class KnowledgeStore:
         run failed, or storing any proposal fails, no proposal is stored and the run is recorded as
         failed; existing knowledge is never touched. Returns {run, claims, outcome}.
 
+        **A run is taken over whole or not at all** (K3a): one proposal that is refused (a quote over
+        ``MAX_QUOTE_CHARS``, a kind or rendering a model may not give, an original that is no document of its
+        case, a proposal the answer does not hold) fails the run; no proposal is shortened and none is left out
+        on its own. The stored run says how many proposals were handed in, how many were stored and, if it
+        failed, why, as a code with numbers (``TAKEOVER``), and names the run before it over the same inputs. A
+        failed run is never changed by a later one. That a run was taken over says that its proposals are stored
+        as proposals; it says nothing about whether a quote was found or supports its claim.
+
         **Under the shared deletion lock from its first read to its commit** (E-1 point 5, #192 6.8 and 6.10): the
         proof of the run is read, checked and marked as used inside that span, and no deletion can come between.
         ``since`` (required, P3-R3): the identity of the deletion identifier the run took before its first read
@@ -1334,6 +1868,9 @@ class KnowledgeStore:
         recorded as failed with values of the code only (``DISCARDED_RUN``)."""
         marked: list = []
         seen, early = {}, None
+        received = len(proposals)
+        # Why a run is not taken over, as its record keeps it (``TAKEOVER``): codes and numbers only.
+        reason = {"code": "run_failed"}
         if run.get("outcome", "ok") == "ok":
             # Which case of each name exists, taken before the span (it reads no content); compared under the lock
             # when storing (``_transaction_for``), so a case deleted and made again before it is refused.
@@ -1359,19 +1896,34 @@ class KnowledgeStore:
                     intact = False
             if early is not None:
                 run = {**run, "outcome": "failed", "detail": f"not stored: {early}"}
+                reason = {"code": "run_refused"}
             if run.get("outcome", "ok") == "ok" and intact:
+                position = None     # the proposal that is being checked or stored (from 1); None: the run as a whole
                 try:
                     run = self._external_permitted(run, proposals)
-                    prepared = [(p, [self._prepare_quote(e, actor=actor) for e in p.get("evidence") or []])
-                                for p in proposals]
-                    for proposal, evidence in prepared:
+                    # The limit of every quote of the run first: a run with a quote over it fails before anything
+                    # is read, and before a text version is gained for an original another proposal cites.
+                    for position, proposal in enumerate(proposals, 1):
+                        for number, item in enumerate(proposal.get("evidence") or [], 1):
+                            length = _quote_chars(item.get("quote"))
+                            if length > MAX_QUOTE_CHARS:
+                                raise _ProposalRefused(
+                                    f"a new quote may have at most {MAX_QUOTE_CHARS} characters; this one has "
+                                    f"{length}", "quote_too_long", proposal=position, evidence=number,
+                                    length=length, limit=MAX_QUOTE_CHARS)
+                    prepared = []
+                    for position, proposal in enumerate(proposals, 1):
+                        prepared.append((proposal, [self._prepare_quote(e, actor=actor)
+                                                    for e in proposal.get("evidence") or []]))
+                    for position, (proposal, evidence) in enumerate(prepared, 1):
                         for item, (version, _) in zip(proposal.get("evidence") or [], evidence):
                             self.check_case_document(proposal.get("case", ""), version["original_sha256"],
                                                      item.get("pointer", ""))
+                    position = None
                     with self._transaction_for(seen, lock=True) as db:
-                        run_id = self._insert_run(db, run, actor)
+                        run_id = self._insert_run(db, self._with_takeover(db, run, received, received, None), actor)
                         claims = []
-                        for proposal, evidence in prepared:
+                        for position, (proposal, evidence) in enumerate(prepared, 1):
                             case = self._check_case(proposal.get("case", ""))
                             rendering = proposal.get("rendering")
                             if rendering == "woertlich":  # a model's text is never verbatim by itself
@@ -1384,6 +1936,7 @@ class KnowledgeStore:
                                 self._insert_quote(db, claim, version, check, item.get("direction", "supports"),
                                                    actor, None)
                             claims.append(claim)
+                        position = None
                         # Last step, with everything written and only the commit left: the proof of the run is
                         # marked as used, once and for good (``protection.use_run``). An error before this point
                         # rolls back and sets no mark; from here on the proof stays used whatever happens.
@@ -1394,19 +1947,67 @@ class KnowledgeStore:
                     return {"run": run_id, "claims": claims, "outcome": "ok"}
                 except (KnowledgeError, StoreError, source_text.OriginalError, sqlite3.DatabaseError) as error:
                     detail = f"not stored: {error}"
+                    if isinstance(error, _ProposalRefused):
+                        reason = dict(error.reason)
+                    elif isinstance(error, sqlite3.DatabaseError):
+                        reason = {"code": "store_error"}
+                    elif position is not None:
+                        reason = {"code": "proposal_refused", "proposal": position}
+                    else:
+                        reason = {"code": "run_refused"}
                     if marked:   # the error came at or after the commit
                         detail = (f"error while the run was stored: {error}. Whether it was stored is not certain; "
                                   "the proof of the run stays used and stores no further result")
+                        reason = {"code": "outcome_uncertain"}
                     run = {**run, "outcome": "failed", "detail": detail}
             # The record of a failed run, under the same lock. If an original was deleted since the run began (or
-            # a deletion is open), nothing the caller handed in is kept: it may hold the deleted wording.
+            # a deletion is open), nothing the caller handed in is kept: it may hold the deleted wording. That
+            # record of constants says nothing about the proposals either, not even how many there were.
             with self._transaction() as db:
                 if intact:
-                    run_id = self._insert_run(db, {**run, "outcome": "failed"}, actor)
+                    accepted = None if reason["code"] == "outcome_uncertain" else 0
+                    run_id = self._insert_run(db, self._with_takeover(db, {**run, "outcome": "failed"}, received,
+                                                                      accepted, reason), actor)
                 else:
                     run_id = self._insert_run(db, {**DISCARDED_RUN, "external": run.get("external") is True},
                                               DISCARDED_RUN["actor"])
         return {"run": run_id, "claims": [], "outcome": "failed"}
+
+    @staticmethod
+    def _with_takeover(db, run: dict, received: int, accepted: int | None, reason: dict | None) -> dict:
+        """``run`` with the record of what became of its proposals in its configuration (``TAKEOVER``), made inside
+        the transaction that stores the run: ``previous_run`` is the latest run stored so far with the same list of
+        inputs. Whatever a caller put under that name is replaced; no stored run is changed."""
+        inputs = json.dumps(run.get("inputs") or [], sort_keys=True)
+        previous = None if inputs == "[]" else db.execute("SELECT max(id) FROM model_runs WHERE inputs = ?",
+                                                          (inputs,)).fetchone()[0]
+        return {**run, "configuration": {**(run.get("configuration") or {}), TAKEOVER: {
+            "format": TAKEOVER_FORMAT, "received": received, "accepted": accepted, "reason": reason,
+            "previous_run": previous}}}
+
+    def _takeover_problems(self, db) -> list[str]:
+        """One line for every model run whose record of the takeover contradicts itself or the run
+        (``knowledge verify``; ``_takeover_problem``). A run without such a record (recorded before K3a, or
+        discarded) is no problem. A line names the run and the kind of contradiction, nothing of the record's
+        content. Reported only."""
+        problems = []
+        for row in db.execute("SELECT r.id, r.outcome, r.configuration, (SELECT count(*) FROM claims c WHERE "
+                              "c.model_run = r.id) AS claims FROM model_runs r ORDER BY r.id").fetchall():
+            if f'"{TAKEOVER}"' not in row["configuration"]:
+                continue
+            try:
+                configuration = json.loads(row["configuration"])
+            except ValueError:
+                continue                    # not JSON: nothing of this record can be said to stand there
+            if not isinstance(configuration, dict) or TAKEOVER not in configuration:
+                continue
+            problem = _takeover_problem(
+                configuration[TAKEOVER], row["outcome"], row["id"], row["claims"],
+                lambda run: db.execute("SELECT 1 FROM model_runs WHERE id = ?", (run,)).fetchone() is not None)
+            if problem:
+                problems.append(f"model run {row['id']}: its record of the takeover of proposals is inconsistent "
+                                f"({problem})")
+        return problems
 
     def ledger(self) -> protection.ErasureLedger:
         """The erasure ledger of this store for reading proofs of model runs (``knowledge/erasure.py``)."""
@@ -1465,8 +2066,9 @@ class KnowledgeStore:
         for position, proposal in enumerate(proposals, 1):
             key = _proposal_key(proposal)
             if key is None or key not in offered:
-                raise KnowledgeError(f"proposal {position} is not taken over as the answer of the run holds it "
-                                     "(its wording, kind and evidence together)")
+                raise _ProposalRefused(f"proposal {position} is not taken over as the answer of the run holds it "
+                                       "(its wording, kind and evidence together)", "proposal_refused",
+                                       proposal=position)
             offered.remove(key)
         beyond = sorted(named - set(proof["originals"]))
         if beyond:
@@ -1559,18 +2161,60 @@ class KnowledgeStore:
         with self._db() as db:
             return self._claim_row(db, claim_id)
 
-    def claims(self, *, case: str | None = None) -> list[dict]:
+    def claims(self, *, case: str | None = None, supersedes: int | None = None) -> list[dict]:
+        """The claims, in the order of their ids. ``case``: only those of this case as it exists now;
+        ``supersedes``: only those that correct this claim (K3a: the page of a claim asks for these alone and
+        no longer reads every claim of the case to pick them out)."""
         with self._db() as db:
-            sql, args = "SELECT id FROM claims", ()
-            if case is not None:
-                sql, args = sql + " WHERE case_name = ?", (case,)
-            ids = [r["id"] for r in db.execute(sql + " ORDER BY id", args)]
+            wanted = [(name, value) for name, value in (("case_name", case), ("supersedes", supersedes))
+                      if value is not None]
+            sql = "SELECT id FROM claims" + (" WHERE " + " AND ".join(f"{name} = ?" for name, _ in wanted)
+                                             if wanted else "")
+            ids = [r["id"] for r in db.execute(sql + " ORDER BY id", [value for _, value in wanted])]
         self._sweep(ids)
         present = self._case_presence()
-        with self._db() as db:
-            rows = [self._claim_row(db, claim_id, present) for claim_id in ids]
+        rows = []
+        for portion in _portions(ids):
+            with self._db() as connection, blocks.reading(connection) as db:
+                rows += [self._claim_row(db, claim_id, present) for claim_id in portion]
         # the claims of a case are those of the case that exists now, not of a deleted one of the same name
         return rows if case is None else [row for row in rows if row["case_name"] == case]
+
+    def claims_page(self, *, case: str | None, page: int, size: int) -> dict:
+        """One page of ``claims(case=…)`` (``case`` ``None``: of all claims): ``rows`` are the rows
+        ``claims(case=case)`` gives at the places
+        ``(page - 1) * size`` to ``page * size``, ``total`` is how many it gives in all, ``page`` the page
+        shown (the last one if there are fewer) and ``pages`` their number. Which claims belong to the case is
+        read from the claims alone, as in ``claim_counts``; evidence, blocks and permissions are read for the
+        rows of the page only (#198 4.6). A blocked claim keeps its place and comes without text, as in
+        ``claims``."""
+        present = self._case_presence()
+        with self._db() as db:
+            found = db.execute("SELECT id, case_name, created_at FROM claims"
+                               + ("" if case is None else " WHERE case_name = ?") + " ORDER BY id",
+                               () if case is None else (case,))
+            ids = [row["id"] for row in found if not case or present(claim=row)]
+        pages = max(1, -(-len(ids) // size))
+        page = min(max(page, 1), pages)
+        shown = ids[(page - 1) * size:page * size]
+        self._sweep(shown)
+        rows = []
+        for portion in _portions(shown):
+            with self._db() as connection, blocks.reading(connection) as db:
+                rows += [self._claim_row(db, claim_id, present) for claim_id in portion]
+        return {"rows": rows, "total": len(ids), "page": page, "pages": pages}
+
+    def claim_counts(self) -> dict[str, int]:
+        """How many claims each case has now, by its name, and under ``""`` how many belong to no case: the
+        numbers ``claims()`` gives when its rows are counted by ``case_name`` (a claim of a deleted case counts
+        as belonging to none), read from the claims alone. For a page that shows only these numbers (K3a): it
+        reads no evidence, no block and no permission, and shows nothing of a claim."""
+        present, counts = self._case_presence(), {}
+        with self._db() as db:
+            for row in db.execute("SELECT id, case_name, created_at FROM claims"):
+                name = row["case_name"] if row["case_name"] and present(claim=row) else ""
+                counts[name] = counts.get(name, 0) + 1
+        return counts
 
     # -- claim index (derived, C1.4) ------------------------------------------------------------
 
@@ -1581,20 +2225,18 @@ class KnowledgeStore:
         if ids is None:
             rows = self.claims()
         else:
-            rows = []
-            for claim_id in dict.fromkeys(ids):
-                try:
-                    rows.append(self.claim(claim_id))
-                except KnowledgeError:
-                    continue
-        found = []
-        for claim in rows:
-            if claim["hidden"] or claim["text_hidden"] or claim["text"] is None:
-                continue
-            status = self.status(claim["id"])
-            if status["usable"]:
-                found.append({**claim, "status": status})
-        return found
+            wanted = list(dict.fromkeys(ids))
+            self._sweep(wanted)
+            present, rows = self._case_presence(), []
+            for portion in _portions(wanted):
+                with self._db() as connection, blocks.reading(connection) as db:
+                    rows += [self._claim_row(db, claim_id, present) for claim_id in portion
+                             if db.execute("SELECT 1 FROM claims WHERE id = ?", (claim_id,)).fetchone()]
+        rows = [claim for claim in rows
+                if not (claim["hidden"] or claim["text_hidden"] or claim["text"] is None)]
+        statuses = self.statuses([claim["id"] for claim in rows])
+        return [{**claim, "status": statuses[claim["id"]]} for claim in rows
+                if claim["id"] in statuses and statuses[claim["id"]]["usable"]]
 
     # -- shares (C2.1, ADR-076) -----------------------------------------------------------------
 
@@ -1692,7 +2334,7 @@ class KnowledgeStore:
                     raise KnowledgeError(f"the protection level that goes with claim {claim} through its basis "
                                          "became stricter meanwhile; share it again")
                 if (not now["usable"] or state["number"] != usable[claim]["status"]["state"]
-                        or sources & self._blocked_here(db)
+                        or self._blocked_among(db, sources)
                         or any(self._permission(sha256)[0] != "ok" for sha256 in sources)):
                     raise KnowledgeError(f"claim {claim} is not usable now; only a usable claim is shared")
                 if db.execute("SELECT 1 FROM shares WHERE claim = ? AND state = ? AND target = ? AND revoked_at "
@@ -1818,7 +2460,7 @@ class KnowledgeStore:
         uids = sorted(set(uids))
         return shared.standing(self.ctx, self.authority, uids) if uids else {}
 
-    def _basis_now(self, claim_id: int) -> dict:
+    def _basis_now(self, claim_id: int, read: dict | None = None) -> dict:
         """Every basis a claim has or had, oldest first, and what follows for the claim now. Reads only.
 
         Per basis: ``ended`` and ``released`` (a person decided after its end that the claim stands without
@@ -1839,17 +2481,12 @@ class KnowledgeStore:
         a basis is never undercut by a later reading, and where it cannot be told (no record, an inherited
         dependency) the strictest level counts. What was written on a protected claim does not lose the
         protection because the share was revoked, became unreadable, or the reference to it was ended."""
-        with self._db() as db:
-            rows = [dict(r) for r in db.execute("SELECT * FROM claim_bases WHERE claim = ? ORDER BY id", (claim_id,))]
-            inherited = self._uncovered(db, claim_id)
-            if not rows and not inherited:
-                return {"state": "none", "protection": None, "bases": []}
-            # every level recorded along the chain of corrections, whether or not this claim has a row of its
-            # own for that share: a level that held for a predecessor holds for every claim that corrects it
-            history = [self._level(r["level"]) for r in self._predecessor_bases(db, claim_id)]
-            state_uid = self._current_state(db, claim_id)["uid"]
-            decided = {r["basis"] for r in db.execute(
-                "SELECT basis FROM basis_releases WHERE claim = ? AND state_uid = ?", (claim_id, state_uid))}
+        if read is None:       # ``read``: what ``_basis_rows`` took from the database with the claim's status rows
+            with self._db() as db:
+                read = self._basis_rows(db, claim_id)
+        if not read["rows"] and not read["inherited"]:
+            return {"state": "none", "protection": None, "bases": []}
+        rows, inherited, history, decided = read["rows"], read["inherited"], read["history"], read["decided"]
         standing = self._standing(row["share"] for row in rows if row["ended_at"] is None)
         strictest = scopes.PROTECTION_LEVELS[-1]
         bases, levels = [], list(history)
@@ -1881,6 +2518,20 @@ class KnowledgeStore:
         if any(base["ended"] and not base["released"] for base in bases):
             return {"state": "ended", "protection": protection, "bases": bases}
         return {"state": "ok" if live else "released", "protection": protection, "bases": bases}
+
+    def _basis_rows(self, db, claim_id: int) -> dict:
+        """What ``_basis_now`` takes from this database, read in ``db``."""
+        rows = [dict(r) for r in db.execute("SELECT * FROM claim_bases WHERE claim = ? ORDER BY id", (claim_id,))]
+        inherited = self._uncovered(db, claim_id)
+        if not rows and not inherited:
+            return {"rows": [], "inherited": [], "history": [], "decided": set()}
+        # every level recorded along the chain of corrections, whether or not this claim has a row of its
+        # own for that share: a level that held for a predecessor holds for every claim that corrects it
+        history = [self._level(r["level"]) for r in self._predecessor_bases(db, claim_id)]
+        state_uid = self._current_state(db, claim_id)["uid"]
+        decided = {r["basis"] for r in db.execute(
+            "SELECT basis FROM basis_releases WHERE claim = ? AND state_uid = ?", (claim_id, state_uid))}
+        return {"rows": rows, "inherited": inherited, "history": history, "decided": decided}
 
     def _repeats_shared_wording(self, text: str, share_uids) -> str | None:
         """The uid of a share among these whose claim text or quote ``text`` repeats (without regard to case
@@ -2117,9 +2768,28 @@ class KnowledgeStore:
         return self.texts / f"{sha}.txt"
 
     def _write_text(self, text: str, sha: str) -> None:
+        """Write the content-addressed file of the text of a **new** text version, unless it is there and intact.
+
+        A file that a stored text version names and that is missing or damaged is **not** written here (it was,
+        in silence, whenever the same text was gained again for another text version): that is an error which
+        names the one order that writes it again, ``repair_text``. A text version that is deleted does not
+        count: its file was removed on purpose, as ``_remove_unneeded_texts`` judges it, and its text stays
+        unreadable through it whatever file exists. The rows are read through a connection of their own (the
+        caller's transaction has written nothing yet, and a reader takes no lock a writer waits for)."""
         path = self._text_path(sha)
         if path.is_file() and not path.is_symlink() and digest(path.read_bytes()) == sha:
             return
+        named = self._named_by(sha)
+        if named:
+            raise KnowledgeError(f"the text file of text version {named[0]} is missing or damaged; it is "
+                                 f"written again only by the order 'knowledge text repair {named[0]}'")
+        self._put_text(text, sha)
+
+    def _put_text(self, text: str, sha: str) -> None:
+        """The write itself: a temporary file in the folder, synchronised, then renamed over the name (a link
+        standing there is replaced, not followed). Called by ``_write_text`` and by ``repair_text``, which each
+        decided before that the file may be written."""
+        path = self._text_path(sha)
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         temp = path.parent / f".tmp-{uuid.uuid4().hex}"
         fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -2129,18 +2799,42 @@ class KnowledgeStore:
                 handle.flush()
                 os.fsync(handle.fileno())
             os.replace(temp, path)
+            sqlite_busy.changed()                # a file of the store is written: never reported as „nichts“ (4.11)
             _fsync_directory(path.parent)        # the new name survives a power failure too (B-25)
         finally:
             if temp.exists():
                 temp.unlink()
 
+    def _named_by(self, sha: str) -> list[int]:
+        """Ids of the stored text versions that name the file of this text and are not deleted (blocked ones
+        count: a block removes no file)."""
+        if not self.path.is_file():
+            return []
+        with self._db() as db:
+            rows = db.execute("SELECT id FROM text_versions WHERE sha256 = ? ORDER BY id", (sha,)).fetchall()
+            return [r["id"] for r in rows if self._block(db, "text_version", r["id"]) != "deleted"]
+
     def text_version(self, version_id: int) -> dict:
         """The metadata of a text version (no text), with whether it is blocked."""
         with self._db() as db:
-            row = db.execute("SELECT * FROM text_versions WHERE id = ?", (version_id,)).fetchone()
-            if row is None:
-                raise KnowledgeError(f"no text version {version_id}")
-            return {**dict(row), "blocked": self._block(db, "text_version", version_id)}
+            return self._text_version_row(db, version_id)
+
+    def _text_version_row(self, db, version_id: int) -> dict:
+        row = db.execute("SELECT * FROM text_versions WHERE id = ?", (version_id,)).fetchone()
+        if row is None:
+            raise KnowledgeError(f"no text version {version_id}")
+        return {**dict(row), "blocked": self._block(db, "text_version", version_id)}
+
+    def _text_file(self, version: dict) -> str:
+        """The text of a text version from its file: a regular file, no link, with the SHA-256 the text version
+        names. Anything else is an error that says so; the file is never written again here."""
+        path = self._text_path(version["sha256"])
+        if path.is_symlink() or not path.is_file():
+            raise KnowledgeError(f"the text of text version {version['id']} is missing")
+        data = path.read_bytes()
+        if digest(data) != version["sha256"]:
+            raise KnowledgeError(f"the text of text version {version['id']} does not match its SHA-256")
+        return data.decode("utf-8")
 
     def read_text(self, version_id: int) -> str:
         """The stored text of a text version, only while it is not blocked and its original is still
@@ -2151,21 +2845,150 @@ class KnowledgeStore:
         outcome, detail = self._permission(version["original_sha256"])
         if outcome != "ok":
             raise KnowledgeError(f"text version {version_id}: {detail}")
-        path = self._text_path(version["sha256"])
-        if path.is_symlink() or not path.is_file():
-            raise KnowledgeError(f"the text of text version {version_id} is missing")
-        data = path.read_bytes()
-        if digest(data) != version["sha256"]:
-            raise KnowledgeError(f"the text of text version {version_id} does not match its SHA-256")
-        return data.decode("utf-8")
+        return self._text_file(version)
 
-    def _text_version(self, sha256: str, pointer: str, *, actor: str) -> tuple[dict, str]:
-        """(text version row, text) for an original, creating and storing it the first time."""
+    def page_statistics(self, version_id: int) -> dict | None:
+        """{pages, with_text, without_text} of a stored text version read by pdftotext, counted from its stored
+        text (``texts.page_statistics``: a hint, not a proof of completeness), for the Redaktion and the command
+        line alike. Counted from the text and not read from the column ``pages``, which an older row holds one
+        too high (``texts.pages_of``).
+
+        None, which is shown as „unbekannt“, where the text may not be read now or says nothing reliable: the
+        text version is blocked or deleted, its original is no longer stored or permitted, its file is missing
+        or has another SHA-256, it is no pdftotext text, or it has no form feed. Numbers only; never an error."""
+        try:
+            version = self.text_version(version_id)
+            if version["representation"] != source_text.PDF_TEXT:
+                return None
+            return texts.page_statistics(self.read_text(version_id), version["representation"])
+        except (KnowledgeError, source_text.OriginalError, StoreError, OSError, UnicodeDecodeError):
+            return None
+
+    def _chosen(self, retrieval, content: bytes, pointer: str) -> dict | None:
+        """The stored text version that counts for an original and a field of it, or None if none is stored.
+
+        The key is the original (SHA-256), the field (``pointer``, empty: the default) and the representation
+        its text would have if it were gained today, decided without gaining it by the function that decides
+        it for ``text_of`` (``source_text.form_of``; a PDF is known by its bytes too). Of several text versions
+        with this key (other versions of the tool) the one made last counts. An older text version of an HTML
+        original (its page source) has another representation and is never chosen; it stays valid for its own
+        quotes. If the one that counts is blocked or deleted, that is an error: no earlier one stands in."""
+        if not self.path.is_file():
+            return None  # no knowledge database yet: nothing is stored, and asking creates none
+        representation = source_text.form_of(retrieval, content, pointer or None)[1]
+        with self._db() as db:
+            row = db.execute("SELECT * FROM text_versions WHERE original_sha256 = ? AND pointer = ? AND "
+                             "representation = ? ORDER BY id DESC LIMIT 1",
+                             (retrieval.sha256, pointer, representation)).fetchone()
+            if row is not None and self._block(db, "text_version", row["id"]):
+                raise KnowledgeError(f"text version {row['id']} of this original is blocked")
+        return dict(row) if row is not None else None
+
+    def _missing(self, retrieval, pointer: str, purpose: str) -> TextMissing:
+        if self.read_only:
+            why = "this scope is only read here"
+        elif purpose == TEXT_CHECK:
+            why = "a check inside a write transaction gains no text"
+        else:
+            why = "here text is gained only by the job „Text gewinnen“"
+        return TextMissing(f"no text version of original {retrieval.sha256[:12]}"
+                           + (f", field {pointer}," if pointer else "") + f" is stored in {self.ctx.label} ({why}); "
+                           "make it first: in the Redaktion „Textfassung und Suchindex nachholen“ on the page of the "
+                           "document (the job „Text gewinnen“), or on the command line "
+                           f"'knowledge text prepare {retrieval.sha256}" + (f" --pointer {pointer}" if pointer else "")
+                           + "'")
+
+    def stored_text(self, sha256: str, pointer: str = "", purpose: str = TEXT_CHECK, *,
+                    actor: str | None = None) -> tuple[dict, str]:
+        """(text version, text) of an original for a new quote, a verbatim claim, a quote mark of an article and
+        today's check of an older quote (K3a, #198 4.8): the **stored** text version if there is one, so the
+        text is not gained again at every use.
+
+        Checked at every use, stored or not:
+
+        - the original is read as before (``_original``): still held, not blocked for this scope, and every
+          copy of its bytes in the partition permits reading, processing and keeping derived text;
+        - the text version that counts (``_chosen``) is not blocked or deleted, here or by the public area;
+        - its file is a regular file, no link, and has the SHA-256 the text version names (``_text_file``).
+
+        Never made anew in silence: a text version that counts and is blocked, deleted, without its file or
+        with another SHA-256 is an error that names the reason. No new one is made beside it.
+
+        Only if **no** text version with the key is stored, ``purpose`` decides (``TEXT_PURPOSES``):
+
+        - ``TEXT_PREPARE``: the text is gained and stored as the text version;
+        - ``TEXT_QUOTE``: the same where this store may gain (``gain_text``);
+        - ``TEXT_MARK``, ``TEXT_RECHECK``: gained where this store may gain, and **not** stored (a mark and a
+          check are no place to make a text version); the text version returned then has no ``id``;
+        - ``TEXT_CHECK``: never gained.
+
+        Where nothing may be gained (this purpose, a store without ``gain_text``, a store that is only read),
+        the answer is ``TextMissing``: nothing was gained, no text version made, no write transaction begun.
+        ``actor``: who is recorded as having made a text version (default: the operator of this store)."""
+        if purpose not in TEXT_PURPOSES:
+            raise KnowledgeError(f"the purpose of a text must be one of {', '.join(TEXT_PURPOSES)}")
         retrieval, content = self._original(sha256)
+        pointer = pointer or ""
+        version = self._chosen(retrieval, content, pointer)
+        if version is not None:
+            return version, self._text_file(version)
+        gains, stores = TEXT_PURPOSES[purpose]
+        if self.read_only or gains == "never" or (gains == "allowed" and not self.gain_text):
+            raise self._missing(retrieval, pointer, purpose)
+        if stores:
+            return self._make_text_version(retrieval, content, pointer, actor or self.authority.actor)
+        # Gained for this one use, as before K3a; what keeps it from being gained is the caller's to judge.
+        extracted = texts.extract(retrieval, content, pointer or None)
+        text = extracted["text"]
+        return {"id": None, "sha256": digest(text.encode("utf-8")), "original_sha256": retrieval.sha256,
+                "retrieval_id": retrieval.retrieval_id, "pointer": pointer,
+                "representation": extracted["representation"], "tool": extracted["tool"],
+                "tool_version": extracted["tool_version"], "chars": len(text),
+                "pages": texts.pages_of(text),
+                **texts.diagnostic_values(extracted.get("diagnostics"))}, text
+
+    def _verlauf_text(self, retrieval, content: bytes, pointer: str | None):
+        """The text source of this store's own Verlauf computation (``comparison.load``): (text, representation)
+        of the stored text version of a document the comparison has read, by the rules of ``stored_text``
+        (the one that counts, not blocked, its file intact, and the original permitted for the knowledge layer
+        now). None if none is stored and this store may gain: the comparison gains it then, as before.
+        ``TextMissing`` where it may not (the Redaktion, a store that is only read)."""
+        version = self._chosen(retrieval, content, pointer or "")
+        if version is None:
+            if self.read_only or not self.gain_text:
+                raise self._missing(retrieval, pointer or "", TEXT_MARK)
+            return None
+        outcome, detail = self._permission(retrieval.sha256)
+        if outcome != "ok":
+            raise KnowledgeError(f"text version {version['id']}: {detail}")
+        return self._text_file(version), version["representation"]
+
+    def _make_text_version(self, retrieval, content: bytes, pointer: str, actor: str) -> tuple[dict, str]:
+        """(text version row, text) of an original of which no text version of today's representation is stored:
+        gained now and stored, with what the parser reported (``texts.extract``: counted by class, never as
+        text; NULL where nothing is known). Outside every check and write transaction, in the scope that may
+        write. A text version is identified by text, original, field **and representation** (schema 16): one of
+        another representation with the same text is another row and shares the content-addressed file."""
         try:
             extracted = texts.extract(retrieval, content, pointer or None)
-        except (source_text.OriginalError, ValueError, OSError, subprocess.TimeoutExpired) as error:
-            raise KnowledgeError(f"no text for {retrieval.sha256[:12]}: {error}") from None
+        except GAIN_ERRORS as error:
+            # The reason is kept for the document (``text_failures``), by every caller alike: this is the one
+            # place where a text version is made. Whatever happens while it is kept, the error of the extraction
+            # is what the caller gets, with what was kept as ``failure``.
+            # (``UnicodeDecodeError`` words itself with a byte of the original and its place: not repeated.)
+            reason = "its bytes are not text in its character encoding" if isinstance(error, UnicodeDecodeError) \
+                else str(error)
+            failed = KnowledgeError(f"no text for {retrieval.sha256[:12]}: {reason}")
+            failed.failure = self._note_failure(retrieval, content, pointer, actor, error)
+            raise failed from None
+        return self._keep_text_version(retrieval, pointer, extracted, actor)
+
+    def _keep_text_version(self, retrieval, pointer: str, extracted: dict, actor: str, *,
+                           seen: list[int] | None = None) -> tuple[dict, str]:
+        """Store what ``texts.extract`` gained as a text version: (row, text). The one place where a row of
+        ``text_versions`` is made, for ``_make_text_version`` and ``renew_text`` alike. ``seen``: the ids of the
+        text versions of this original and field the caller based its decision on; if they are others under
+        the lock, nothing is stored."""
         text = extracted["text"]
         sha = digest(text.encode("utf-8"))
         with self._shared_lock(), self._transaction() as db:
@@ -2173,27 +2996,135 @@ class KnowledgeStore:
             # file and before the commit leaves a file no row names; ``prune`` removes such files.
             if not self.ctx.holds(retrieval.retrieval_id, authority=self.authority):
                 raise KnowledgeError("the original was deleted while its text was read; nothing of it was kept")
+            # A text version is one of a representation (schema 16), and several may name one text file. So a
+            # block or a deletion of **any** text version of this original stops here, before the file is
+            # written and before a row is made: a text version of another representation would make the same
+            # content readable again. Read in this transaction, so a block set since ``_original`` looked counts.
+            if self._blocked_among(db, [retrieval.sha256]):
+                raise KnowledgeError(f"the text of original {retrieval.sha256[:12]} is blocked here; no text "
+                                     "version of it is made")
+            if seen is not None and seen != self._versions_of_field(db, retrieval.sha256, pointer):
+                raise KnowledgeError(f"the text versions of original {retrieval.sha256[:12]} changed since the "
+                                     "preview; nothing was written, look at the preview again")
             self._write_text(text, sha)
-            key = (sha, retrieval.sha256, pointer or "")
-            row = db.execute("SELECT * FROM text_versions WHERE sha256 = ? AND original_sha256 = ? AND pointer = ?",
-                             key).fetchone()
+            key = (sha, retrieval.sha256, pointer, extracted["representation"])
+            same = ("SELECT * FROM text_versions WHERE sha256 = ? AND original_sha256 = ? AND pointer = ? "
+                    "AND representation = ?")
+            row = db.execute(same, key).fetchone()
             if row is None:
-                pages = text.count("\f") + 1 if "\f" in text else None
-                db.execute("INSERT INTO text_versions (sha256, original_sha256, retrieval_id, pointer, representation, "
-                           "tool, tool_version, chars, pages, created_at, created_by) "
-                           "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                           (*key[:2], retrieval.retrieval_id, key[2], extracted["representation"],
-                            extracted["tool"], extracted["tool_version"], len(text), pages, _now(), actor))
-                row = db.execute("SELECT * FROM text_versions WHERE sha256 = ? AND original_sha256 = ? AND pointer = ?",
-                                 key).fetchone()
+                pages = texts.pages_of(text)        # stored once; an older row keeps what was counted then
+                found = texts.diagnostic_values(extracted.get("diagnostics"))
+                columns = ("sha256", "original_sha256", "retrieval_id", "pointer", "representation", "tool",
+                           "tool_version", "chars", "pages", "created_at", "created_by", *DIAGNOSTIC_COLUMNS)
+                db.execute(f"INSERT INTO text_versions ({', '.join(columns)}) "
+                           f"VALUES ({', '.join('?' * len(columns))})",
+                           (*key[:2], retrieval.retrieval_id, key[2], key[3], extracted["tool"],
+                            extracted["tool_version"], len(text), pages, _now(), actor,
+                            *(found[c] for c in DIAGNOSTIC_COLUMNS)))
+                row = db.execute(same, key).fetchone()
             if self._block(db, "text_version", row["id"]):
                 raise KnowledgeError(f"text version {row['id']} of this original is blocked")
         return dict(row), text
 
+    def _note_failure(self, retrieval, content: bytes, pointer: str, actor: str, error: BaseException) -> dict:
+        """Keep why no text version of an original was made: {code, number, recorded}. One row for the original,
+        the field and the representation that was tried (decided without gaining anything, as ``_chosen`` decides
+        it); a row of an earlier attempt is replaced. Code and number come from the error's type and fields
+        (``texts.failure_of``), never from its message.
+
+        Not recorded (``recorded`` false), and nothing else changed: the original was deleted meanwhile; its text
+        is blocked here (a block or a deletion of a text version of it, or a block of the public area); a text
+        version of the same key is stored (another attempt succeeded meanwhile: a failure never stands beside a
+        text version, and an attempt that failed does not devalue it); or the row could not be written (a busy or
+        damaged database, an error nobody foresaw). This never raises: the caller reports the extraction's own
+        error."""
+        code, number = texts.failure_of(error)
+        failure = {"code": code, "number": number, "recorded": False}
+
+        class NotRecorded(Exception):
+            """Ends the transaction without a row (rolled back, so nothing counts as stored)."""
+        try:
+            representation = source_text.form_of(retrieval, content, pointer or None)[1]
+            tool, tool_version = texts.tool_of(representation)
+            with self._shared_lock(), self._transaction() as db:
+                if not self.ctx.holds(retrieval.retrieval_id, authority=self.authority):
+                    raise NotRecorded
+                if self._blocked_among(db, [retrieval.sha256]):
+                    raise NotRecorded
+                key = (retrieval.sha256, pointer, representation)
+                if db.execute("SELECT 1 FROM text_versions WHERE original_sha256 = ? AND pointer = ? AND "
+                              "representation = ? LIMIT 1", key).fetchone() is not None:
+                    raise NotRecorded
+                db.execute("INSERT INTO text_failures (original_sha256, pointer, representation, code, number, tool, "
+                           "tool_version, at, actor) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                           "ON CONFLICT (original_sha256, pointer, representation) DO UPDATE SET code = excluded.code, "
+                           "number = excluded.number, tool = excluded.tool, tool_version = excluded.tool_version, "
+                           "at = excluded.at, actor = excluded.actor",
+                           (*key, code, number, tool, tool_version[:200], _now(), actor))
+            failure["recorded"] = True
+        except Exception:  # noqa: BLE001 - see above: the extraction's error is the one that is reported
+            pass
+        return failure
+
+    def text_failures_of(self, sha256: str) -> list[dict]:
+        """The text extractions of an original that failed and were not followed by a text version: per field and
+        representation the last attempt (code, number, tool, tool version, time, actor; the German sentence is
+        ``texts.failure_note``). Shown under the limits of its text versions: nothing while the text of the
+        original is blocked here (also by the public area), and nothing unless the original may be read now."""
+        with self._db() as db:
+            if self._blocked_among(db, [sha256]):
+                return []
+            rows = [dict(r) for r in db.execute("SELECT * FROM text_failures WHERE original_sha256 = ? "
+                                                "ORDER BY pointer, representation", (sha256,))]
+        if rows and self._permission(sha256)[0] != "ok":
+            return []
+        return rows
+
+    def _text_failure_problems(self, db) -> list[str]:
+        """One line for every row of ``text_failures`` that should not be there (``knowledge verify``): beside a
+        text version of its key, with a code this version does not know, or of an original that is no longer
+        stored or permitted here (an orphan; ``knowledge prune --apply`` removes it). A line names the row and its
+        original, nothing else. Reported only."""
+        problems, cache = [], {}
+        for row in db.execute(
+                "SELECT f.id, f.original_sha256, f.code, EXISTS (SELECT 1 FROM text_versions v WHERE "
+                "v.original_sha256 = f.original_sha256 AND v.pointer = f.pointer AND v.representation = "
+                "f.representation) AS beside FROM text_failures f ORDER BY f.id").fetchall():
+            name = f"failed text extraction {row['id']} of original {row['original_sha256'][:12]}"
+            if row["beside"]:
+                problems.append(f"{name}: a text version of the same original, field and representation is stored")
+            if row["code"] not in texts.FAILURES:
+                problems.append(f"{name}: its reason code is not known here")
+            if self._permission(row["original_sha256"], cache)[0] == "withdrawn":
+                problems.append(f"{name}: the original is no longer stored or permitted here "
+                                "('knowledge prune --apply' removes the row)")
+        return problems
+
+    def _forget_text_failures(self, original: str | None, gone: bool) -> int:
+        """Remove the rows of ``text_failures`` whose original is gone from this scope or may no longer be read
+        or kept (the rule of ``prune``); with ``original`` only those of that original, and with ``gone`` they go
+        whatever a copy permits (the deletion of an original decided that). Repeatable: a run that was
+        interrupted is finished by the next one. Returns the number of originals whose rows went."""
+        if not self.path.is_file():
+            return 0
+        with self._db() as db:
+            held = [r[0] for r in db.execute("SELECT DISTINCT original_sha256 FROM text_failures ORDER BY 1")]
+        cache: dict = {}
+        going = [sha for sha in held if original in (None, sha)
+                 and ((gone and sha == original) or self._permission(sha, cache)[0] == "withdrawn")]
+        if going:
+            with self._transaction() as db:
+                for sha in going:
+                    db.execute("DELETE FROM text_failures WHERE original_sha256 = ?", (sha,))
+        return len(going)
+
     def prepare_text(self, sha256: str, *, actor: str, pointer: str = "") -> dict:
-        """Create (or find) the stored text version of an original, as the first quote would (C1.1: after an
-        import, so a quote can be verified at once). Returns the text version without its text."""
-        version, _ = self._text_version(sha256, pointer, actor=actor)
+        """The stored text version of an original (C1.1: after an import, so a quote can be verified at once):
+        the one that counts if one is stored (``stored_text``; a blocked or damaged one is an error and is not
+        replaced), else gained now and stored. The one call that makes a text version wherever the store may
+        write: the job „Text gewinnen“ of the Redaktion and ``knowledge text prepare``. Returns the text
+        version without its text."""
+        version, _ = self.stored_text(sha256, pointer, TEXT_PREPARE, actor=actor)
         return version
 
     def text_versions_of(self, sha256: str) -> list[dict]:
@@ -2210,13 +3141,264 @@ class KnowledgeStore:
             return [{**r, "superseded": source_text.superseded(r["representation"], content_type)}
                     for r in rows if not self._block(db, "text_version", r["id"])]
 
+    @staticmethod
+    def _today(retrieval, content: bytes, pointer: str) -> dict:
+        """What today's tool gains from an original (``texts.extract``), with the SHA-256 and the length of the
+        text. Gained and nothing else: whoever calls this decides what is stored. The one step ``reextract``,
+        ``check_texts``, ``repair_text`` and ``renew_text`` share."""
+        extracted = texts.extract(retrieval, content, pointer or None)
+        return {**extracted, "sha256": digest(extracted["text"].encode("utf-8")), "chars": len(extracted["text"])}
+
     def reextract(self, version_id: int) -> dict:
         """Extract the original again with today's tool: {same, tool_version, sha256}."""
         version = self.text_version(version_id)
         retrieval, content = self._original(version["original_sha256"])
-        extracted = texts.extract(retrieval, content, version["pointer"] or None)
-        sha = digest(extracted["text"].encode("utf-8"))
-        return {"same": sha == version["sha256"], "sha256": sha, "tool_version": extracted["tool_version"]}
+        today = self._today(retrieval, content, version["pointer"])
+        return {"same": today["sha256"] == version["sha256"], "sha256": today["sha256"],
+                "tool_version": today["tool_version"]}
+
+    @staticmethod
+    def _versions_of_field(db, sha256: str, pointer: str) -> list[int]:
+        """Ids of every text version of an original and a field of it, oldest first (blocked ones too)."""
+        return [r[0] for r in db.execute("SELECT id FROM text_versions WHERE original_sha256 = ? AND pointer = ? "
+                                         "ORDER BY id", (sha256, pointer))]
+
+    def check_texts(self, sha256: str | None = None) -> list[dict]:
+        """Compare the stored text versions with what today's tool gains (``knowledge text check``), for one
+        original (``sha256``, or an unambiguous prefix among the originals that have a text version here) or
+        for all. It only reads: the text is gained (``reextract``'s step, through the limited child process for
+        a PDF) and compared by its SHA-256; no text version, no row of ``text_failures`` and no file is made,
+        no write transaction begun, and nothing of a text is returned.
+
+        One entry for every original and field that has a text version, about the one that **counts** now
+        (the rule of ``_chosen``: the one made last of today's form). ``state``:
+
+        - ``identical``: today's text has the SHA-256 the text version names;
+        - ``differs``: it has another; ``chars`` and ``tool_version`` then, ``chars_now`` and
+          ``tool_version_now`` today (``renew_text`` makes today's text version);
+        - ``not_gained``: today no text is gained; ``reason`` is the code of ``texts.FAILURES``;
+        - ``not_checked``: nothing was gained, because the text of the original is blocked here (``reason``
+          ``blocked``: a block or a deletion of a text version of it, also by the public area) or the original
+          may not be read here now (``not_permitted``: gone, restricted, its store not readable). The entry
+          names the text version made last of the field;
+        - ``no_current``: only text versions of an earlier form are stored (the page source of an HTML page).
+
+        ``file``: ``ok``, or what is wrong with the file of the text version (``_file_state``; ``repair_text``
+        writes it again); None where the file is not read (a text version that is not checked)."""
+        if not self.path.is_file():
+            if sha256 is None:
+                return []
+            raise KnowledgeError(f"no text version of an original {sha256[:12]} is stored in {self.ctx.label}")
+        if sha256 is not None and not re.fullmatch(r"[0-9a-f]{1,64}", sha256):
+            raise KnowledgeError("an original is named by its SHA-256 (or a prefix of it)")
+        with self._db() as db:
+            rows = [dict(r) for r in db.execute("SELECT * FROM text_versions WHERE original_sha256 LIKE ? "
+                                                "ORDER BY original_sha256, pointer, id", ((sha256 or "") + "%",))]
+            blocked = {r["id"]: self._block(db, "text_version", r["id"]) for r in rows}
+        originals = sorted({r["original_sha256"] for r in rows})
+        if sha256 is not None and len(originals) != 1:
+            raise KnowledgeError(f"no text version of an original {sha256[:12]} is stored in {self.ctx.label}"
+                                 if not originals else f"{sha256[:12]} names several originals with text versions")
+        found = []
+        for original in originals:
+            try:
+                retrieval, content = self._original(original)
+                refused = None
+            except KnowledgeError:
+                refused = "blocked"
+            except (source_text.OriginalError, StoreError, OSError, sqlite3.Error):
+                refused = "not_permitted"
+            of_original = [r for r in rows if r["original_sha256"] == original]
+            for pointer in sorted({r["pointer"] for r in of_original}):
+                of_field = [r for r in of_original if r["pointer"] == pointer]
+                entry = {"original": original, "pointer": pointer, "text_version": None, "state": "no_current",
+                         "reason": None, "file": None}
+                if refused is None:
+                    representation = source_text.form_of(retrieval, content, pointer or None)[1]
+                    of_field = [r for r in of_field if r["representation"] == representation]
+                    if not of_field:
+                        found.append(entry)
+                        continue
+                version = of_field[-1]
+                entry.update(text_version=version["id"], chars=version["chars"],
+                             tool_version=version["tool_version"])
+                if refused or blocked[version["id"]]:
+                    found.append({**entry, "state": "not_checked", "reason": refused or "blocked"})
+                    continue
+                entry["file"] = self._file_state(version["sha256"]) or "ok"
+                try:
+                    today = self._today(retrieval, content, pointer)
+                except GAIN_ERRORS as error:
+                    found.append({**entry, "state": "not_gained", "reason": texts.failure_of(error)[0]})
+                    continue
+                found.append({**entry, "state": "identical" if today["sha256"] == version["sha256"] else "differs",
+                              "chars_now": today["chars"], "tool_version_now": today["tool_version"]})
+        return found
+
+    def repair_text(self, version_id: int, *, actor: str) -> dict:
+        """Write the file of a stored text version again (``knowledge text repair``): the one way a missing or
+        damaged text file comes back, and only by this explicit order.
+
+        The text is gained from the stored original with today's tool and written **only if its SHA-256 is the
+        one the text version names**, through the write path of every text file (``_put_text``). The row of
+        the text version is not touched (id, uid, tool, tool version, time, diagnostics), and no other row is
+        written. If today's tool gives another text or none, nothing is written: ``TextNotRestorable``; no row
+        of ``text_failures`` either (a text version of the key is stored, and this is no attempt to make one).
+
+        That no deleted or blocked wording comes back follows from the rules below, not from what the tool
+        happens to give. They are decided before anything is gained and **again under the deletion lock
+        (shared) and the write lock, immediately before the file is written**, so no block and no deletion can
+        fall between the decision and the write (a deletion holds the deletion lock exclusively):
+
+        - the text version is not blocked and not deleted, here or by the public area, and neither is another
+          text version of the same original with the same text (``_block``);
+        - no text version of its original at all is blocked or deleted for this scope (``_blocked_among``);
+        - no deletion of an original of this store is open in its journal (``scopes.deletions_open``): what was
+          derived from a deleted original may still wait for its removal;
+        - the original is still stored and every copy of it permits reading, processing and keeping derived
+          text now (``_original``, and under the lock ``holds`` and ``_permission``).
+
+        A deletion always commits its block row before it removes the file, so a file that a deletion removed
+        belongs to a text version the first rule refuses.
+
+        Returns {text_version, original, state: ``intact`` (nothing gained, nothing written) | ``repaired``,
+        found: what was wrong with the file, by, at}. The store has no table for administrative acts, so the
+        outcome is returned to the caller and not kept here."""
+        if self.read_only:
+            raise KnowledgeError(f"{self.ctx.label} is only read here; nothing is repaired in it")
+        if not self.path.is_file():
+            raise KnowledgeError(f"no text version {version_id}")
+
+        def decided(db) -> dict:
+            row = db.execute("SELECT * FROM text_versions WHERE id = ?", (version_id,)).fetchone()
+            if row is None:
+                raise KnowledgeError(f"no text version {version_id}")
+            if self.texts.is_symlink():
+                raise KnowledgeError("the folder of text versions is a symbolic link; nothing is written into it")
+            if scopes.deletions_open(self.ctx.root):
+                raise KnowledgeError("a deletion of an original is not finished; no text file is written again "
+                                     "until it is ('originals purge-derived --confirm' finishes it)")
+            mode = self._block(db, "text_version", version_id)
+            if mode:
+                raise KnowledgeError(f"text version {version_id} is {mode}; its text is not written again")
+            if self._blocked_among(db, [row["original_sha256"]]):
+                raise KnowledgeError(f"the text of original {row['original_sha256'][:12]} is blocked here; no "
+                                     "text file of it is written again")
+            return dict(row)
+
+        with self._shared_lock(), self._db() as db:
+            version = decided(db)
+        result = {"text_version": version_id, "original": version["original_sha256"], "state": "intact",
+                  "found": None, "by": actor, "at": _now()}
+        found = self._file_state(version["sha256"])
+        if found is None:
+            return result
+        retrieval, content = self._original(version["original_sha256"])
+        try:
+            today = self._today(retrieval, content, version["pointer"])
+        except GAIN_ERRORS as error:
+            code = texts.failure_of(error)[0]
+            raise TextNotRestorable(f"text version {version_id} cannot be restored exactly: today's extraction "
+                                    f"gained no text ({code}); nothing was written", code) from None
+        if today["sha256"] != version["sha256"]:
+            raise TextNotRestorable(
+                f"text version {version_id} cannot be restored exactly: today's extraction gives another text "
+                f"(tool version then: {version['tool_version']}; now: {today['tool_version']}); nothing was written",
+                "differs")
+        with self._shared_lock(), self._transaction() as db:
+            decided(db)
+            if not self.ctx.holds(retrieval.retrieval_id, authority=self.authority):
+                raise KnowledgeError("the original was deleted while its text was read; nothing of it was written")
+            outcome, detail = self._permission(version["original_sha256"])
+            if outcome != "ok":
+                raise KnowledgeError(f"text version {version_id}: {detail}")
+            if self._file_state(version["sha256"]) is None:      # written again meanwhile by another repair
+                return result
+            self._put_text(today["text"], today["sha256"])
+        return {**result, "state": "repaired", "found": found, "at": _now()}
+
+    def _quotes_on(self, db, version_id: int, text: str, representation: str) -> dict:
+        """How many active quotes rest on a text version, and how many of them stand verbatim in ``text`` too
+        (found by the rule of a new quote, ``_check_quote``). Numbers only."""
+        rows = db.execute("SELECT id, claim, quote FROM evidence WHERE kind = 'quote' AND text_version = ? "
+                          "ORDER BY id", (version_id,)).fetchall()
+        active: set[int] = set()
+        for claim in sorted({r["claim"] for r in rows}):
+            active.update(self._active(db, claim))
+
+        def stands(quote) -> bool:
+            try:
+                return self._check_quote(text, quote, representation)["status"] == "verified"
+            except KnowledgeError:
+                return False
+        rows = [r for r in rows if r["id"] in active]
+        return {"active": len(rows), "verbatim_in_new": sum(1 for r in rows if stands(r["quote"]))}
+
+    def renew_text(self, sha256: str, *, actor: str, pointer: str = "", confirmed: bool = False) -> dict:
+        """Make today's text version of an original beside the stored one (``knowledge text renew``), by explicit
+        order: a text version is tied to the tool that made it, and a later tool may give another text.
+
+        First what is stored and what would be made, and nothing written (``state`` ``preview``): ``then`` (the
+        text version that counts now: id, representation, tool, tool version, characters), ``now`` (the same of
+        today's text, with its SHA-256) and ``quotes`` (how many active quotes rest on the text version that
+        counts now, and how many of them stand verbatim in today's text too; numbers, never wording). Only with
+        ``confirmed`` the text version is made (``renewed``, ``text_version``: its id), by the step that makes
+        every text version (``_keep_text_version``): under the deletion lock and the write lock the original
+        must still be held, its text not blocked here, and the text versions of the original and the field must
+        be exactly those the preview saw; otherwise nothing is written.
+
+        Which text version counts afterwards is the rule of ``_chosen``, unchanged: the one made **last** of
+        the original, the field and today's form, so the new one. The older rows are not touched (the database
+        refuses to replace one), their tool and tool version stay, their files stay, and every piece of
+        evidence keeps resting on its own text version: nothing is pointed anywhere else. A text that another
+        text version names already shares its content-addressed file; no file is made for it.
+
+        Nothing is written, whatever ``confirmed`` says, when
+
+        - today's text is the stored one (``nothing_to_do``; ``file`` says whether its file is intact);
+        - today's text is that of an **earlier** text version of the same original, field and form
+          (``earlier``, with its id): that row exists and is never made twice, and the one made last keeps
+          counting;
+        - no text version of today's form is stored (an error: the first one is made by ``prepare_text``, which
+          also keeps why none could be made), the one that counts is blocked or deleted, the original may not
+          be read, or today no text is gained (an error that names the code; no row of ``text_failures``)."""
+        if self.read_only:
+            raise KnowledgeError(f"{self.ctx.label} is only read here; nothing is stored in it")
+        retrieval, content = self._original(sha256)
+        pointer = pointer or ""
+        seen = []
+        if self.path.is_file():
+            with self._db() as db:
+                seen = self._versions_of_field(db, retrieval.sha256, pointer)
+        version = self._chosen(retrieval, content, pointer)
+        if version is None:
+            raise KnowledgeError(f"no text version of today's form of original {retrieval.sha256[:12]} is stored, so "
+                                 "there is nothing to renew; make the first one with 'knowledge text prepare "
+                                 f"{retrieval.sha256}" + (f" --pointer {pointer}" if pointer else "") + "'")
+        try:
+            today = self._today(retrieval, content, pointer)
+        except GAIN_ERRORS as error:
+            raise KnowledgeError(f"today's extraction of original {retrieval.sha256[:12]} gained no text "
+                                 f"({texts.failure_of(error)[0]}); nothing was written") from None
+        result = {"original": retrieval.sha256, "pointer": pointer, "current": version["id"],
+                  "then": {"text_version": version["id"], **{k: version[k] for k in (
+                      "representation", "tool", "tool_version", "chars")}},
+                  "now": {k: today[k] for k in ("representation", "tool", "tool_version", "chars", "sha256")},
+                  "file": self._file_state(version["sha256"]) or "ok"}
+        if today["sha256"] == version["sha256"] and today["representation"] == version["representation"]:
+            return {**result, "state": "nothing_to_do"}
+        with self._db() as db:
+            earlier = db.execute("SELECT id FROM text_versions WHERE sha256 = ? AND original_sha256 = ? AND "
+                                 "pointer = ? AND representation = ?",
+                                 (today["sha256"], retrieval.sha256, pointer, today["representation"])).fetchone()
+            quotes = self._quotes_on(db, version["id"], today["text"], today["representation"])
+        if earlier is not None:
+            return {**result, "state": "earlier", "earlier": earlier["id"]}
+        result["quotes"] = quotes
+        if not confirmed:
+            return {**result, "state": "preview"}
+        row, _ = self._keep_text_version(retrieval, pointer, today, actor, seen=seen)
+        return {**result, "state": "renewed", "text_version": row["id"]}
 
     # -- evidence -------------------------------------------------------------------------------
 
@@ -2236,8 +3418,16 @@ class KnowledgeStore:
                           + (f"; first of {len(found)} occurrences" if len(found) > 1 else "")}
 
     def _prepare_quote(self, item: dict, *, actor: str) -> tuple[dict, dict]:
-        version, text = self._text_version(_text(item.get("sha256", ""), "sha256"), item.get("pointer", ""),
-                                           actor=actor)
+        """(text version, check) of a newly entered quote: evidence of a claim, the quote of a verbatim claim,
+        evidence a model run proposes. Only here a quote has an upper length (``MAX_QUOTE_CHARS``), refused
+        before anything is read or stored. The quote is looked up in the stored text version of the original
+        (``stored_text``); where none is stored and this store does not gain text, ``TextMissing`` is raised
+        before anything of the quote is stored."""
+        length = _quote_chars(item.get("quote"))
+        if length > MAX_QUOTE_CHARS:
+            raise KnowledgeError(f"a new quote may have at most {MAX_QUOTE_CHARS} characters; this one has {length}")
+        version, text = self.stored_text(_text(item.get("sha256", ""), "sha256"), item.get("pointer", ""),
+                                         TEXT_QUOTE, actor=actor)
         check = self._check_quote(text, item.get("quote", ""), version["representation"])
         if check["status"] == "verified":
             check["byte_start"] = len(text[:check["start"]].encode("utf-8"))
@@ -2375,13 +3565,15 @@ class KnowledgeStore:
         nor its history reference blocked, and none of the originals it rests on blocked for this scope."""
         rows = db.execute("SELECT * FROM evidence WHERE claim = ? ORDER BY id", (claim,)).fetchall()
         replaced = {r["replaces"] for r in rows if r["replaces"] is not None}
-        invalid = {r[0] for r in db.execute("SELECT evidence FROM invalidations")}
-        blocked = self._blocked_here(db)
+        # asked by key (#198 section 4.3): the invalidations of this claim's evidence, the blocks of its originals
+        invalid = {r["id"] for r in rows if db.execute("SELECT 1 FROM invalidations WHERE evidence = ?",
+                                                        (r["id"],)).fetchone()}
+        resting = self._rests_on_blocked(db, rows)
         return [r["id"] for r in rows if r["id"] not in replaced and r["id"] not in invalid
                 and not self._block(db, "evidence", r["id"])
                 and not (r["text_version"] and self._block(db, "text_version", r["text_version"]))
                 and not (r["history_ref"] and self._block(db, "history_ref", r["history_ref"]))
-                and not self._rests_on(db, r, blocked)]
+                and r["id"] not in resting]
 
     def _state_digest(self, db, evidence_ids: list[int]) -> str:
         items = []
@@ -2429,7 +3621,7 @@ class KnowledgeStore:
                     and "text version " + self._block(db, "text_version", row["text_version"]))
                 or (row["history_ref"] and self._block(db, "history_ref", row["history_ref"])
                     and "history reference " + self._block(db, "history_ref", row["history_ref"]))
-                or (self._rests_on(db, row, self._blocked_here(db)) and "original blocked")
+                or (self._rests_on_blocked(db, [row]) and "original blocked")
                 or (db.execute("SELECT 1 FROM invalidations WHERE evidence = ? AND cause = 'withdrawn'",
                                (row["id"],)).fetchone() and "withdrawn")
                 or (row["id"] in self._unverifiable and "permission not checkable")
@@ -2562,13 +3754,19 @@ class KnowledgeStore:
             ref[key] = json.loads(ref[key])
         return ref
 
-    def _recheck(self, quotes: list[dict]) -> dict[int, dict]:
+    def _recheck(self, quotes: list[dict], purpose: str = TEXT_CHECK, versions: dict | None = None) -> dict[int, dict]:
         """Whether quotes that rest on a superseded text version (the page source of an HTML original) still
-        stand in the text the original gives today. Per evidence id that does not:
+        stand in the text the original gives today: its stored text version of today's form (``stored_text``).
+        Per evidence id that does not:
 
         - ``recheck``: the quote is not in today's text (only in the page source, the head or hidden content);
-        - ``unavailable``: today's text could not be made or read (original not readable, extraction failed),
-          so whether the quote still stands is not known.
+        - ``unavailable``: today's text could not be read (original not readable, its text version blocked or
+          damaged, or none stored where none may be gained: ``purpose`` ``TEXT_CHECK`` inside a write
+          transaction, the Redaktion, a store that is only read), so whether the quote still stands is not
+          known. With ``TEXT_RECHECK`` a store that may gain text gains it for this check when none is stored,
+          as before, and stores nothing. If the reason is that today's text version is not stored
+          (``TextMissing``), the entry says so under ``text_missing``: the message that names the way to make
+          it, for the entry points that tell this state from every other failure.
 
         Both keep the claim from being used for a new publication until a person quotes again from the current
         text (``replaces``) or, for ``unavailable``, the check works again. Fail closed: any failure of the
@@ -2576,17 +3774,16 @@ class KnowledgeStore:
         (``verify``); nothing is stored or changed here."""
         states, current = {}, {}
 
-        def today(version: dict) -> dict | None:
-            """Today's extraction of the version's original if it is an HTML original, else None; raises
-            whatever keeps it from being made (once per original, also for its other quotes)."""
+        def today(version: dict) -> tuple[dict, str] | None:
+            """(text version, text) of today's form of the version's original if it is an HTML original, else
+            None; raises whatever keeps it from being read (once per original, also for its other quotes)."""
             sha = version["original_sha256"]
             if sha not in current:
                 try:
                     _, retrieval = source_text.find_by_sha(self.ctx, self.authority, sha)
                     current[sha] = None
                     if source_text.superseded(version["representation"], retrieval.content_type):
-                        retrieval, content = self._original(sha)
-                        current[sha] = texts.extract(retrieval, content, version["pointer"] or None)
+                        current[sha] = self.stored_text(sha, version["pointer"], purpose)
                 except Exception as error:  # noqa: BLE001 - kept, and raised for every quote of this original
                     current[sha] = error
             if isinstance(current[sha], Exception):
@@ -2595,17 +3792,22 @@ class KnowledgeStore:
 
         for item in quotes:
             try:
-                version = self.text_version(item["text_version"])
+                version = (self.text_version(item["text_version"]) if versions is None
+                           else versions[item["text_version"]])   # read with the claim (``_status_rows``)
+                if isinstance(version, Exception):
+                    raise version
                 if version["representation"] != source_text.PAGE_SOURCE:
                     continue  # only an older HTML text version can be superseded; nothing is read for the others
-                extracted = today(version)
-                if extracted is not None and not source_text.quote_pattern(
-                        item["quote"], extracted["representation"]).search(extracted["text"]):
+                found = today(version)
+                if found is not None and not source_text.quote_pattern(
+                        item["quote"], found[0]["representation"]).search(found[1]):
                     states[item["id"]] = {"state": "recheck", "detail": "the quote is not in today's text of the "
                                                                         "original, only in its earlier text version"}
             except Exception as error:  # noqa: BLE001 - whatever fails, the quote is never passed as usable
                 states[item["id"]] = {"state": "unavailable",
                                       "detail": f"today's check is not possible ({type(error).__name__}: {error})"}
+                if isinstance(error, TextMissing):
+                    states[item["id"]]["text_missing"] = str(error)
         return states
 
     def _verify_quote(self, row: dict) -> tuple[str, str]:
@@ -2628,26 +3830,88 @@ class KnowledgeStore:
         an article. Nothing is combined into one seal (ADR-064): ``quote`` covers quotes in stored
         texts, ``finding`` computed findings of a Verlauf; ``support`` and ``corroboration`` are
         people's assessments."""
-        self._sweep([claim_id])
-        return self._status_now(claim_id)
+        found = self.statuses([claim_id])
+        if claim_id not in found:
+            raise KnowledgeError(f"no claim {claim_id} in {self.ctx.label}")
+        return found[claim_id]
+
+    def statuses(self, ids) -> dict:
+        """``status`` of each of these claims, by its id (K3a, #198 section 4.4): one rule, ``status(id)`` is
+        ``statuses([id])[id]``. An id named twice is answered once; an id no claim has is not in the answer;
+        no id, no answer. The evidence of all of them is brought up to date first (``_sweep``), as before
+        every read.
+
+        The claims are read in portions (``STATUS_PORTION``), each in one state of the database (and, for a
+        workspace, one of the public area's): its block questions are read both ways as everywhere, and the
+        counter-reading goes through the blocks once per portion instead of once per question
+        (``data.blocks.Reading``). Nothing of a portion is used for the next one, and nothing is kept after
+        the call. If the block data cannot be read reliably, the whole call is refused."""
+        wanted = list(dict.fromkeys(ids))
+        self._sweep(wanted)
+        return self._statuses_for(wanted, TEXT_RECHECK)
 
     def _status_now(self, claim_id: int) -> dict:
         """``status`` from what is recorded now, without bringing the evidence up to date first (``_sweep``,
-        which may write). For a check inside a write transaction of this store: it only reads."""
-        with self._db() as db:
-            claim = self._claim_row(db, claim_id)
-            state = self._current_state(db, claim_id)
-            evidence = [dict(db.execute("SELECT * FROM evidence WHERE id = ?", (e,)).fetchone())
-                        for e in json.loads(state["evidence"])]
-            for item in evidence:
-                last = db.execute("SELECT method, result, detail FROM verifications WHERE evidence = ? "
-                                  "ORDER BY id DESC LIMIT 1", (item["id"],)).fetchone()
-                item["last_check"] = dict(last) if last else None
-            assessments = self._assessment_rows(db, claim_id)
-            superseded_by = [r["id"] for r in db.execute("SELECT id FROM claims WHERE supersedes = ?", (claim_id,))]
+        which may write). For a check inside a write transaction of this store: it only reads, and it gains no
+        text (``TEXT_CHECK``, see ``_recheck``): a quote on an older HTML text version whose text of today is
+        not stored is ``unavailable`` there, so the claim is not usable (K3a, #198 4.8)."""
+        found = self._statuses_for([claim_id], TEXT_CHECK)
+        if claim_id not in found:
+            raise KnowledgeError(f"no claim {claim_id} in {self.ctx.label}")
+        return found[claim_id]
+
+    def _statuses_for(self, ids: list, purpose: str) -> dict:
+        """The checks of these claims from what is recorded now, by id (none for an id no claim has);
+        ``purpose`` says whether today's text of an older HTML quote may be gained when it is not stored
+        (``_recheck``). What the database says is read per portion in one state of it; the rest (today's text
+        of older HTML quotes, the bases) is asked per claim afterwards, as for a single claim."""
+        found, presence = {}, []
+
+        def present(**row) -> bool:   # the case store is asked once, and only if a claim names a case
+            if not presence:
+                presence.append(self._case_presence())
+            return presence[0](**row)
+
+        for portion in _portions(ids):
+            read = {}
+            with self._db() as connection, blocks.reading(connection) as db:
+                for claim_id in portion:
+                    if db.execute("SELECT 1 FROM claims WHERE id = ?", (claim_id,)).fetchone():
+                        read[claim_id] = self._status_rows(db, claim_id, present)
+            for claim_id, rows in read.items():
+                found[claim_id] = self._status_of(claim_id, purpose, **rows)
+        return found
+
+    def _status_rows(self, db, claim_id: int, present) -> dict:
+        """What the status of a claim takes from the database, read in ``db``."""
+        claim = self._claim_row(db, claim_id, present)
+        state = self._current_state(db, claim_id)
+        evidence = [dict(db.execute("SELECT * FROM evidence WHERE id = ?", (e,)).fetchone())
+                    for e in json.loads(state["evidence"])]
+        versions = {}
+        for item in evidence:
+            last = db.execute("SELECT method, result, detail FROM verifications WHERE evidence = ? "
+                              "ORDER BY id DESC LIMIT 1", (item["id"],)).fetchone()
+            item["last_check"] = dict(last) if last else None
+            if (item["direction"] == "supports" and item["kind"] == "quote" and item["quote_status"] == "verified"
+                    and item["text_version"] not in versions):
+                # for ``_recheck``: the text version of the quote, or what keeps it from being read (kept for
+                # this claim alone, as ``_recheck`` keeps every failure)
+                try:
+                    versions[item["text_version"]] = self._text_version_row(db, item["text_version"])
+                except Exception as error:  # noqa: BLE001 - raised again where the quote is checked
+                    versions[item["text_version"]] = error
+        return {"claim": claim, "state": state, "evidence": evidence, "versions": versions,
+                "basis": self._basis_rows(db, claim_id), "assessments": self._assessment_rows(db, claim_id),
+                "superseded_by": [r["id"] for r in db.execute("SELECT id FROM claims WHERE supersedes = ?",
+                                                              (claim_id,))]}
+
+    def _status_of(self, claim_id: int, purpose: str, *, claim: dict, state: dict, evidence: list, versions: dict,
+                   basis: dict, assessments: list, superseded_by: list) -> dict:
+        """The status of a claim from its rows (``_status_rows``)."""
         supporting = [e for e in evidence if e["direction"] == "supports"]
         today = self._recheck([e for e in supporting if e["kind"] == "quote" and e["quote_status"] == "verified"
-                               and e["id"] not in self._unverifiable])
+                               and e["id"] not in self._unverifiable], purpose, versions)
 
         def quote_state(e):
             if e["quote_status"] != "verified":
@@ -2661,6 +3925,11 @@ class KnowledgeStore:
 
         def finding_state(e):
             if e["id"] in self._unverifiable:
+                return "unavailable"
+            # A Verlauf finding is computed from the claim's case. Once that case is gone (deleted, also while the
+            # deletion is not finished, or made again after a deletion: ``_claim_row``), nothing can compute it
+            # again; ``verify`` records it as unavailable, and the status says so at once, not only after it.
+            if not claim["case_name"]:
                 return "unavailable"
             check = e["last_check"]
             if check is None or check["method"] != "recomputed":
@@ -2701,7 +3970,7 @@ class KnowledgeStore:
         # A claim on the basis of a share (C2.2, ADR-077): a condition on top, never evidence. While a basis
         # may not be used, the claim is not usable, whatever its own evidence and decisions say. Asked from the
         # live view now; ``basis_protection`` is the strictest level that goes with its bases.
-        basis = self._basis_now(claim_id)
+        basis = self._basis_now(claim_id, basis)
         own = usable  # usable on its own evidence and decisions, whatever its bases say
         usable = usable and basis["state"] in BASIS_HOLDS
         return {"usable_on_its_own": own, "basis": basis["state"], "basis_protection": basis["protection"], "bases": basis["bases"],
@@ -2759,7 +4028,7 @@ class KnowledgeStore:
             # Checked again under the write lock: a block of this scope committed since ``_end`` looked (blocks and
             # relationships are written in the same database, so one waits for the other), a block of the public
             # area, a withdrawn permission or a deletion.
-            here = {row[0] for row in db.execute(blocks.BLOCKED_ORIGINALS)}
+            here = blocks.among(db, originals) if originals else set()
             for sha256 in originals:
                 if sha256 in here or not self.ctx.may_show(sha256, READ_OPERATIONS, authority=self.authority):
                     raise KnowledgeError(f"original {sha256[:12]} may not be read here now; nothing is related "
@@ -2980,7 +4249,7 @@ class KnowledgeStore:
         causes = [self._hidden_evidence(db, dict(r))
                   for r in db.execute("SELECT * FROM evidence WHERE history_ref = ?", (ref_id,)).fetchall()]
         originals = [item["sha256"] for item in json.loads(row["inputs"])]
-        if set(originals) & self._blocked_here(db):
+        if self._blocked_among(db, originals):
             causes.append("original blocked")
         outcomes = [self._permission(sha256)[0] for sha256 in originals]
         causes += ["withdrawn" for outcome in outcomes if outcome == "withdrawn"]
@@ -3234,8 +4503,11 @@ class KnowledgeStore:
         # an earlier deletion goes with every later deletion, whatever it meets; the index is built again when needed.
         self.finish_deletions(index=False)
         scopes.renew_deletion_identity(self.ctx.root)
+        sqlite_busy.deletion_started()    # from here on this deletion has changed something (4.11): never „nichts“
         try:
-            return self._block_now(kind, target, reason, actor, True, None)
+            result = self._block_now(kind, target, reason, actor, True, None)
+            sqlite_busy.deletion_finished()   # every step done, also what earlier deletions left (only records)
+            return result
         except Exception:
             self.ctx.claim_index().clear()
             raise
@@ -3313,7 +4585,11 @@ class KnowledgeStore:
         if not self.path.is_file():
             return []
         with self._db() as db:
-            found = erasure.complete_run_proofs(db, self.ctx.directory, _now())
+            # Its file steps (an erased proof renamed into place, an intermediate file removed) come before and
+            # after its transactions and are not recorded one by one: a busy database in it leaves the result
+            # uncertain (``data.sqlite_busy.unclear``, 4.11; it only records and raises the error as it is).
+            with sqlite_busy.unclear():
+                found = erasure.complete_run_proofs(db, self.ctx.directory, _now())
             left = [r[0] for r in db.execute("SELECT run FROM erasure_orders WHERE state = 'planned'")]
         if left:      # the step is proven only when no erasure of a proof is under way any more
             raise KnowledgeError(f"the erasure of the proof of run {left[0]} is not finished")
@@ -3370,6 +4646,7 @@ class KnowledgeStore:
             path = self._text_path(row["sha256"])
             if not self._text_users(row["sha256"], target) and path.is_file() and not path.is_symlink():
                 path.unlink()
+                sqlite_busy.changed(erasure=True)    # the text file is gone: a step of the deletion (4.11)
                 _fsync_directory(path.parent)
         return {"kind": kind, "id": target, "mode": "deleted" if delete else "blocked", "claims": affected}
 
@@ -3393,6 +4670,8 @@ class KnowledgeStore:
                 stale_temp = temporaries and path.name.startswith(".tmp-")
                 if (stale_text or stale_temp) and (path.is_file() or path.is_symlink()):
                     path.unlink()
+                    if stale_text:                       # a text file is gone: a step of a deletion (4.11)
+                        sqlite_busy.changed(erasure=True)
                     removed.append(path.name)
         # Always, also when nothing was left to remove: a removal of an earlier run whose synchronisation failed
         # is made durable now, before this step counts (R3 of check point 2).
@@ -3440,6 +4719,8 @@ class KnowledgeStore:
                     found.append({"kind": "history_ref", "id": ref["id"], "original": item["sha256"], "reason": detail})
                     break
         if apply:
+            # a text extraction that failed is about its original and goes with it (also on a repeated run)
+            self._forget_text_failures(original, original is not None and withdrawn)
             self._remove_unneeded_texts(temporaries=temporaries)
             if original is not None and withdrawn:
                 # A note of a relationship of this original (its assignment to a topic, C1.3) is about it and
@@ -3485,6 +4766,39 @@ class KnowledgeStore:
                 if row["hidden"]:
                     row["quote"] = None
         return rows
+
+    def text_notices(self, claim: int) -> list[dict]:
+        """One notice for every active quote of a claim that rests on a text version marked as possibly
+        incomplete (finding B-21: the parser reported something while the text was gained, or its messages were
+        not read whole). A notice is no obstacle: such a text may be used, and the claim stays as usable as it
+        is. It is there so that whoever judges, approves or passes on an analysis that rests on the text knows
+        it; nothing here confirms a source as completely checked. A text version without a message and one
+        without a record give no notice, and neither is a statement that the text is complete.
+
+        ``problem`` is the English wording (command line, manifest), ``note`` the German one; ``diagnostics``
+        the counts by class and whether they are whole, never anything the parser wrote."""
+        found = []
+        row = None
+        for item in self.evidence(claim):
+            if item["kind"] != "quote" or not item["active"] or item["hidden"]:
+                continue
+            version = self.text_version(item["text_version"])
+            state = texts.diagnostics_of(version)
+            if not state["possibly_incomplete"]:
+                continue
+            row = row or self.claim(claim)
+            lines = (f"{'at least ' if state['at_least'] else ''}{state['total']} diagnostic line(s)"
+                     if state["total"] else "its messages were not read whole")
+            found.append({
+                "code": "text_possibly_incomplete", "claim": claim, "claim_uid": row["uid"],
+                "evidence": item["id"], "evidence_uid": item["uid"], "text_version": version["id"],
+                "text_version_uid": version["uid"], "original_sha256": version["original_sha256"],
+                "diagnostics": {**{name: state[name] for name in texts.DIAGNOSTIC_COUNTS},
+                                "complete": not state["at_least"]},
+                "problem": f"claim A{claim}: the text of text version T{version['id']} may be incomplete (pdftotext "
+                           f"reported {lines} while reading the PDF; how much is missing cannot be told)",
+                "note": f"A{claim} stützt sich auf Textfassung T{version['id']}: {texts.diagnostics_note(version)}"})
+        return found
 
     def evidence_view(self, claim: int, *, context_chars: int = 600) -> list[dict]:
         """What a reviewer needs beside a claim, for every piece of its evidence (C1.0d): the document's
@@ -3587,7 +4901,7 @@ class KnowledgeStore:
             if error.code in ("store_unavailable", "integrity_failed"):
                 raise
             raise StoreError("restricted", f"the original may not be read here now ({error.code})") from None
-        if retrieval.sha256 in self.ctx.blocked_originals():  # here or in the public area this scope reads
+        if self.ctx.original_blocked(retrieval.sha256):  # here or in the public area this scope reads
             raise StoreError("blocked", "the text of this original is blocked here; the original is not shown")
         return store.read(retrieval.retrieval_id, authority=self.authority)
 

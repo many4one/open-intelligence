@@ -1,0 +1,9 @@
+{% extends "base.html.j2" %}
+{% block title %}{{ "Freigabe" if job.kind == "sammlung-freigabe" else "Export" }} läuft{% endblock %}
+{% block refresh %}<meta http-equiv="refresh" content="2">{% endblock %}
+{% block body %}
+<p><a href="/sammlung/{{ slug }}">Zurück zur Sammlung</a></p>
+<h1>{{ "Freigabe der Sammlung" if job.kind == "sammlung-freigabe" else "Prüfen und Exportieren der Sammlung" }} läuft</h1>
+<p class="meldung" role="status">seit {{ job.seconds }} s</p>
+<p class="muted">Fassung {{ job.version }}, Zweck „{{ job.purpose }}“. Jeder Teil wird erneut geprüft; das kann bei vielen Teilen dauern. Diese Seite lädt sich alle zwei Sekunden neu. Solange dieser Auftrag läuft, wird für diese Sammlung kein weiterer angenommen.</p>
+{% endblock %}

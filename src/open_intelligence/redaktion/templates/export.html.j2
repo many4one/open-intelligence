@@ -31,6 +31,8 @@
 {% else %}
 <p class="meldung">Keine Hindernisse: {{ check.claims|length }} Aussagen, {{ check.marks|length }} Quellenmarken, {{ check.sources|length }} Quellen geprüft. „Prüfen und exportieren“ prüft beim Schreiben noch einmal.</p>
 {% endif %}
+{% if check.notices %}<p class="fehler">Hinweis (kein Hindernis, wird im Manifest des Exports vermerkt): Text, auf den sich diese Version stützt, kann unvollständig sein.</p>
+<ul>{% for n in check.notices %}<li>{{ n.note }}</li>{% endfor %}</ul>{% endif %}
 {% endif %}
 <h2>Bisherige Exporte</h2>
 {% for e in exports %}

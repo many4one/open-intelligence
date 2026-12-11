@@ -7,7 +7,7 @@
 <tr><th>Artikel</th><th>Art</th><th>Version</th><th>Status</th></tr>
 {% for a in articles %}
 <tr><td><a href="/artikel/{{ a.slug }}">{{ a.title }}</a><br><span class="muted">{{ a.slug }}</span></td><td>{{ a.kind }}</td>
-<td>{{ a.latest.number if a.latest else "–" }}</td><td>{{ status_names[a.latest.status] if a.latest else "noch kein Text" }}</td></tr>
+<td>{{ a.latest.number if a.latest else "–" }}</td><td>{% if not a.latest %}noch kein Text{% elif a.latest.status == "approved" and not a.latest.holds %}<span class="status status-nein">Freigabe gilt nicht mehr</span><br><span class="muted">vermerkt als freigegeben; eine Passage oder Aussage ist betroffen</span>{% else %}{{ status_names[a.latest.status] }}{% endif %}</td></tr>
 {% endfor %}
 </table>
 {% else %}<p>Noch keine Artikel.</p>{% endif %}

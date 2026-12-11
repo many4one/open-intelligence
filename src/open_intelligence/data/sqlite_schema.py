@@ -65,6 +65,31 @@ def statements(script: str) -> list[str]:
     return found
 
 
+def complete(db: sqlite3.Connection, lacking, parts) -> None:
+    """Make what a database **at its target version** still lacks of its last step: for a step that got a
+    further part after databases had reached its version. ``lacking(db)`` says whether something is missing (it
+    must cost next to nothing: it is asked at every opening); ``parts`` are the functions of the step, each of
+    which can run on a database that has it already.
+
+    As ``upgrade``: one write transaction (``BEGIN IMMEDIATE``, which waits for another opener), asked again
+    inside it, rolled back whole on any error. While only reading (``reading_only``) nothing is changed and
+    ``Behind`` is raised."""
+    if not lacking(db):
+        return
+    if _READING_ONLY.get():
+        raise Behind("a database lacks a part of its schema version; it is not changed while only reading")
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        if lacking(db):     # asked again: whoever held the write lock before may have done the work
+            for part in parts:
+                part(db)
+        db.execute("COMMIT")
+    except BaseException:
+        if db.in_transaction:
+            db.execute("ROLLBACK")
+        raise
+
+
 def version(db: sqlite3.Connection) -> int:
     return db.execute("PRAGMA user_version").fetchone()[0]
 

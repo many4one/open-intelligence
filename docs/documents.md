@@ -41,7 +41,7 @@ uv run open-intelligence documents rebuild-index --actor NAME [--workspace W] [-
   - A result is shown only if every capture of its original is still stored and currently permits READ and REFERENCE. Anything else is counted as *withheld* and not shown.
     Each index record is checked on its own captures **and on every other stored copy of the same bytes in the same partition**, indexed or not (the strictest copy decides, as in the library; `ScopeContext.copies_permit`). The same bytes in a workspace and in the public area are decided separately.
   - A search is returned only if its protection did not change while it ran: at its end the blocks are read again and every original it returns or lists as a diagnostic candidate is checked again. If a block, a withdrawn permission or a deletion happened meanwhile, the whole search runs once more, so results, ranks, scores, counts and diagnostics never rest on an original that is no longer shown; if the protection changed again, the search stops with an error ("search again"). A page already sent is not recalled.
-  - The review interface (`review/`) shows stored analyses (of its own scope), saved claims and saved rankings only while the original they name may be shown now (same check as the search). A saved search result is decided in the partition it came from and over the sources it names, so a permitted public copy of the same bytes never releases a result of a private copy; results that cannot be traced to one partition, and entries that name no stored original, are not shown. A `demo` mark inside a file is a label, not a permission; synthetic data is the `review-demo` workspace of `scripts/review_demo.py`, whose fictional originals are stored and checked like any other. Its overview counts only documents that may be shown now.
+  - The review interface (`review/`, removed on 2026-12-11) showed stored analyses (of its own scope), saved claims and saved rankings only while the original they name may be shown now (same check as the search). A saved search result is decided in the partition it came from and over the sources it names, so a permitted public copy of the same bytes never releases a result of a private copy; results that cannot be traced to one partition, and entries that name no stored original, are not shown. A `demo` mark inside a file is a label, not a permission; synthetic data is the `review-demo` workspace of `scripts/review_demo.py`, whose fictional originals are stored and checked like any other. Its overview counts only documents that may be shown now.
   - An original whose text version is blocked or deleted in the knowledge layer (`knowledge block text_version …`) is never a result, in any mode and for any caller. The search reads the blocks itself when it runs, through the one reading every module uses (`ScopeContext.blocked_originals`, `data/blocks.py`): those of the searching scope and those of the public area (a block in the public area holds for every workspace, a workspace's block in that workspace). Such an original is left out while ranking, so it appears in no result, snippet, count (`withheld_results`, `indexed_documents`) or diagnostic, and rebuilding the index changes nothing about it. If the blocks cannot be read, the search fails instead of answering. In the semantic and hybrid search a blocked or unselected original is left out before the ranking, so it takes no place before the scan limit, and `coverage.chunks_without_vectors` counts only chunks of originals the search may show.
   - Withheld results never push permitted ones out: the ranking is read page by page until enough permitted results are found, up to 2,000 ranked rows per index. If that bound is reached, `coverage.scan_limit_reached` names the index.
   - A workspace searches its own index and the public index, never another workspace.
@@ -84,7 +84,7 @@ Locations are reported with the basis they actually have:
 - Text taken from Docling: page headers and footers are left out, also a page number that stands alone between dashes (`- 6 -`) where Docling places it wholly in the top or bottom tenth of its page; without a position it stays. A soft hyphen at the end of a line is removed, so the word is whole. Typographic quotation marks arrive as plain ones. A block names the first page it stands on: a paragraph that continues on the next page keeps the first page. Tables of contents and the numbers of enumerations (`(1)`, `a)`) can be missing. This text is derived and normalized: it serves finding, and a quote is verified in the text version of the original (`pdftotext` for a PDF), never in it. Measured on Bundestag prints in [audits/k0-dokumentverarbeitung.md](audits/k0-dokumentverarbeitung.md), section 8.
 - `location.original_bytes`: given only for deterministic formats. It is the byte range of the block(s) the chunk comes from, mapped through the text preparation. It is **not** a verified quotation location.
 
-Exact quotation verification against original bytes remains the job of `analyze-original` and the graph import (`ai/evidence.py`).
+Exact quotation verification against original bytes remains the job of the graph import (`ai/evidence.py`).
 
 ## Docling: offline installation (CPU only)
 
@@ -109,6 +109,60 @@ During processing:
 - DOCX, PPTX and XLSX need no models.
 - OCR runs only with `--ocr`, uses local EasyOCR models with downloads disabled, and is never a silent fallback.
 - No GPU is needed.
+- **Docling runs in a child process within limits, isolated, never in the process that asks for it** (K3a, F6;
+  `documents/docling_run.py`). It uses the protection of the PDF text extraction (`documents/source_text.py`):
+  - macOS: `sandbox-exec` with a profile that lets the child read the interpreter, this environment, the package
+    and the models, write only in its own temporary folder, and denies network, new processes and other programs;
+    Linux: the seccomp filter of `pdftotext` (no new process, no other program); **under Linux nothing keeps the
+    child from writing outside its folder or opening a connection**. Without isolation Docling is not started.
+  - Limits (provisional, decision of 7.12.2026; to be fixed after measurements of large real documents on both
+    systems): wall time 30 min; CPU time 4 × 30 min (`RLIMIT_CPU`, hard); 4 threads (set, not enforced; the CPU
+    limit bounds their sum); memory budget 24 GiB, **watched, no hard limit** (macOS: physical footprint; Linux:
+    resident set, plus `RLIMIT_AS` 64 GiB, which bounds the address space and not the memory held); one file at most
+    1 GiB (`RLIMIT_FSIZE`, hard), its temporary folder at most 2 GiB (watched); output at most 256 MiB; 2,000 pages
+    as before. One run of Docling at a time per store; a second one waits. If the process that started the run
+    is killed, the child ends as well (a pipe whose write end only that process holds; a thread of the child ends
+    it when the pipe ends): measured with real Docling 0.13–0.24 s after the kill (5 runs, a document of 352
+    pages, while the models were loaded and during the conversion). Native code that holds Python's interpreter
+    lock delays that for as long as it holds it. Once the parent is gone, its watches (memory, wall time,
+    temporary folder) are gone too; what still bounds the child then is the CPU limit (4 × 30 min, hard), the
+    limit of one file and, on macOS, the profile. A child blocked in native code without using CPU while it
+    holds the lock is bounded by none of them; a child that was subverted could ignore the pipe.
+  - Its temporary folder is a staging of the store (`ausgaben/`, as for outputs, ADR-079), removed after every run;
+    one left by a process that ended is removed by the next run or by a deletion. A run therefore needs a store with
+    a deletion identifier, like every output (`originals verify --repair` writes a missing one), and does not
+    start while a deletion of an original is not finished.
+  - A run that passes a limit, cannot be isolated or **does not end with a result** is ended as a whole process
+    group, and **nothing of it is used**. A result is only an output of exactly the form of an extraction with the
+    status ok or partial, from a child that ended with 0, whose temporary folder is within its limit when it has ended (one last look, as the watch
+    looks only every 0.5 s). A folder whose size cannot be checked completely (a folder in it made unreadable, or
+    any other error of the walk but a file that is already gone) counts as past the limit. No result is: a
+    conversion that raised, a failure
+    Docling reported (also a document it cannot convert at all), Docling or its models not usable
+    (`docling_unavailable`, also when checked before a child is started), memory that could not be had
+    (`memory_exhausted`, macOS and Linux: any memory error in the worker, also where Docling catches it and would
+    only report a page as failed; under Linux also an allocation past the address-space limit), any
+    other status or exit code. A relative `OI_DOCLING_ARTIFACTS` is the folder relative to the calling process,
+    as before F6. ``partial`` stays a result as before: Docling could not read some pages and says so in its
+    warnings, one for every page that failed. Up to 50 warnings are all kept; beyond, the first 49 and one sentence
+    that names how many are not shown and how many there were in all („451 further warnings are not shown here
+    (500 warnings in all)“). Only the number of single warnings is bounded: status (partial stays partial), pages
+    and blocks are unchanged. The number counts warnings, not exactly pages; a warning added last (for example
+    that no text was found and a scan needs OCR) is among those not shown. An earlier index of the document stays as it was; the reason
+    is kept as a code in the index (table `aborted`, index format 3) and the Redaktion shows its German sentence
+    („Die Aufbereitung für die Suche (Docling) dauerte länger als die Zeitgrenze von 1800 s …“). A later successful
+    run removes it, and so do the deletion of the original and `rebuild-index` for a retrieval that is gone or no
+    longer permitted. The table takes only the fixed codes and a number (a CHECK of the database). An index of
+    format 3 with another table of aborts (the weaker check of unreleased states of this branch before 9 December
+    2026) is refused on opening, as an unknown format is, and not changed; remove it and build it again.
+  - A stand-in of the tests (`docling=`) is held to the same rules: no result is an abort with the same codes,
+    and warnings are bounded the same way. What a stand-in does not pass through: the child itself, so not the
+    check of the output's form and size, not the limits, and not the refusal of a staging while a deletion is
+    open. Tests with a stand-in therefore show what is done with a result or an abort (index, record, messages),
+    not the protection; that is tested with the real worker or a stand-in program run as the child
+    (`tests/test_k3a_docling_limits.py`), and with real Docling (`tests/test_k3a_docling_real.py`).
+  - Docling runs on the CPU in its child: the Apple GPU (MPS) is not reachable under the profile of macOS. The
+    blocks are the same as without the protection (measured on macOS with the fixtures and real documents).
 
 To move the installation to an offline machine, copy the virtual environment (or a wheelhouse built with `uv export --group documents` and `pip download`) and the model directory.
 
@@ -174,6 +228,9 @@ pooled top passages per question for relevance judgment. It runs when the pull-r
 - No GPU is required; everything runs on the CPU. The device changes speed, not the stored
   data (results may differ in the last digits). The device used is recorded per processed PDF
   and per embedding run.
+- Since K3a (F6) Docling always runs on the CPU, in its protected child: the GPU is not reachable
+  under the sandbox of macOS. `--device` still decides for `embed` and `search`; for a processed
+  PDF the device recorded is `cpu`.
 - GitHub's macOS runners cannot use the GPU (virtual machines). The workflow
   [mac-check.yml](../.github/workflows/mac-check.yml) checks installation, tests and CPU
   times on Apple silicon there (started by the pull-request label `run-mac-check`). On a real Mac, compare CPU and GPU with:
@@ -205,4 +262,80 @@ uv run --group documents --group embeddings python scripts/measure_devices.py \
 - HTML structure is recovered from heading and table-row elements only. XML, text and JSON are indexed line by line.
 - No question answering: search returns passages to read. A match shows where text occurs; it does not establish that a statement is true.
 - Embedding models truncate long chunks (at most 1024 tokens; e5-small: 512).
+- What the protection of Docling (K3a, F6) does **not** guarantee:
+  - **No hard memory limit.** The budget is watched (macOS: physical footprint, compressed memory included;
+    Linux: resident set); the child is ended after it passed it, and nothing bounds what it holds until then. Under
+    Linux `RLIMIT_AS` bounds only the address space, which PyTorch reserves far beyond what it holds. A hard bound
+    of the memory held would need cgroups and is not built.
+  - **Linux is no file or network isolation.** The seccomp filter refuses new processes and other programs; the
+    child can read and write what the user can and open connections. Landlock or similar is a prerequisite for
+    productive use under Linux.
+  - **Memory adds up across stores and with `pdftotext`.** One run of Docling at a time holds per store, not per
+    machine: two stores processed at once (two command lines, or the Redaktion and a command line on another
+    store) run two children. Text versions (`pdftotext`, budget 1 GiB each) are not serialized with Docling; in the
+    Redaktion each job runs in a thread of its own, and jobs that wait for the lock of Docling wait in the server.
+  - **The budget of 24 GiB is per run, not for all runs together.** It is compared with the memory of the one
+    child process; that process is the whole tree of the run, because the profile (macOS) and the seccomp filter
+    (Linux) refuse any further process. The calling process (command line or Redaktion server) is not counted. On a
+    machine with 32 GiB of shared memory one run may hold up to about 24 GiB before it is ended; the system then
+    compresses and swaps, and two runs at once (two stores) can together exceed the memory of the machine before
+    either reaches its budget.
+  - **Threads are set, not enforced**; the CPU limit bounds their sum.
+  - **After its parent was killed** the child ends within a fraction of a second (measured), but native code that
+    holds Python's interpreter lock delays it, and a subverted child could ignore its lifeline; then only the CPU
+    limit (4 × 30 min) ends it, no wall time and no memory watch, and a child blocked without using CPU nothing.
+  - **A file or folder the child makes unremovable.** A folder made unreadable (`chmod 000`, macOS and Linux) ends
+    the run (its size cannot be checked), nothing of it is used. A file made unchangeable (macOS: `chflags uchg`)
+    can still be measured: the result of that run is used. In both cases the folder stays in the store (`ausgaben/`);
+    no later run or output uses it. A deletion of an original is then **not complete** (its step "staging of
+    outputs" names the folder) until the folder is freed — `chmod -R u+rwx` and, on macOS, `chflags -R nouchg` on the
+    folder named — and `originals purge-derived` is run again.
+  - **The watch of the temporary folder** walks the folder in the same round as the memory watch; a child that
+    makes very many empty files slows every round, and with it the memory watch. A run is ended for the size of
+    the folder only (and looked at once more after the child ended), not for the number of files.
+  - **Memory of the calling process** (the Redaktion or the command line) while it takes over a result. Three
+    kinds of statement, kept apart:
+    - *Enforced:* the output is read only up to 256 MiB; more ends the run while it is read (`output_limit`).
+      Nothing else bounds what taking it over costs.
+    - *Measured* (macOS, Python 3.12, peak resident memory of a fresh process above its start, the output itself
+      included; made-up outputs of 256 MiB that are valid extractions; first figure after parsing, second after the
+      blocks are made of it): paragraphs of 300 characters 1.2 / 1.3 GiB; one paragraph of 256 MiB with one emoji
+      at its start 2.5 / 2.5 GiB (one character outside the Basic Multilingual Plane makes every character of a
+      text take 4 bytes); 2 million rows of three short cells and such a paragraph 2.9 / 3.1 GiB (the independent
+      review measured 3.2 GiB after parsing and 0.14 GiB more for the blocks in this case); a table of 49 million
+      cells of two characters 3.9 / 4.9 GiB; a table of 89 million empty rows 6.5 / 7.2 GiB. An output of 256 MiB
+      that is no extraction (only empty lists) 6.5 GiB before it is refused. With real Docling on the product
+      path: a generated XLSX of 1.2 million cells (74 MiB of output) about 0.3 GiB; a real document of 352 pages
+      gives 1.1 MiB of output.
+    - *Estimated, not proven:* the cost follows the number of values, not the bytes (an empty list is 3 bytes of
+      JSON and about 80 bytes in Python). None of the figures above is an upper bound; the largest measured is
+      7.2 GiB. Chunking and writing the index come on top and are not measured here.
+    This memory is not counted in the budget of the child. A bound for it is an open architecture point for the
+    audit after K3a.
+  - **The size check of the temporary folder fails closed, sometimes for a wrong reason.** Any error of the walk
+    ends the run as `temp_limit`, also one that is not the child's doing (a folder replaced by a file between
+    listing and reading, no more file descriptors or memory in the calling process); the sentence then names the
+    limit although the size was not measured. During a run a child could keep a large folder out of sight of the
+    watch (renaming it back and forth; under Linux its `TMPDIR` may be made a link, which slows the watch); the
+    look after it ended is what counts before anything is taken.
+  - **Any memory error ends the run** (`memory_exhausted`), also one a library catches on purpose to try again
+    with less. If the guard cannot be switched on, the run is not made (`limits_not_set`).
+  - **Index format 3 is bound to the list of codes**: the table of aborts is compared as text on opening. A new
+    code therefore needs a new format version; without one, every existing index of format 3 would be refused.
+  - **A page that failed** inside Docling for a reason it caught (other than memory) stays a page that failed in
+    a partial result, as before F6; under the macOS profile a refused file access would look like that (not
+    seen in the 59 documents compared).
+  - **`sandbox-exec`** is marked as deprecated by Apple; without it Docling does not run on macOS.
+  - **Speed.** Each run loads the models anew in its child (about 2.5 s on an M6); large documents ran as fast as
+    before with 4 threads. The Apple GPU is not used.
+  - What Docling reports as warnings of a run that ended normally (for example „Docling: Page 2 failed to parse.“)
+    is kept as before F6, in English and possibly with text of the document (open point O-3); the reasons of an
+    abort are fixed codes with German sentences. Because a warning may repeat text, it is shown only where its
+    original may be shown: `documents status` (also `--json`) prints one fixed note instead of the warnings of an
+    original that is blocked or no longer permitted (the decision of the search for an index record), and
+    `documents process` prints that note for an original whose text version is blocked or deleted in the
+    knowledge layer. The index keeps the warnings with the row, as it keeps the chunks; a block does not remove
+    them, `originals delete` does. A blocked original is still processed when asked (not changed here).
+  - A document index of format 3 cannot be opened by a program from before F6 (“unsupported document index
+    format”); it can be rebuilt from the originals (`rebuild-index --reprocess`).
 - Separation of scopes is for one local operator, as everywhere in the store. It is not access control between users.

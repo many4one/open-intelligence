@@ -17,7 +17,7 @@ from open_intelligence.cli_common import context
 from open_intelligence.core.foundation import Operation, SourceRestrictions
 from open_intelligence.documents import cli as documents_cli, embeddings, service
 from open_intelligence.documents.extract import detect_format, extract
-from open_intelligence.documents.index import SCHEMA, DocumentIndex, fts_query
+from open_intelligence.documents.index import FORMAT_VERSION, SCHEMA, DocumentIndex, fts_query
 
 sys.path.insert(0, str(Path(__file__).parent))
 from test_documents import AUTHORITY, no_network, process, root, run, search, store  # noqa: F401 (fixtures)
@@ -205,7 +205,7 @@ def test_version_1_indexes_gain_the_embedding_tables(tmp_path):
     index = DocumentIndex(tmp_path, scope="public")
     assert index.embedding_model() == {"model": None, "vectors": 0, "chunks": 0}
     with sqlite3.connect(path) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert db.execute("PRAGMA user_version").fetchone()[0] == FORMAT_VERSION
 
 
 # -- scopes and authorization --------------------------------------------------------------------------

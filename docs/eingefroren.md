@@ -1,24 +1,25 @@
-# Eingefrorene und archivierte Bausteine
+# Entfernte und archivierte Bausteine
 
-Stand: 25.11.2026 (Einstufung nach dem Architektur-Audit korrigiert; zuvor 17.11.2026). Begründung: [plan.md](plan.md).
+Stand: 11.12.2026 (eingefrorene Bausteine entfernt; zuvor 25.11.2026). Begründung: [plan.md](plan.md).
 
-## Eingefroren: bleibt in `main`, wird nicht weiterentwickelt
+## Entfernt am 11.12.2026: zuvor eingefroren
 
-Die Teile funktionieren und ihre Tests laufen weiter. Änderungen nur für Tests, Sicherheit
-oder wenn ein aktiver Baustein sie braucht; dann zuerst in `plan.md` wieder als aktiv
-einstufen.
+Diese Bausteine lagen bis zum 11.12.2026 in `main` und wurden nicht mehr weiterentwickelt. Sie sind aus dem
+Repository entfernt. Ihr letzter vollständiger Stand, mit Tests, Skripten, Dokumenten und den Referenzdaten des
+Goldstandards, liegt im Tag `archive/eingefroren-vollstaendig-2026-12-11`. Einzelne Teile werden von dort nur übernommen, wenn ein aktiver Baustein
+sie braucht; dann zuerst in `plan.md` als aktiv einstufen.
 
-| Baustein | Befehl / Ort | Hinweis |
+| Baustein | Befehl / Ort (im Tag) | Was im Repository bleibt |
 | --- | --- | --- |
-| Berichtspipeline | `open-intelligence report`, `reports/pipeline.py`, `reports/cli.py`, `reports/render.py` ([reports.md](reports.md)) | `render.py` wird nur von der Berichtspipeline aufgerufen und ist mit ihr eingefroren. `reports/store.py` bleibt aktiv: Beim Löschen eines Originals entfernt es gespeicherte Berichte, die es nutzten (ADR-040) |
-| Analyse gespeicherter Originale | `open-intelligence analyze-original`, `ai/analyze.py`, `ai/support.py`, `ai/cli.py` | Import in den Entitätenspeicher (`graph import-analysis`) bleibt nutzbar |
-| Prüfoberfläche | `python -m open_intelligence.review`, `review/app.py`, `review/sources.py`, `review/ratings.py` | Vorlage für eine spätere Rückmeldeansicht |
-| Goldstandard und Prüfcockpit | `eval/gold/`, `review/gold.py`, `review/gold_page.py`, `review/gitsync.py`, `scripts/evaluate_gold.py`, `finalize_gold.py`, `gold_error_analysis.py`, `gold_eval_ci.py` (nur noch als Bibliothek von `compare_search.py`), `compare_search.py`, `compare_report.py`, `diagnose_query_embedding.py` (ebenso), `review_demo.py`, [gold-review-codespaces.md](gold-review-codespaces.md), [gold-finalization.md](gold-finalization.md), [gold-pdf-verification.md](gold-pdf-verification.md) | Gold v1 abgeschlossen. Neue PDF-Prüfläufe gibt es nicht mehr (Workflow entfernt); die Prüfseite lädt nur ältere Läufe. „In GitHub sichern“ nicht verwenden |
-| Evaluationsvergleich | `src/open_intelligence/evaluation/`, `eval/baselines/` | Schritt M0 |
+| Berichtspipeline | `open-intelligence report`, `reports/pipeline.py`, `reports/cli.py`, `reports/render.py`, `docs/reports.md` | `reports/store.py`: Bestände können gespeicherte Berichte enthalten; beim Löschen eines Originals werden die Berichte entfernt, die es nutzten (ADR-040) |
+| Analyse gespeicherter Originale | `open-intelligence analyze-original`, `ai/analyze.py`, `ai/support.py`, `ai/cli.py` | `ai/document.py`, `ai/evidence.py`, `ai/model.py`; die Löschschritte für vorhandene Analysedateien; `graph import-analysis` liest vorhandene Analysedateien weiter |
+| Prüfoberfläche | `python -m open_intelligence.review`, `review/` | nichts |
+| Goldstandard und Prüfcockpit | `eval/gold/`, `review/gold.py`, `review/gold_page.py`, `review/gitsync.py`, `scripts/evaluate_gold.py`, `finalize_gold.py`, `gold_error_analysis.py`, `gold_eval_ci.py`, `compare_search.py`, `compare_report.py`, `diagnose_query_embedding.py`, `review_demo.py`, die Gold-Dokumente unter `docs/` | nichts |
+| Evaluationsvergleich | `src/open_intelligence/evaluation/`, `eval/baselines/` | nichts |
 
-Die Referenzdaten des Goldstandards (`eval/gold/`), die Evaluationsbaselines (`eval/baselines/`) und die
-archivierten Entwicklungsstände bleiben erhalten. Über ihre Archivierung (Audit K8c) wird erst nach
-Abschluss von C1 neu entschieden.
+Die Ausgangswege 16, 18 und 19 (`data/protection.py`) behalten ihre Nummern als Vermerk, weil ADR-079 sie
+nennt. Seit dem Entfernen sendet kein Befehl des Repositorys Text an ein Sprachmodell; der Adapter und seine
+Schutzprüfung bleiben für die lokalen KI-Vorschläge in C2.
 
 ## Erhalten, derzeit ohne aktiven Nutzer
 
@@ -31,17 +32,8 @@ auf. Sie werden nicht entfernt und nicht ausgebaut, solange kein Schritt in [pla
 | US-Quellen SEC, LDA, FARA | `research`, `acquire sec`, `lobby us`, `lobby fara`; `acquisition/sec.py`, `lda.py`, `fara.py`, Teile von `lobby.py` und `acquisition/cli.py` | nur ihre Befehle und Tests; LDA und FARA zählen als Register für wörtliche Registerangaben (`knowledge/store.py` `REGISTER_PROVIDERS`) | spätere internationale Recherchen; Quellregeln gespeicherter Originale. Ihre Einträge in `TERMS` und `TRUSTED_RESTRICTIONS` bleiben auch bei einer späteren Entfernung, sonst werden gespeicherte Originale unlesbar |
 | GLEIF | `research`, `acquire gleif`; `acquisition/gleif.py` | Befehle; Registerangaben (`REGISTER_PROVIDERS`) | Kennungsregister für Finanzunternehmen (LEI) |
 | Entitätsspeicher und FollowTheMoney | `graph …`; `graph/`, `analysis/sec_role.py` (SEC-13D-Rollen, nur vom SEC-Importer genutzt) | nur seine Befehle, `scripts/ftm_compat_check.py`, `scripts/tether_graph_demo.py` | Akteursübersicht (G3 in Phase C); Offenlegung schon heute nur nach Prüfung jedes beitragenden Originals. Beim Löschen eines Originals wird er mitbereinigt ([Issue 163](https://github.com/many4one/open-intelligence/issues/163)) |
-| Modelladapter | `ai/model.py` | nur eingefrorene Teile (`analyze-original`, Berichtspipeline) | lokale KI-Vorschläge in C2 (ADR-039: Zugriff über einen austauschbaren Adapter) |
-| Byteprüfung von Zitaten | `ai/evidence.py` | `graph import-analysis` und eingefrorene Teile | Belege an Byte-Bereichen eines Originals; getrennt von der Zeichenprüfung in der Textfassung (`documents/source_text.py`) |
-
-Kurzbefehle:
-
-```sh
-uv run open-intelligence report "Frage" --actor "your-name"
-uv run open-intelligence analyze-original <ID> --model <model> --allow-external --assess-support --actor "your-name"
-uv run --with streamlit==1.50.0 python -m open_intelligence.review --store open-intelligence-store
-uv run --with streamlit==1.50.0 python -m open_intelligence.review --gold eval/gold/v1
-```
+| Modelladapter | `ai/model.py` | niemand (bis 11.12.2026 `analyze-original` und die Berichtspipeline) | lokale KI-Vorschläge in C2 (ADR-039: Zugriff über einen austauschbaren Adapter) |
+| Byteprüfung von Zitaten | `ai/evidence.py` | `graph import-analysis` | Belege an Byte-Bereichen eines Originals; getrennt von der Zeichenprüfung in der Textfassung (`documents/source_text.py`) |
 
 ## Archiviert: nicht in `main`
 

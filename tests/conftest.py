@@ -6,6 +6,30 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+
+# The stages of the suite. A test file named here takes 5 seconds or more (measured on the whole suite on
+# 2026-12-11); every test of it gets the marker ``schwer`` when the suite is collected. The quick stage, which
+# the CI runs on every push to a pull request, is ``pytest -m "not schwer"``; the whole suite is ``pytest``.
+# The quick stage proves nothing about protection on its own: the heavy files hold the tests of shares,
+# collections, marks and the K1 to K3a proofs. No test file is changed for this; ``tests/test_stages.py`` checks
+# that every name is a file.
+HEAVY = frozenset({
+    "test_case_package", "test_collections", "test_deletion", "test_export", "test_k1_file_ways",
+    "test_k1_model_ways", "test_k2_content_contract", "test_k2_regressions", "test_k2_trigger_proof",
+    "test_k3a_child_process", "test_k3a_diagnostics", "test_k3a_docling_limits", "test_k3a_isolation",
+    "test_k3a_long_marks", "test_k3a_mark_comparison", "test_k3a_mark_consistency", "test_k3a_markdown_blocks",
+    "test_k3a_messages", "test_k3a_page_cost", "test_k3a_pattern_runtime", "test_k3a_pdf_diagnostics",
+    "test_k3a_query_plans", "test_k3a_redaktion", "test_k3a_share_marks", "test_k3a_source_marks",
+    "test_k3a_statuses", "test_k3a_text_failures", "test_k3a_text_reuse", "test_k3a_two_readings",
+    "test_k3a_verlauf_after_case_deletion", "test_protection_consolidated", "test_redaktion_writing",
+    "test_research", "test_shared_use", "test_shared_use_real_document", "test_shares",
+    "test_store_schema_concurrency", "test_topics_protection"})
+
+
+def pytest_collection_modifyitems(items):
+    for item in items:
+        if Path(str(item.fspath)).stem in HEAVY:
+            item.add_marker(pytest.mark.schwer)
 GLEIF_FIXTURES = ROOT / "fixtures/inv-001"
 
 

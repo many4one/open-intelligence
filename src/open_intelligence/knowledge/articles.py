@@ -44,7 +44,7 @@ import json
 from pathlib import Path
 import re
 
-from open_intelligence.cases.report import markdown_blocks
+from open_intelligence.cases.report import markdown_blocks, token_kind, token_spans
 from open_intelligence.core.foundation import digest
 from open_intelligence.knowledge import erasure, hash_rules, marks, shared
 from open_intelligence.data import output, protection
@@ -54,7 +54,7 @@ from open_intelligence.data.scope import PROTECTION_LEVELS
 from open_intelligence.knowledge.history_refs import canonical
 from open_intelligence.knowledge.store import (ARTICLE_LABELS, ARTICLE_STATUSES, BASIS_HOLDS, MIN_REUSE_CHARS,
                                               KnowledgeError,
-                                              KnowledgeStore)
+                                              KnowledgeStore, row_number)
 
 PARSER = "article-passages-v2"
 KINDS = ("artikel", "dossier", "kapitel", "notiz")
@@ -69,13 +69,17 @@ FACTUAL = frozenset({"tatsache", "quellenaussage"})
 BASES = ("belegt", "allgemein_bekannt", "keine_tatsache")
 HIDDEN = "[gesperrt]"
 INTERNAL_EXPORT = "interne Arbeitsfassung (keine Freigabe, nicht zur Weitergabe)"
-LABEL = re.compile(r"\s*\{:\s*\.([a-zäöü_]+)\s*\}\s*$")
-CLAIM_MARK = re.compile(r"\[\[A(\d+)(?:\|[^\]]*)?\]\]")
-# A passage that rests on a claim another workspace shared with this one cites the **share**, by its permanent
-# uid (C2.2, ADR-077): ``[[G:<uid of the share>]]``. The passage itself is written by the person; nothing of the
-# shared claim is copied. Whether the share may be used is asked at every use (``knowledge.shared.standing``).
-SHARE_MARK = re.compile(r"\[\[G:([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(?:\|[^\]]*)?\]\]")
-ANY_SHARE_MARK = re.compile(r"\[\[G:[^\]]*\]\]")
+# The label at the end of a passage, with the white space before it. ``(?<!\s)``: a match begins at the first
+# white space before the label, as the leftmost match always did; without it every later white space of a long
+# run was tried as a start too (time with the square of the run).
+LABEL = re.compile(r"(?<!\s)\s*\{:\s*\.([a-zäöü_]+)\s*\}\s*$")
+# The marks of an article that stand for content of the knowledge layer (``_cited``):
+# - a claim, ``[[A7]]`` or ``[[A7|shown text]]``;
+# - a claim another workspace shared with this one, cited as the **share** by its permanent uid (C2.2, ADR-077):
+#   ``[[G:<uid of the share>]]``. The passage itself is written by the person; nothing of the shared claim is
+#   copied. Whether the share may be used is asked at every use (``knowledge.shared.standing``).
+_CLAIM_NUMBER = re.compile(r"\d+")
+_SHARE_UID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 _SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 _FRONT_KEYS = {"titel": "title", "title": "title", "hilfsmittel": "tools", "autorin": "author", "autor": "author",
                "erstellt von": "author", "stand": "date", "geprüft durch": "reviewed_by", "kurzname": "slug"}
@@ -115,6 +119,197 @@ def _section_context(passage: dict) -> str:
                              ensure_ascii=False).encode("utf-8"))
 
 
+def _cited(text: str, opening: str, name: re.Pattern | None):
+    """The marks of one kind in ``text``, from the left and without overlap, as (start, end, name).
+
+    With ``name`` (the number of a claim, the uid of a share): ``opening``, the name, then ``]]`` or ``|``, any
+    text without ``]`` (line breaks included), ``]]``. Without ``name`` (anything that looks like a share mark):
+    ``opening``, any text without ``]``, ``]]``. These are the matches of the expressions
+    ``\\[\\[A(\\d+)(?:\\|[^\\]]*)?\\]\\]``, ``\\[\\[G:(<uid>)(?:\\|[^\\]]*)?\\]\\]`` and
+    ``\\[\\[G:[^\\]]*\\]\\]``, with their group. (For every opening without an end they read on to the next
+    ``]`` or to the end of the text again: time with the square of the text.)
+
+    There is one way to read a mark at an opening: the name is as long as it can be (a shorter number is
+    followed by a digit, which is neither ``|`` nor ``]``; a uid has one length), and the text behind ``|`` ends
+    at the first ``]``, which must be the first of two.
+
+    Run time, linear in ``len(text)``: three kinds of search run, and each reads every character at most once.
+
+    - The search for the next opening starts behind the last opening or behind the last mark (``at`` only
+      grows).
+    - The name is read behind an opening: a number to its last digit, a uid over 36 characters at most. Neither
+      holds a ``[``, so the next opening lies behind what was read.
+    - The first ``]`` behind a place is the same for every place between the one it was looked up for and
+      that ``]``. It is kept (``close_from``, ``close``) and looked up again only for a place behind it, in
+      characters not yet read by this search. If there is none, no later opening can become a mark, and the
+      scanner ends."""
+    at, close_from, close = 0, 0, -1
+    while True:
+        start = text.find(opening, at)
+        if start < 0:
+            return
+        at = start + 1                                   # where the scanner goes on if this is no mark
+        inside, found = start + len(opening), None
+        if name is not None:
+            found = name.match(text, inside)
+            if found is None:
+                continue
+            inside = found.end()
+            if text.startswith("]]", inside):
+                yield start, inside + 2, found.group()
+                at = inside + 2
+                continue
+            if not text.startswith("|", inside):
+                continue
+            inside += 1
+        if not close_from <= inside <= close:
+            close_from, close = inside, text.find("]", inside)
+            if close < 0:
+                return
+        if text.startswith("]]", close):
+            yield start, close + 2, found.group() if found else None
+            at = close + 2
+
+
+def claim_marks(text: str) -> list[str]:
+    """The numbers of the claims ``text`` cites (``[[A7]]``, ``[[A7|shown text]]``), in order and as written."""
+    return [number for _, _, number in _cited(text, "[[A", _CLAIM_NUMBER)]
+
+
+def share_marks(text: str) -> list[str]:
+    """The uids of the shares ``text`` cites in the right form (``[[G:<uid>]]``, ``[[G:<uid>|shown text]]``)."""
+    return [uid for _, _, uid in _cited(text, "[[G:", _SHARE_UID)]
+
+
+def any_share_marks(text: str) -> list[str]:
+    """Everything in ``text`` that looks like a share mark (``[[G:…]]``), in the right form or not."""
+    return [text[start:end] for start, end, _ in _cited(text, "[[G:", None)]
+
+
+def _exactly(token: str, opening: str, name: re.Pattern) -> str | None:
+    found = list(_cited(token, opening, name))
+    return found[0][2] if len(found) == 1 and found[0][:2] == (0, len(token)) else None
+
+
+def claim_mark(token: str) -> str | None:
+    """The number of the claim if ``token`` is, as a whole, one claim mark as ``claim_marks`` reads it, else
+    ``None``. The pages ask this of a mark before they show a claim (#201)."""
+    return _exactly(token, "[[A", _CLAIM_NUMBER)
+
+
+def share_mark(token: str) -> str | None:
+    """The uid of the share if ``token`` is, as a whole, one share mark as ``share_marks`` reads it, else ``None``."""
+    return _exactly(token, "[[G:", _SHARE_UID)
+
+
+_CLAIM_LIKE = re.compile(r"\s*(A\d{1,12})")
+_SHARE_LIKE = re.compile(r"\s*G:")
+MARK_FORMS = ("a claim is cited as [[A<number>]] or [[A<number>|shown text]], a share as [[G:<uid>]] or "
+              "[[G:<uid>|shown text]]: no space inside the brackets, no ] and no [[ in the shown text (a single [ is "
+              "kept), closed with ]] on the same line, not inside another mark or a code span; two [ in a row always "
+              "begin a mark, also in a code span: write [ [ with a space instead (the page then shows [ [, not [[)")
+
+
+def malformed_marks(text: str) -> list[str]:
+    """What in ``text`` the checks and the pages would not read alike (#201), as short descriptions without the
+    text around it. One answer for every way: saving, importing and proposing refuse such a text, a stored
+    version holding one has a problem (no approval, an earlier approval no longer holds, no export).
+
+    The text is read as the pages read it (``cases.report.token_spans``). Malformed is
+
+    - a ``[[`` outside every mark, link and code span: a mark not closed with ``]]`` on its line;
+    - a link whose label begins with ``[`` (an unclosed mark before a link);
+    - a mark that begins with a third ``[`` (white space before it included) or holds ``[[`` anywhere (a mark
+      inside a mark, three brackets). A single ``[`` after that is text: in the quote of a source mark
+      (``[[S1 > "Liste [um] Fonds"]]``) and in a shown text;
+    - a mark that begins like a claim mark (``A`` and a digit, white space before it included) or a share mark
+      (``G:``) but is not, as a whole, one in its exact form (``claim_mark``, ``share_mark``): white space inside
+      the brackets or before ``|``, ``]`` or a link in the shown text;
+    - a code span that holds ``[[`` (the checks would read a mark there, the page shows code).
+
+    Linear in ``len(text)``, as ``token_spans``; each token is read once more."""
+    found, last = [], 0
+    for start, end in token_spans(text):
+        if "[[" in text[last:start]:
+            found.append("a mark is not closed with ]] on its line")
+        token, last = text[start:end], end
+        kind = token_kind(token)
+        if kind == "code":
+            if "[[" in token:
+                found.append("[[ inside a code span")
+        elif kind == "link":
+            if token.startswith("[["):
+                found.append("a mark is not closed before a link")
+        else:
+            inside = token[2:-2]
+            spec = inside.partition("|")[0]
+            # A third bracket (``[[[A1]]``, ``[[ [A1]]``) or ``[[`` inside: the checks could read a mark that the
+            # page, which begins the token at the first ``[[``, does not. A single ``[`` later in a source mark is
+            # its text (a quote is verbatim); claim and share marks are held to their exact form below.
+            if spec.lstrip().startswith("[") or "[[" in inside:
+                found.append("a mark inside a mark or with three brackets")
+            elif _CLAIM_LIKE.match(spec) and claim_mark(token) is None:
+                found.append(f"the claim mark of {_CLAIM_LIKE.match(spec).group(1)} is not in its exact form")
+            elif _SHARE_LIKE.match(spec) and share_mark(token) is None:
+                found.append("a share mark is not in its exact form")
+    if "[[" in text[last:]:
+        found.append("a mark is not closed with ]] on its line")
+    return found
+
+
+TITLE_MARK = "a source mark in the title (a title is shown as plain text and carries no note: cite the source in the text)"
+
+
+def title_marks(text: str) -> list[str]:
+    """Why the title of an article may not stand as written: it holds a source mark (``marks.specs_in_plain_text``:
+    read as the plain text it is shown as, with the one ``marks.source_mark``). Asked of the title as stored and
+    shown, wherever it comes from: the body's first heading (``read``), a title given beside the body or the
+    article's own (``create``, ``save``, ``problems``), and once more by the last guard of a released page. The pages show a title as plain text, in ``<h1>`` and ``<title>``, without a note, so a document, a
+    Vorschrift or a quote cited there would be shown as its raw form and outside the last guard of a released
+    page. Refused like a malformed mark (saving; a stored version has a problem, so no approval, an earlier
+    approval no longer holds, no export); nothing is taken out of the text. Never the wording of the mark."""
+    # white space joined first: a page shows a line break of a title as a space, and a mark ends at a line end
+    return [TITLE_MARK] if marks.specs_in_plain_text(" ".join((text or "").split())) else []
+
+
+def _anchors(lines: list[str]) -> tuple[str | None, list[tuple]]:
+    """(title, anchors) of the lines of a body: one anchor ``(line number, kind, text, heading level, cells of a
+    table line or None)`` per part of the text that the pages show on its own, in the order of the text. The one
+    walk over the blocks for ``read`` (the passages) and ``parts`` (what is read for marks)."""
+    anchors, title = [], None
+    for block in markdown_blocks(lines, 1):
+        kind = block[0]
+        if kind == "h":
+            is_title = block[1] == 1 and title is None
+            if is_title:
+                title = LABEL.sub("", block[2]).strip()
+            anchors.append((block[3], "title" if is_title else "heading", block[2], block[1], None))
+        elif kind in ("p", "quote"):
+            anchors.append((block[2], "paragraph" if kind == "p" else "quote", block[1], None, None))
+        elif kind in ("ul", "ol"):
+            for text, number, subitems in block[1]:
+                anchors.append((number, "list_item", " ".join([text] + [s[0] for s in subitems]), None, None))
+        elif kind == "table":
+            anchors.append((block[3], "table_head", " | ".join(block[1]), None, block[1]))
+            for cells, number in block[2]:
+                anchors.append((number, "table_row", " | ".join(cells), None, cells))
+        elif kind == "hr":
+            anchors.append((block[1], "hr", "", None, None))
+    anchors.sort(key=lambda a: a[0])
+    return title, anchors
+
+
+def parts(body: str) -> list[str]:
+    """The parts of a body that a page shows one by one, as texts: a paragraph or block quote with its lines
+    joined, a heading, a list item with its sub-items, and every cell of a table line on its own. Marks are read
+    in these (``malformed_marks`` in ``read``, ``marks.specs``), never across two of them."""
+    found = []
+    for _, kind, text, _, cells in _anchors(body.split("\n"))[1]:
+        if kind != "hr":
+            found += cells if cells is not None else [text]
+    return found
+
+
 def read(body: str) -> tuple[str | None, list[dict]]:
     """(title, passages) of an article body. A passage is {position, kind, text, label, section,
     table_head, claims, neighbours, start, end, text_sha256, context_sha256}; ``start``/``end`` are the
@@ -125,28 +320,9 @@ def read(body: str) -> tuple[str | None, list[dict]]:
     for line in lines:
         offsets.append(total)
         total += len(line) + 1
-    anchors, title = [], None  # (line number, kind, text, heading level)
-    for block in markdown_blocks(lines, 1):
-        kind = block[0]
-        if kind == "h":
-            is_title = block[1] == 1 and title is None
-            if is_title:
-                title = LABEL.sub("", block[2]).strip()
-            anchors.append((block[3], "title" if is_title else "heading", block[2], block[1]))
-        elif kind in ("p", "quote"):
-            anchors.append((block[2], "paragraph" if kind == "p" else "quote", block[1], None))
-        elif kind in ("ul", "ol"):
-            for text, number, subitems in block[1]:
-                anchors.append((number, "list_item", " ".join([text] + [s[0] for s in subitems]), None))
-        elif kind == "table":
-            anchors.append((block[3], "table_head", " | ".join(block[1]), None))
-            for cells, number in block[2]:
-                anchors.append((number, "table_row", " | ".join(cells), None))
-        elif kind == "hr":
-            anchors.append((block[1], "hr", "", None))
-    anchors.sort(key=lambda a: a[0])
+    title, anchors = _anchors(lines)
     passages, headings, table_head = [], {}, ""
-    for index, (number, kind, text, level) in enumerate(anchors):
+    for index, (number, kind, text, level, cells) in enumerate(anchors):
         if kind == "hr":
             continue
         if kind in ("title", "heading"):  # a heading stands under the headings of higher levels only
@@ -160,6 +336,11 @@ def read(body: str) -> tuple[str | None, list[dict]]:
         while end_line > number and not lines[end_line - 1].strip():
             end_line -= 1
         start, end = offsets[number - 1], offsets[end_line - 1] + len(lines[end_line - 1])
+        # What the pages would read otherwise than the checks, in the parts the pages show one by one: each cell
+        # of a table line (the joined line could close in one cell a mark opened in another).
+        malformed = [m for part in (cells if cells is not None else [text]) for m in malformed_marks(part)]
+        if kind == "title":
+            malformed += title_marks(text)
         text = " ".join(text.split())
         label = None
         if m := LABEL.search(text):
@@ -170,9 +351,10 @@ def read(body: str) -> tuple[str | None, list[dict]]:
             table_head = text
         passages.append({"position": len(passages) + 1, "kind": kind, "text": text, "label": label,
                          "section": section, "table_head": table_head if kind == "table_row" else "",
-                         "claims": sorted({int(c) for c in CLAIM_MARK.findall(text)}),
-                         "shares": sorted(set(SHARE_MARK.findall(text))),
-                         "malformed_share_marks": len(ANY_SHARE_MARK.findall(text)) != len(SHARE_MARK.findall(text)),
+                         "claims": sorted({row_number(c) for c in claim_marks(text)}),
+                         "shares": sorted(set(share_marks(text))),
+                         "malformed_share_marks": len(any_share_marks(text)) != len(share_marks(text)),
+                         "malformed_marks": malformed,
                          "start": start, "end": end,
                          "text_sha256": hash_rules.passage_text(kind, label, text)})
     for i, passage in enumerate(passages):
@@ -211,7 +393,7 @@ def foreign_text_obstacles(ctx, authority, text: str) -> list[str]:
     if _norm(INTERNAL_EXPORT) in normalized:
         found.append("it is an internal working copy of an article (not released, not for passing on); release "
                      "the article instead")
-    if CLAIM_MARK.search(text) or ANY_SHARE_MARK.search(text):
+    if claim_marks(text) or any_share_marks(text):
         found.append("it cites claims or shares of the knowledge layer ([[A…]], [[G:…]]), which a package does "
                      "not resolve")
     knowledge = KnowledgeStore(ctx, authority, read_only=True)
@@ -228,6 +410,14 @@ def foreign_text_obstacles(ctx, authority, text: str) -> list[str]:
         found.append("the shares addressed to this workspace cannot be read now, so the text cannot be checked "
                      "against them")
     return list(dict.fromkeys(found))
+
+
+def _text_missing(status: dict) -> str | None:
+    """Of the status of a claim: the message of a quote whose check of today is not possible because today's
+    text version of its original is not stored (``KnowledgeStore._recheck``), or None. It names the original and
+    the way to make the text version, nothing of the quote."""
+    return next((today["text_missing"] for _, today in sorted(status["quote_today"].items())
+                 if today.get("text_missing")), None)
 
 
 class VersionConflict(KnowledgeError):
@@ -279,12 +469,17 @@ class Articles:
             return f"cites claim A{claim}, which does not exist"
         return f"cites claim A{claim} ({row['text_hidden']})" if row["text_hidden"] else None
 
-    def _hidden(self, body: str, passages: list[dict], *, record: bool = True) -> tuple[dict[int, str], str | None]:
+    def _hidden(self, body: str, passages: list[dict], *, record: bool = True,
+                texts: list[tuple[str, str]] | None = None) -> tuple[dict[int, str], str | None]:
         """({position: why it is hidden}, why the whole body is hidden). A passage is hidden when it
         cites a hidden claim (the stored reference counts, whatever the wording) or repeats hidden
         wording; the whole body when hidden wording runs across passages. ``record`` false: the same from
-        what is stored now, reading only (asked by the protection decision inside a write transaction)."""
-        texts = self._hidden_texts(record=record)
+        what is stored now, reading only (asked by the protection decision inside a write transaction).
+        ``texts``: the hidden wordings (``_hidden_texts``) a public method read at its beginning and hands on,
+        so that one call reads them once (#198 4.5). They are never kept beyond that call, and the checks
+        before a write and the protection decision read them anew (they pass none)."""
+        if texts is None:
+            texts = self._hidden_texts(record=record)
         hidden = {}
         now = {} if record else self.k.rests_on({c for p in passages for c in p["claims"]})
 
@@ -312,6 +507,9 @@ class Articles:
         if across:
             raise KnowledgeError(f"the text {across}")
         self._protect_shares(body, passages)
+        for p in passages:   # #201: a mark the pages would read otherwise than these checks
+            if p.get("malformed_marks"):
+                raise KnowledgeError(f"passage {p['position']}: {p['malformed_marks'][0]}; {MARK_FORMS}")
 
     def _standing(self, uids) -> dict[str, dict]:
         """Whether each of these shares may be used here now: ``knowledge.shared.standing``, the one answer."""
@@ -371,6 +569,8 @@ class Articles:
             raise KnowledgeError(f"kind of an article must be one of {', '.join(KINDS)}")
         if not (title or "").strip():
             raise KnowledgeError("an article needs a title")
+        if title_marks(title):
+            raise KnowledgeError(title_marks(title)[0])
         with self.k._transaction() as db:
             if db.execute("SELECT 1 FROM articles WHERE slug = ?", (slug,)).fetchone():
                 raise KnowledgeError(f"an article {slug} already exists")
@@ -387,11 +587,17 @@ class Articles:
     def articles(self) -> list[dict]:
         with self.k._db() as db:
             rows = [dict(r) for r in db.execute("SELECT * FROM articles ORDER BY id")]
+        texts = self._hidden_texts() if rows else []
         for row in rows:
-            latest = self.version(row["slug"])
+            latest = self._raw_version(row["slug"])
+            latest = self._shown(latest, texts)[0] if latest else None
             row["latest"] = {"number": latest["number"], "status": latest["status"]} if latest else None
             if latest:  # the title the latest version gives itself (its first "# " heading)
                 row["title"] = HIDDEN if latest["protected"] else (latest["title"] or row["title"])
+            if latest and latest["status"] == "approved":
+                # The recorded status is not the answer to „is it approved now“ (B-17, #198 4.12): whether the
+                # approvals of an approved version hold is asked from ``approval``, as for a collection.
+                row["latest"]["holds"] = self.approval(row["slug"], latest["number"], texts=texts)["holds"]
         return rows
 
     def _raw_version(self, slug: str, number: int | None = None) -> dict | None:
@@ -436,12 +642,13 @@ class Articles:
             row["shares"] = json.loads(row.get("shares") or "[]")
         return rows
 
-    def _shown(self, version: dict) -> tuple[dict, list[dict]]:
+    def _shown(self, version: dict, texts: list[tuple[str, str]] | None = None) -> tuple[dict, list[dict]]:
         """A version and its passages as they may be shown: hidden passages without text, the body with
         ``[gesperrt]`` in their place (no body at all if hidden wording runs across passages), the title
-        only if the title passage is shown, status and approval notes only while nothing is hidden."""
+        only if the title passage is shown, status and approval notes only while nothing is hidden.
+        ``texts``: see ``_hidden``."""
         passages = self._raw_passages(version)
-        hidden, across = self._hidden(version["body"], passages)
+        hidden, across = self._hidden(version["body"], passages, texts=texts)
         shown = dict(version)
         shown["hidden_passages"] = hidden
         shown["protected"] = across or (f"{len(hidden)} passages hidden" if hidden else None)
@@ -474,19 +681,26 @@ class Articles:
 
     def version(self, slug: str, number: int | None = None) -> dict | None:
         """A version (the latest without ``number``) with its status, as it may be shown."""
+        return self.shown(slug, number)[0]
+
+    def shown(self, slug: str, number: int | None = None) -> tuple[dict | None, list[dict]]:
+        """A version (the latest without ``number``) and its passages, as they may be shown, from one
+        computation of what is hidden: what ``version`` and ``passages`` give, for a caller that needs both
+        (#198 4.5). ``(None, [])`` for an article without a version."""
         version = self._raw_version(slug, number)
-        return self._shown(version)[0] if version else None
+        return self._shown(version) if version else (None, [])
 
     def versions(self, slug: str) -> list[dict]:
         article = self.article(slug)
         with self.k._db() as db:
             numbers = [r["number"] for r in db.execute("SELECT number FROM article_versions WHERE article = ? "
                                                        "ORDER BY number", (article["id"],))]
-        return [{k: v for k, v in self.version(slug, n).items() if k != "body"} for n in numbers]
+        texts = self._hidden_texts() if numbers else []
+        return [{k: v for k, v in self._shown(self._raw_version(slug, n), texts)[0].items() if k != "body"}
+                for n in numbers]
 
     def passages(self, slug: str, number: int | None = None) -> list[dict]:
-        version = self._raw_version(slug, number)
-        return self._shown(version)[1] if version else []
+        return self.shown(slug, number)[1]
 
     def save(self, slug: str, body: str, *, actor: str, title: str | None = None, origin: str = "written",
              tools: str = "", source_name: str = "", source_sha256: str = "", basis: int | None = None) -> dict:
@@ -501,6 +715,8 @@ class Articles:
         heading, passages = read(body)
         self._protect(body, passages)
         title = (heading or title or article["title"]).strip()
+        if title_marks(title):   # the title as it will be stored and shown, also when it is not the body's
+            raise KnowledgeError(title_marks(title)[0])
         sha = hash_rules.article_version(body)
         latest = self._raw_version(slug)
         latest_number = latest["number"] if latest else 0
@@ -621,7 +837,9 @@ class Articles:
     def diff(self, slug: str, a: int, b: int) -> list[dict]:
         """Passages of version ``a`` against ``b``: equal ones skipped, changed ones with a word diff;
         hidden passages only as ``[gesperrt]``."""
-        old, new = self.passages(slug, a), self.passages(slug, b)
+        versions = [self._raw_version(slug, number) for number in (a, b)]
+        texts = self._hidden_texts()
+        old, new = (self._shown(version, texts)[1] for version in versions)
         result = []
 
         def text(p):
@@ -710,9 +928,12 @@ class Articles:
             except KnowledgeError:
                 return f"claim A{claim} is not usable now"
             if not status["usable"]:
+                # No text is gained inside the write transaction (K3a, #198 4.8): if today's text version of an
+                # older HTML quote is not stored, the refusal names the way to make it.
+                missing = _text_missing(status)
                 return f"claim A{claim} is not usable now" + (
                     " (the share it rests on may not be used here now, or a basis was ended)"
-                    if status["basis"] not in BASIS_HOLDS else "")
+                    if status["basis"] not in BASIS_HOLDS else "") + (f": {missing}" if missing else "")
         now = self._valid_reviews(version, recorded=True)
         for position, review in now.items():  # every passage needs a review that holds now, the one seen before
             if review is None or review["id"] != (reviews.get(position) or {}).get("id"):
@@ -820,12 +1041,13 @@ class Articles:
                 found[p["position"]] = dict(row) if row else None
         return found
 
-    def reviews(self, slug: str, number: int | None = None) -> dict[int, dict | None]:
-        """The valid review of each passage of a version, as it may be shown (no note for a hidden passage)."""
+    def reviews(self, slug: str, number: int | None = None, *, texts=None) -> dict[int, dict | None]:
+        """The valid review of each passage of a version, as it may be shown (no note for a hidden passage).
+        ``texts``: see ``_hidden``; handed on by ``page`` alone."""
         version = self._raw_version(slug, number)
         if version is None:
             return {}
-        _, passages = self._shown(version)
+        _, passages = self._shown(version, texts)
         hidden = {p["position"] for p in passages if p["hidden"]}
         return {position: (None if review is None else {**review, "note": None} if position in hidden else review)
                 for position, review in self._valid_reviews(version).items()}
@@ -974,15 +1196,15 @@ class Articles:
                                "actor": actor}], saved["number"], own_states=True)
         return {"version": saved["number"], "position": passage["position"], "claim": claim_id}
 
-    def batch_candidates(self, slug: str) -> list[dict]:
+    def batch_candidates(self, slug: str, *, texts=None) -> list[dict]:
         """Passages that may be reviewed together: titles, headings, table headers and passages labelled
         opinion, assessment, hypothesis or transition that cite no claim, and that have no valid review yet.
-        Nothing about them is decided in advance."""
+        Nothing about them is decided in advance. ``texts``: see ``_hidden``; handed on by ``page`` alone."""
         version = self._raw_version(slug)
         if version is None:
             return []
         valid = self._valid_reviews(version)
-        _, passages = self._shown(version)
+        _, passages = self._shown(version, texts)
         return [p for p in passages if not p["hidden"] and valid.get(p["position"]) is None
                 and (p["kind"] in STRUCTURE or (p["label"] in NON_FACTUAL and not p["claims"]))]
 
@@ -1012,14 +1234,15 @@ class Articles:
         self._insert_reviews(prepared, basis_version)
         return {"reviewed": sorted(decisions), "open": sorted(eligible - set(decisions))}
 
-    def problems(self, slug: str, number: int | None = None) -> list[dict]:
+    def problems(self, slug: str, number: int | None = None, *, texts=None) -> list[dict]:
         """What stands in the way of approving a version: hidden content, unlabelled body passages,
         unreviewed passages (title, headings and table headers included), reviews that lapsed (text,
-        context or evidence states changed) or ask for a change, and cited claims that are not usable."""
+        context or evidence states changed) or ask for a change, and cited claims that are not usable.
+        ``texts``: see ``_hidden``; handed on by ``page`` alone."""
         version = self._raw_version(slug, number)
         if version is None:
             return [{"position": None, "code": "no_version", "problem": "no version"}]
-        shown, passages = self._shown(version)
+        shown, passages = self._shown(version, texts)
         if shown["body"] is None:
             return [{"position": None, "code": "protected", "detail": shown["protected"], "problem": shown["protected"]}]
         valid = self._valid_reviews(version)
@@ -1028,11 +1251,23 @@ class Articles:
                                                              (version["article"],))}
         found = []
         standing = self._version_standing(passages)
+        # #201: a mark the pages would read otherwise than these checks. Read again from the stored body, as a
+        # version saved before the correction may hold one; such a version cannot be approved, an earlier approval
+        # no longer holds (``approval``) and no export is made of it (``Exporter.preflight``).
+        malformed = {p["position"]: p["malformed_marks"] for p in read(version["body"])[1]}
+        # The title as stored and shown, when the body's own heading did not already say so (a title from the
+        # article or given beside the body; a version stored before the rule).
+        if title_marks(version["title"]) and not any(TITLE_MARK in found_in for found_in in malformed.values()):
+            found.append({"position": None, "code": "malformed_mark",
+                          "problem": f"malformed mark: {TITLE_MARK} ({MARK_FORMS})"})
         for p in passages:
             where = p["position"]
             if p["hidden"]:
                 found.append({"position": where, "code": "hidden", "detail": p["hidden"], "problem": f"hidden: {p['hidden']}"})
                 continue
+            if malformed.get(where):
+                found.append({"position": where, "code": "malformed_mark",
+                              "problem": f"malformed mark: {malformed[where][0]} ({MARK_FORMS})"})
             if not p["label"] and p["kind"] not in STRUCTURE:
                 found.append({"position": where, "code": "no_label", "problem": "no label"})
             for uid in p.get("shares", []):
@@ -1053,6 +1288,12 @@ class Articles:
                                   + (", the share it rests on may not be used" if status["basis"] == "affected"
                                      else ", a basis was ended and no person decided that the claim stands "
                                      "without it" if status["basis"] == "ended" else "") + ")"})
+                    # Today's text version of an older HTML quote is not stored (K3a, #198 4.9): the obstacle
+                    # names the way to make it, here and in every message built from it.
+                    missing = _text_missing(status)
+                    if missing:
+                        found[-1]["text_missing"] = missing
+                        found[-1]["problem"] += f": {missing}"
             review = valid[where]
             if review is None:
                 lapsed = p["text_sha256"] in reviewed
@@ -1064,12 +1305,35 @@ class Articles:
                               + (f": {review['finding']}" if review["finding"] else "")})
         return found
 
+    def notices(self, slug: str, number: int | None = None, *, texts=None) -> list[dict]:
+        """What a person should know before approving a version and what is **no** obstacle (``problems`` lists
+        those): today, every cited claim whose quote rests on a text version that may be incomplete
+        (``KnowledgeStore.text_notices``, finding B-21), with the passage that cites it. The approval stays
+        possible; it is then given knowing this. Nothing is listed for a version that is not shown.
+        ``texts``: see ``_hidden``; handed on by ``page`` alone."""
+        version = self._raw_version(slug, number)
+        if version is None:
+            return []
+        shown, passages = self._shown(version, texts)
+        if shown["body"] is None:
+            return []
+        found = []
+        for p in passages:
+            if p["hidden"]:
+                continue
+            for claim in p["claims"]:
+                try:
+                    found += [{**notice, "position": p["position"]} for notice in self.k.text_notices(claim)]
+                except KnowledgeError:
+                    continue      # a claim that cannot be read is an obstacle already (``problems``)
+        return found
+
     def case_of(self, body: str, case: str | None = None) -> str | None:
         """The case source marks refer to: ``case`` if given, else the one case of the cited claims."""
         if case:
             return case
         cases = set()
-        for claim in {int(c) for c in CLAIM_MARK.findall(body)}:
+        for claim in {row_number(c) for c in claim_marks(body)}:
             try:
                 cases.add(self.k.claim(claim)["case_name"])
             except KnowledgeError:
@@ -1106,7 +1370,7 @@ class Articles:
             problems = self.problems(slug)
             if problems:
                 raise KnowledgeError(f"cannot approve: {len(problems)} problems, e.g. passage "
-                                     f"{problems[0]['position']}: {problems[0]['problem']}")
+                                     f"{problems[0]['position'] or '–'}: {problems[0]['problem']}")
             reviews = self._valid_reviews(version)  # what the approval rests on; compared again below
             binding = {}
             if marks.specs(version["body"]):
@@ -1144,13 +1408,13 @@ class Articles:
                                                            _now(), actor))
         return self.version(slug)
 
-    def approval(self, slug: str, number: int | None = None) -> dict:
+    def approval(self, slug: str, number: int | None = None, *, texts=None) -> dict:
         """The approvals of a version (one per purpose: version SHA-256, who, when) and whether they
-        hold today; B4 builds releases on this."""
+        hold today; B4 builds releases on this. ``texts``: see ``_hidden``; handed on by ``page`` alone."""
         version = self._raw_version(slug, number)
         if version is None:
             raise KnowledgeError(f"article {slug} has no version")
-        problems = self.problems(slug, version["number"])
+        problems = self.problems(slug, version["number"], texts=texts)
         holds = version["status"] == "approved" and not problems
         return {"version": version["number"], "version_id": version["id"], "sha256": version["sha256"],
                 "status": version["status"], "holds": holds, "problems": problems,
@@ -1184,6 +1448,10 @@ class Articles:
     def comments(self, slug: str, number: int | None = None) -> list[dict]:
         """Comments of a version (all versions without ``number``), with whether they are resolved. A
         comment on a hidden passage, or on the whole of a version with hidden content, has no text."""
+        return self._comments(slug, number)[0]
+
+    def _comments(self, slug: str, number: int | None = None, texts=None) -> tuple[list[dict], dict[int, list[dict]]]:
+        """(``comments``, the passages of every version that has a comment, as they may be shown)."""
         article = self.article(slug)
         with self.k._db() as db:
             rows = [dict(r) for r in db.execute(
@@ -1192,15 +1460,38 @@ class Articles:
                 + (" AND v.number = ?" if number else "") + " ORDER BY c.id",
                 (article["id"], number) if number else (article["id"],))]
         shown = {}
+        if texts is None:
+            texts = self._hidden_texts() if rows else []
         for row in rows:
             if row["number"] not in shown:
-                shown[row["number"]] = self._shown(self._raw_version(slug, row["number"]))
+                shown[row["number"]] = self._shown(self._raw_version(slug, row["number"]), texts)
             version, passages = shown[row["number"]]
             hidden = {p["position"] for p in passages if p["hidden"]}
             row["hidden"] = (row["position"] in hidden) or (row["position"] is None and bool(version["protected"]))
             if row["hidden"]:
                 row["text"] = row["resolution"] = None
-        return rows
+        return rows, {number: passages for number, (_, passages) in shown.items()}
+
+    def page(self, slug: str) -> dict:
+        """What the page of an article shows of its latest version, from one reading of the hidden wordings
+        (#198 4.5, 4.6): ``version`` and ``passages`` (``shown``), ``reviews``, ``problems``, ``notices``,
+        ``batch`` (``batch_candidates``), ``approval``, ``proposals``, ``comments`` (of every version) and
+        ``commented`` (the passages of every version that has a comment). Each is what the method of its name
+        gives when it is asked on its own. Nothing of it is kept, and nothing here decides a way out: an
+        export, a change of status and every write read anew. Without a version: ``version`` and ``approval``
+        are ``None`` and the lists are empty."""
+        self.article(slug)
+        raw = self._raw_version(slug)
+        if raw is None:
+            return {"version": None, "passages": [], "reviews": {}, "problems": [], "notices": [], "batch": [],
+                    "approval": None, "proposals": self.proposals(slug), "comments": [], "commented": {}}
+        texts = self._hidden_texts()
+        version, passages = self._shown(raw, texts)
+        comments, commented = self._comments(slug, None, texts)
+        return {"version": version, "passages": passages, "reviews": self.reviews(slug, texts=texts),
+                "problems": self.problems(slug, texts=texts), "notices": self.notices(slug, texts=texts),
+                "batch": self.batch_candidates(slug, texts=texts), "approval": self.approval(slug, texts=texts),
+                "proposals": self.proposals(slug, texts=texts), "comments": comments, "commented": commented}
 
     def propose(self, slug: str, position: int, text: str, *, actor: str, model_run: int | None = None,
                 basis: int | None = None) -> int:
@@ -1230,19 +1521,24 @@ class Articles:
                                                                "model" if model_run else "person", model_run, _now(),
                                                                actor)).lastrowid
 
-    def proposals(self, slug: str) -> list[dict]:
+    def proposals(self, slug: str, *, texts=None) -> list[dict]:
         """The proposals of an article with their decision; the text only while its passage is shown and
-        it cites or repeats nothing hidden."""
+        it cites or repeats nothing hidden. ``texts``: see ``_hidden``; handed on by ``page`` alone."""
         article = self.article(slug)
         with self.k._db() as db:
             rows = [dict(r) for r in db.execute(
                 "SELECT p.*, v.number, d.decision, d.new_version FROM text_proposals p JOIN article_versions v "
                 "ON v.id = p.version LEFT JOIN proposal_decisions d ON d.proposal = p.id WHERE v.article = ? "
                 "ORDER BY p.id", (article["id"],))]
+        shown = {}
+        if texts is None:
+            texts = self._hidden_texts() if rows else []
         for row in rows:
-            _, passages = self._shown(self._raw_version(slug, row["number"]))
+            if row["number"] not in shown:
+                shown[row["number"]] = self._shown(self._raw_version(slug, row["number"]), texts)[1]
+            passages = shown[row["number"]]
             _, proposed = read(row["text"])
-            hidden_text, across = self._hidden(row["text"], proposed)
+            hidden_text, across = self._hidden(row["text"], proposed, texts=texts)
             row["hidden"] = bool(any(p["hidden"] for p in passages if p["position"] == row["position"])
                                  or hidden_text or across)
             if row["hidden"]:

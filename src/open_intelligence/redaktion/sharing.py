@@ -92,8 +92,8 @@ async def release_from_bases(request: Request):
 
 def routes() -> list[Route]:
     return [Route("/geteilt", shared_page),
-            Route("/aussage/{id:int}/grundlage", add_basis, methods=["POST"]),
-            Route("/grundlage/{basis:int}/beenden", end_basis, methods=["POST"]),
-            Route("/aussage/{id:int}/grundlage/loesen", release_from_bases, methods=["POST"]),
-            Route("/aussage/{id:int}/teilen", share_claim, methods=["POST"]),
-            Route("/teilung/{share:int}/widerrufen", revoke_share, methods=["POST"])]
+            Route("/aussage/{id:nr}/grundlage", add_basis, methods=["POST"]),
+            Route("/grundlage/{basis:nr}/beenden", end_basis, methods=["POST"]),
+            Route("/aussage/{id:nr}/grundlage/loesen", release_from_bases, methods=["POST"]),
+            Route("/aussage/{id:nr}/teilen", share_claim, methods=["POST"]),
+            Route("/teilung/{share:nr}/widerrufen", revoke_share, methods=["POST"])]

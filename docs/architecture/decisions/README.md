@@ -34,7 +34,7 @@ Keine Entscheidung ist vollständig abgelöst (Stand mit ADR-075). Teilweise abg
 | 012 | Nicht-destruktive Pack-Komposition | zurückgestellt | – | – |
 | 013 | Teilerfolg | zurückgestellt | – | – |
 | 014 | Retry und Rerun | zurückgestellt | – | – |
-| 015 | Budget als Laufzeitgrenze | zurückgestellt; Grundsätze **geplant** nur für Rechercheprojekte (ADR-074) | nur im eingefrorenen `analyze-original` umgesetzt | verfeinert durch 028 |
+| 015 | Budget als Laufzeitgrenze | zurückgestellt; Grundsätze **geplant** nur für Rechercheprojekte (ADR-074) | war nur im entfernten `analyze-original` umgesetzt (bis 11.12.2026) | verfeinert durch 028 |
 | 016 | Verpflichtende Provenienz | **aktiv** | SHA-256, Byte- und Zeichenbereiche, Werkzeug und Version, Modellläufe, `uid` (ADR-070) | – |
 | 017 | Kontrollierte Planerweiterung | zurückgestellt; Grundsätze **geplant** nur für Rechercheprojekte (ADR-074) | Erweiterung nur als Änderungsvorschlag mit Freigabe; nicht umgesetzt | teilweise durch 025 |
 | 018 | Menschlich bearbeitbare KI-Pläne | zurückgestellt; Grundsätze **geplant** nur für Rechercheprojekte (ADR-073) | Recherchekonzept bearbeitbar vor P2; nicht umgesetzt | verfeinert durch 026 |
@@ -59,7 +59,7 @@ Keine Entscheidung ist vollständig abgelöst (Stand mit ADR-075). Teilweise abg
 | 046 | Zweckgebundene Offenlegung, Veröffentlichung | **aktiv** (Offenlegung) / geplant (Veröffentlichung, Schritt F) | Export mit Vorprüfung und Manifest; keine Veröffentlichung | – |
 | 047 | Policy-gesteuerte externe Aktionen | geplant | Upload und Veröffentlichung (Schritt F); heute erlaubt keine Schutzstufe sie (ADR-071) | – |
 | 048 | Ergebnisse externer Aktionen | geplant | Schritt F | – |
-| 049–051 | Evaluation, Neubewertung, Referenzen | zurückgestellt | `evaluation/` und Goldstandard eingefroren (`docs/eingefroren.md`) | – |
+| 049–051 | Evaluation, Neubewertung, Referenzen | zurückgestellt | `evaluation/` und Goldstandard am 11.12.2026 entfernt (`docs/eingefroren.md`) | – |
 | 052–054 | Community-Registry, Vertrauen, Moderation | zurückgestellt | – | – |
 | 055 | Selbst gehostet und offline | **aktiv** | vollständig lokal betreibbar; Modelle lokal (Ollama) | – |
 | 056 | Datenschutzfreundliche Diagnose | **aktiv** | nur lokale Diagnose (JSON auf stderr), keine Telemetrie | – |
@@ -74,7 +74,7 @@ Keine Entscheidung ist vollständig abgelöst (Stand mit ADR-075). Teilweise abg
 | 065 | Engine und Pack | zurückgestellt | keine Packs | – |
 | 066 | Externe KI bei Webquellen | **aktiv** (Volltextverbote, Opt-in je Lauf) | | Prüfung je Website durch 067 |
 | 067 | Öffentliche Quellen, interne Uploads | **aktiv** (Dokumente, die ein Connector abruft; Opt-in für interne Uploads) | `acquisition/common.py`, `acquisition/sources.py` | für importierte Dateien mit angegebener Adresse durch 072 |
-| 068 | Wissensebene und Redaktion | **aktiv** | `knowledge/`, `redaktion/`; Prüfgrundsatz (C1.0d) | – |
+| 068 | Wissensebene und Redaktion | **aktiv** | `knowledge/`, `redaktion/`; Prüfgrundsatz (C1.0d); Nachtrag K3a: Identität einer Textfassung (Text-SHA-256, Original-SHA-256, Verweis, Darstellung) und Meldungen des Leseprogramms in drei Zuständen; Grund einer gescheiterten Textgewinnung als eigener Zustand in `text_failures` (Schema 16) | – |
 | 069 | Jinja2 und HTMX; Denkgut.eu getrennt | **aktiv** (Redaktion) / geplant (JSON-API `/api/v1`, Denkgut.eu mit Astro) | Die öffentliche Seite liest nur einen freigegebenen Export und teilt keinen Code mit der Redaktion. | – |
 | 070 | Dauerhafte Kennungen | **aktiv** | Schema v5+, `uid` | – |
 | 071 | Schutzstufen, eine Prüfstelle | **abgelöst (in Teilen)** | weiter gültig: die Stufen, ihr Lesen bei jeder Entscheidung, „nur strenger“, Ablehnung ohne bekannte Stufe. Abgelöst durch 079: die Signatur `authorize(ctx, authority, way, originals)` und der Wrapper `GuardedModel`; beide sind mit K1 entfernt | 079 |

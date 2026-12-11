@@ -684,7 +684,9 @@ def test_unsupported_failed_and_partial_extractions_are_recorded(root, capsys, m
     empty = extract(b"%PDF-1.4", "application/pdf", docling=fake_docling(FakeResult(FakeDocument([]))))
     assert empty.status == "partial" and any("--ocr" in w for w in empty.warnings)
     statuses = sorted((d["format"], d["status"]) for d in DocumentIndex(root, scope="public").documents())
-    assert statuses == [("html", "ok"), ("pdf", "failed"), ("pdf", "ok"), ("unsupported", "unsupported")]
+    # K3a F6 (R4): a run of Docling without result is recorded as an abort, not as a "failed" document
+    assert statuses == [("html", "ok"), ("pdf", "ok"), ("unsupported", "unsupported")]
+    assert DocumentIndex(root, scope="public").aborted(broken.sha256)["code"] == "memory_exhausted"
     monkeypatch.setattr(documents_cli, "DOCLING", fake_docling())
     code, _ = run(root, "process", "--all", capsys=capsys)
     assert code == 3   # some originals cannot be extracted: partial success

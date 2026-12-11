@@ -15,7 +15,6 @@ from ways_scan import data_imports, scan
 # module -> why its calls let nothing out of a workspace
 INSIDE = {
     "acquisition/deletion.py": "the deletion journal, inside the store",
-    "ai/cli.py": "analysis records in the workspace's own directory (a .tmp file, then os.replace)",
     "cases/report.py": "Chrome prints a case page to PDF; its profile, cache, crash data and temporary files lie in "
                        "the staging of the store, reached by a short link (examined: appendix D). The socket is bound "
                        "and never used: the port the page's requests are pointed at",
@@ -30,8 +29,13 @@ INSIDE = {
     "data/releases.py": "research releases, inside the store",
     "data/scope.py": "workspace directories, manifests and locks, and the deletion identifier, inside the store",
     "data/sqlite_schema.py": "opens a store's database read-only (K2: the one way to do that outside a store)",
+    "documents/docling_child.py": "the child of Docling (K3a, F6) writes its result on its own standard output to "
+                                  "its parent (documents/docling_run.py), no file",
     "documents/index.py": "the document index, inside the store",
-    "documents/source_text.py": "pdftotext reads a PDF from standard input and answers on standard output",
+    "documents/source_text.py": "pdftotext reads a PDF from standard input and answers on standard output. The two "
+                                "dynamic calls (K3a): the macOS system library at its fixed path "
+                                "(/usr/lib/libproc.dylib), used only to ask locally how much memory the child holds "
+                                "(proc_pid_rusage); no content of a document is passed on",
     "graph/store.py": "the graph database, inside the store",
     "knowledge/store.py": "text versions and the knowledge database, inside the store",
     "knowledge/texts.py": "asks pdftotext for its version",
@@ -47,7 +51,6 @@ INVENTORY = {
     "acquisition/deletion.py": {"write": 5},
     "acquisition/http.py": {"network": 3},
     "acquisition/originals_cli.py": {"write": 1},
-    "ai/cli.py": {"write": 3},
     "ai/model.py": {"network": 2, "process": 2},
     "cases/coverage.py": {"write": 1},
     "cases/package.py": {"write": 18},
@@ -62,10 +65,9 @@ INVENTORY = {
     "data/releases.py": {"write": 4},
     "data/scope.py": {"write": 18},
     "data/sqlite_schema.py": {"database": 1},
+    "documents/docling_child.py": {"write": 1},
     "documents/index.py": {"database": 1, "write": 1},
-    "documents/source_text.py": {"process": 1},
-    "evaluation/__main__.py": {"write": 1},
-    "evaluation/comparable.py": {"database": 1},
+    "documents/source_text.py": {"dynamic": 2, "process": 1},
     "graph/cli.py": {"write": 2},
     "graph/store.py": {"database": 1, "write": 1},
     "knowledge/articles.py": {"write": 1},
@@ -77,12 +79,7 @@ INVENTORY = {
     "redaktion/cli.py": {"network": 3},
     "redaktion/sources.py": {"response": 2},
     "redaktion/writing.py": {"response": 3},
-    "reports/cli.py": {"write": 4},
     "reports/store.py": {"write": 2},
-    "review/__main__.py": {"process": 1},
-    "review/gitsync.py": {"process": 2, "write": 4},
-    "review/gold.py": {"dynamic": 1, "process": 1, "write": 10},
-    "review/ratings.py": {"write": 5},
     "tls.py": {"network": 3},
 }
 
@@ -228,257 +225,6 @@ def test_the_scan_finds_imports_of_higher_modules_in_data_also_inside_functions(
                                       "x.py:5: open_intelligence.redaktion.app"]
 
 
-def test_the_evaluation_result_holds_no_wording_and_no_identifier_of_a_chunk(tmp_path):
-    """Way 19 (frozen): what ``evaluation … --out`` writes comes from ``comparable.snapshot`` and
-    ``comparable.coverage`` of an index file named by path. It is counts, the scope, provider names and digests
-    over everything; no text, no chunk id, no SHA-256 of an original."""
-    import json
-
-    from open_intelligence.cli_common import context
-    from open_intelligence.documents import service
-    from open_intelligence.documents.chunking import ChunkConfig
-    from open_intelligence.documents.extract import ExtractionConfig
-    from open_intelligence.evaluation import comparable
-    from protection_fixtures import AUTHORITY, make_store, original
-    root = make_store(tmp_path)
-    marker = "Vertrauliche Angabe 4711 zum Verfahren"
-    made = original(root, "streng", f"<html><body><h1>Gutachten</h1><p>{marker}.</p></body></html>".encode(), name="g.html")
-    ctx = context(root, "streng")
-    assert service.process(ctx, made.retrieval_id, authority=AUTHORITY, extraction=ExtractionConfig(),
-                           chunking=ChunkConfig()).status == "indexed"
-    index = service.own_index(ctx)
-    chunk_ids = [c["chunk_id"] for c in index.chunks(made.sha256)]
-    written = json.dumps([comparable.snapshot(index.path), comparable.coverage(index.path)], ensure_ascii=False)
-    assert chunk_ids and marker in " ".join(c["text"] for c in index.chunks(made.sha256))
-    assert marker not in written and "Gutachten" not in written and made.sha256 not in written
-    assert not any(chunk_id in written for chunk_id in chunk_ids) and made.retrieval_id not in written
-    assert json.loads(written)[0]["scope"].startswith("private:")       # it does say whose index it was
-
-
-def _two_indexes(tmp_path):
-    from open_intelligence.cli_common import context
-    from open_intelligence.documents import service
-    from open_intelligence.documents.chunking import ChunkConfig
-    from open_intelligence.documents.extract import ExtractionConfig
-    from protection_fixtures import AUTHORITY, make_store, original
-    root = make_store(tmp_path)
-    page = b"<html><body><h1>Bericht</h1><p>Vertrauliche Angabe 4711 zum Verfahren.</p></body></html>"
-    found = {}
-    for workspace in (None, "streng"):
-        made = original(root, workspace, page, name="g.html")
-        ctx = context(root, workspace)
-        assert service.process(ctx, made.retrieval_id, authority=AUTHORITY, extraction=ExtractionConfig(),
-                               chunking=ChunkConfig()).status == "indexed"
-        found[workspace or "public"] = service.own_index(ctx).path
-    return found["public"], found["streng"]
-
-
-def _evaluation_inputs(tmp_path):
-    import json
-
-    from open_intelligence.evaluation import comparable
-    questions = tmp_path / "questions.json"
-    questions.write_text(json.dumps({"questions": [{"id": "q1", "question": "Vergaben"}]}))
-    gold = tmp_path / "gold"
-    gold.mkdir()
-    (gold / "candidates.jsonl").write_text("{}\n")
-    (gold / "MANIFEST.sha256").write_text(f"{comparable.file_sha256(gold / 'candidates.jsonl')}  candidates.jsonl\n")
-    return ["--baseline-role", "snapshot", "--questions", str(questions), "--gold", str(gold), "--limit", "50",
-            "--mode", "semantic", "--dimensions", "4"]
-
-
-def test_the_evaluation_takes_indexes_of_the_public_area_only(tmp_path, capsys):
-    """Way 19 has no protection decision, so it is limited to public corpora: every command that reads an index
-    refuses a workspace's, whichever of the two indexes it is, and writes nothing."""
-    from open_intelligence.evaluation import __main__ as cli, comparable
-    public, private = _two_indexes(tmp_path)
-    inputs, out = _evaluation_inputs(tmp_path), tmp_path / "ergebnis.json"
-    for command in (["snapshot", str(private)], ["coverage", str(private)],
-                    ["record-baseline", "--baseline", str(private), "--candidate", str(public), *inputs, "--commit", "abc", "--out", str(out)],
-                    ["record-baseline", "--baseline", str(public), "--candidate", str(private), *inputs, "--commit", "abc", "--out", str(out)],
-                    ["verify-comparable", "--baseline", str(public), "--candidate", str(private), *inputs, "--commit", "abc",
-                     "--expect", str(tmp_path / "questions.json"), "--out", str(out)]):
-        assert cli.main(command) == 2, command
-        printed = capsys.readouterr()
-        assert "not public" in printed.err and "4711" not in printed.out + printed.err and not out.exists()
-        assert "private:" not in printed.out                       # nothing about the private index was reported
-    with pytest.raises(comparable.ComparabilityError, match="not public"):
-        comparable.record(public, private, baseline_role="snapshot", questions=tmp_path / "questions.json",
-                          gold=tmp_path / "gold", limit=50, modes=["semantic"], commit="abc", dimensions=4)
-    assert cli.main(["snapshot", str(public)]) == 0 and '"scope": "public"' in capsys.readouterr().out
-    assert cli.main(["public-scope", str(private)]) == 1          # the check itself still answers for any index
-
-
-def test_the_evaluation_writes_only_checked_parameters_into_a_new_file(tmp_path, capsys):
-    from open_intelligence.evaluation import __main__ as cli
-    public, _ = _two_indexes(tmp_path)
-    inputs, out = _evaluation_inputs(tmp_path), tmp_path / "ergebnis.json"
-    run = ["record-baseline", "--baseline", str(public), "--candidate", str(public), *inputs]
-    for commit in ("Vertrauliche Angabe 4711", "abc; rm -rf", "g" * 8, "a" * 41):
-        assert cli.main([*run, "--commit", commit, "--out", str(out)]) == 2 and not out.exists(), commit
-        assert "hexadecimal" in capsys.readouterr().err
-    assert cli.main([*run[:-4], "--mode", "Vertrauliche Angabe", "--dimensions", "4", "--commit", "abc", "--out", str(out)]) == 2
-    assert "retrieval mode" in capsys.readouterr().err and not out.exists()
-    cli.main([*run, "--commit", "abc", "--out", str(out)])
-    first = out.read_text()
-    assert first and "4711" not in first
-    assert cli.main([*run, "--commit", "abc", "--out", str(out)]) == 2          # an existing file is not overwritten
-    assert "File exists" in capsys.readouterr().err and out.read_text() == first
-    (tmp_path / "ziel.json").write_text("bleibt")
-    (tmp_path / "link.json").symlink_to(tmp_path / "ziel.json")
-    assert cli.main([*run, "--commit", "abc", "--out", str(tmp_path / "link.json")]) == 2
-    assert (tmp_path / "ziel.json").read_text() == "bleibt"
-
-
-SECRET = "Vertrauliche Angabe 4711 zum Verfahren"
-
-
-def _expect_with(tmp_path, public, inputs, capsys, **changes):
-    """A recorded report for the public index, then changed as a manipulated ``--expect`` file would be."""
-    import json
-
-    from open_intelligence.evaluation import __main__ as cli
-    recorded = tmp_path / f"recorded-{len(list(tmp_path.glob('recorded-*')))}.json"
-    assert cli.main(["record-baseline", "--baseline", str(public), "--candidate", str(public), *inputs, "--commit",
-                     "abc", "--out", str(recorded)]) in (0, 1)
-    capsys.readouterr()
-    data = json.loads(recorded.read_text())
-    data.update(changes)
-    recorded.write_text(json.dumps(data, ensure_ascii=False))
-    return recorded
-
-
-@pytest.mark.parametrize("field", ["format", "baseline", "shared_inputs", "retrieval", "retrieval digest",
-                                   "baseline_vectors", "implementation", "code_commit", "everything", "extra keys",
-                                   "not an object"])
-def test_wording_in_a_manipulated_expect_file_appears_nowhere(tmp_path, capsys, field):
-    """``--expect`` is a file handed in. What the result repeats of it is only a value of the expected form:
-    a text put where a digest, a format or a commit belongs is shown neither in the result file nor on the
-    terminal, whatever the comparison says."""
-    import json
-
-    from open_intelligence.evaluation import __main__ as cli
-    public, _ = _two_indexes(tmp_path)
-    inputs = _evaluation_inputs(tmp_path)
-    nested = {"text": SECRET, "more": [SECRET, {"deep": SECRET}]}
-    changes = {
-        "format": {"format": SECRET},
-        "baseline": {"baseline": {"chunks_digest": SECRET, "documents_digest": nested, "captures_digest": [SECRET]}},
-        "shared_inputs": {"shared_inputs": {"questions_sha256": SECRET, "gold_manifest_sha256": nested}},
-        "retrieval": {"retrieval": SECRET},
-        "retrieval digest": {"retrieval": {"digest": SECRET}},
-        "baseline_vectors": {"baseline_vectors": {"model": SECRET, "model_digest": nested, "dimensions": SECRET,
-                                                  "vectors_digest": SECRET, "note": SECRET}},
-        "implementation": {"implementation": {"digest": SECRET}},
-        "code_commit": {"code_commit": SECRET, "implementation": None},
-        "everything": {"format": SECRET, "baseline": SECRET, "shared_inputs": SECRET, "retrieval": {"digest": nested},
-                       "baseline_vectors": SECRET, "implementation": {"digest": nested}, "code_commit": nested},
-        "extra keys": {SECRET: SECRET, "kind": SECRET, "checks": [SECRET]},
-    }.get(field, {})
-    expect = _expect_with(tmp_path, public, inputs, capsys, **changes)
-    if field == "not an object":
-        expect.write_text(json.dumps([SECRET, {"format": SECRET}]))
-    out = tmp_path / "ergebnis.json"
-    for role in ("snapshot", "embedded"):
-        run = ["verify-comparable", "--baseline", str(public), "--candidate", str(public),
-               *[role if previous == "--baseline-role" else value for previous, value in zip([""] + inputs, inputs)],
-               "--commit", "abc", "--expect", str(expect), "--out", str(out)]
-        code = cli.main(run)
-        printed = capsys.readouterr()
-        written = out.read_text() if out.exists() else ""
-        for place, text in (("stdout", printed.out), ("stderr", printed.err), ("the result file", written)):
-            assert "4711" not in text and "Vertrauliche" not in text, f"{role}: wording of --expect in {place}"
-        assert code in (1, 2)                                    # and a manipulated record never passes the gate
-        out.unlink(missing_ok=True)
-
-
-def test_an_untouched_expect_file_is_still_repeated_and_passes(tmp_path, capsys):
-    """The other side: recorded values of the expected form are shown as before."""
-    import json
-
-    from open_intelligence.evaluation import __main__ as cli, comparable
-    public, _ = _two_indexes(tmp_path)
-    inputs = _evaluation_inputs(tmp_path)
-    expect = _expect_with(tmp_path, public, inputs, capsys)
-    recorded = json.loads(expect.read_text())
-    report = comparable.verify(public, public, expect=recorded, baseline_role="snapshot",
-                               questions=tmp_path / "questions.json", gold=tmp_path / "gold", limit=50,
-                               modes=["semantic"], commit="abc", dimensions=4)
-    by_check = {c["check"]: c for c in report["checks"]}
-    assert by_check["recorded_baseline_chunks_digest"]["baseline"] == recorded["baseline"]["chunks_digest"]
-    assert by_check["recorded_baseline_chunks_digest"]["equal"] and by_check["recorded_report_format"]["equal"]
-    assert report["implementation_compared"]["recorded_commit"] == "abc"
-    assert comparable.NOT_SHOWN not in json.dumps(report)
-
-
-def test_names_in_an_index_or_a_rankings_file_that_are_no_identifiers_are_not_repeated(tmp_path, capsys):
-    """The rest of what a result names comes from the index (providers, scope, embedding model) and, for
-    ``compare-rankings``, from two files handed in (question ids, modes). An index or a file that holds
-    something else there is refused, and what it holds is not printed."""
-    import json
-    import sqlite3
-
-    from open_intelligence.evaluation import __main__ as cli
-    public, _ = _two_indexes(tmp_path)
-    manipulated = tmp_path / "manipuliert.sqlite3"
-    manipulated.write_bytes(public.read_bytes())
-    with sqlite3.connect(manipulated) as db:
-        db.execute("UPDATE captures SET provider = ?", (SECRET,))
-    for command in (["snapshot", str(manipulated)], ["coverage", str(manipulated)], ["public-scope", str(manipulated)]):
-        assert cli.main(command) == 2
-        printed = capsys.readouterr()
-        assert "4711" not in printed.out + printed.err and "not of the expected form" in printed.err
-    odd_name = tmp_path / f"{SECRET}.sqlite3"
-    odd_name.write_bytes(public.read_bytes())
-    inputs = _evaluation_inputs(tmp_path)
-    cli.main(["record-baseline", "--baseline", str(odd_name), "--candidate", str(public), *inputs, "--commit", "abc"])
-    assert "4711" not in capsys.readouterr().out                  # the file's own name is not repeated either
-    ranking = {"rankings": {"q1": {"words": [{"chunk_id": "c1", "score": 1.0}]}}}
-    for saved, recomputed in (({"rankings": {SECRET: ranking["rankings"]["q1"]}}, ranking),
-                              ({"rankings": {"q1": {SECRET: []}}}, ranking),
-                              ({"rankings": {"q1": SECRET}}, ranking), ({"rankings": SECRET}, ranking)):
-        (tmp_path / "a.json").write_text(json.dumps(saved))
-        (tmp_path / "b.json").write_text(json.dumps(recomputed))
-        assert cli.main(["compare-rankings", str(tmp_path / "a.json"), str(tmp_path / "b.json")]) == 2
-        printed = capsys.readouterr()
-        assert "4711" not in printed.out + printed.err
-    (tmp_path / "a.json").write_text("{kein JSON " + SECRET)
-    assert cli.main(["compare-rankings", str(tmp_path / "a.json"), str(tmp_path / "b.json")]) == 2
-    assert "4711" not in "".join(capsys.readouterr())
-    (tmp_path / "a.json").write_text(json.dumps(ranking))
-    (tmp_path / "b.json").write_text(json.dumps(ranking))
-    assert cli.main(["compare-rankings", str(tmp_path / "a.json"), str(tmp_path / "b.json")]) in (0, 1)
-    assert "q1/words" in capsys.readouterr().out                   # identifiers are still named
-
-
-def test_free_text_in_an_embedding_profile_is_not_reported(tmp_path, capsys):
-    """Fourth review of checkpoint 1: the description of the embedding profile is read from the index and may
-    hold strings of up to 300 characters. A result reports its known fields in their forms, the prefixes as
-    digests, and counts anything else; no text of the profile is copied."""
-    import hashlib
-    import json
-    import sqlite3
-
-    from open_intelligence.documents.index import EMBEDDING_SCHEMA
-    from open_intelligence.evaluation import __main__ as cli
-    public, _ = _two_indexes(tmp_path)
-    profile = {"model": "m-1", "dimensions": 4, "revision": "r1", "max_tokens": 512, "query_prefix": SECRET,
-               "document_prefix": "passage: ", "hinweis": SECRET, "files_digest": "ab" * 32}
-    with sqlite3.connect(public) as db:
-        if not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'embedding_model'").fetchone():
-            db.executescript(EMBEDDING_SCHEMA.replace("PRAGMA user_version = 2;", ""))
-        db.execute("DELETE FROM embedding_model")
-        db.execute("INSERT INTO embedding_model VALUES (1, 'm-1', ?, 4, ?, '2026-11-29T10:00:00+00:00')",
-                   ("ab" * 32, json.dumps(profile)))
-    cli.main(["coverage", str(public)])
-    printed = capsys.readouterr()
-    assert "4711" not in printed.out + printed.err and "Vertrauliche" not in printed.out + printed.err
-    reported = json.loads(printed.out)["model_description"]
-    assert reported == {"model": "m-1", "revision": "r1", "dimensions": 4, "max_tokens": 512,
-                        "files_digest": "ab" * 32, "other_fields": 1,
-                        "query_prefix_sha256": hashlib.sha256(SECRET.encode()).hexdigest(),
-                        "document_prefix_sha256": hashlib.sha256(b"passage: ").hexdigest()}
-
 
 def test_no_way_is_open_or_decided_through_the_earlier_interface():
     assert [way.number for way in protection.WAYS if way.state in (protection.OPEN, protection.EARLIER)] == []
@@ -500,4 +246,4 @@ def test_only_frozen_modules_use_the_temporary_directory_of_the_system():
                      else [node.module or ""] if isinstance(node, ast.ImportFrom) else [])
             if any(name == "tempfile" or name.startswith("tempfile.") for name in names):
                 using.add(module.relative_to(package).as_posix())
-    assert using == {"review/gold.py", "review/gitsync.py"}, using
+    assert using == set(), using   # the frozen gold review, which did, was removed

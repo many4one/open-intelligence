@@ -62,16 +62,18 @@
 {% endif %}
 {% endblock %}
 {% block context %}
-<h2>Bestätigte Aussage übernehmen</h2>
-{% if usable %}
+<h2 id="uebernehmen">Bestätigte Aussage übernehmen</h2>
+{% if offered.total %}
 <form class="karte" method="post" action="/artikel/{{ article.slug }}/uebernehmen">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number if version else '' }}">
-<label for="uclaim">Aussage</label><select id="uclaim" name="claim" required>{% for c in usable %}<option value="{{ c.id }}">A{{ c.id }}: {{ (c.text or "")[:110] }}</option>{% endfor %}</select>
+<label for="uclaim">Aussage{% if offered.pages > 1 %} (Seite {{ offered.page }} von {{ offered.pages }}, {{ offered.total }} Aussagen){% endif %}</label><select id="uclaim" name="claim">{% for c in offered.rows %}<option value="{{ c.id }}"{% if not c.usable %} disabled{% endif %}>A{{ c.id }}: {% if c.text is none %}[gesperrt]{% else %}{{ c.text[:110] }}{% if not c.usable %} (nicht verwendbar){% endif %}{% endif %}</option>{% endfor %}</select>
+{% if offered.pages > 1 %}<p>{% if offered.page > 1 %}<a href="/artikel/{{ article.slug }}?seite={{ offered.page - 1 }}#uebernehmen">vorige Seite</a> {% endif %}{% if offered.page < offered.pages %}<a href="/artikel/{{ article.slug }}?seite={{ offered.page + 1 }}#uebernehmen">nächste Seite</a>{% endif %}</p>{% endif %}
+<label for="unummer">oder Nummer der Aussage (ohne „A“)</label><input id="unummer" type="text" name="nummer" inputmode="numeric" pattern="[0-9]{1,9}">
 {% if version %}<label for="uafter">Einfügen nach</label><select id="uafter" name="after"><option value="">am Ende</option>{% for p in passages if p.kind in ("title", "heading", "paragraph", "quote") %}<option value="{{ p.position }}">Passage {{ p.position }}: {{ (p.text or "[gesperrt]")[:50] }}</option>{% endfor %}</select>{% endif %}
 <button type="submit">Unverändert übernehmen</button>
 <p class="muted">Der Aussagetext wird mit Marke und passender Kennzeichnung eingefügt und gilt als geprüft, solange Text, Belegstand und Abschnittskontext gleich bleiben. Jede Änderung macht die Passage wieder prüfpflichtig.</p>
 </form>
-{% else %}<p class="muted">Noch keine verwendbare Aussage.</p>{% endif %}
+{% else %}<p class="muted">Noch keine Aussage.</p>{% endif %}
 {% if version and batch %}<p><a href="/artikel/{{ article.slug }}/sammelpruefung">Sammelprüfung: {{ batch }} Titel, Überschriften und Passagen ohne Aussagen</a></p>{% endif %}
 {% if version %}
 {% if exported %}
@@ -81,6 +83,9 @@
 <h2>Prüfstand</h2>
 {% set valid = reviews.values()|select|selectattr("result", "equalto", "ok")|list %}
 <p>{{ valid|length }} von {{ passages|length }} Passagen gültig geprüft · {{ problems|length }} Hindernisse vor der Freigabe{% if approval and approval.approvals %} · freigegeben für: {% for a in approval.approvals %}{{ a.purpose }}{% if not loop.last %}, {% endif %}{% endfor %} ({{ "gilt" if approval.holds else "gilt nicht mehr" }}){% endif %}</p>
+{% for problem in by_position.get(none, []) %}<p class="fehler">Hindernis (ganzer Artikel): {{ problem|hindernis }}</p>{% endfor %}
+{% if notices %}<p class="fehler">Hinweis vor der Freigabe (kein Hindernis): Diese Version stützt sich auf Text, der unvollständig sein kann. Eine Freigabe gilt den geprüften Passagen und Zitaten; die Quelle ist damit nicht als vollständig geprüft bestätigt.</p>
+<ul>{% for n in notices %}<li>Passage {{ n.position }}: <a href="/aussage/{{ n.claim }}">A{{ n.claim }}</a> stützt sich auf <a href="/textfassung/{{ n.text_version }}">Textfassung T{{ n.text_version }}</a>: {{ n.note.split(": ", 1)[1] }}</li>{% endfor %}</ul>{% endif %}
 
 <h2>Kommentare</h2>
 {% for c in comments %}

@@ -16,17 +16,16 @@ review time per hit, exact sources), not by the number of ADRs, documents or pas
 
 Current goal, building blocks and order: [docs/plan.md](docs/plan.md).
 
-## Frozen components
+## Removed and archived components
 
-[docs/eingefroren.md](docs/eingefroren.md) lists components that stay in the repository but
-are not developed further (gold standard and review cockpit, `evaluation`, report pipeline,
-`analyze-original`, review interface). Experiments of the document-analysis phase (model
+The components that were frozen (gold standard and review cockpit, `evaluation`, report pipeline,
+`analyze-original`, review interface) were removed from the repository on 2026-12-11; the tag
+`archive/eingefroren-vollstaendig-2026-12-11` holds their last complete state. Experiments of the document-analysis phase (model
 comparison, phase-B runner, line references, section analysis, retrieval experiments E1–E9a)
-are not on `main`; they are kept as `archive/*` tags, listed in the same file. Do not
-extend frozen components or bring archived experiments back wholesale; take over a single
-piece (for example the line-reference evidence) only when an active building block needs it. Change them only to keep tests
-and security intact, or when an active building block needs them; then first move them back
-to active in `docs/plan.md`. Do not resume the abandoned goals listed in `docs/plan.md`
+were never on `main`; they are kept as `archive/*` tags. [docs/eingefroren.md](docs/eingefroren.md) lists
+both, and the parts that are kept without an active user. Do not bring removed components or archived
+experiments back wholesale; take over a single piece (for example the line-reference evidence) only when
+an active building block needs it, and then first name it as active in `docs/plan.md`. Do not resume the abandoned goals listed in `docs/plan.md`
 (sentence-level meaning-faithful claim extraction as product core, automatic speaker and
 semantic-support verification, gold-standard coverage as progress measure).
 
@@ -117,6 +116,12 @@ to today's terms in `CONTEXT.md`.
 ## Testing
 
 - Unit tests for new logic; keep the existing suite passing (`uv run pytest -q`).
+- The suite has two stages. Quick: `uv run pytest -q -m "not schwer"` (about two minutes; the CI runs it on
+  every push to a pull request). Whole: `uv run pytest -q`. Files that take 5 seconds or more are listed in
+  `tests/conftest.py` (`HEAVY`) and get the marker `schwer`; a new slow test file is added there. The quick
+  stage proves nothing about protection: for a change to a protection rule, also run the heavy files it
+  concerns. The whole suite, the Docling run and the macOS check run on demand, shortly before an acceptance
+  (pull-request labels `run-full`, `run-docling`, `run-mac-check`); they cost money.
 - Network calls and model calls are mocked in the automated suite.
 - For extraction features, also test manually against several real documents
   that were not used during development, and report the result briefly in the

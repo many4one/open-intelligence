@@ -23,21 +23,23 @@ from open_intelligence.knowledge.store import KnowledgeStore
 STATE_NAMES = {"valid": "gültig", "expired": "abgelaufen", "revoked": "widerrufen"}
 
 
-def build_indexes(ctx: ScopeContext, release: Release, authority) -> dict[str, int]:
+def build_indexes(ctx: ScopeContext, release: Release, authority, *, gain_text: bool = True) -> dict[str, int]:
     """Build the claim index of every workspace a release names, from the claims usable there now; returns the
     number of indexed claims per workspace id. Part of creating a release, never of a search: the research
-    view itself stores nothing in another scope."""
+    view itself stores nothing in another scope. ``gain_text``: whether the check of a claim may gain the text
+    of an original that has no stored text version (``KnowledgeStore``; false for the Redaktion, K3a #198
+    4.9: such a claim is then not usable and not indexed until its text version is made)."""
     built = {}
     for workspace_id in release.workspaces:
         other = ScopeContext.workspace(ctx.root, workspace_id, rules=ctx.rules, public_providers=ctx.public_providers)
-        knowledge = KnowledgeStore(other, authority)
+        knowledge = KnowledgeStore(other, authority, gain_text=gain_text)
         if knowledge.path.is_file():
             built[workspace_id] = int(knowledge.rebuild_claim_index()["claims"])
     return built
 
 
 def create(ctx: ScopeContext, authority, workspaces: list[str], *, purpose: str, valid_until: str, actor: str,
-           person: str | None = None) -> tuple[Release, dict[str, int]]:
+           person: str | None = None, gain_text: bool = True) -> tuple[Release, dict[str, int]]:
     """Create a release, in this order: check everything it must name (nothing is stored, nothing built if it
     would be refused); build the claim index of every named workspace; only then store the release. If an
     index cannot be built, the error is raised and **no release exists**: none that looks valid while the
@@ -45,7 +47,7 @@ def create(ctx: ScopeContext, authority, workspaces: list[str], *, purpose: str,
     trying again builds all of them anew. Returns (release, indexed claims per workspace id)."""
     releases = ResearchReleases(ctx.root)
     release = releases.checked(workspaces, purpose=purpose, valid_until=valid_until, actor=actor, person=person)
-    built = build_indexes(ctx, release, authority)
+    built = build_indexes(ctx, release, authority, gain_text=gain_text)
     return releases.save(release), built
 
 

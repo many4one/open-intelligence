@@ -48,9 +48,10 @@ import sqlite3
 import uuid
 
 from open_intelligence.data import content_contract as contract
-from open_intelligence.data import protection
+from open_intelligence.data import protection, sqlite_busy
 from open_intelligence.data.scope import deletion_identity, holds_deletion_lock
 from open_intelligence.documents import source_text
+from open_intelligence.documents.quote_match import Matcher
 from open_intelligence.knowledge import hash_rules
 
 DELETED = "[gelöscht]"
@@ -302,23 +303,25 @@ def install(db) -> None:
 
 # -- the deleted wordings and how a value is erased -------------------------------------------------------
 
-def patterns(wordings) -> list[re.Pattern]:
+def patterns(wordings) -> list[Matcher]:
     """The patterns a deletion erases: each wording of at least ``MIN_REUSE_CHARS`` characters (white space
-    collapsed), with white space and line-end hyphens tolerated, in any case (as before K2)."""
+    collapsed), with white space and line-end hyphens tolerated, in any case (as before K2). A wording has no
+    upper length here: whatever was stored is erased. Each is a matcher of ``source_text.quote_pattern`` with
+    the case rule of ``re.IGNORECASE`` (K3a: the same places as the regular expression used before)."""
     out = []
     for wording in sorted({" ".join((w or "").split()) for w in wordings}):
         if len(wording) >= MIN_REUSE_CHARS:
-            out.append(re.compile(source_text.quote_pattern(wording).pattern, re.IGNORECASE))
+            out.append(source_text.quote_pattern(wording, ignorecase=True))
     return out
 
 
-def erase_text(found: list[re.Pattern], value: str) -> str:
+def erase_text(found: list[Matcher], value: str) -> str:
     for pattern in found:
         value = pattern.sub(DELETED, value)
     return value
 
 
-def erase_keys(found: list[re.Pattern], mapping: dict) -> dict:
+def erase_keys(found: list[Matcher], mapping: dict) -> dict:
     """The keys of one JSON object with the deleted wording erased (R2). Keys the erasure does not change keep
     their names. An erased key that would equal another key of the object gets `` #2``, `` #3``, …: the smallest
     number that is free, in the order the keys stand in the stored object, so the result is the same every time
@@ -348,7 +351,7 @@ def _inside(found, value):
     return value
 
 
-def erase_value(found: list[re.Pattern], value):
+def erase_value(found: list[Matcher], value):
     """A stored value with the deleted wording replaced by ``DELETED``. A text that holds a JSON object or list
     is erased inside its strings and keys and written again as JSON (sorted keys, characters as they are), so it
     stays valid JSON; any other text directly. Other values are returned as they are."""
@@ -461,7 +464,7 @@ class Context:
     """One running erasure on one connection: its cause, the patterns of its wordings (in memory only) and the
     cells it plans to change. Closed when the transaction ends; then it answers nothing."""
 
-    def __init__(self, cause: str, found: list[re.Pattern]):
+    def __init__(self, cause: str, found: list[Matcher]):
         self.cause = cause
         self._found = found
         self.plan: dict[tuple[str, str, str], tuple] = {}
@@ -563,6 +566,8 @@ class Context:
                 except BaseException:
                     db.execute("ROLLBACK")
                     raise
+                if count:      # only records (never raises): this deletion changed another database (4.11)
+                    sqlite_busy.changed(erasure=True)
             changed[name] = count
         return changed
 
@@ -1020,6 +1025,7 @@ def complete_run_proofs(db, directory, at: str) -> list[str]:
             except BaseException:
                 db.execute("ROLLBACK")
                 raise
+            sqlite_busy.changed(erasure=True)      # only records (never raises): steps 3 and 4 are done (4.11)
             if inter.exists() or inter.is_symlink():                   # step 5
                 inter.unlink()
             _sync(runs)
@@ -1039,6 +1045,7 @@ def complete_run_proofs(db, directory, at: str) -> list[str]:
         except BaseException:
             db.execute("ROLLBACK")
             raise
+        sqlite_busy.changed(erasure=True)          # only records (never raises): the damaged proof is gone (4.11)
     if runs.is_dir():
         planned = {r[0] for r in db.execute("SELECT intermediate FROM erasure_orders WHERE state = 'planned'")}
         for path in sorted(runs.iterdir()):

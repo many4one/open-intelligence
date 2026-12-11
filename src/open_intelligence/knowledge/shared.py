@@ -64,18 +64,18 @@ def _record(workspace, row: dict) -> dict:
 _READING: ContextVar[frozenset] = ContextVar("shares_being_read", default=frozenset())
 
 
-def _content(ctx: ScopeContext, authority, workspace, row: dict, blocked_here) -> dict:
+def _content(ctx: ScopeContext, authority, workspace, row: dict) -> dict:
     """The state and, if active, the content of one share, read in the sharing workspace (read-only there)."""
     if row["uid"] in _READING.get():
         return {"status": UNAVAILABLE}
     token = _READING.set(_READING.get() | {row["uid"]})
     try:
-        return _read_content(ctx, authority, workspace, row, blocked_here)
+        return _read_content(ctx, authority, workspace, row)
     finally:
         _READING.reset(token)
 
 
-def _read_content(ctx: ScopeContext, authority, workspace, row: dict, blocked_here) -> dict:
+def _read_content(ctx: ScopeContext, authority, workspace, row: dict) -> dict:
     own, source = ctx.protection, read_protection(ctx.root / "workspaces" / workspace.workspace_id)
     if own is None or source is None or row["source_protection"] not in PROTECTION_LEVELS:
         return {"status": UNAVAILABLE}  # nothing leaves a workspace without a protection level
@@ -86,7 +86,7 @@ def _read_content(ctx: ScopeContext, authority, workspace, row: dict, blocked_he
             row["uid"], target=ctx.scope.split(":", 1)[1])
     if found["status"] != ACTIVE:
         return {"status": found["status"] if found["status"] in (REVOKED, CHANGED) else UNAVAILABLE}
-    if set(found["sources"]) & blocked_here:
+    if ctx.blocked_among(found["sources"]):   # this workspace's blocks, read now and by key (#198, 4.3)
         return {"status": UNAVAILABLE}  # blocked in this workspace: the strictest rule holds (ADR-036)
     inherited = found.get("inherited_protection")
     if inherited is not None and inherited not in PROTECTION_LEVELS:
@@ -111,22 +111,22 @@ def _view(ctx: ScopeContext, authority, only=None) -> list[dict]:
     workspace (``only``: among these uids), each checked as the module says, the checks last."""
     if not ctx.is_private:
         return []
-    blocked_here = ctx.blocked_originals()
+    ctx.blocked_among(())   # block data that cannot be read gives no view at all (fail closed), whatever is shared
     read = []
-    for workspace, row in ctx.shares_received():
+    for workspace, row in ctx.shares_received(only):   # ``only``: asked by the uids (#198, 4.3)
         if only is not None and row["uid"] not in only:
             continue
         found = {"status": REVOKED} if row["revoked_at"] is not None else None
         if found is None:
             try:
-                found = _content(ctx, authority, workspace, row, blocked_here)
+                found = _content(ctx, authority, workspace, row)
             except UNREADABLE:
                 found = {"status": UNAVAILABLE}
         read.append((workspace, row, found))
-    return _settled(ctx, authority, read)
+    return _settled(ctx, authority, read, only)
 
 
-def _settled(ctx: ScopeContext, authority, read: list[tuple]) -> list[dict]:
+def _settled(ctx: ScopeContext, authority, read: list[tuple], only=None) -> list[dict]:
     """The last checks, after which nothing is read. Content that was read is given out only if **all** of
     them still hold; otherwise the share is listed without content.
 
@@ -145,12 +145,12 @@ def _settled(ctx: ScopeContext, authority, read: list[tuple]) -> list[dict]:
 
     The content is read twice per active share (once to have it, once in 1 to confirm it), never a third
     time: 2 and 3 read records, manifests and blocks only."""
-    blocked_here = ctx.blocked_originals()
+    ctx.blocked_among(())   # as in ``_view``: unreadable block data raises here, it is not one share's state
     confirmed = []
     for workspace, row, found in read:
         if found["status"] == ACTIVE:
             try:
-                again = _content(ctx, authority, workspace, row, blocked_here)
+                again = _content(ctx, authority, workspace, row)
             except UNREADABLE:
                 again = {"status": UNAVAILABLE}
             if again != found:
@@ -158,8 +158,10 @@ def _settled(ctx: ScopeContext, authority, read: list[tuple]) -> list[dict]:
         confirmed.append((workspace, row, found))
     # 2. and 3.: the final readings. They are cheap (records, two manifests per share, the blocks of this
     # workspace) and read no content; nothing is read after them.
-    last = {record["uid"]: (workspace, record) for workspace, record in ctx.shares_received()}
-    own, blocked_now = ctx.protection, ctx.blocked_originals()
+    last = {record["uid"]: (workspace, record) for workspace, record in ctx.shares_received(only)}
+    own = ctx.protection
+    blocked_now = ctx.blocked_among({sha for _, _, found in confirmed if found["status"] == ACTIVE
+                                     for sha in found["_sources"]})
     settled = []
     for workspace, row, found in confirmed:
         if row["uid"] not in last:

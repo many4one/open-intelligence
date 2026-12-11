@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import re
 
-from open_intelligence.knowledge.labels import state_name
+from open_intelligence.data import sqlite_busy
+from open_intelligence.knowledge import texts
+from open_intelligence.knowledge.labels import TODAY, state_name
 
 FINDINGS = {"relabelled_fact": "als Meinung, Hypothese oder Einordnung gekennzeichnete Tatsache: belegen oder "
                                "umformulieren"}
@@ -18,6 +20,53 @@ LABELS = {"tatsache": "Tatsache", "quellenaussage": "Quellenaussage", "hypothese
 
 
 _state = state_name
+
+# The job that makes the text version of a stored original, as the page of the document names it
+# (``templates/source.html.j2``, ``sources.catch_up``). Every message that sends a person there uses this name.
+TEXT_JOB = texts.TEXT_JOB      # „Textfassung und Suchindex nachholen“
+
+# A quote on an older HTML text version (``status()["quote_today"]``), as the page of a claim says it. Two states
+# are told apart there (K3a, #198 4.9): today's text version of the original is stored and does not hold the
+# quote (``recheck``), or it is not stored, so nothing can be checked until the job „Text gewinnen“ has made it
+# (``text_missing``; the page gains no text itself). Every other failure of today's check is worded as before.
+# The explanation the page adds in parentheses (``detail``) is worded by ``german`` (``_FORMS``).
+TODAY_PAGE = {"recheck": "Neu zu belegen." + TODAY["recheck"].removeprefix("Neu zu belegen:"),
+              "text_missing": "Derzeit nicht prüfbar – aktuelle Textfassung fehlt.",
+              "unavailable": TODAY["unavailable"]}
+
+
+def today_text(today: dict) -> str:
+    """What the page of a claim says about today's check of one older quote."""
+    return TODAY_PAGE["text_missing" if today.get("text_missing") else today["state"]]
+
+
+# What a repetition does after a busy database (``data.sqlite_busy``, #198 4.11), said for the requests whose
+# repetition is not what the sentence of the state says by itself; keyed by the handler and the state. Checked
+# against what a repetition does: an upload stores the bytes again as a further retrieval (``OriginalStore.put``
+# makes one per call), an original is a member of a case in one role only once (``CaseStore._insert_member``),
+# and a deletion repeated finishes what an earlier one left (``KnowledgeStore._delete_object`` first runs
+# ``finish_deletions``) and then reports the object as deleted already.
+BUSY_HINTS = {
+    ("upload", sqlite_busy.SAVED):
+        "Die Datei ist gespeichert. Bitte nicht erneut hochladen (das legte einen weiteren Abruf derselben Datei an), "
+        "sondern auf ihrer Seite unter „Quellen“ nachholen, was fehlt: Zuordnung zum Fall, Textfassung und "
+        "Suchindex.",
+    ("add_to_case", sqlite_busy.SAVED):
+        "Die Zuordnung zum Fall ist gespeichert; eine Wiederholung legt keine zweite an.",
+    ("add_to_case", sqlite_busy.UNKNOWN):
+        "Eine Wiederholung legt keine zweite Zuordnung an: ein Dokument steht in einem Fall in derselben Rolle nur "
+        "einmal.",
+    ("block_item", sqlite_busy.UNKNOWN):
+        "Eine Löschung lässt sich gefahrlos erneut auslösen: sie setzt fort, was fehlt; meldet sie, es sei schon "
+        "gelöscht, ist die Löschung abgeschlossen.",
+}
+
+
+def busy_text(handler: str, state: str) -> str:
+    """What the Redaktion says about a busy database: the fixed sentence of the state, and for a request whose
+    repetition differs from what that sentence says, what a repetition does (``BUSY_HINTS``)."""
+    hint = BUSY_HINTS.get((handler, state))
+    return sqlite_busy.MESSAGES[state] + (f". {hint}" if hint else "")
 
 
 def problem_text(problem: dict) -> str:
@@ -36,8 +85,9 @@ def problem_text(problem: dict) -> str:
         if problem.get("basis") == "affected":
             basis = "; ihre Grundlage, die Teilung " + ", ".join(problem.get("shares") or []) + \
                 ", ist hier nicht mehr verwendbar"
+        missing = f": {german(problem['text_missing'])}" if problem.get("text_missing") else ""
         return (f"A{problem['claim']} nicht verwendbar (Stützung {_state(problem['support'])}, Zitat "
-                f"{_state(problem['quote'])}, Verlaufsbefund {_state(problem['finding'])}{basis})")
+                f"{_state(problem['quote'])}, Verlaufsbefund {_state(problem['finding'])}{basis}){missing}")
     if code == "change_requested":
         finding = problem.get("finding")
         return "Änderung verlangt" + (f": {FINDINGS.get(finding, finding)}" if finding else "")
@@ -51,8 +101,27 @@ def problem_text(problem: dict) -> str:
         return f"Inhalt gesperrt: {german(problem.get('detail') or '')}"
     if code == "no_version":
         return "noch keine Version"
+    if code == "malformed_mark":
+        return german(problem.get("problem", ""))
     return german(problem.get("problem", ""))
 
+
+# The German forms for a text extraction that failed (K3a, #198 4.10). The sentences are those of the reason
+# codes (``knowledge.texts.FAILURES``): the message of a running call and the reason stored for the document read
+# the same. The second group of a pattern is the figure of the code.
+_PDF = r"^(\S+): pdftotext "                       # "<id of the retrieval>: pdftotext <reason>…"
+
+
+def _failed(code: str) -> str:
+    return texts.FAILURES[code].replace("{n}", "\\2")
+
+
+MARK_FORMS_DE = ("Eine Aussage wird als [[A<Nummer>]] oder [[A<Nummer>|angezeigter Text]] zitiert, eine Teilung als "
+                 "[[G:<Kennung>]] oder [[G:<Kennung>|angezeigter Text]]: ohne Leerzeichen in den Klammern, kein ] und "
+                 "kein [[ im angezeigten Text (ein einzelnes [ bleibt), mit ]] in derselben Zeile geschlossen, nicht "
+                 "in einer anderen Marke oder einem Code-Abschnitt. Zwei [ hintereinander beginnen immer eine Marke, "
+                 "auch in einem Code-Abschnitt; statt dessen [ [ mit Leerzeichen schreiben (die Seite zeigt dann [ [, "
+                 "nicht [[)")
 
 # (pattern, German wording); groups are inserted with \1 … and state words translated afterwards.
 _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
@@ -67,6 +136,75 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^belegt needs at least one cited claim \(\[\[A…\]\]\) in the passage$",
      "„belegt“ braucht mindestens eine zitierte Aussage ([[A…]]) in der Passage."),
     (r"^cited claims not usable: (.+)$", "Zitierte Aussagen nicht verwendbar: \\1."),
+    (r"^a new quote may have at most (\d+) characters; this one has (\d+)$",
+     "Ein neues Zitat darf höchstens \\1 Zeichen haben; dieses hat \\2. Bitte eine kürzere Stelle zitieren oder "
+     "das Zitat teilen."),
+    # K3a (#198, 4.9): no text version is stored and this request or job makes none; the way to the job
+    (r"^no text version of original (\w{12})(?:, field (\S+),)? is stored in (.+?) \(.+\); make it first: .*"
+     r"'knowledge text prepare ([0-9a-f]{64}(?: --pointer \S+)?)'$",
+     "Vom Dokument (Original \\1) ist in \\3 noch keine Textfassung gespeichert, und hier wird keine erzeugt. "
+     "Sie entsteht im Auftrag „Text gewinnen“: auf der Seite des Dokuments (unter „Quellen“) „" + TEXT_JOB + "“ "
+     "wählen; auf der Kommandozeile: knowledge text prepare \\4. Danach erneut versuchen."),
+    (r"^today's check is not possible \(TextMissing: (.+)\)$", "{any:1}"),
+    # The explanation of today's check of an older quote on the page of a claim (``_recheck``): the quote is not in
+    # today's text, or the check could not run. The reason is worded from the message of the error where it has a
+    # known form; an error nobody foresaw keeps its type and its own words.
+    (r"^the quote is not in today's text of the original, only in its earlier text version$",
+     "Das Zitat steht nicht im heutigen Text des Originals, nur in seiner früheren Textfassung."),
+    (r"^today's check is not possible \((?:KnowledgeError|OriginalError|StoreError): (.+)\)$", "Grund: {any:1}"),
+    (r"^today's check is not possible \((\w+): \)$", "Grund: Fehler vom Typ \\1"),
+    (r"^today's check is not possible \((\w+): (.+)\)$", "Grund: Fehler vom Typ \\1: {any:2}"),
+    (r"^the text of text version (\d+) is missing$",
+     "Die Textdatei der Textfassung \\1 fehlt oder ist keine reguläre Datei."),
+    (r"^the text of text version (\d+) does not match its SHA-256$",
+     "Die Textdatei der Textfassung \\1 stimmt nicht mit ihrem SHA-256 überein."),
+    (r"^text version (\d+) of this original is blocked$", "Die Textfassung \\1 dieses Originals ist gesperrt."),
+    (r"^the text of original (\w{12}) is blocked here$", "Der Text von Original \\1 ist hier gesperrt."),
+    (r"^missing_original: stored bytes are missing$", "Die gespeicherten Bytes des Originals fehlen."),
+    (r"^integrity_failed: stored bytes do not match the recorded SHA-256$",
+     "Die gespeicherten Bytes des Originals stimmen nicht mit dem aufgezeichneten SHA-256 überein."),
+    (r"^store_unavailable(?:: .*)?$", "Der Speicher der Originale ist derzeit nicht lesbar."),
+    (r"^restricted: (source restrictions do not permit .+)$", "{any:1}"),
+    # a claim that is not usable because today's text version of an older HTML quote is not stored
+    (r"^cannot approve: (\d+) problems, e\.g\. passage (\S+): (claim A\d+ not usable \(.+\): no text version of "
+     r"original .+)$", "Freigabe nicht möglich: \\1 Hindernisse, z. B. Passage \\2: {any:3}"),
+    (r"^claim A(\d+) not usable \(support (\w+), quote (\w+), finding (\w+)(?:, [^)]*)?\): "
+     r"(no text version of original .+)$",
+     "A\\1 nicht verwendbar (Stützung {state:2}, Zitat {state:3}, Verlaufsbefund {state:4}): {any:5}"),
+    (r"^cannot approve: claim A(\d+) is not usable now: (no text version of original .+)$",
+     "Keine Freigabe: Aussage A\\1 ist jetzt nicht verwendbar: {any:2}"),
+    (r"^claim A(\d+) is not usable now: (no text version of original .+)$",
+     "Aussage A\\1 ist jetzt nicht verwendbar: {any:2}"),
+    # K3a (#198, 4.10): why no text was gained from a PDF (``documents/source_text.py``), and what to do. The
+    # reason is named, never what the child process wrote to standard error.
+    (r"^no text for (\w{12}): (.+)$", "Original \\1: {any:2}"),
+    (_PDF + r"could not open the file as a PDF \(return code 1\).*$", _failed("pdf_not_opened")),
+    (_PDF + r"could not open the PDF without its password \(return code 1\).*$", _failed("pdf_password")),
+    (_PDF + r"was not allowed to take text from the PDF \(return code 3\).*$", _failed("pdf_text_not_permitted")),
+    (_PDF + r"failed \(return code (\d+)\).*$", _failed("pdftotext_failed")),
+    (_PDF + r"ran longer than the time limit of (\S+) s; nothing of its text is used$", _failed("time_limit")),
+    (_PDF + r"wrote more text than the limit of (\d+) MiB; nothing of its text is used$", _failed("text_limit")),
+    (_PDF + r"used more CPU time than the CPU limit of (\d+) s; nothing of its text is used$", _failed("cpu_limit")),
+    (_PDF + r"held more memory than the memory budget of (\d+) MiB; nothing of its text is used$",
+     _failed("memory_budget")),
+    (_PDF + r"is running, but the memory it holds could not be read, so it was no longer watched; nothing of its "
+     r"text is used$", _failed("watch_lost")),
+    (_PDF + r"was ended by signal (\d+); nothing of its text is used$", _failed("signal")),
+    (_PDF + r"ended, but its output did not \(a process it started holds it\); nothing of its text is used$",
+     _failed("output_held")),
+    (_PDF + r"was not started: the limits of the child process could not be set; nothing of its text is used$",
+     _failed("limits_not_set")),
+    (_PDF + r"was not started: the child process could not be isolated on this system; nothing of its text is used$",
+     _failed("isolation_unavailable")),
+    (r"^(\S+): the memory a process holds cannot be read on this system, so pdftotext would run unwatched; it was "
+     r"not started$", _failed("memory_unreadable")),
+    (r"^pdftotext \(Poppler\) is not installed$", _failed("pdftotext_missing")),
+    (r"^(\S+): no extractable text layer found in the PDF \(pdftotext gave no character of text\)$",
+     _failed("no_text_layer")),
+    (r"^\[\[(.+?)\]\]: document (\w+) cannot be read now: (no text version of original .+)$",
+     "[[\\1]]: Dokument \\2: {any:3}"),
+    (r"^\[\[(.+?)\]\]: the Verlauf of case (\S+) cannot be computed: (no text version of original .+)$",
+     "[[\\1]]: Der Verlauf des Falls \\2 lässt sich nicht berechnen: {any:3}"),
     (r"^label the passage first .*$", "Zuerst die Passage kennzeichnen ({: .tatsache} … am Ende)."),
     (r"^say what must change \(note\)$", "Bei „ändern“ bitte in der Notiz sagen, was sich ändern soll."),
     (r"^passage (\d+) is hidden \((.+)\); write a new version without it$",
@@ -76,6 +214,11 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^article (\S+) has no version$", "Artikel \\1 hat noch keine Version."),
     (r"^no article (\S+) in .+$", "Es gibt keinen Artikel \\1 in diesem Bereich."),
     (r"^an article (\S+) already exists$", "Einen Artikel \\1 gibt es schon."),
+    (r"^claim (\d+) is already deleted$", "Aussage A\\1 ist schon gelöscht."),
+    (r"^evidence (\d+) is already deleted$", "Beleg \\1 ist schon gelöscht."),
+    (r"^text_version (\d+) is already deleted$", "Textfassung \\1 ist schon gelöscht."),
+    (r"^history_ref (\d+) is already deleted$", "Verlaufsreferenz \\1 ist schon gelöscht."),
+    (r"^entry (\d+) is already deleted$", "Eintrag \\1 ist schon gelöscht."),
     (r"^an article needs a title$", "Ein Artikel braucht einen Titel."),
     (r"^an article version needs text$", "Eine Version braucht Text."),
     (r"^article name: .*$", "Kurzname: Kleinbuchstaben, Ziffern und Bindestriche, höchstens 64 Zeichen."),
@@ -136,6 +279,26 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^a search in claims needs words or a topic$", "Für die Suche in Aussagen Suchwörter eingeben oder ein Thema wählen."),
     (r"^passage (\d+) cites share (\S+), which may not be used here now; only a valid share is cited$",
      "Passage \\1 nennt die Teilung \\2, die hier jetzt nicht verwendbar ist. Zitiert wird nur eine gültige Teilung."),
+    # K3a, N-1 (#201): a mark the pages would read otherwise than the checks (``articles.malformed_marks``)
+    (r"^passage (\d+): (.+?); a claim is cited as .*$", "Passage \\1: {any:2}. " + MARK_FORMS_DE + "."),
+    (r"^malformed mark: (.+?) \(a claim is cited as .*\)$", "fehlerhafte Marke: {any:1}. " + MARK_FORMS_DE),
+    (r"^a mark is not closed with \]\] on its line$", "Eine Marke ist nicht mit ]] in derselben Zeile geschlossen"),
+    (r"^a mark is not closed before a link$", "Eine Marke ist vor einem Link nicht geschlossen"),
+    (r"^a mark inside a mark or with three brackets$", "Eine Marke steht in einer anderen Marke oder hat drei Klammern"),
+    (r"^the claim mark of A(\d+) is not in its exact form$", "Die Aussagenmarke von A\\1 hat nicht die genaue Form"),
+    (r"^a share mark is not in its exact form$", "Eine Teilungsmarke hat nicht die genaue Form"),
+    (r"^\[\[ inside a code span$", "In einem Code-Abschnitt steht [["),
+    (r"^a source mark in the title \(a title is shown as plain text and carries no note: cite the source in the text\)$",
+     "Im Titel steht eine Quellenmarke. Ein Titel wird als reiner Text gezeigt und trägt keinen Beleg; die Quelle "
+     "bitte im Text zitieren"),
+    (r"^the page would show (\d+) source mark\(s\) not checked by the preflight \(a quote or a document that was not "
+     r"verified\)$",
+     "Die Seite würde \\1 Quellenmarke(n) zeigen, die die Prüfung vor der Ausgabe nicht geprüft hat (ein Zitat oder "
+     "ein Dokument, das nicht geprüft wurde); keine Ausgabe."),
+    (r"^the page would show a source mark in the title .*$",
+     "Die Seite würde im Titel eine Quellenmarke zeigen; keine Ausgabe."),
+    (r"^the page would show (.+), not checked by the preflight$",
+     "Die Seite würde \\1 zeigen, ohne dass die Prüfung vor der Ausgabe sie geprüft hat; keine Ausgabe."),
     (r"^passage (\d+): a share is cited as .*$",
      "Passage \\1: Eine Teilung wird als [[G:<Kennung der Teilung>]] zitiert."),
     (r"^the text repeats the wording of the shared claim of share (\S+); .*$",

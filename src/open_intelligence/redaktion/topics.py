@@ -25,7 +25,7 @@ KIND_OF_FORM = {"aussage": "claim", "fall": "case"}
 
 def _documents(ctx, config: Config, knowledge, shas: list[str]) -> list[dict]:
     """The originals among ``shas`` that pass the library's gate now, as the library describes them."""
-    blocked, found = knowledge.blocked_originals(), []
+    blocked, found = knowledge.ctx.blocked_among(shas), []   # the blocks of these originals, by key
     for sha256 in shas:
         hit = library.of_sha(knowledge, sha256, blocked)
         if hit is not None:
@@ -189,13 +189,13 @@ async def remove_from_case(request: Request):
 
 def routes() -> list[Route]:
     return [Route("/themen", topics_page), Route("/themen", create_topic, methods=["POST"]),
-            Route("/eintrag/{id:int}", entry_page),
-            Route("/eintrag/{id:int}/zuordnen", assign_to_entry, methods=["POST"]),
-            Route("/zuordnung/{link:int}/entfernen", remove_link, methods=["POST"]),
+            Route("/eintrag/{id:nr}", entry_page),
+            Route("/eintrag/{id:nr}/zuordnen", assign_to_entry, methods=["POST"]),
+            Route("/zuordnung/{link:nr}/entfernen", remove_link, methods=["POST"]),
             Route("/quelle/{rid}/thema", assign_document, methods=["POST"]),
             Route("/quelle/{rid}/fall", add_to_case, methods=["POST"]),
             Route("/quelle/{rid}/fall-entfernen", remove_from_case, methods=["POST"]),
-            Route("/aussage/{id:int}/thema", assign_claim, methods=["POST"]),
-            Route("/aussage/{id:int}/widerspruch", contradict, methods=["POST"])]
+            Route("/aussage/{id:nr}/thema", assign_claim, methods=["POST"]),
+            Route("/aussage/{id:nr}/widerspruch", contradict, methods=["POST"])]
 
 

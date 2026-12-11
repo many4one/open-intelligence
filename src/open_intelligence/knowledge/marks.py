@@ -14,25 +14,60 @@ from __future__ import annotations
 
 import re
 
+from open_intelligence.cases.report import mark_spans, token_kind, token_spans
 from open_intelligence.cases.store import CaseError, CaseStore
 from open_intelligence.core.foundation import digest
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.documents import source_text
 from open_intelligence.knowledge import texts
 from open_intelligence.knowledge.history_refs import canonical
+from open_intelligence.knowledge.store import TEXT_MARK
 
-MARK = re.compile(r"\[\[(.+?)\]\]")
 QUOTE = re.compile(r'^(\w+)\s*>\s*["„“](.+?)["“”]$', re.S)
 DOC = re.compile(r"^[ST]\d+$")
 CLAIM = re.compile(r"^A\d+$")
 SHARE = re.compile(r"^G:")  # a share another workspace gave this one (C2.2); checked by ``knowledge.shared``
 
 
+def source_mark(token: str) -> str | None:
+    """What a token of running text (``cases.report.token_spans``) names if it is a source mark: the mark
+    without its brackets and without a shown text, white space at its ends removed (``S16``,
+    ``S16 > "Zitat"``, ``MinStG § 87``). ``None`` for a link, a code span, a claim mark and a share mark.
+
+    The one reading of a source mark: the checks (``specs``, so ``resolve``, the binding of an approval and the
+    preflight of an export) and the pages (``knowledge.export``) both ask here, so a page shows no source mark
+    the checks read otherwise. The whole mark is what counts: the key of the document **and** the wording of
+    the quote."""
+    if token_kind(token) != "mark":
+        return None
+    spec = token[2:-2].partition("|")[0].strip()
+    return None if CLAIM.fullmatch(spec) or SHARE.match(spec) else spec
+
+
+def specs_in(part: str) -> list[str]:
+    """The source marks of one part of a text that a page shows on its own (a paragraph with its lines joined,
+    a list item, a heading, one cell of a table), in order: its tokens are read as the page reads them, so a
+    link or a code span that begins first takes its characters, and a mark may run over the joined lines."""
+    found = (source_mark(part[start:end]) for start, end in token_spans(part))
+    return [spec for spec in found if spec is not None]
+
+
+def specs_in_plain_text(text: str) -> list[str]:
+    """The source marks in a text that is shown as it stands, without tokens: a title (``<h1>``, ``<title>``, the
+    list of a collection). There a code span or a link takes nothing, so every ``[[…]]`` of the text counts
+    (``cases.report.mark_spans``) beside what ``specs_in`` reads; the same ``source_mark`` says what each names."""
+    found = [source_mark(text[start:end]) for start, end in mark_spans(text)]
+    return list(dict.fromkeys([spec for spec in found if spec is not None] + specs_in(text)))
+
+
 def specs(body: str) -> list[str]:
-    """The source marks of a text (claim marks ``[[A7]]`` and share marks ``[[G:…]]`` excluded), in order,
-    without the shown text."""
-    found = [m.group(1).partition("|")[0].strip() for m in MARK.finditer(body)]
-    return list(dict.fromkeys(s for s in found if not CLAIM.fullmatch(s) and not SHARE.match(s)))
+    """The source marks of an article body (claim marks ``[[A7]]`` and share marks ``[[G:…]]`` excluded), in
+    order, each once, without the shown text: those of every part the pages show (``articles.parts``, the
+    blocks of ``cases.report.markdown_blocks``), read as the pages read them (``specs_in``). Before K3a the
+    body was read line by line, so a mark over two lines of a paragraph, or behind a link that takes a ``[[``,
+    was shown by the page and never checked (#201). In time that grows with the text and no faster."""
+    from open_intelligence.knowledge.articles import parts  # articles imports this module
+    return list(dict.fromkeys(spec for part in parts(body) for spec in specs_in(part)))
 
 
 def documents(ctx, case: str) -> dict[str, dict]:
@@ -73,9 +108,12 @@ def _finding(record: dict, spec: str) -> dict | None:
 
 
 def resolve(knowledge, body: str, case: str | None) -> tuple[dict[str, dict], list[str]]:
-    """({spec: what it means now}, obstacles). Quotes are looked up in the document's text read now;
-    Vorschriften in the case's Verlauf computed now (``knowledge.compute``, so a caller may reuse one
-    computation)."""
+    """({spec: what it means now}, obstacles). Quotes are looked up in the stored text version of the
+    document (``knowledge.stored_text``: the original is read and checked now, its text is not gained again),
+    and ``text_sha256``, ``tool``, ``tool_version`` and ``chars`` are those of that text version. A document
+    without a stored text version is an obstacle where the store gains no text (the Redaktion), like a
+    document that cannot be read. Vorschriften are looked up in the case's Verlauf computed now
+    (``knowledge.compute``, so a caller may reuse one computation)."""
     wanted, obstacles, resolved = specs(body), [], {}
     if not wanted:
         return {}, []
@@ -85,7 +123,7 @@ def resolve(knowledge, body: str, case: str | None) -> tuple[dict[str, dict], li
         docs = documents(knowledge.ctx, case)
     except CaseError as error:
         return {}, [f"case {case}: {error}"]
-    extracted_by_key, record = {}, None
+    text_by_key, record = {}, None
     for spec in wanted:
         quote = QUOTE.match(spec)
         key = quote.group(1) if quote else spec if DOC.match(spec) else None
@@ -97,23 +135,21 @@ def resolve(knowledge, body: str, case: str | None) -> tuple[dict[str, dict], li
             entry = {"kind": "document", "key": key, "label": doc["label"], "sha256": doc["sha256"],
                      "pointer": doc.get("json_pointer", ""), "link": doc.get("link", "")}
             if quote:
-                if key not in extracted_by_key:
+                if key not in text_by_key:
                     try:
-                        retrieval, content = knowledge._original(doc["sha256"])
-                        extracted_by_key[key] = texts.extract(retrieval, content, entry["pointer"] or None)
+                        text_by_key[key] = knowledge.stored_text(doc["sha256"], entry["pointer"], TEXT_MARK)
                     except (source_text.OriginalError, StoreError, ValueError, OSError) as error:
                         obstacles.append(f"[[{spec}]]: document {key} cannot be read now: {error}")
                         continue
-                extracted = extracted_by_key[key]
+                version, whole = text_by_key[key]
                 text = " ".join(quote.group(2).split())
-                found = source_text.quote_pattern(text, extracted["representation"]).search(extracted["text"])
+                found = source_text.quote_pattern(text, version["representation"]).search(whole)
                 if found is None:
                     obstacles.append(f"[[{spec}]]: the quote is not in the text of {key}")
                     continue
                 entry.update(kind="quote", quote=text, chars=list(found.span()),
-                             page=texts.page_of(extracted["text"], found.start()),
-                             text_sha256=digest(extracted["text"].encode("utf-8")),
-                             tool=extracted["tool"], tool_version=extracted["tool_version"])
+                             page=texts.page_of(whole, found.start()), text_sha256=version["sha256"],
+                             tool=version["tool"], tool_version=version["tool_version"])
             resolved[spec] = entry
             continue
         if record is None:

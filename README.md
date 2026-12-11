@@ -18,10 +18,10 @@ topics, cross-case search) is under way: [docs/c1-plan.md](docs/c1-plan.md). Mon
 phase C. Goal, building blocks and order: [docs/plan.md](docs/plan.md) (German); terms:
 [CONTEXT.md](CONTEXT.md); which architecture decisions apply now:
 [docs/architecture/decisions/README.md](docs/architecture/decisions/README.md#geltungsstatus-heute-stand-25112026).
-Frozen components (gold standard, report pipeline, `analyze-original`, review interface) stay usable
-but are no longer developed. Parts kept without an active user today (U.S. sources, the entity store)
-are listed in [docs/eingefroren.md](docs/eingefroren.md), as are the `archive/*` tags of earlier
-experiments.
+The frozen components (gold standard, report pipeline, `analyze-original`, review interface) were removed
+on 2026-12-11; their last complete state is the tag `archive/eingefroren-vollstaendig-2026-12-11`. Parts kept without an active user today
+(U.S. sources, the entity store) are listed in [docs/eingefroren.md](docs/eingefroren.md), as are the
+`archive/*` tags of earlier experiments.
 
 ## Parliamentary documents and court decisions
 
@@ -132,6 +132,10 @@ uv sync --locked
 uv run --locked pytest -q
 ```
 
+Upgrading Python: `uv run --locked pytest -q tests/test_k3a_quote_compat.py` must pass before a new Python
+version is accepted (the quote matcher relies on internals of `re` and was checked for Unicode 15.0; see
+`documents/quote_match.py`).
+
 Try it without network access: `uv run --locked python scripts/tether_graph_demo.py DIR`
 stores retrieved SEC and GLEIF originals, builds the entity store and exports
 FollowTheMoney. See [DEVELOPMENT.md](DEVELOPMENT.md) for details.
@@ -212,7 +216,7 @@ uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
   original is shown: every read checks the original first.
 
   **Not reached, and not reversible by this command** (besides claims in a person's own words, above):
-  - exported folders, case packages, compare pages and `report --out-dir` written outside the store;
+  - exported folders, case packages, compare pages and folders the removed `report --out-dir` wrote outside the store;
   - copies outside the database files: backups, Time Machine, file-system and SSD remnants, journals;
   - content already sent to an external model provider (it cannot be recalled; ADR-039 records what was
     sent).
@@ -275,7 +279,6 @@ uv run open-intelligence workspace protect case-1 --protection keine_externe_ki 
 uv run open-intelligence originals import notes.pdf --title "Notes" --author "Team" --date 2026-11 --workspace case-1 --actor "your-name"
 uv run open-intelligence originals import paper.pdf --public-url https://example.org/paper.pdf --workspace case-1 --actor "your-name"
 uv run open-intelligence acquire sec <CIK> --workspace case-1 --actor "your-name"
-uv run open-intelligence analyze-original <ID> --workspace case-1 --actor "your-name"
 uv run open-intelligence graph import <ID> --workspace case-1 --actor "your-name"
 ```
 
@@ -373,7 +376,7 @@ them, never the other instead:
 | Kind | Commands | Decided for |
 |---|---|---|
 | **Internal working output** (yours, not for passing on) | `compare`, `case compare` (the local view), `originals export` (a personal working copy), the preview and the Markdown working copy of an article (also as downloads in the Redaktion) | the workspace's level and its blocks |
-| **Output to third parties** | `case package`, `case coverage --out`, `case order --output`, `originals export --for-third-parties`, `graph export-ftm`, `report --out-dir`, the released exports of articles and collections | the same, and the rules for passing on |
+| **Output to third parties** | `case package`, `case coverage --out`, `case order --output`, `originals export --for-third-parties`, `graph export-ftm`, the released exports of articles and collections | the same, and the rules for passing on |
 
 What this means when you use them:
 
@@ -407,7 +410,9 @@ Once a file lies in its target, the system cannot take it back; what you do with
 
 ### What is sent to a model (ADR-079)
 
-`analyze-original` and `report` send text to a chat model. Every single request, also a repeated one, is
+No command of the repository sends text to a chat model today (`analyze-original` and `report`, which did,
+were removed on 2026-12-11); the adapter and its guard stay for the local AI proposals planned in
+[docs/plan.md](docs/plan.md). Every single request through the adapter, also a repeated one, is
 decided right before it is sent, for exactly its bytes and the address it goes to; the connection is made
 directly (no proxy, no redirect followed). Where a model runs decides what it may get:
 
@@ -415,7 +420,7 @@ directly (no proxy, no redirect followed). Where a model runs decides what it ma
 |---|---|---|---|
 | **local** | registered for the workspace with its literal loopback address, and before every request: connected to that address, the registered process holds the port, the registered model is served | allowed; if the process cannot be checked: sent and recorded as "not verified" | only if the process check passed |
 | **administratively trusted** | listed in `OI_TRUSTED_MODEL_ENDPOINTS` (your own remote machine, also behind a tunnel on `localhost`) | only originals that permit external processing | refused |
-| **external** | everything else | with `--allow-external`, and only originals that permit external processing | refused |
+| **external** | everything else | only with the operator's express permission for the call, and only originals that permit external processing | refused |
 
 ```sh
 uv run open-intelligence workspace register-model-runtime fall-2 --base-url http://127.0.0.1:11434/v1 \
@@ -431,15 +436,10 @@ documents** (`docs/plan.md`). A listing in
 (`modell-laeufe/`): which requests were decided and sent, to which class of endpoint, with which checks; it
 holds digests, no text. Error messages and logs hold neither the text of a request nor a key.
 
-Both commands take the class of the endpoint from this one table: a registered local runtime needs no
-`--allow-external` and gets passages of internal files; its plain-HTTP loopback address is accepted. The
+A registered local runtime gets passages of internal files; its plain-HTTP loopback address is accepted. The
 process at the port is looked at before the request and again after the answer; if it changed, the answer is
 not used and the proof says "not verified" (the request itself is out by then). **Without the proof of its
-run there is no result:** if the proof cannot be recorded, the command fails, an analysis keeps nothing of
-that run and leaves its excerpts open, a report is neither written nor exported, and the message says how many
-requests may have reached the endpoint. While an analysis runs, its file shows what earlier runs proved; what the
-running one brings stands under `provisional` and counts only once its proof is recorded. A run that ends
-before that leaves nothing: `--resume` asks its excerpts again.
+run there is no result:** a caller of the adapter that cannot record the proof keeps nothing of that run.
 
 ### Cases: collect documents under a question, generate the order
 
@@ -807,7 +807,8 @@ the text to the case and are checked strictly: `[[S16]]` (a document), `[[S16 > 
 Zitat"]]` (a passage, found verbatim in the stored text; it becomes visible and linked on the
 excerpt page) and `[[MinStG § 87]]` (a Vorschrift page); `[[…|eigener Text]]` sets the link
 text. An unknown mark, a quote that is not verbatim in the text or a missing fact stops the
-build and names the line. In the web version marks link to the case pages, in the PDF only to
+build and names the line. So does a mark in the title of the report: a title is shown as plain
+text and is not linked to a source, so a quote there would not be verified. In the web version marks link to the case pages, in the PDF only to
 the official sources; the PDF contains no originals and no text comparisons. The release note
 lists every checked quote with its byte offsets in the compared text.
 
@@ -821,7 +822,7 @@ Compares two stored originals (for example a lobby submission and a draft law) a
 every passage of the source that reappears exactly or nearly in the target, with retrieval
 id, SHA-256, character and byte ranges and PDF page on both sides, plus every changed,
 dropped or inserted word. No language model; deterministic (`documents/reuse.py`). Reads
-DIP full text, PDFs with a text layer and plain text; scanned PDFs need OCR first. The store
+DIP full text, PDFs with a text layer and plain text; a PDF without one (an image only) needs OCR first. The store
 defaults to `$OI_STORE`. Shared wording shows that text is shared, not who wrote it first,
 why, or what effect it had. Worked example:
 [docs/fallbeispiel-jstg2007.md](docs/fallbeispiel-jstg2007.md).
@@ -857,6 +858,175 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   the document as the case pages do), or a **history reference** to a finding of a Verlauf. The
   text version is stored as a file (`wissen/texte/`) with tool and tool version, so a quote check
   repeats even when `pdftotext` has changed or is gone.
+- **A stored text version is reused** (K3a, issue #198). A new quote, a verbatim claim, a quote mark of an
+  article and today's check of an older HTML quote read the stored text version of the original (the one made
+  last for the original, its text field and the form today's extraction would give); the text is not extracted
+  again at every use. Checked at every use: the original may still be read, the text version is not blocked,
+  and its file is a regular file with the recorded SHA-256. A text version that is blocked or deleted, or whose
+  file is missing or damaged, is an error that says so; no new one is made in its place. `knowledge verify`
+  also reports text files that are missing, are a link or do not match their SHA-256 (it reports, it repairs
+  nothing).
+- **Repairing a text file, checking and renewing text versions** (K3a, command line only):
+  - `knowledge text repair ID` is the only way a missing or damaged file of a text version is written again;
+    nothing else does it as a side effect (gaining the same text for another text version used to). The text is
+    extracted from the stored original with today's tool and written only if it has exactly the SHA-256 the text
+    version names; the text version itself (id, tool, tool version, time) is not changed. If today's tool gives
+    another text or none: „Nicht exakt wiederherstellbar.“, nothing is written, exit code 4. Refused, before
+    extracting and again under the locks before writing: a text version that is blocked or deleted (also by the
+    public area, or through another text version of the same original), an original that is gone or no longer
+    permitted, and any repair while a deletion of an original is unfinished. The store keeps no record of the
+    repair; who repaired what and when is the command's output.
+  - `knowledge text check SHA256` (or `--all`) extracts today's text of the text version that counts for each
+    original and field and reports: identical, differs (characters and tool version then and now), not
+    extractable today (reason code), not checked (blocked, original not readable or not permitted), and a
+    missing or damaged file. It only reads: no text version, file or failure entry is made, and no text is
+    shown. Exit code 3 unless everything is identical and intact.
+  - `knowledge text renew SHA256 [--pointer /p]` shows what is stored and what today's tool would give
+    (representation, tool version, characters, and how many active quotes on the stored version also stand
+    verbatim in today's text; numbers only) and writes nothing. With `--yes` it makes today's text version,
+    after checking again under the locks that the original is still held, its text is not blocked and the text
+    versions are those the preview saw. The new one counts from then on (the rule is unchanged: the text
+    version made last for the original, the field and today's form). Earlier text versions keep their rows,
+    tool versions and files, and every quote stays bound to its own text version; identical text shares one
+    file. If today's text is the stored one, nothing is written. Without a text version of today's form there
+    is nothing to renew (`knowledge text prepare` makes the first one).
+- **Where text is extracted.** On the command line as before: `evidence add` extracts and stores the text
+  version if none is stored; `knowledge text prepare SHA256` makes it on request. In the Redaktion only the job
+  „Textfassung und Suchindex nachholen“ extracts (see below). Nothing is extracted and no text version is made
+  where a store is only read (shares, research across workspaces, the check of a package) or inside the last
+  check of an approval. Two consequences are **stricter than before**:
+  - a claim whose quote rests on an older HTML text version is not usable in the Redaktion until today's text
+    version of that page is stored; the claim page says „Derzeit nicht prüfbar – aktuelle Textfassung fehlt.“
+    and links to the page of the document;
+  - an article that cites a document without a stored text version cannot be approved in the Redaktion until
+    the job has run. On the command line an approval is refused in the same way when a cited claim rests on an
+    older HTML text version and today's text version is not stored; the refusal names
+    `knowledge text prepare SHA256`.
+- **A new quote has at most 2,000 characters** (white space collapsed), on the command line and in the
+  Redaktion. Stored quotes, quotes in articles and deletions are not affected.
+- **Limits of the PDF text extraction.** `pdftotext` runs as a child process in its own process group; the PDF
+  goes to it on standard input. The values are **provisional**: they rest on runs with synthetic PDFs on one
+  MacBook, not on a measurement of real originals.
+  - Text output at most 64 MiB; wall time at most 300 s; CPU time at most 300 s (`RLIMIT_CPU`).
+  - Memory is **watched**, not limited, on macOS: the child's memory is read every 10 ms and the child is
+    ended once it holds more than 1,024 MiB. That is an end after the fact; nothing bounds what the child
+    holds until then, and macOS enforces no hard memory limit here. On Linux the child also gets an address
+    space limit of 2,048 MiB (`RLIMIT_AS`); that limit has not been run or proven on Linux yet.
+  - A limit passed, an end by a signal or a return code other than 0 ends the extraction: nothing of the text
+    is used, no text version is stored, and the message names the reason (never what `pdftotext` wrote to
+    standard error).
+  - **The child is started isolated, and without isolation it is not started.** If the isolation of the
+    platform is missing or cannot be applied, no PDF is read (reason code `isolation_unavailable`: „Die
+    Textgewinnung wurde nicht gestartet, weil sich pdftotext auf diesem Rechner nicht abgeschottet starten ließ
+    …“); there is no fallback to an unprotected run and no setting, environment variable or option that turns
+    the isolation off. What is achieved differs by platform (`source_text.protection_level()` names it):
+    - **macOS: `macos-sandbox`.** `pdftotext` runs under `sandbox-exec` with a profile that denies everything
+      and then allows: executing the one resolved `pdftotext` binary, and reading files in
+      `/opt/homebrew/Cellar` and `/opt/homebrew/opt` (where Poppler and its libraries lie). So it cannot read
+      the home folder, a workspace or the store, write any file, open a network connection, start a process or
+      become another program; the PDF reaches it on standard input and the text leaves on standard output.
+      Under the profile a limit of one process (`RLIMIT_NPROC`) refuses a `fork` a second time.
+      **Not protected, and to be known:** `sandbox-exec` is marked as deprecated by Apple; if a later macOS
+      drops it, no PDF is read until another mechanism is built. The protection is exactly this profile. There
+      is no hard memory limit on macOS; memory stays watched as described above. The profile does not keep the
+      child from leaving its process group; because it cannot start a process, nothing but the child itself
+      could leave, and it is ended by its process id. A `pdftotext` installed outside `/opt/homebrew`
+      (MacPorts, Homebrew on Intel) does not start under the profile and is refused.
+    - **Linux: `linux-seccomp`.** Before it becomes `pdftotext`, the child puts a seccomp filter on itself
+      (x86_64 and aarch64; any other architecture is refused): no new process (`fork`, `vfork`, `clone` other
+      than for a thread, `clone3`), no other program (`execve`, `execveat`), no leaving of the process group.
+      **This is no isolation of the file system or the network:** under Linux the child can still read and
+      write what the user can and open connections. Something like Landlock is a prerequisite before
+      Open Intelligence is used productively under Linux; it is not built. The `execve` rule is a hurdle, not a
+      wall (it recognises the one permitted call by the addresses of its arguments). **The Linux path was
+      written on macOS and has never been run by its author; it counts as unproven until its tests have
+      passed under Linux.**
+  - The process group of the child is ended after every run, a good one included, before the text is
+    returned, and always before the child is waited for: no signal goes to a process id or a process group that
+    was given back to the system.
+  - Not detected: `pdftotext` can end with return code 0 for a damaged PDF and leave out pages; that text is
+    stored as it came.
+  - A PDF whose text has no character other than white space gets no text version: „Keine extrahierbare
+    Textebene gefunden.“ (reason code `no_text_layer`). The message names no cause: the pages may be images,
+    empty, or use fonts that could not be read, and nothing here tells these apart; in particular nothing
+    says that a document is scanned. A PDF with little text (one word) gets a text version, and so does one
+    of which only some pages gave text. (Before, a PDF with fewer than 100 characters of text was refused.)
+  - A PDF that needs a password to be opened is reported as such („pdftotext meldet, dass das PDF mit einem
+    Kennwort geschützt ist …“, reason code `pdf_password`). It is told by return code 1 together with one fixed
+    phrase at the beginning of a line of standard error (`Command Line Error: Incorrect password`, as Poppler
+    26.11 writes it); only that yes or no is taken, the line is not kept. Without the phrase, for example with
+    another version of Poppler, the general message of return code 1 stays (damaged, incomplete or protected
+    by a password).
+- **Limits of Docling (search index, K3a F6).** Docling, which prepares PDF, DOCX, PPTX and XLSX for the search,
+  runs in a child process with the same protection as `pdftotext` (isolated, its own process group ended as a
+  whole, the original on standard input), never in the Redaktion or the command line itself. Values are
+  provisional: wall time 30 min, CPU time 4 × 30 min (hard), 4 threads, memory budget 24 GiB (**watched on macOS
+  and Linux, no hard limit**; under Linux also an address-space limit of 64 GiB), one file 1 GiB (hard), its
+  temporary folder 2 GiB (a folder whose size cannot be checked counts as past it), output 256 MiB (enforced while
+  it is read; what taking over such an output costs the Redaktion or the command line is not bounded beyond that:
+  measured up to 7.2 GiB for made-up outputs of 256 MiB, 0.3 GiB for a generated table of 1.2 million cells),
+  one run at a time per store. More than 50 warnings of a partial result are shortened to 49 and a sentence with
+  their number; the result stays partial. Its temporary folder is a staging in the
+  store, removed after every run. If the Redaktion or the command line is killed, the child ends with it (measured
+  within a quarter of a second; delayed while native code holds Python's interpreter lock). A run past a limit, one
+  that cannot be isolated, and one that ends without a result (an error or a failure in Docling, Docling or its
+  models not available, memory exhausted) is ended and nothing of it is used; an earlier search index of the
+  document stays, and the page of the document says why the last attempt
+  was ended (a fixed German sentence, never what Docling wrote). Under Linux the child can still write outside its
+  folder and open connections (seccomp is no file or network isolation). Docling always runs on the CPU: the Apple
+  GPU is not reachable under the sandbox of macOS. Details: [docs/documents.md](docs/documents.md).
+- **Pages of a PDF text version, as a hint**: „Seiten laut Textfassung: N, davon A mit Text, B ohne Text.“,
+  counted from the stored text (`pdftotext` ends every page with a form feed). Shown on the page of the
+  document, on the page of the text version and by `knowledge text list` (text output). It is not a proof of
+  completeness: a page that `pdftotext` left out without a message is missing in these numbers too, and a
+  page without text is not said to be scanned. „Seiten: unbekannt“ where the count is not reliable: a text
+  that does not come from `pdftotext`, a `pdftotext` text without any form feed, and a text version that
+  cannot be read now.
+  - The column `pages` of a text version stored one page too many for every PDF (three pages were stored as
+    four). New text versions store the right number. Existing rows are not rewritten and keep their value;
+    nothing shown reads the column, and `knowledge text list --json` still returns it as stored. The page
+    number of a quote was not affected and is unchanged.
+- **What `pdftotext` reported is recorded with the text version** (schema version 16), as numbers only: how
+  many lines it wrote to standard error, by class (Syntax Error, Internal Error, Syntax Warning, other), and
+  whether standard error was read whole. The lines themselves are never stored, shown or logged. A text version
+  is in exactly one of three states:
+  - *nothing reported*: „pdftotext meldete keine Fehler; das ist kein Nachweis der Vollständigkeit.“ A page can
+    be missing without any message.
+  - *something reported*: the text version is marked as possibly incomplete: „pdftotext meldete beim Lesen N
+    Fehler; der Text kann unvollständig sein (Umfang nicht feststellbar).“ („Meldungen“ when warnings or other
+    lines are among them; „mindestens N“ when standard error was longer than 64 KiB or was not read to its
+    end.) The mark does not say what is missing, how much, or that anything is; it is what the program said,
+    not a check. The text version stays stored and usable, and quotes are verified in it as before.
+  - *not recorded*: text versions made before schema version 16 and every text that does not come from
+    `pdftotext` (HTML, plain text). Shown as „Meldungen des Leseprogramms sind für diese Textfassung nicht
+    erfasst; das sagt nichts über Fehler oder Vollständigkeit.“, never as „keine Fehler“. Nothing is read
+    again to fill it in.
+
+  Where the mark is shown: on the page of the document (at the text version) and of the text version, on the
+  page of a claim at each quote that rests on such a text, in `knowledge text list` and `knowledge text
+  prepare` (all three states), and as a **notice that is no obstacle** („Hinweis“) on the article page before
+  the approval, in `knowledge article problems` and `knowledge article preflight`, on the export page and in
+  the manifest of an export (`preflight.notices`). It is not shown in lists, search results, the research
+  view, collections pages, shares or packages, and quotes written into an article as a source mark
+  (`[[S1 > "…"]]`) are not covered by the notice.
+- **A busy database** is reported by what the call had **actually changed** by then, in every database and file
+  of the store (original store, cases, knowledge database, text files, the erasure of a deletion in the other
+  databases, the deletion identifier), in the Redaktion (HTTP 503, also on the page of a job) and by the
+  `knowledge` commands. Five states, each with a fixed sentence: nothing changed – „Der Speicher ist gerade
+  belegt; nichts wurde gespeichert, bitte erneut versuchen“ (exit code 4, the form is shown again); content
+  stored, a later step failed – „Gespeichert; ein Folgeschritt konnte nicht ausgeführt werden (Speicher belegt).
+  Bitte den Stand prüfen und den Folgeschritt erneut auslösen“ (exit code 3); a deletion partly carried out –
+  „Löschung teilweise durchgeführt, Abschluss ausstehend (Speicher belegt). Bitte dieselbe Löschung erneut
+  auslösen: sie setzt fort, was fehlt; meldet sie dann, es sei schon gelöscht, ist die Löschung abgeschlossen“
+  (exit code 3); not known – „Ergebnis ungewiss; bitte den Stand prüfen“ (exit code 4, also when a `ROLLBACK`
+  failed or the erasure of a proof of a model run was under way); completed – the usual answer. After an
+  erasure it is never said that nothing changed. An empty transaction counts as no change; a schema upgrade,
+  the claim index and the search index are derived and not counted. Where a repetition does something else
+  than the sentence says, the Redaktion adds it: an upload stored with its case not assigned must not be
+  uploaded again (that stores a further retrieval of the same file) – the case is assigned on the page of the
+  document; a document added to a case is added only once. Every other database error stays the error it is;
+  the original store still reports a busy index as „nicht lesbar“, and other commands (`originals`, `cases`, …)
+  keep their behaviour. No lock, waiting time, transaction or deletion step was changed.
 - The text version of an **HTML page** is a deterministic HTML text extraction, not the page as a browser
   shows it: the markup is read as the HTML standard tokenizes it, markup removed, entities decoded, and
   what the markup itself marks as not displayed left out: `hidden`, inline `display: none` / `visibility:
@@ -876,8 +1046,9 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   and are re-verified against that text. A quote in such a version that is not in today's extraction (for
   example only in the page title or in hidden content) is shown as **neu zu belegen** (`recheck`): the
   claim is not usable for a new publication until a person quotes again from the current text version
-  (`evidence add … --replaces N`). If today's extraction cannot be made at all (the original's bytes are
-  not readable, the extraction fails), the quote is **derzeit nicht prüfbar** (`unavailable`) and the claim
+  (`evidence add … --replaces N`). If today's text cannot be read at all (the original's bytes are
+  not readable, the stored text version is damaged, the extraction fails, or in the Redaktion no text version
+  of today's form is stored yet), the quote is **derzeit nicht prüfbar** (`unavailable`) and the claim
   is not usable either, until the check works again: a failed check never passes. Both are told apart on
   the claim page and in `knowledge show` (`status.quote_today`); in both cases the quote stays
   reproducible in its own text version. `knowledge text list SHA256` shows superseded versions; `knowledge text
@@ -919,7 +1090,13 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   and tenant isolation follow in the later security work.
   `prune` lists text versions and history references whose original is gone or no longer permitted
   (`--apply` deletes their content). Model proposals are stored only as unconfirmed claims with
-  their model run; a failed run stores none.
+  their model run; a failed run stores none. A run is taken over whole or not at all: one proposal that
+  is refused (for example a quote of more than 2,000 characters) fails the run, nothing is shortened or
+  left out. The stored run records how many proposals were handed in and how many were stored (0 for a
+  failed run), the reason of a failure as a fixed code with numbers (which proposal, its length, the
+  limit; never a wording) and the earlier run over the same originals; a failed run is never changed by a
+  later one. `knowledge verify` reports a run whose record contradicts itself. Runs stored before have no
+  such record and stay valid. The record says what was stored, not whether a quote supports its claim.
 - **Durable identifiers (ADR-070).** Every stored object (claim, evidence, evidence state, review, text
   version, history reference, model run, entry, link, article, version, passage, comment, proposal,
   export …) has a random `uid` that never changes and survives copies and migrations; `A7` stays the
@@ -928,6 +1105,52 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   `knowledge migrate` applies it on request and shows that no row or value was lost (row counts and
   checksums before and after, every row with a valid uid, no uid changed). A uid opens nothing: every
   read is checked as before.
+- **Schema version 16** (K3a) makes the representation (PDF text layer, HTML text extraction, page source,
+  plain text) part of what identifies a text version, next to the SHA-256 of the text, the SHA-256 of the
+  original and the pointer. Before, a page whose HTML text extraction was byte for byte the same as its older
+  page-source text never got today's text version, and the Redaktion kept reporting it as missing; now
+  „Textfassung und Suchindex nachholen“ stores it as a text version of its own. Text versions with the same
+  text share one file under `wissen/texte/`, which is removed with the last of them. A block or a deletion of
+  one of them holds for the others of the same original with the same text, and no further text version of an
+  original is made while one of its text versions is blocked or deleted there. The step rebuilds the table
+  `text_versions` in one transaction and adds the six columns for what `pdftotext` reported (see above); no
+  existing row changes a value, and an interrupted migration leaves the database at its earlier version.
+- **Why no text version was made is kept** (schema version 16, table `text_failures`). When „Textfassung und
+  Suchindex nachholen“ or `knowledge text prepare` gains no text, the knowledge database of the workspace keeps
+  the reason for the document: one entry for the original, the field and the kind of text that was tried,
+  holding a reason code of a fixed set, the one figure that belongs to it (the limit that was passed, the return
+  code, the signal), the tool and its version, the time and who asked. Nothing the document or `pdftotext`
+  wrote is kept, no message and no path.
+  - The reason is shown on the page of the document („Letzter Versuch: …“), also after the Redaktion
+    was started again, and by `knowledge text list` and a failing `knowledge text prepare`. The German sentence
+    follows from the code and is the one the failing job or command reports. `knowledge text list --json`
+    still lists the text versions only.
+  - The next attempt replaces the entry; a text version of the same original, field and kind of text removes
+    it in the same transaction. An entry never stands beside such a text version: an attempt that fails while
+    another one succeeded is not kept, and a failed attempt at today's kind of text leaves an older text
+    version and its quotes as they are.
+  - The entry is shown only while the original may be read and its text is not blocked here, and none is
+    written for a blocked original. Deleting the original removes its entries in every workspace that tried,
+    also when the deletion was interrupted and is finished later; a workspace that keeps a copy of the same
+    bytes keeps its entry, like everything else it derived from them. `knowledge prune --apply` removes the
+    entries of originals that are gone or no longer permitted, and `knowledge verify` reports an entry
+    without its original or beside a text version.
+  - If the reason cannot be kept (the database is busy, for example), the job or command still reports the
+    error of the extraction; on the command line with the note „Der Grund wurde nicht gespeichert.“
+  - Reason codes: `pdf_not_opened` (return code 1 of `pdftotext`), `pdf_password` (return code 1 and the
+    fixed phrase of a password, see above), `pdf_text_not_permitted` (return code 3; its meaning is taken from
+    the manual and not confirmed by a run), `pdftotext_failed` (any other return code), `time_limit`,
+    `text_limit`, `cpu_limit`, `memory_budget`, `watch_lost`, `signal`, `output_held`,
+    `limits_not_set`, `isolation_unavailable`, `memory_unreadable`, `pdftotext_missing`, `no_text_layer`,
+    `no_json_text`, `text_not_decodable`, `other`.
+  - A knowledge database that reached version 16 before this table existed, or with an earlier set of reason
+    codes (the set is a CHECK of the table), gets today's table when its workspace is next opened for writing,
+    with every entry it held; a store that is only read refuses it until then.
+- **Schema version 15** (K3a) adds indexes only: no table, column, trigger or row changes. It is applied like
+  every step, when the workspace is opened for writing in its own scope or by `knowledge migrate`. A store that
+  is only read (a share, the research across workspaces, the check of a package) refuses a database on another
+  schema version and changes nothing; what it would have shown is unavailable until the workspace was opened
+  once itself.
 
 ## Articles: write, review passages, approve
 
@@ -951,8 +1174,27 @@ uv run open-intelligence knowledge article export altersvorsorge --out ENTWURF.m
 - **Passages** are every part with content: the title, each heading, each table header, paragraphs,
   list items, table rows and block quotes. Body passages are labelled at their end (for the title,
   headings and table headers a label is optional): `{: .tatsache}`, `.quellenaussage`, `.hypothese`, `.meinung`,
-  `.einordnung` or `.ueberleitung`. Claims are cited with `[[A7]]`; other report marks
-  (`[[S16 > "…"]]`, `[[MinStG § 87]]`) are kept and checked on export (B4).
+  `.einordnung` or `.ueberleitung`. Claims are cited with `[[A7]]` or `[[A7|shown text]]`, shares with
+  `[[G:<uid>]]`; other report marks (`[[S16 > "…"]]`, `[[MinStG § 87]]`) are kept and checked on export (B4).
+  A mark that the checks and the pages would read differently is refused with a message. For a claim or share
+  mark: white space inside the brackets or before `|`, a `]` or a `[[` in the shown text (a link such as
+  `[Quelle](…)` holds a `]`; a single `[` is kept as written, so `[[A7|Text [ offen]]` cites A7). For every mark:
+  not closed with `]]` on its line, a third bracket at its beginning (`[[[A7]]`), a mark inside another mark. A
+  single `[` inside a source mark is its text, so a quote that holds square brackets can be cited as it stands
+  (`[[S16 > "die Liste [um] Fonds"]]`); a quote cannot hold `]]`. Source marks are read by the checks exactly as the page reads them (per paragraph with its
+  lines joined, per list item, per table cell; a link or code span that begins first takes its characters), so a
+  quote may run over a line break of a paragraph and is verified all the same. A released page is refused if it
+  would show a source mark that was not verified as written, key and quote together; a verified mark of the same
+  document does not cover another quote from it. Only a preview shows such a mark, with „(nicht geprüft)“. A source mark in the title of an article is refused
+  (a title is shown as plain text and carries no note; cite the source in the text), wherever the title comes
+  from (the first heading of the text, the title the article was created with, the `Titel` line of an imported
+  file) and also inside a code span: creating and saving refuse it, and a
+  version stored earlier with one has a problem, so it is not approved, an earlier approval no longer holds and it
+  is not exported; the text itself is never changed. Two `[` in a row always begin a mark, also inside a code span (an index such as `x[[0]]`,
+  or the form of a mark itself). `[ [` with a space is accepted instead, but only as a substitute: the page shows
+  `[ [`, not `[[`; a passage cannot show `[[` unchanged. A version saved
+  before this rule that holds one has the problem „fehlerhafte Marke“: it is not approved, an earlier approval
+  no longer holds, and it is not exported (K3a, #201). A released page never refers to a claim the check before the export did not check.
 - **Every passage is reviewed**, not only marked ones: does it assert a checkable fact, and on what
   basis (`belegt` – it cites usable claims, `allgemein_bekannt`, or `keine_tatsache`)? A factual
   assertion labelled as opinion, hypothesis or assessment is the finding `relabelled_fact` and never
@@ -1071,11 +1313,15 @@ without a case (uploads and what the connectors fetched into it); the public are
   entry point (`knowledge/library.py`): list, page, stored original, search and forms decide alike. The
   same bytes stored twice in the workspace are shown only if every copy may be read (what the library
   shows is derived from the bytes; the strictest copy decides).
-- Blocks hold everywhere, by one reading (`data/blocks.py`): an original whose text version is blocked in
+- Blocks hold everywhere, read in one place (`data/blocks.py`): an original whose text version is blocked in
   the knowledge layer is shown by no library page, text version, claim, evidence view, stored-original
   view or search (`documents search` and every other caller, [docs/documents.md](docs/documents.md)), and
   not by the review interface. A block set in the public area holds for every workspace that reads it; a
-  workspace's own block holds in that workspace. If block data cannot be read, nothing is shown.
+  workspace's own block holds in that workspace. If block data cannot be read, nothing is shown. Every
+  question about blocks is read twice, through the indexes and from the tables alone; if the two readings
+  differ for what is asked, the block data counts as damaged and the question is refused instead of
+  answered (the command fails with `store_unavailable`) until the database is repaired. A block that is
+  missing from the table and from its index alike is not noticed ([docs/audits/k3a-zurueckgestellt.md](docs/audits/k3a-zurueckgestellt.md), Prüfauftrag 4).
 - The same bytes stored more than once: within a partition the strictest copy decides (ADR-036), in the
   library, the knowledge layer (text versions, evidence, claims), the cases and for external AI; one
   readable copy beside a forbidding one is not enough. A workspace's copies and the public area's are
@@ -1212,6 +1458,25 @@ article versions of one workspace; it holds no text of its own and never has mor
 - `knowledge collection show|problems|approval|exports` read the state now. A revoked share, a block, a deletion
   or a withdrawn permission below any part shows on the collection, its approval and its exports, part by part.
 
+**Long lists and long checks in the Redaktion** (K3a, issue #198).
+- The claims on a case page, the list of exports and the selection „Aussage übernehmen“ on an article page show
+  50 rows per page (`?seite=N`, with „vorige Seite“ and „nächste Seite“) and compute the status for these rows
+  only. The selection lists the claims by number; a claim that is not usable or is blocked keeps its place but
+  cannot be chosen (a blocked one without its text), and a field takes the number of a claim directly. The
+  selection has no text search: a match would give away words of a blocked claim. Search claims on the page
+  „Recherche“ and enter the number.
+- A page reads the hidden wordings of the workspace once and uses that reading for everything it shows. Saving,
+  approving and exporting read them anew and never use what a page read.
+- Approving and exporting a collection run as a job with its own page, like the export of an article. A refusal
+  known within three seconds is answered on the form as before; one known later is worded the same on the page
+  of the job. One job per collection at a time; a second one is refused with a message.
+- The list of articles and the overview say „Freigabe gilt nicht mehr“ for an approved version whose approval
+  no longer holds (a block, a deletion, an ended share or a withdrawn permission below it), and the overview
+  counts it no longer as approved.
+- Still growing with the holdings: the overview, the page „Prüfungen“, the one reading of hidden wordings per
+  article page and the approval question per approved article in the list of articles
+  ([docs/audits/k3a-zurueckgestellt.md](docs/audits/k3a-zurueckgestellt.md)).
+
 **Importing a document** (C1.1, „Dokument aufnehmen“ on the same page). The upload uses the same import core as
 `originals import` and the same rules:
 - PDF with a text layer, HTML, Markdown or text up to 64 MB. The kind is decided from the content, not the
@@ -1227,16 +1492,26 @@ article versions of one workspace; it holds no text of its own and never has mor
 - Its text version (for verified quotes) and its search index are made as a background job with a
   progress page. The document page shows origin, rules, SHA-256, text version and index state, and opens
   the original (a PDF in the browser, everything else as plain text).
+- **Only this job extracts text in the Redaktion** (K3a; it is started by an upload and by „Textfassung und
+  Suchindex nachholen“ on the page of a document; `knowledge text prepare SHA256` does the same on the command
+  line). A quote, a verbatim claim or an approval that needs the text of a document without a stored text
+  version ends with a message that names the job and links to the page of the document; the quote, claim or
+  approval is not stored. If the job gets no text from a PDF, the page of the document says why in German
+  (not a PDF that can be opened, a password, a limit passed, no extractable text layer …); the reason is kept
+  with the document as a fixed code and is still shown after a restart.
 - External AI on the document page is the decision that applies now (`data/protection.py`: the workspace
   level and the stored and current rules of the original), not only what was allowed at import.
 - The index state is one of: not processed yet, processing, indexed, partly indexed, failed (also when no
   section was found), format not supported (a PDF without Docling, see [docs/documents.md](docs/documents.md)).
 - Whatever is missing for a stored original (the job did not start, the Redaktion was restarted, the
   case assignment failed, a text version without index) is shown on its page and caught up there with
-  „Textfassung und Suchindex nachholen“; both steps are repeatable. Jobs are not kept across a restart.
+  „Textfassung und Suchindex nachholen“; both steps are repeatable. Jobs are not kept across a restart; why
+  the last attempt made no text version is kept with the document and shown on its page.
 - Uploads stay in memory within the limit; a larger request is refused before it is read, and nothing is
   written to a temporary file outside the workspace.
-- OCR is not offered: a scanned PDF without a text layer gets no text version, and the page says so.
+- OCR is not offered: a PDF from which no character of text can be extracted gets no text version, and the
+  message of the job says so („Keine extrahierbare Textebene gefunden.“). Whether such a PDF is a scan is not
+  determined.
 
 **Releasing a hidden claim's text**: a claim whose own text is hidden after its evidence was withdrawn can
 be released on its page, as `knowledge claim release N --note …` does: with an explicit confirmation and a
@@ -1287,6 +1562,9 @@ Part two (B6), in the same Redaktion under **Artikel**:
   passages they concern, on the export pages and the article page.
 - Obstacles and refusals are shown in German; a refused form links back to its page and shows the text
   that was typed, so nothing is lost.
+- Marks and references in an article (`[[A7]]`, `[[S1 > "…"]]`, `[[G:…]]`) are found in time linear in the
+  length of the text, with the same results as before; a list whose first item is indented by two or more
+  characters no longer makes a report, an article or an export run without end (K3a).
 
 Protection for local use: requests for other host names than 127.0.0.1/localhost are refused; without
 the start token's session cookie (`HttpOnly`, `SameSite=Strict`) nothing is shown; every form carries
@@ -1304,13 +1582,13 @@ The dependency group `redaktion` (Starlette, uvicorn, python-multipart) is insta
 use Starlette's TestClient with `httpx`, which Starlette 1.10 reports as deprecated in favour of `httpx2`
 (one warning in the test run); the switch is left for later on purpose.
 
-## Frozen components
+## Removed components
 
 `open-intelligence report`, `analyze-original`, the review interface
-(`python -m open_intelligence.review`) and the gold-standard tools still work and are
-tested, but are not developed further. The model comparison (`bench`), the phase-B runner
-(`answer`) and the retrieval experiments are not on `main`; they are kept as `archive/*`
-tags. Commands, archive tags, raw data and removed GitHub workflows:
+(`python -m open_intelligence.review`), the evaluation checks and the gold-standard tools were removed
+from the repository on 2026-12-11; the tag `archive/eingefroren-vollstaendig-2026-12-11` holds their last complete state. The model comparison
+(`bench`), the phase-B runner (`answer`) and the retrieval experiments were never on `main`; they are
+kept as `archive/*` tags. Archive tags, raw data and removed GitHub workflows:
 [docs/eingefroren.md](docs/eingefroren.md).
 
 
@@ -1353,20 +1631,17 @@ src/open_intelligence/
   knowledge/   claims, evidence states, assessments, text versions, history references, articles, export (ADR-068)
   redaktion/   the local editorial workplace (Starlette, Jinja2, KERN)
   graph/       entity/relationship store, importers, FollowTheMoney export (kept, no active user)
-  ai/          document preparation (active); model adapter and byte-level quotation check (kept); analyze/support (frozen)
+  ai/          document preparation (active); model adapter and byte-level quotation check (kept)
   core/        source versions, byte locations, operations, source restrictions
-  reports/     store of report records (active, revocation); pipeline and rendering (frozen)
-  evaluation/  frozen evaluation checks
-  review/      frozen local review interface and gold review
+  reports/     store of report records (revocation of reports that existing stores hold)
   analysis/    SEC Schedule 13D signature roles (used by the SEC importer)
 fixtures/      test inputs (retrieved originals, recorded source responses)
-eval/          frozen gold standard and evaluation baseline
 tests/         automated tests
 docs/
   plan.md        current goal and order
   c1-plan.md     phase C, first section (import, library, topics, search)
   wissensplattform.md  target picture of the knowledge platform
-  eingefroren.md frozen components, parts without an active user, archive tags
+  eingefroren.md removed components, parts without an active user, archive tags
   architecture/  architecture descriptions and ADRs (current applicability: decisions/README.md)
   compliance/    source-use requirements (Lobbyregister)
   mvp1/          MVP1 decision records (historical)
@@ -1378,7 +1653,7 @@ docs/
 - [Plan](docs/plan.md): current goal, building blocks and order; [C1 plan](docs/c1-plan.md);
   [knowledge platform](docs/wissensplattform.md) (target picture); [terms](CONTEXT.md);
   [research planner](docs/rechercheplaner.md) (architecture accepted, ADR-073–075; not implemented yet).
-- [Frozen components, parts without an active user, archive tags](docs/eingefroren.md).
+- [Removed components, parts without an active user, archive tags](docs/eingefroren.md).
 - [Lobbying registers](docs/lobby-registers.md) and the
   [Lobbyregister source-use requirements](docs/compliance/lobbyregister-source-use-and-reconciliation.md).
 - [Documents and search](docs/documents.md), [entity store and FtM mapping](docs/ftm-mapping.md).

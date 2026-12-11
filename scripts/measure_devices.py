@@ -6,7 +6,9 @@ embeddings. Each run is a separate child process, so time and peak memory belong
 - PDFs are extracted on every usable device; the extracted text is compared between devices.
 - Embeddings: the chunks of the store's public document index (at most --max-chunks) are
   embedded on every usable device; vectors are compared by cosine similarity.
-The Apple GPU is measured only where a test computation on it works (``documents.device``).
+The Apple GPU is measured only where a test computation on it works (``documents.device``). Since K3a F6
+Docling runs in its protected child on the CPU whatever device is asked for (MPS is not reachable under its
+macOS profile), and only in a store: the PDFs are extracted in a throwaway store of their own.
 Prints Markdown. Offline: models must be local (OI_DOCLING_ARTIFACTS, --model-dir).
 """
 
@@ -34,14 +36,17 @@ from hashlib import sha256
 from pathlib import Path
 from open_intelligence.documents.chunking import ChunkConfig, chunk
 from open_intelligence.documents.extract import ExtractionConfig, extract
-path, device = Path(sys.argv[1]), sys.argv[2]
+path, device, store = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
 started = time.monotonic()
-result = extract(path.read_bytes(), None, path.name, config=ExtractionConfig(device=device))
+result = extract(path.read_bytes(), None, path.name, config=ExtractionConfig(device=device, store=store))
 seconds = time.monotonic() - started
 pieces = chunk(result.blocks, source_sha256="0" * 64, config=ChunkConfig(), processing_digest="measure")
 print(json.dumps({"status": result.status, "pages": result.pages, "chunks": len(pieces), "seconds": round(seconds, 2),
                   "text": sha256("\n".join(p.text for p in pieces).encode()).hexdigest(),
-                  "peak_mib": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (2 ** 20 if sys.platform == "darwin" else 1024), 1)}))
+                  # Docling's child included (RUSAGE_CHILDREN), as in measure_documents.py
+                  "peak_mib": round(max(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+                                        resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)
+                                    / (2 ** 20 if sys.platform == "darwin" else 1024), 1)}))
 """
 
 EMBED = r"""
@@ -89,10 +94,15 @@ def main(argv: list[str]) -> int:
         print("### Docling PDF extraction (OCR off)\n")
         print("| file | device | status | pages | chunks | seconds | peak RSS MiB | same text as CPU |")
         print("| --- | --- | --- | ---: | ---: | ---: | ---: | --- |")
+        from open_intelligence.data.scope import WorkspaceRegistry
+        work = tempfile.TemporaryDirectory(prefix="oi-measure-")
+        store = Path(work.name) / "store"
+        WorkspaceRegistry(store).create("messung", actor="measure", purpose="open-source-research",
+                                        protection="standard")
         for path in args.pdf:
             reference = None
             for device in devices:
-                r = child(PDF, path, device)
+                r = child(PDF, path, device, store)
                 if "error" in r:
                     print(f"| {path.name} | {device} | {r['error'][:120]} | | | | | |")
                     continue

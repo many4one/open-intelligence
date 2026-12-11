@@ -9,7 +9,7 @@ with its text, its passages and the forms that quote it, only if
 - the operator and the stored and current source rules permit reading, processing and keeping derived text
   now (the knowledge layer's ``READ_OPERATIONS``) for **every copy of the same bytes in that partition**;
 - its text is not blocked or deleted in the knowledge layer of this scope or of the public area it reads
-  (``ScopeContext.blocked_originals``, the one reading of the blocks for every module).
+  (``data.blocks`` through ``ScopeContext``, the one place that reads the blocks for every module).
 
 Why every copy: what the library shows of a document is derived from its bytes (text version, passages,
 quotes), not from one retrieval, and derived content keeps the strictest restrictions of what it comes from
@@ -93,7 +93,7 @@ def original(knowledge: KnowledgeStore, retrieval_id: str) -> tuple[object, obje
         copies = store.list(authority=knowledge.authority, sha256=retrieval.sha256)
     except StoreError:
         raise StoreError("not_found", NOT_HERE) from None
-    if not visible(knowledge, store, copies, knowledge.blocked_originals()):
+    if not visible(knowledge, store, copies, knowledge.ctx.blocked_among([retrieval.sha256])):   # by key
         raise StoreError("not_found", NOT_HERE)
     return store, retrieval
 
@@ -102,7 +102,7 @@ def of_sha(knowledge: KnowledgeStore, sha256: str, blocked=None) -> tuple[object
     """(store, newest retrieval) of the original with these bytes in a partition this scope may read (its own
     first, then the public area), if it passes the gate there; None otherwise, whatever the reason. For lists
     that name originals by SHA-256 (the documents of a topic, C1.3)."""
-    blocked = knowledge.blocked_originals() if blocked is None else blocked
+    blocked = knowledge.ctx.blocked_among([sha256]) if blocked is None else blocked   # by key (#198, 4.3)
     for store in knowledge.ctx.readable():
         try:
             copies = store.list(authority=knowledge.authority, sha256=sha256) if store.exists() else []

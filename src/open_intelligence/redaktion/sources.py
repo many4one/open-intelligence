@@ -47,7 +47,7 @@ from open_intelligence.documents import service
 from open_intelligence.documents.chunking import ChunkConfig
 from open_intelligence.documents.extract import ExtractionConfig
 from open_intelligence.documents.index import QueryError
-from open_intelligence.knowledge import library
+from open_intelligence.knowledge import library, texts
 from open_intelligence.knowledge.labels import state_name
 from open_intelligence.knowledge.store import PERSON_RENDERINGS, REGISTER_PROVIDERS, KnowledgeError, KnowledgeStore
 from open_intelligence.redaktion.app import (CLAIM_KINDS, MAX_UPLOAD_BYTES, RENDERING_NAMES, Config, InputError, _back,
@@ -101,8 +101,10 @@ def _memberships(cases) -> dict[str, list[dict]]:
     return found
 
 
-def _described(ctx, config: Config, store, retrieval) -> dict:
-    """What the stored data says about one original: title, author, date, origin, format and its rules."""
+def _described(ctx, config: Config, store, retrieval, *, external: bool = True) -> dict:
+    """What the stored data says about one original: title, author, date, origin, format and its rules.
+    ``external=False`` (the list, for rows it may not show): without the decision about external models, which
+    the list asks only for the rows of the page shown (``_external_ai``)."""
     meta = retrieval.metadata or {}
     dates = meta.get("dates") if isinstance(meta.get("dates"), dict) else {}
     kind = (retrieval.content_type or "").split(";")[0].strip().lower()
@@ -119,7 +121,7 @@ def _described(ctx, config: Config, store, retrieval) -> dict:
             "author": meta.get("author") or "", "date": meta.get("date") or next(iter(dates.values()), ""),
             "origin": origin, "provider": retrieval.provider, "format": FORMATS.get(kind, kind or "unbekannt"),
             "format_code": kind, "passing_on": passing_on,
-            "external": _external_ai(ctx, config, store, retrieval),
+            "external": _external_ai(ctx, config, store, retrieval) if external else None,
             "level": LEVELS.get(ctx.protection, ctx.protection or "nicht festgelegt")}
 
 
@@ -127,30 +129,59 @@ def _slug(retrieval) -> str:
     return f"quelle:{retrieval.retrieval_id}"
 
 
-def _index_state(entry: dict | None, running: bool) -> dict:
+def _index_state(entry: dict | None, running: bool, aborted: dict | None = None) -> dict:
     """The search index of one original as the index records it. An entry is a success only with an ``ok`` or
-    ``partial`` extraction that left sections in the index."""
+    ``partial`` extraction that left sections in the index. ``aborted``: the last run, after the last successful
+    one, that its protection ended (``DocumentIndex.aborted``, K3a F6); its German sentence is shown, and an earlier
+    index, which stayed as it was, is named as such."""
     if running:
         return {"code": "running", "label": "Verarbeitung läuft"}
+    note = [texts.index_failure_note(aborted)] if aborted is not None else []
     if entry is None:
+        if note:
+            return {"code": "failed", "label": "Indexierung abgebrochen", "warnings": note}
         return {"code": "pending", "label": "noch nicht verarbeitet"}
     status, count, warnings = entry["status"], entry["chunk_count"], entry.get("warnings") or []
     if status in ("ok", "partial") and count:
-        return {"code": "indexed" if status == "ok" else "partial", "warnings": warnings,
+        return {"code": "indexed" if status == "ok" else "partial", "warnings": note or warnings,
                 "label": f"{'indexiert' if status == 'ok' else 'teilweise indexiert'}: {count} Abschnitte im "
-                         "Suchindex"}
+                         "Suchindex" + ("; der letzte Versuch wurde abgebrochen, der frühere Stand gilt weiter"
+                                        if note else "")}
+    if note:
+        return {"code": "failed", "label": "Indexierung abgebrochen", "warnings": note}
     if status == "unsupported":
         return {"code": "unsupported", "label": "Format nicht unterstützt", "warnings": warnings}
     return {"code": "failed", "label": "Indexierung fehlgeschlagen", "warnings": warnings or ["kein Text gefunden"]}
 
 
-def _state(request, ctx, knowledge, retrieval) -> dict:
-    """Text version and search index of one original, as the stores and the running job report them."""
+def _state(request, ctx, knowledge, retrieval, *, failures: bool = False) -> dict:
+    """Text version and search index of one original, as the stores and the running job report them.
+    ``failures`` (the page of the document): also why the last attempt made no text version, as the knowledge
+    store keeps it (``text_failures_of``), so the reason is still there after the Redaktion was started again,
+    and for every text version the hint about its pages (``KnowledgeStore.page_statistics``, counted from the
+    stored text; not in lists, which read no text)."""
     versions = knowledge.text_versions_of(retrieval.sha256)
+    if failures:
+        versions = [{**v, "page_note": texts.page_note(knowledge.page_statistics(v["id"]))} for v in versions]
     running = request.app.state.jobs.running(_slug(retrieval)) is not None
-    index = _index_state(ctx.document_index().current(retrieval.sha256), running)
+    document_index = ctx.document_index()
+    index = _index_state(document_index.current(retrieval.sha256), running, document_index.aborted(retrieval.sha256))
     current = [v for v in versions if not v["superseded"]]
-    return {"versions": versions, "index": index,
+    # Why the last job „Text gewinnen“ of this original made no text version, while this process still knows the
+    # job (``Jobs.last``): the German message it ended with. Nothing is stored for it; without one the page
+    # names no cause.
+    last = None if running or versions else request.app.state.jobs.last(_slug(retrieval))
+    text_error = (last.result or {}).get("text_error") if last is not None and last.kind == "import" else None
+    failed = []
+    if failures and not running:
+        # The stored reason, worded from its code. What this process remembers of its last job is used only where
+        # nothing is stored (a cause that is no failed extraction, or a reason that could not be kept).
+        # (worded as the job words it: "Original <first characters of its SHA-256>: <sentence of the code>")
+        failed = [{"note": f"Original {retrieval.sha256[:12]}: {texts.failure_note(f)}"}
+                  for f in knowledge.text_failures_of(retrieval.sha256)]
+        if failed:
+            text_error = failed[0]["note"]
+    return {"versions": versions, "index": index, "text_error": text_error, "text_failures": failed,
             "missing": not running and (not current or index["code"] in ("pending", "failed", "unsupported"))}
 
 
@@ -209,23 +240,38 @@ def _matches(row: dict, params) -> bool:
         return False
     if case not in ("", "-") and case not in {c["name"] for c in row["cases"]}:
         return False
+    if not params.get("stand", ""):   # no filter by state: the row needs no state (``sources_page``)
+        return True
     current = any(not v["superseded"] for v in row["versions"])
     in_index = row["index"]["code"] in ("indexed", "partial")
-    return {"": True, "text": current, "ohne-text": not current, "index": in_index,
-            "offen": not in_index}.get(params.get("stand", ""), False)
+    return {"text": current, "ohne-text": not current, "index": in_index,
+            "offen": not in_index}.get(params["stand"], False)
 
 
 @_guarded
 async def sources_page(request: Request):
     """The library: every original of this scope that passes the gate of ``knowledge.library``, narrowed by the
-    filters and, with ``q``, to the originals the full-text search finds (best first, with the passages)."""
+    filters and, with ``q``, to the originals the full-text search finds (best first, with the passages).
+
+    Text version, search index and the decision about external models are read for the rows of the page shown
+    alone (K3a, measured at 100,000 documents); only the filter ``stand`` needs text version and index of every
+    row, because it selects by them. What a row shows is the same either way."""
     config: Config = request.app.state.config
     ctx, cases, knowledge = _stores(config, reference=True)  # a search shows excerpts, as ``documents search``
     params = request.query_params
     member_of, topics = _memberships(cases), knowledge.topics_by_original()
-    rows = [{"retrieval": r, "cases": member_of.get(r.sha256, []), "topics": topics.get(r.sha256, []),
-             **_described(ctx, config, store, r),
-             **_state(request, ctx, knowledge, r)} for store, r in library.originals(knowledge)]
+    by_state = bool(params.get("stand", ""))
+    holders, rows = {}, []
+    for store, r in library.originals(knowledge):
+        holders[r.retrieval_id] = store
+        rows.append({"retrieval": r, "cases": member_of.get(r.sha256, []), "topics": topics.get(r.sha256, []),
+                     **_described(ctx, config, store, r, external=False),
+                     **(_state(request, ctx, knowledge, r) if by_state else {})})
+
+    def shown(row: dict) -> dict:
+        retrieval = row["retrieval"]
+        return {**row, **({} if by_state else _state(request, ctx, knowledge, retrieval)),
+                "external": _external_ai(ctx, config, holders[retrieval.retrieval_id], retrieval)}
     options = {"herkunft": sorted({row["provider"] for row in rows}),
                "format": sorted({(row["format_code"], row["format"]) for row in rows}),
                "fall": sorted({(c["name"], c["title"]) for row in rows for c in row["cases"]}),
@@ -245,7 +291,8 @@ async def sources_page(request: Request):
     page = min(max(_plain_number(params.get("seite")) or 1, 1), pages)
     kept = {k: params[k] for k in ("q", "titel", "herkunft", "format", "fall", "thema", "stand") if params.get(k)}
     return _page(request, "sources.html.j2", private=ctx.is_private, cases=cases.list(), options=options,
-                 rows=found[(page - 1) * PAGE_SIZE:page * PAGE_SIZE], found=len(found), total=len(rows),
+                 rows=[shown(row) for row in found[(page - 1) * PAGE_SIZE:page * PAGE_SIZE]],
+                 found=len(found), total=len(rows),
                  states=STATES, chosen=kept, query=query, more=result.more, incomplete=result.incomplete,
                  page=page, pages=pages,
                  address="/quellen?" + urlencode(kept) + ("&" if kept else ""),
@@ -354,7 +401,7 @@ def _own_cases(knowledge, member_of: list[dict], sha256: str) -> list[dict]:
 async def source_page(request: Request):
     config, ctx, cases, knowledge, store, retrieval = _document(request, reference=True)
     member_of = _memberships(cases).get(retrieval.sha256, [])
-    state = _state(request, ctx, knowledge, retrieval)
+    state = _state(request, ctx, knowledge, retrieval, failures=True)
     preview, current = None, next((v for v in reversed(state["versions"]) if not v["superseded"]), None)
     if current is not None:
         try:

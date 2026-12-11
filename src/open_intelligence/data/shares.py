@@ -1,5 +1,5 @@
-"""Which shares are addressed to a workspace: the one reading of the knowledge layer's shares across workspaces
-(C2.1, ADR-076), as ``data.blocks`` is the one reading of its blocks.
+"""Which shares are addressed to a workspace: the one place that reads the knowledge layer's shares across
+workspaces (C2.1, ADR-076), as ``data.blocks`` is the one place that reads its blocks.
 
 A share is stored in the knowledge database of the workspace that shares (``wissen.sqlite3``, table ``shares``,
 written only by ``knowledge.store.KnowledgeStore.share`` and ``revoke_share``). The workspace it names as its
@@ -30,10 +30,12 @@ FIELDS = ("uid", "id", "claim", "state", "target", "purpose", "source_protection
 AUTHORIZING = ("uid", "id", "claim", "state", "target", "source_protection", "carried", "created_at", "created_by")
 
 
-def addressed_to(root, workspace_id: str) -> list[tuple[object, dict]]:
+def addressed_to(root, workspace_id: str, uids=None) -> list[tuple[object, dict]]:
     """(sharing workspace, share record) of every share another workspace of this store addressed to
-    ``workspace_id``, revoked ones included, in a stable order. The record holds what the share names (``FIELDS``:
-    no content, and not the reason of a revocation, which is the sharing workspace's own note)."""
+    ``workspace_id``, revoked ones included, in a stable order. With ``uids`` only the shares of these uids,
+    asked by that key in every workspace (#198 section 4.3: the state of one share does not read all shares).
+    The record holds what the share names (``FIELDS``: no content, and not the reason of a revocation, which is
+    the sharing workspace's own note)."""
     registry = WorkspaceRegistry(root)
     found = []
     for workspace in registry.list()[0]:
@@ -48,13 +50,21 @@ def addressed_to(root, workspace_id: str) -> list[tuple[object, dict]]:
                 db.row_factory = sqlite3.Row
                 if not db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'shares'").fetchone():
                     continue
-                rows = [dict(row) for row in db.execute(
-                    f"SELECT {', '.join(FIELDS)} FROM shares WHERE target = ? ORDER BY id", (workspace_id,))]
+                if uids is None:
+                    rows = [dict(row) for row in db.execute(
+                        f"SELECT {', '.join(FIELDS)} FROM shares WHERE target = ? ORDER BY id", (workspace_id,))]
+                else:
+                    wanted = sorted({uid for uid in uids if isinstance(uid, str)})
+                    rows = [dict(row) for at in range(0, len(wanted), 500) for row in db.execute(
+                        f"SELECT {', '.join(FIELDS)} FROM shares WHERE uid IN "
+                        # by the unique index on ``uid`` alone; ``_sound`` holds the target of every row
+                        f"({','.join('?' * len(wanted[at:at + 500]))})", wanted[at:at + 500])]
             finally:
                 db.close()
         except (sqlite3.Error, OSError, ScopeError):
             continue
-        found += [(workspace, row) for row in rows if _sound(row, workspace_id)]
+        # asked by uid in portions: in the order of the full reading, and only once a row is known to be sound
+        found += sorted(((workspace, row) for row in rows if _sound(row, workspace_id)), key=lambda item: item[1]["id"])
     return found
 
 

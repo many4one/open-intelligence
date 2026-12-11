@@ -288,7 +288,7 @@ def test_the_migration_to_14_keeps_every_row_can_run_again_and_an_interruption_c
     assert knowledge.path.read_bytes() == before, "an interrupted migration changed the database"
     for _ in range(2):
         report = KnowledgeStore(made["ctx"], AUTH).migrate()
-        assert (report["from"] in (13, SCHEMA_VERSION), report["to"], report["problems"]) == (True, 14, [])
+        assert (report["from"] in (13, SCHEMA_VERSION), report["to"], report["problems"]) == (True, SCHEMA_VERSION, [])
     assert KnowledgeStore(made["ctx"], AUTH).verify_store()["problems"] == []
     assert delete_original(made["ctx"], AUTH, made["original"].retrieval_id, actor=ACTOR).complete
     assert MARKER.encode() not in knowledge.path.read_bytes() and recompute(knowledge.path) == []

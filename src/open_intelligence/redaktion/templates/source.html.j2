@@ -36,9 +36,10 @@
 <button type="submit">Entfernen</button></form>{% endfor %}
 </details>
 <h2>Text</h2>
-{% if versions %}{% for v in versions %}<p><a href="/textfassung/{{ v.id }}">Textfassung T{{ v.id }}</a> · {{ v.chars }} Zeichen{% if v.pages %} · {{ v.pages }} Seiten{% endif %} · {{ v.tool }} {{ v.tool_version }}{% if v.superseded %}<br><span class="muted">Frühere Aufbereitung (Quelltext der Seite). Zitate darin bleiben gültig und werden gegen diese Fassung nachgeprüft; neue Zitate werden in der deterministischen HTML-Textextraktion geprüft. Ein Zitat, das dort nicht steht, ist für eine neue Veröffentlichung neu zu belegen.</span>{% endif %}</p>{% endfor %}
+{% if versions %}{% for v in versions %}<p><a href="/textfassung/{{ v.id }}">Textfassung T{{ v.id }}</a> · {{ v.chars }} Zeichen · {{ v.tool }} {{ v.tool_version }}{% if v.page_note %}<br><span class="muted">{{ v.page_note }}</span>{% endif %}{% if v.superseded %}<br><span class="muted">Frühere Aufbereitung (Quelltext der Seite). Zitate darin bleiben gültig und werden gegen diese Fassung nachgeprüft; neue Zitate werden in der deterministischen HTML-Textextraktion geprüft. Ein Zitat, das dort nicht steht, ist für eine neue Veröffentlichung neu zu belegen.</span>{% endif %}{% if v|lesefehler %}<br><span class="fehler">{{ v|lesefehler }}</span> <span class="muted">Die Textfassung ist gespeichert und verwendbar; Aussagen, die sich auf sie stützen, tragen diesen Hinweis bis zur Freigabe und im Export.</span>{% endif %}</p>{% endfor %}
 <p class="muted">Zitate aus diesem Dokument werden gegen diese gespeicherte Textfassung geprüft.</p>
-{% else %}<p class="fehler">Noch keine Textfassung. Bei einem gescannten PDF ohne Textebene entsteht keine; ein Zitat lässt sich dann nicht prüfen.</p>{% endif %}
+{% for f in text_failures %}<p class="fehler">Die heutige Textfassung fehlt. Letzter Versuch: {{ f.note }}</p>{% endfor %}
+{% else %}<p class="fehler">Noch keine Textfassung. {% if text_error %}Letzter Versuch: {{ text_error }}{% else %}Sie entsteht beim Verarbeiten des Dokuments („Textfassung und Suchindex nachholen“). Gelingt das nicht, etwa bei einem PDF ohne Textebene oder einer beschädigten oder geschützten Datei, nennt die Meldung des Auftrags den Grund.{% endif %} Ohne Textfassung lässt sich ein Zitat nicht prüfen.</p>{% endif %}
 <p>Suche: {{ index.label }}{% if index.warnings %} <span class="muted">({{ index.warnings|join("; ") }})</span>{% endif %}</p>
 {% if missing %}<form method="post" action="/quelle/{{ retrieval.retrieval_id }}/verarbeiten">
 <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -71,7 +72,7 @@
 {% if incomplete %}<p class="fehler">Die Suche hat nicht alle Fundstellen geprüft; es kann weitere Treffer in diesem Dokument geben.</p>{% elif more %}<p class="muted">Gezeigt werden die besten Fundstellen; es gibt weitere Fundstellen in diesem Dokument.</p>{% endif %}{% endif %}
 
 <h2 id="aussage">Aussage aus diesem Dokument</h2>
-<p class="muted">Auch ohne Fall. Das Zitat wird in der gespeicherten Textfassung geprüft (sie entsteht beim ersten Zitat, falls sie noch fehlt). Ein gefundenes Zitat zeigt, dass der Text dort steht, nicht, dass die Aussage daraus folgt oder stimmt.</p>
+<p class="muted">Auch ohne Fall. Das Zitat wird in der gespeicherten Textfassung geprüft. Fehlt sie, wird das Zitat abgelehnt; sie entsteht nur mit „Textfassung und Suchindex nachholen“ oben auf dieser Seite, nicht beim Zitat. Ein gefundenes Zitat zeigt, dass der Text dort steht, nicht, dass die Aussage daraus folgt oder stimmt.</p>
 <div class="zwei">
 <form class="karte" method="post" action="/quelle/{{ retrieval.retrieval_id }}/woertlich">
 <input type="hidden" name="csrf" value="{{ csrf }}">

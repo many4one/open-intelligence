@@ -37,7 +37,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
 
 from open_intelligence.acquisition.common import LOCAL_FILE
-from open_intelligence.cases.report import markdown_blocks
+from open_intelligence.cases.report import emphasis, markdown_blocks, replace_tokens, token_kind
 from open_intelligence.cases.store import CaseError
 from open_intelligence.comparison import pages
 from open_intelligence.core.foundation import Operation, digest
@@ -47,8 +47,10 @@ from open_intelligence.data.protection import Output
 from open_intelligence.data.scope import PROTECTION_LEVELS
 from open_intelligence.knowledge import erasure, marks as marks_module, texts
 from open_intelligence.knowledge import shared
-from open_intelligence.knowledge.articles import CLAIM_MARK, HIDDEN, LABEL, SHARE_MARK, Articles
-from open_intelligence.knowledge.store import BASIS_HOLDS, KnowledgeError
+from open_intelligence.knowledge import articles as articles_module
+from open_intelligence.knowledge.articles import (HIDDEN, LABEL, Articles, claim_mark, claim_marks, malformed_marks,
+                                                  share_mark, share_marks)
+from open_intelligence.knowledge.store import BASIS_HOLDS, KnowledgeError, row_number
 
 DISCLOSE = (Operation.READ, Operation.REFERENCE)  # what passing excerpts on needs (documents/service.py)
 
@@ -59,8 +61,6 @@ LABEL_NAMES = {"tatsache": "Tatsache", "quellenaussage": "Quellenaussage", "hypo
 KIND_NAMES = {"registerangabe": "Registerangabe (Selbstangabe)", "quellenaussage": "Quellenaussage",
               "tatsache": "Tatsache", "uebereinstimmung": "Übereinstimmung", "einordnung": "Einordnung",
               "hypothese": "Hypothese"}
-_TOKEN = re.compile(r"\[\[.+?\]\]|\[[^\]\n]+\]\([^)\s]+\)|`[^`\n]+`")
-_QUOTE = re.compile(r'^(\w+)\s*>\s*["„“](.+?)["“”]$', re.S)
 _ENV = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"),
                    autoescape=select_autoescape(["html", "j2"]), keep_trailing_newline=True)
 
@@ -163,9 +163,13 @@ class Exporter:
         by computing the case again; a changed finding invalidates the evidence, so the claim and the
         passage need a new review), the source marks are resolved again and compared with what they
         meant at approval, and every contributing original must still permit passing excerpts on.
-        ``progress(step, done, total)``, if given, is told how far the check has come."""
+        ``progress(step, done, total)``, if given, is told how far the check has come.
+
+        ``notices`` lists what is no obstacle and is recorded with the export all the same: a cited claim whose
+        quote rests on a text version that may be incomplete (``KnowledgeStore.text_notices``, finding B-21).
+        A verified quote shows that the stored text holds it, never that the stored text is the whole source."""
         report = progress or (lambda step, done, total: None)
-        obstacles = []
+        obstacles, notices = [], []
         raw = self.articles._raw_version(slug, number)
         if raw is None:
             raise KnowledgeError(f"article {slug} has no version")
@@ -180,8 +184,8 @@ class Exporter:
                 # Nothing may leave this workspace: stop at once, without the costly verification of evidence
                 # (which also records checks); there is nothing an export could be built on.
                 return {"version": raw, "approval": None, "claims": [], "marks": {}, "sources": [], "shares": [],
-                        "obstacles": list(dict.fromkeys(obstacles + [error.detail]))}
-        claims = sorted({int(c) for c in CLAIM_MARK.findall(raw["body"])})
+                        "notices": [], "obstacles": list(dict.fromkeys(obstacles + [error.detail]))}
+        claims = sorted({row_number(c) for c in claim_marks(raw["body"])})
         with self._one_computation():
             for done, claim in enumerate(claims):  # verify first: a changed finding must reach the approval check
                 report(f"Belege von A{claim} prüfen", done, len(claims))
@@ -215,6 +219,7 @@ class Exporter:
                     obstacles.append(f"claim A{claim} is not usable (support {status['support']}, quote "
                                      f"{status['quote']}, finding {status['finding']})")
                     continue
+                notices += self.k.text_notices(claim)
                 items = []
                 for evidence in self.k.evidence(claim):
                     if not evidence["active"] or evidence["direction"] != "supports":
@@ -225,7 +230,10 @@ class Exporter:
                                       "text_version_uid": version["uid"], "quote": evidence["quote"],
                                       "page": evidence["page"], "chars": [evidence["char_start"], evidence["char_end"]],
                                       "original_sha256": version["original_sha256"], "text_sha256": version["sha256"],
-                                      "tool": version["tool"], "tool_version": version["tool_version"]})
+                                      "tool": version["tool"], "tool_version": version["tool_version"],
+                                      # true: the parser reported something; false: it reported nothing (no
+                                      # proof of completeness); null: nothing is recorded (B-21)
+                                      "possibly_incomplete": texts.diagnostics_of(version)["possibly_incomplete"]})
                         sources.setdefault(version["original_sha256"], set()).add(f"A{claim}")
                     else:
                         ref = self.k.history_ref(evidence["history_ref"])
@@ -287,7 +295,7 @@ class Exporter:
         # a share is that it was cited and in which evidence state, never the shared claim or its quotes: the
         # export carries the author's own words and no content of another workspace.
         shares = []
-        standing = self.articles._standing(SHARE_MARK.findall(raw["body"]))
+        standing = self.articles._standing(share_marks(raw["body"]))
         for uid in sorted(standing):
             state = standing[uid]
             if state["status"] != shared.ACTIVE:
@@ -296,7 +304,7 @@ class Exporter:
             shares.append({"share": uid, "claim_uid": state["claim_uid"], "state_uid": state["state_uid"],
                            "protection": state["protection"]})
         return {"version": raw, "approval": granted, "claims": cited, "marks": resolved, "sources": described,
-                "shares": shares, "obstacles": list(dict.fromkeys(obstacles))}
+                "shares": shares, "notices": notices, "obstacles": list(dict.fromkeys(obstacles))}
 
     # -- rendering ------------------------------------------------------------------------------
 
@@ -349,14 +357,29 @@ class Exporter:
                 return f'<span class="zitat">„{_e(entry["quote"])}“</span>{_e(page)} – ' + source_label(entry["sha256"])
             return source_label(entry["sha256"])
 
+        rendered = {"claims": set(), "shares": set(), "marks": set()}   # what this page refers to (#201)
+
         def token(text: str) -> str:
-            if text.startswith("[["):
-                spec, _, shown_text = text[2:-2].partition("|")
-                spec = spec.strip()
-                if re.fullmatch(r"A\d+", spec):
-                    number = note_for(spec, lambda: claim_note(int(spec[1:])))
+            # What a token is, the pages decide as the checks do (``malformed_marks``, ``claim_mark``,
+            # ``share_mark``, ``token_kind``): a mark the checks would not read alike stays text and refers to
+            # nothing. Saving refuses it; only a version stored before the correction holds one, and it has a
+            # problem, so only its preview shows it.
+            if malformed_marks(text):
+                return f"{_e(text)} <strong>(fehlerhafte Marke, nicht geprüft)</strong>"
+            if token_kind(text) == "mark":
+                _, _, shown_text = text[2:-2].partition("|")
+                claim, share = claim_mark(text), share_mark(text)
+                # a source mark is read by the function the checks read it with (``marks.source_mark``)
+                spec = f"A{claim}" if claim is not None else f"G:{share}" if share is not None \
+                    else marks_module.source_mark(text)
+                if spec is None:   # claim-like or share-like and not exact: ``malformed_marks`` refused it above
+                    return f"{_e(text)} <strong>(fehlerhafte Marke, nicht geprüft)</strong>"
+                if claim is not None:
+                    rendered["claims"].add(row_number(claim))
+                    number = note_for(spec, lambda: claim_note(row_number(claim)))
                     shown_label = _e(shown_text.strip()) if shown_text.strip() else ""
-                elif spec.startswith("G:"):
+                elif share is not None:
+                    rendered["shares"].add(share)
                     # a shared claim: the note names the share, never the claim's words or its quotes
                     usable = spec[2:] in {s["share"] for s in check.get("shares", [])}
                     number = note_for(spec, lambda: (
@@ -365,9 +388,10 @@ class Exporter:
                         + ". Wortlaut und Belege liegen dort und werden hier nicht wiedergegeben."))
                     shown_label = _e(shown_text.strip()) if shown_text.strip() else ""
                 else:
+                    rendered["marks"].add(spec)
                     number = note_for(spec, lambda: mark_note(spec))
                     entry = check["marks"].get(spec, {})
-                    quote = _QUOTE.match(spec)
+                    quote = marks_module.QUOTE.match(spec)
                     shown_label = _e(shown_text.strip() or (f"„{' '.join(quote.group(2).split())}“" if quote
                                                             else entry.get("label", spec)))
                 return f'{shown_label}<sup><a href="#beleg-{number}">[{number}]</a></sup>'
@@ -382,12 +406,12 @@ class Exporter:
                 label, text = m.group(1), text[:m.start()].rstrip()
             stash = []
 
-            def keep(m):
-                stash.append(token(m.group(0)))
+            def keep(found):
+                stash.append(token(found))
                 return f"\x00{len(stash) - 1}\x00"
-            escaped = html.escape(_TOKEN.sub(keep, text), quote=False)
+            escaped = html.escape(replace_tokens(text, keep), quote=False)
             escaped = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", escaped)
-            escaped = re.sub(r"(?<![*\w])\*(?![\s*])(.+?)(?<![\s*])\*(?![*\w])", r"<em>\1</em>", escaped)
+            escaped = emphasis(escaped)
             escaped = re.sub(r"\x00(\d+)\x00", lambda m: stash[int(m.group(1))], escaped)
             if label:
                 escaped += f' <span class="kennung kennung-{_e(label)}">{_e(LABEL_NAMES.get(label, label))}</span>'
@@ -416,7 +440,24 @@ class Exporter:
                 blocks.append(Markup(f'<div class="scroll"><table><tr>{head}</tr>{rows}</table></div>'))
             elif kind == "hr":
                 blocks.append(Markup("<hr>"))
+        if not preview:
+            # The last guard of a released page: it refers to no claim and no share the preflight did not check.
+            unchecked = sorted(f"A{c}" for c in rendered["claims"] - {c["id"] for c in check["claims"]})
+            unchecked += sorted(f"share {u}" for u in rendered["shares"]
+                                - {s["share"] for s in check.get("shares", [])})
+            if unchecked:
+                raise ExportError([f"the page would show {', '.join(unchecked)}, not checked by the preflight"])
+            # Nor a source mark that was not verified: the whole mark counts (the document's key and the wording
+            # of its quote), so a verified mark of the same document covers no other. Counted, not named: a mark
+            # holds the wording of its quote.
+            unverified = rendered["marks"] - set(check["marks"])
+            if unverified:
+                raise ExportError([f"the page would show {len(unverified)} source mark(s) not checked by the "
+                                   "preflight (a quote or a document that was not verified)"])
         title = shown["title"]
+        if not preview and articles_module.title_marks(title):
+            # the title is plain text outside the tokens above: no released page with a source mark in it
+            raise ExportError([f"the page would show {articles_module.TITLE_MARK}"])
         title_label = ""
         if m := LABEL.search(title or ""):
             title = title[:m.start()].rstrip()
@@ -499,7 +540,7 @@ class Exporter:
         if shown["body"] is None:
             raise KnowledgeError(f"version {raw['number']} {shown['protected']}; no preview")
         cited = []
-        for claim in sorted({int(c) for c in CLAIM_MARK.findall(shown["body"])}):
+        for claim in sorted({row_number(c) for c in claim_marks(shown["body"])}):
             status = self.k.status(claim)
             if status["usable"]:
                 row = self.k.claim(claim)
@@ -582,7 +623,15 @@ class Exporter:
                 "every source mark resolved against the case and unchanged since approval",
                 "every cited share usable in this workspace now (not revoked, same evidence state, its claim "
                 "usable where it lies); no content of a shared claim in this export"],
-                "bound_case": ((check["approval"] or {}).get("binding") or {}).get("case")},
+                "bound_case": ((check["approval"] or {}).get("binding") or {}).get("case"),
+                # no obstacles, and recorded so that nobody reads the checks above as more than they are (B-21)
+                "notices": [{key: notice[key] for key in ("code", "claim_uid", "evidence_uid", "text_version_uid",
+                                                           "diagnostics", "problem")}
+                            for notice in check.get("notices", [])],
+                "notices_mean": "The checks above verify quotes in the stored text versions. They are no proof "
+                                "that a stored text is the complete text of its original: a notice names a text "
+                                "version whose parser reported problems (it may be incomplete, by an unknown "
+                                "extent); no notice does not mean complete."},
             "claims": check["claims"], "marks": check["marks"], "sources": check["sources"],
             "shares": check["shares"],
             # the level this version is handed on under; compared again whenever the export is looked at
@@ -660,11 +709,27 @@ class Exporter:
         """Recorded exports with whether they still hold: the approval, the claims and the originals are
         checked again, and the files against the manifest. ``affected`` lists what changed; an export is
         never a publication."""
+        return self._checked(slug)
+
+    def exports_page(self, *, page: int, size: int) -> dict:
+        """One page of ``exports()``: ``rows`` are its rows at the places ``(page - 1) * size`` to
+        ``page * size``, each checked again as there; ``total`` is the number of recorded exports, ``page`` the
+        page shown (the last one if there are fewer) and ``pages`` their number. An export the page does not
+        show is not checked (#198 4.6)."""
+        with self.k._db() as db:
+            total = db.execute("SELECT COUNT(*) FROM exports e JOIN articles a ON a.id = e.article "
+                               "JOIN article_versions v ON v.id = e.version").fetchone()[0]
+        pages = max(1, -(-total // size))
+        page = min(max(page, 1), pages)
+        return {"rows": self._checked(None, limit=size, offset=(page - 1) * size), "total": total, "page": page,
+                "pages": pages}
+
+    def _checked(self, slug: str | None, *, limit: int = -1, offset: int = 0) -> list[dict]:
         with self.k._db() as db:
             rows = [dict(r) for r in db.execute(
                 "SELECT e.*, a.slug, v.number FROM exports e JOIN articles a ON a.id = e.article "
-                "JOIN article_versions v ON v.id = e.version" + (" WHERE a.slug = ?" if slug else "") + " ORDER BY e.id",
-                (slug,) if slug else ())]
+                "JOIN article_versions v ON v.id = e.version" + (" WHERE a.slug = ?" if slug else "")
+                + " ORDER BY e.id LIMIT ? OFFSET ?", ((slug,) if slug else ()) + (limit, offset))]
             for row in rows:   # an export whose record a deletion erased (K2, ADR-080 section 3)
                 row["erased_by"] = erasure.erased_since(db, [("exports", row["uid"])], "")
         for row in rows:

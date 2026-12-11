@@ -46,11 +46,20 @@ REQUIRED = (("Autorin", AUTHOR_KEYS), ("Stand", ("stand",)), ("Hilfsmittel", ("h
             ("Geprüft durch", ("geprüft durch",)))
 RESERVED = {"index", "uebersicht", "quellen", "freigabe", "verlauf", "auftrag", "ergebnis"}
 _NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,40}")
-_MARK = re.compile(r"\[\[(.+?)\]\]")
-_TOKEN = re.compile(r"\[\[.+?\]\]|\[[^\]\n]+\]\([^)\s]+\)|`[^`\n]+`")
+# Where a token may begin, and the characters that end the label of a link, its target and a code span
+# (``token_spans``).
+_TOKEN_START = re.compile(r"[\[`]")
+_LABEL_END = re.compile(r"[\]\n]")
+_URL_END = re.compile(r"[)\s]")
+_CODE_END = re.compile(r"[`\n]")
 _QUOTE = re.compile(r'^(\w+)\s*>\s*["„“](.+?)["“”]$', re.S)
 _ITEM = re.compile(r"^(\s*)(?:[-*]|(\d+)\.)\s+(.*)$")
 _LOCAL_PAGE = re.compile(r"^[\w.-]+\.html(#[\w-]+)?$")
+# The line under the header of a table: only white space, ``:``, ``|`` and ``-`` (possessive: read once).
+_TABLE_RULE = re.compile(r"[\s:|-]++")
+# A star that may open and one that may close an emphasis (``emphasis``).
+_OPENING = re.compile(r"(?<![*\w])\*(?![\s*])")
+_CLOSING = re.compile(r"(?<![\s*])\*(?![*\w])")
 REPORT_STYLE = """
 .report{max-width:48rem}.report p,.report li{hyphens:auto}.report blockquote{margin:16px 0;padding:4px 16px;
 border-left:4px solid var(--line);color:var(--muted)}.report table{margin:16px 0}.toc ol{padding-left:1.4em}
@@ -111,6 +120,14 @@ def parse(raw: bytes, source: str) -> Report:
     if heading is None:
         raise ReportError(f"{source}: the report needs a title (a line starting with '# ')")
     blocks.remove(heading)
+    # The title is shown as plain text (``<h1>``, ``<title>``, the facts of the package) and never passes the
+    # renderer, which resolves and verifies every mark it shows. A mark there would be shown as written and a
+    # quote in it never verified, so the build stops; the wording of the mark is not repeated. Read as the plain
+    # text it is: every ``[[…]]`` counts, also inside a code span or behind a link.
+    if any(True for _ in mark_spans(heading[2])) or any(token_kind(heading[2][a:b]) == "mark"
+                                                         for a, b in token_spans(heading[2])):
+        raise ReportError(f"{source}, line {heading[3]}: a mark in the title (a title is shown as plain text and "
+                          "is not linked to a source: cite the source in the text)")
     report = Report(source, facts, heading[2], blocks, raw=raw)
     report.name = meta.get("kurzname", "")
     if report.name and (not _NAME.fullmatch(report.name) or report.name in RESERVED
@@ -154,62 +171,290 @@ def _interrupts(line: str) -> bool:
     return bool(m) and not line.startswith(" ") and (m.group(2) is None or m.group(2) == "1")
 
 
+def _heading(stripped: str) -> tuple[int, str] | None:
+    """(level, text) of a heading line without white space around it, else None: one to four ``#``, white space,
+    the text, and after it white space and ``#`` that close the line but do not belong to the text. What the
+    expression ``^(#{1,4})\\s+(.+?)\\s*#*\\s*$`` gives, read in one pass from each end (the expression took
+    time with the cube of a run of white space in the line)."""
+    level = len(stripped) - len(stripped.lstrip("#"))
+    if not 1 <= level <= 4 or level == len(stripped) or not stripped[level].isspace():
+        return None
+    start = len(stripped) - len(stripped[level:].lstrip())      # the first character of the text
+    without_marks = stripped.rstrip("#")
+    end = max(len(without_marks.rstrip()), start + 1)           # the text has at least one character
+    text = stripped[start:end]
+    return None if "\n" in text else (level, text)
+
+
+def mark_spans(text: str):
+    """The (start, end) of every mark ``[[…]]`` in ``text``, from the left and without overlap: ``[[``, at least
+    one character, and the nearest ``]]`` after it on the same line. What ``re.finditer`` gives for
+    ``\\[\\[(.+?)\\]\\]``; the inside of a mark is ``text[start + 2:end - 2]``. (The expression read the rest
+    of the line again for every ``[[`` without a ``]]``: time with the square of the line.)
+
+    Run time, linear in ``len(text)``: three kinds of search run, and each reads every character at most once.
+
+    - The search for the next ``[[`` starts where the last one ended or behind it (``at`` only grows).
+    - The end of the line is looked up once per line (``line_end`` is kept until a ``[[`` lies behind it).
+    - The search for ``]]`` starts three characters behind a ``[[`` and stops at the end of the line. If it
+      finds one, the next ``[[`` is looked for behind that mark, so no later search reads these characters. If
+      it finds none, no later ``[[`` of this line has one either (it would lie in the part just read), so the
+      scanner goes on at the end of the line and never reads the part again."""
+    at, line_end, size = 0, -1, len(text)
+    while True:
+        start = text.find("[[", at)
+        if start < 0:
+            return
+        if line_end < start:
+            line_end = text.find("\n", start)
+            line_end = size if line_end < 0 else line_end
+        close = text.find("]]", start + 3, line_end)
+        if close < 0:
+            at = line_end
+        else:
+            yield start, close + 2
+            at = close + 2
+
+
+def token_spans(text: str):
+    """The (start, end) of every token of running text that is taken out before the text is escaped: a mark
+    ``[[…]]`` (as ``mark_spans``), a link ``[label](target)`` (a label of at least one character without ``]``
+    and line break, a target of at least one character without ``)`` and white space) and a code span
+    `` `…` `` (at least one character, no backtick and no line break inside). From the left, without overlap;
+    where a mark and a link could begin at the same ``[``, the mark counts, and if there is none the link (its
+    label then begins with ``[``). What ``re.finditer`` gives for
+    ``\\[\\[.+?\\]\\]|\\[[^\\]\\n]+\\]\\([^)\\s]+\\)|`[^`\\n]+```, the expression of the report and of the
+    article export. (For every ``[`` it read on to the end of the line or of the text again: time with the
+    square of the input.)
+
+    The parts of a token end at the first character of a kind (``]]``; ``]`` or line break; ``)`` or white
+    space; backtick or line break), so there is exactly one way to read a token at a position and nothing to
+    try again.
+
+    Run time, linear in ``len(text)``: six kinds of search run, and each reads every character at most once
+    (the single character at which a search stops may be read once more by the next search of the same kind).
+
+    - The search for the next ``[`` or backtick starts behind the last start or behind the last token (``at``
+      only grows).
+    - The end of the line: once per line, as in ``mark_spans``.
+    - ``]]`` of a mark: as in ``mark_spans``; after a search without a find no mark is tried before the end of
+      that line (``no_mark_before``).
+    - The end of a label (the first ``]`` or line break behind a ``[``) is the same character for every ``[``
+      between the ``[`` it was looked up for and that character. It is kept (``label_from``, ``label_end``),
+      and looked up again only for a ``[`` behind it, in characters not yet read by this search.
+    - The end of a target is looked up behind ``](`` . If it gives a link, the scanner goes on behind the link.
+      If the target runs into white space or the end of the text, every later target that begins before that
+      place runs into it too and is not looked up (``no_target_before``). If the target is empty, one character
+      was read, and the same ``](`` is not read again (``no_link_at``). So a later search begins behind the
+      characters an earlier one read.
+    - The end of a code span is looked up behind a backtick. If it gives a code span, the scanner goes on
+      behind it. If it runs into a line break or the end of the text, there is no backtick in the part read,
+      so no later search of this kind begins in it. If the next character already ends it, one character was
+      read."""
+    size = len(text)
+    at, line_end = 0, -1
+    no_mark_before = -1
+    label_from, label_end = 0, -1
+    no_link_at, no_target_before = -1, -1
+    while True:
+        opening = _TOKEN_START.search(text, at)
+        if opening is None:
+            return
+        start = opening.start()
+        at = start + 1                                   # where the scanner goes on if no token begins here
+        if text[start] == "`":
+            found = _CODE_END.search(text, start + 1)
+            end = found.start() if found else size
+            if start + 1 < end < size and text[end] == "`":
+                yield start, end + 1
+                at = end + 1
+            continue
+        if line_end < start:
+            line_end = text.find("\n", start)
+            line_end = size if line_end < 0 else line_end
+        if start >= no_mark_before and text.startswith("[[", start):
+            close = text.find("]]", start + 3, line_end)
+            if close >= 0:
+                yield start, close + 2
+                at = close + 2
+                continue
+            no_mark_before = line_end
+        if not label_from <= start < label_end:
+            found = _LABEL_END.search(text, start + 1)
+            label_from, label_end = start, found.start() if found else size
+        if start + 1 < label_end and label_end != no_link_at and no_target_before < label_end + 2 \
+                and text.startswith("](", label_end):
+            found = _URL_END.search(text, label_end + 2)
+            end = found.start() if found else size
+            closed = end < size and text[end] == ")"
+            if closed and label_end + 2 < end:
+                yield start, end + 1
+                at = end + 1
+                continue
+            no_link_at = label_end
+            if not closed:
+                no_target_before = end
+
+
+def token_kind(token: str) -> str:
+    """What a token of ``token_spans`` is: ``"mark"`` (``[[…]]``), ``"code"`` (`` `…` ``) or ``"link"``. Decided by
+    how the token ends, as ``token_spans`` made it: a mark ends with ``]]``, a link with ``)``. A link whose label
+    begins with ``[`` (``[[A1 Text [Quelle](…)``, an unclosed mark before a link) is a link, never a mark (#201)."""
+    if token.startswith("`"):
+        return "code"
+    return "mark" if token.startswith("[[") and token.endswith("]]") else "link"
+
+
+def replace_tokens(text: str, replacement) -> str:
+    """``text`` with every token of ``token_spans`` replaced by ``replacement(token)``; what ``re.sub`` gave
+    for the expression named there with a function of the match's text. Linear in the text and the
+    replacements: every part of the text is copied once."""
+    out, last = [], 0
+    for start, end in token_spans(text):
+        out += [text[last:start], replacement(text[start:end])]
+        last = end
+    out.append(text[last:])
+    return "".join(out)
+
+
+def emphasis(text: str) -> str:
+    """``text`` with every ``*…*`` as ``<em>…</em>``: from the left, each opening star with the nearest closing
+    star at least one character after it on the same line. An opening star has no ``*`` or word character
+    before it and no white space or ``*`` after it; a closing star no white space or ``*`` before it and no
+    ``*`` or word character after it. What ``re.sub`` gives for
+    ``(?<![*\\w])\\*(?![\\s*])(.+?)(?<![\\s*])\\*(?![*\\w])``, in one pass (that expression read the rest of the
+    line again for every opening star without a closing one)."""
+    closings = [found.start() for found in _CLOSING.finditer(text)]
+    out, last, at, line_end = [], 0, 0, -1
+    for opening in _OPENING.finditer(text):
+        start = opening.start()
+        if start < last:                             # inside the emphasis before it, or its closing star
+            continue
+        while at < len(closings) and closings[at] < start + 2:
+            at += 1
+        if at == len(closings):
+            break
+        if line_end < start:
+            line_end = text.find("\n", start)
+            line_end = len(text) if line_end < 0 else line_end
+        end = closings[at]
+        if end > line_end:                           # an emphasis does not cross a line break
+            continue
+        out += [text[last:start], "<em>", text[start + 1:end], "</em>"]
+        last = end + 1
+    out.append(text[last:])
+    return "".join(out)
+
+
 def markdown_blocks(lines: list[str], first: int) -> list:
     """The Markdown blocks of ``lines`` (``first`` is the line number of the first line): headings
     ("h", level, text, line), paragraphs ("p", text, line), lists ("ul"|"ol", items, line), tables
-    ("table", header, rows, line), block quotes ("quote", text, line) and rules ("hr", line)."""
+    ("table", header, rows, line), block quotes ("quote", text, line) and rules ("hr", line).
+
+    The reader ends for every input: every pass of this loop moves past at least one line. The rules
+    (``_block_at``) each take the line they are asked about; should one ever return without having moved on,
+    the pass does not repeat it: the line is taken as a paragraph of its own (an empty line as nothing) and the
+    reader goes on behind it. So a rule added later cannot make the reader run without end. Each line is read by
+    one pass, and by the inner loop of at most one rule, so the time and the size of the blocks grow with the
+    input and no faster."""
     blocks, i = [], 0
     while i < len(lines):
-        line, number = lines[i], first + i
-        stripped = line.strip()
-        if not stripped:
-            i += 1
-        elif m := re.match(r"^(#{1,4})\s+(.+?)\s*#*\s*$", stripped):
-            blocks.append(("h", len(m.group(1)), m.group(2), number))
-            i += 1
-        elif re.fullmatch(r"(-{3,}|\*{3,}|_{3,})", stripped):
-            blocks.append(("hr", number))
-            i += 1
-        elif stripped.startswith("|") and i + 1 < len(lines) and re.fullmatch(r"\|?[\s:|-]+\|?", lines[i + 1].strip()) \
-                and "-" in lines[i + 1]:
-            header = _cells(stripped)
-            rows, i = [], i + 2
-            while i < len(lines) and lines[i].strip().startswith("|"):
-                rows.append((_cells(lines[i]), first + i))
-                i += 1
-            blocks.append(("table", header, rows, number))
-        elif stripped.startswith(">"):
-            quoted = []
-            while i < len(lines) and lines[i].strip().startswith(">"):
-                quoted.append(lines[i].strip()[1:].strip())
-                i += 1
-            blocks.append(("quote", " ".join(quoted), number))
-        elif _ITEM.match(line) and not line.startswith("    "):
-            ordered = bool(_ITEM.match(line).group(2))
-            items = []
-            while i < len(lines):
-                m = _ITEM.match(lines[i])
-                if m and len(m.group(1)) < 2:
-                    items.append([m.group(3), first + i, []])
-                elif m and items:
-                    items[-1][2].append([m.group(3), first + i])
-                elif lines[i].strip() and items and (lines[i].startswith(" ") or lines[i].startswith("\t")):
-                    target = items[-1][2][-1] if items[-1][2] and len(lines[i]) - len(lines[i].lstrip()) >= 4 \
-                        else items[-1]
-                    target[0] += " " + lines[i].strip()
-                else:
-                    break
-                i += 1
-            blocks.append(("ol" if ordered else "ul", items, number))
-        else:
-            paragraph = [stripped]
-            i += 1
-            while i < len(lines) and lines[i].strip() and not re.match(r"^(#{1,4}\s|>|\|)", lines[i].strip()) \
-                    and not _interrupts(lines[i]):
-                paragraph.append(lines[i].strip())
-                i += 1
-            blocks.append(("p", " ".join(paragraph), number))
+        block, after = _block_at(lines, i, first)
+        if after <= i:                                   # the invariant: no pass without progress
+            stripped = lines[i].strip()
+            block, after = (("p", stripped, first + i) if stripped else None), i + 1
+        if block is not None:
+            blocks.append(block)
+        i = after
     return blocks
+
+
+def _block_at(lines: list[str], i: int, first: int) -> tuple[tuple | None, int]:
+    """(the block that begins at line ``i``, or None for an empty line; the index of the first line behind it).
+    Every rule takes line ``i`` itself, and each of its loops takes one more line per pass or stops."""
+    line, number = lines[i], first + i
+    stripped = line.strip()
+    if not stripped:
+        return None, i + 1
+    if heading := _heading(stripped):
+        return ("h", *heading, number), i + 1
+    if re.fullmatch(r"(-{3,}|\*{3,}|_{3,})", stripped):
+        return ("hr", number), i + 1
+    if stripped.startswith("|") and i + 1 < len(lines) and _TABLE_RULE.fullmatch(lines[i + 1].strip()) \
+            and "-" in lines[i + 1]:
+        header = _cells(stripped)
+        rows, i = [], i + 2
+        while i < len(lines) and lines[i].strip().startswith("|"):
+            rows.append((_cells(lines[i]), first + i))
+            i += 1
+        return ("table", header, rows, number), i
+    if stripped.startswith(">"):
+        quoted = [stripped[1:].strip()]
+        i += 1
+        while i < len(lines) and lines[i].strip().startswith(">"):
+            quoted.append(lines[i].strip()[1:].strip())
+            i += 1
+        return ("quote", " ".join(quoted), number), i
+    if _ITEM.match(line) and not line.startswith("    "):
+        return _list_at(lines, i, first)
+    paragraph = [stripped]
+    i += 1
+    while i < len(lines) and lines[i].strip() and not re.match(r"^(#{1,4}\s|>|\|)", lines[i].strip()) \
+            and not _interrupts(lines[i]):
+        paragraph.append(lines[i].strip())
+        i += 1
+    return ("p", " ".join(paragraph), number), i
+
+
+def _list_at(lines: list[str], i: int, first: int) -> tuple[tuple, int]:
+    """(the list that begins with the item in line ``i``, the index of the first line behind it). An item is
+    [text, line, sub-items], a sub-item [text, line]; there is one level of sub-items.
+
+    **The line that begins the list is its first item, whatever its indent.** Before, an item counted as an item
+    of the list only with an indent of less than two characters, and as a sub-item of the item before it
+    otherwise. A first item indented by two or three characters (``"  - a"``, ``"   1. a"``; more exactly: by
+    two or more characters that are not four spaces) was neither: the list took no line, and the reader
+    repeated it without end. What such a line is follows from the reader's own neighbouring cases and from
+    CommonMark:
+
+    - an item indented by one character begins a list here, and one indented by four spaces is running text;
+      CommonMark draws the same line (an indent of up to three spaces still begins a list item, four do not),
+      so two and three belong with one;
+    - an indented item is a sub-item here only **behind an item** it can belong to. A first item has none, so
+      it can only be an item of the list itself.
+
+    **What belongs to an item of the list** is measured from that item: a later item is its sub-item if it is
+    indented by at least two characters more, else the next item of the list. For an item indented by less
+    than two characters the bound stays what it was, an indent of two (so an item indented by one keeps a
+    sub-item indented by two). Lists that begin with such an item are all the lists the reader ended for
+    before, and in them every item of the list is indented by less than two: for them nothing changes. For a
+    list indented as a whole (``"  - a"``, ``"  - b"``) the rule gives what the same list gives without the
+    indent: two items, not an item and its sub-item.
+
+    The loop takes line ``i`` in its first pass (it is an item, the caller looked) and one line per pass after
+    that, or stops. The lines of an item are collected and joined once at the end (adding each continuation
+    line to the text so far copied that text every time: time with the square of the lines of one item)."""
+    ordered = bool(_ITEM.match(lines[i]).group(2))
+    items, number, sub_item_from = [], first + i, 2
+    while i < len(lines):
+        m = _ITEM.match(lines[i])
+        if m and (not items or len(m.group(1)) < sub_item_from):
+            items.append([[m.group(3)], first + i, []])
+            sub_item_from = 2 if len(m.group(1)) < 2 else len(m.group(1)) + 2
+        elif m:
+            items[-1][2].append([[m.group(3)], first + i])
+        elif lines[i].strip() and items and (lines[i].startswith(" ") or lines[i].startswith("\t")):
+            target = items[-1][2][-1] if items[-1][2] and len(lines[i]) - len(lines[i].lstrip()) >= 4 \
+                else items[-1]
+            target[0].append(lines[i].strip())
+        else:
+            break
+        i += 1
+    for item in items:
+        item[0] = " ".join(item[0])
+        for sub_item in item[2]:
+            sub_item[0] = " ".join(sub_item[0])
+    return ("ol" if ordered else "ul", items, number), i
 
 
 @dataclass
@@ -298,18 +543,18 @@ class Renderer:
     def inline(self, text: str, line: int) -> str:
         stash = []
 
-        def keep(m):
-            stash.append(self._token(m.group(0), line))
+        def keep(token):
+            stash.append(self._token(token, line))
             return f"\x00{len(stash) - 1}\x00"
 
-        escaped = html.escape(_TOKEN.sub(keep, text), quote=False)
+        escaped = html.escape(replace_tokens(text, keep), quote=False)
         escaped = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", escaped)
-        escaped = re.sub(r"(?<![*\w])\*(?![\s*])(.+?)(?<![\s*])\*(?![*\w])", r"<em>\1</em>", escaped)
+        escaped = emphasis(escaped)
         return re.sub(r"\x00(\d+)\x00", lambda m: stash[int(m.group(1))], escaped)
 
     def _token(self, token: str, line: int) -> str:
         where = f"{self.report.source}, line {line}"
-        if token.startswith("[["):
+        if token_kind(token) == "mark":
             spec, _, shown = token[2:-2].partition("|")
             target = self.marks.resolve(spec, where)
             self.marks.count += self.count

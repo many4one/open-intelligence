@@ -5,7 +5,15 @@ on:
     branches: [feat/mvp1-01-bootstrap, feat/mvp1-02-deterministic-foundation, feat/mvp1-03-deterministic-run, feat/mvp1-04-reusable-components, feat/mvp1-05-reusable-inputs, feat/mvp1-06-controlled-composition, feat/mvp1-07-lei-cdf-ingestion]
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
+
+# Two stages. Every push to a pull request runs the quick stage (pytest -m "not schwer", tests/conftest.py).
+# The whole suite runs on demand: add the label "run-full" to the pull request (remove and add it again to
+# repeat) or start the workflow by hand. A newer push ends the run of an older one.
+concurrency:
+  group: ci-${{ github.ref }}-${{ github.event.label.name || github.event_name }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -13,8 +21,9 @@ permissions:
 jobs:
   bootstrap:
     name: Python validation
+    if: github.event.action != 'labeled' || github.event.label.name == 'run-full'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     env:
       UV_PYTHON_DOWNLOADS: never
     defaults:
@@ -41,7 +50,7 @@ jobs:
       - name: Install locked dependencies
         run: uv sync --locked
 
-      - name: Install poppler (PDF tests of the gold evaluation)
+      - name: Install poppler (PDF tests)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils > /dev/null
 
       - name: Smoke test console entry point
@@ -53,8 +62,15 @@ jobs:
       - name: Check version behavior
         run: uv run --locked open-intelligence --version
 
-      - name: Run complete offline test suite
-        run: uv run --locked --offline pytest -q
+      - name: Run the offline test suite (quick stage, or the whole suite on demand)
+        env:
+          WHOLE: ${{ github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-full' || github.event_name == 'push' }}
+        run: |
+          if [ "$WHOLE" = "true" ]; then
+            uv run --locked --offline pytest -q
+          else
+            uv run --locked --offline pytest -q -m "not schwer"
+          fi
 
       - name: Build distributions
         run: uv build

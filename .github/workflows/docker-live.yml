@@ -1,13 +1,11 @@
-name: Docker persistence and AI analysis check
+name: Docker persistence check
 
 # Builds the image, acquires real SEC filings into a host directory, removes and
-# recreates containers, migrates the store to another directory, verifies
-# SHA-256 and runs the AI analysis with two configured models. Results are
-# posted to the PR. Model access comes only from repository secrets.
+# recreates containers, migrates the store to another directory and verifies
+# SHA-256. Until 2026-12-11 it also ran an AI analysis with two models through the
+# command analyze-original, which was removed with the frozen components.
 #
-# Manual start only (Actions -> "Docker persistence and AI analysis check" -> Run
-# workflow): the analysis calls paid external models. Until 2026-11-17 it also ran on
-# every pull request touching the image or src/open_intelligence/ai/.
+# Manual start only (Actions -> "Docker persistence check" -> Run workflow).
 
 on:
   workflow_dispatch:
@@ -21,7 +19,7 @@ concurrency:
 
 jobs:
   docker-live:
-    name: Docker persistence and live AI analysis
+    name: Docker persistence
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 75
@@ -45,14 +43,9 @@ jobs:
           docker compose config > work-compose.yml
           if grep -q 'ports:' work-compose.yml; then echo "compose publishes ports" >&2; exit 1; fi
 
-      - name: Acquire, recreate, migrate, verify and analyze
+      - name: Acquire, recreate, migrate and verify
         env:
           OI_SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
-          OI_MODEL_BASE_URL: ${{ secrets.OI_MODEL_BASE_URL }}
-          OI_MODEL_API_KEY: ${{ secrets.OI_MODEL_API_KEY }}
-          OI_MODEL_A: ${{ secrets.OI_MODEL_A }}
-          OI_MODEL_B: ${{ secrets.OI_MODEL_B }}
-          OI_MODEL_PRICES: ${{ vars.OI_MODEL_PRICES || 'gpt-5.4-mini=0.75/4.5,gpt-5.4=2.5/15' }}
         run: python3 scripts/docker_live_check.py work/docker-live work/docker-live/summary.md
 
       - name: Publish summary
@@ -68,7 +61,7 @@ jobs:
             gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file work/docker-live/summary.md
           fi
 
-      - name: Keep analysis results for inspection
+      - name: Keep results for inspection
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

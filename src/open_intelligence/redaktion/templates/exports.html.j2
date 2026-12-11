@@ -4,6 +4,7 @@
 <h1>Exporte</h1>
 <p class="muted">Freigegebene, lokal geschriebene Ausgaben – keine Veröffentlichung. Jede wird beim Anzeigen erneut geprüft.</p>
 {% if exports %}
+{% if pages > 1 %}<p role="status"><strong>{{ total }} Exporte</strong> · Seite {{ page }} von {{ pages }}</p>{% endif %}
 <table>
 <tr><th>Nr.</th><th>Artikel</th><th>Zweck</th><th>Zeit</th><th>Zustand</th></tr>
 {% for e in exports %}
@@ -11,5 +12,6 @@
 <td>{% if e.holds %}<span class="status status-ok">gilt</span>{% else %}<span class="status status-nein">betroffen</span><br><span class="muted">{{ e.affected|map("de")|join(" ") }}</span>{% if e.passages %}<br>Betroffene Passagen: {% for p in e.passages %}{{ p.position }} ({{ (p.claims|aussagen + p.marks)|join(", ") }}){% if not loop.last %}, {% endif %}{% endfor %}{% endif %}{% endif %}<br><span class="muted">{{ e.out_dir }}</span></td></tr>
 {% endfor %}
 </table>
+{% if pages > 1 %}<p>{% if page > 1 %}<a href="/exporte?seite={{ page - 1 }}">vorige Seite</a> {% endif %}{% if page < pages %}<a href="/exporte?seite={{ page + 1 }}">nächste Seite</a>{% endif %}</p>{% endif %}
 {% else %}<p>Noch keine Exporte.</p>{% endif %}
 {% endblock %}

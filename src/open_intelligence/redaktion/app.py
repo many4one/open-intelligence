@@ -26,12 +26,15 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
 import secrets
+import sqlite3
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from starlette.applications import Starlette
+from starlette.convertors import IntegerConvertor, register_url_convertor
 from starlette.formparsers import MultiPartParser
 from starlette.middleware import Middleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -44,15 +47,16 @@ from open_intelligence import cli_common
 from open_intelligence.cases.store import CaseError, CaseStore
 from open_intelligence.comparison import pages
 from open_intelligence.core.foundation import Operation
+from open_intelligence.data import sqlite_busy
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import PROTECTION_LEVELS, ScopeError, WorkspaceRegistry
 from open_intelligence.documents import source_text
-from open_intelligence.knowledge import marks
-from open_intelligence.knowledge.labels import TODAY, state_name
+from open_intelligence.knowledge import library, marks, texts
+from open_intelligence.knowledge.labels import state_name
 from open_intelligence.knowledge.store import (CLAIM_KINDS, PERSON_RENDERINGS, READ_OPERATIONS, REASONS, FassungChanged,
                                               KnowledgeError, KnowledgeStore)
 from open_intelligence.redaktion.jobs import Jobs
-from open_intelligence.redaktion.messages import german, problem_text
+from open_intelligence.redaktion.messages import TEXT_JOB, busy_text, german, problem_text, today_text
 
 COOKIE = "oi_redaktion"
 HOSTS = ("127.0.0.1", "localhost")
@@ -88,11 +92,15 @@ NAV = (("Übersicht", "/", ("/",)), ("Fälle", "/faelle", ("/faelle", "/fall/", 
 _ENV = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"),
                    autoescape=select_autoescape(["html", "j2"]))
 _ENV.filters["label"] = state_name
-_ENV.globals["today_names"] = TODAY
+_ENV.filters["heute"] = today_text
 _ENV.filters["kind"] = lambda value: KIND_NAMES.get(value, value)
 _ENV.filters["de"] = german
 _ENV.filters["aussagen"] = lambda ids: [f"A{i}" for i in ids]
 _ENV.filters["hindernis"] = problem_text
+# What the parser reported while a text version was made (B-21): the sentence only where the text may be
+# incomplete (``lesefehler``), or for each of the three states in its own words (``lesestand``).
+_ENV.filters["lesefehler"] = texts.diagnostics_note
+_ENV.filters["lesestand"] = lambda version: texts.diagnostics_note(version, every_state=True)
 
 
 class Config:
@@ -118,13 +126,25 @@ class Config:
         self.csrf = hmac.new(self.session.encode(), b"csrf", hashlib.sha256).hexdigest()
 
 
+PAGE_SIZE = 50   # rows of a list of claims or exports on one page (as in the library, ``sources.PAGE_SIZE``)
+
+
+def page_number(value) -> int:
+    """The page an address asks for (``?seite=``): plain ASCII digits, else the first (never an error)."""
+    return int(value) if isinstance(value, str) and re.fullmatch(r"[0-9]{1,9}", value) else 1
+
+
 def _stores(config: Config, *, reference: bool = False):
-    """The scope context, case store and knowledge store of one request, built anew. ``reference``
-    adds the permission to pass excerpts on (for preflight, export and the list of exports only)."""
+    """The scope context, case store and knowledge store of one request or job, built anew. ``reference``
+    adds the permission to pass excerpts on (for preflight, export and the list of exports only).
+
+    The knowledge store gains no text on the spot (``gain_text`` false; K3a, #198 4.9): a request or job that
+    needs the text of an original reads its stored text version, and without one it ends with a message that
+    names the job „Text gewinnen“ (``sources._start``), which alone makes text versions here."""
     ctx = cli_common.context(config.store, config.workspace)
     operations = set(READ_OPERATIONS) | ({Operation.REFERENCE} if reference else set())
     authority = cli_common.operator_authority(config.actor, operations)
-    return ctx, CaseStore(ctx), KnowledgeStore(ctx, authority)
+    return ctx, CaseStore(ctx), KnowledgeStore(ctx, authority, gain_text=False)
 
 
 def _secure(response: Response) -> Response:
@@ -169,8 +189,31 @@ def _page(request: Request, name: str, code: int = 200, **values) -> Response:
 
 
 def _error(request: Request, text: str, code: int = 400, *, back: str | None = None,
-           kept: list | None = None) -> Response:
-    return _page(request, "error.html.j2", code=code, error=text, back=back, kept=kept or [])
+           kept: list | None = None, way: dict | None = None) -> Response:
+    return _page(request, "error.html.j2", code=code, error=text, back=back, kept=kept or [], way=way)
+
+
+# The original a message about a missing text version names (``KnowledgeStore._missing``), by its SHA-256.
+_TEXT_MISSING = re.compile(r"no text version of original \w{12}.*?'knowledge text prepare ([0-9a-f]{64})\b")
+
+
+def _way_to_text_job(request: Request, message: str) -> dict | None:
+    """For a request that ended because a text version is not stored (K3a, #198 4.9): the address of the page
+    of that document, where the job „Text gewinnen“ is started. The page is the one the library shows for these
+    bytes (``library.of_sha``: the same gate as the page itself); None if the message is about nothing of the
+    kind or the document has no page here. The address is built here from the stored retrieval id and given to
+    the template as a value: nothing of the message becomes markup."""
+    named = _TEXT_MISSING.search(message)
+    if named is None:
+        return None
+    try:
+        found = library.of_sha(_stores(request.app.state.config)[2], named.group(1))
+    except (KnowledgeError, StoreError, ScopeError, OSError, sqlite3.Error):
+        return None
+    if found is None or not re.fullmatch(r"[0-9A-Za-z_-]+", found[1].retrieval_id):
+        return None
+    return {"href": f"/quelle/{found[1].retrieval_id}",
+            "label": f"Zur Seite des Dokuments (dort „{TEXT_JOB}“ wählen)"}
 
 
 # Free text a refused form carried, shown again on the error page so that nothing typed is lost.
@@ -187,7 +230,7 @@ def _back_path(request: Request) -> str | None:
     return parts.path
 
 
-async def _refused(request: Request, text: str, code: int = 400) -> Response:
+async def _refused(request: Request, text: str, code: int = 400, *, way: dict | None = None) -> Response:
     kept = []
     if request.method == "POST":
         try:
@@ -198,10 +241,26 @@ async def _refused(request: Request, text: str, code: int = 400) -> Response:
             value = form.get(name)
             if isinstance(value, str) and value.strip():
                 kept.append({"label": label, "value": value[:200_000]})
-    return _error(request, text, code, back=_back_path(request), kept=kept)
+    return _error(request, text, code, back=_back_path(request), kept=kept, way=way)
+
+
+async def _busy(request: Request, error: sqlite3.OperationalError) -> Response:
+    """The answer to a database error a request or a job ended with. A busy database is reported by the state
+    the call was left in (``data.sqlite_busy``, #198 4.11: nothing changed, stored with a later step failed, a
+    deletion partly done, uncertain), with what a repetition of this request does where that differs
+    (``messages.busy_text``); every other database error stays the error it is. Only when nothing was changed is
+    the form shown again: the page that shows it says „Nichts wurde gespeichert“."""
+    state = sqlite_busy.state(error)
+    if state is None:
+        raise error
+    told = busy_text(request.scope.get(HANDLER, ""), state)
+    if state == sqlite_busy.NOTHING:
+        return await _refused(request, told, 503)
+    return _error(request, told, 503, back=_back_path(request))
 
 
 FORM = "open_intelligence.form"  # scope key of the form checked by the guard
+HANDLER = "open_intelligence.handler"  # scope key of the name of the handler a request runs (``_busy``)
 
 
 class Guard:
@@ -269,6 +328,18 @@ class Guard:
 
 # -- pages ------------------------------------------------------------------------------------------
 
+class _Number(IntegerConvertor):
+    """A number in an address (``{id:nr}``: a claim, a text version, a passage, …): at most 12 digits, as every
+    number of a form (``_number``). An address with a longer one names nothing stored here and is not found
+    (404); Starlette's ``int`` would refuse more than 4,300 digits and SQLite a number above its largest INTEGER,
+    both as a server error."""
+
+    regex = "[0-9]{1,12}"
+
+
+register_url_convertor("nr", _Number())
+
+
 class InputError(ValueError):
     """A form field that is missing or not what it must be."""
 
@@ -288,10 +359,14 @@ def _guarded(handler):
     async def wrapped(request: Request):
         if FORM in request.scope:  # the form the guard read and checked (Starlette keeps it on the request)
             request._form = request.scope[FORM]
+        request.scope[HANDLER] = handler.__name__
         try:
-            return await handler(request)
+            with sqlite_busy.call():   # this request is one call: what it committed words a busy database (4.11)
+                return await handler(request)
+        except sqlite3.OperationalError as error:
+            return await _busy(request, error)
         except (KnowledgeError, CaseError, source_text.OriginalError, ScopeError) as error:
-            return await _refused(request, german(str(error)))
+            return await _refused(request, german(str(error)), way=_way_to_text_job(request, str(error)))
         except InputError as error:
             return await _refused(request, f"Eingabe ungültig: {error}")
         except ValueError as error:  # any other malformed input is the user's, not a server error
@@ -306,24 +381,27 @@ def _guarded(handler):
 async def overview(request: Request):
     from open_intelligence.knowledge.articles import Articles
     _, cases, knowledge = _stores(request.app.state.config)
-    claims = [{**c, "status": knowledge.status(c["id"])} for c in knowledge.claims()]
+    claims = knowledge.claims()
+    statuses = knowledge.statuses([c["id"] for c in claims])   # one question for the list (#198 section 4.4)
+    claims = [{**c, "status": statuses[c["id"]]} for c in claims]
     articles = Articles(knowledge).articles()
     return _page(request, "overview.html.j2", cases=cases.list(), articles=articles,
                  counts={"claims": len(claims), "usable": sum(1 for c in claims if c["status"]["usable"]),
                          "open": sum(1 for c in claims if c["status"]["needs_decision"]),
                          "articles": len(articles),
-                         "approved": sum(1 for a in articles if a["latest"] and a["latest"]["status"] == "approved")})
+                         # approved now: recorded as approved and the approval still holds (B-17)
+                         "approved": sum(1 for a in articles if a["latest"] and a["latest"]["status"] == "approved"
+                                         and a["latest"]["holds"])})
 
 
 @_guarded
 async def home(request: Request):
     ctx, cases, knowledge = _stores(request.app.state.config)
     rows = cases.list()
-    claims = knowledge.claims()
+    counts = knowledge.claim_counts()   # the numbers alone: no claim is read for this page (K3a)
     for row in rows:
-        row["claims"] = sum(1 for c in claims if c["case_name"] == row["name"])
-    return _page(request, "cases.html.j2", cases=rows, label=ctx.label,
-                 other=sum(1 for c in claims if not c["case_name"]))
+        row["claims"] = counts.get(row["name"], 0)
+    return _page(request, "cases.html.j2", cases=rows, label=ctx.label, other=counts.get("", 0))
 
 
 def _documents(ctx, name: str) -> dict[str, dict]:
@@ -345,9 +423,14 @@ async def case_page(request: Request):
     query = request.query_params.get("q", "").strip().lower()
     if query:
         members = [m for m in members if query in m["label"].lower()]
-    claims = [{**c, "status": knowledge.status(c["id"])} for c in knowledge.claims(case=name)]
+    # The claims of the case, one page of them: status, blocks and permissions are read for these rows only.
+    listed = knowledge.claims_page(case=name, page=page_number(request.query_params.get("seite")), size=PAGE_SIZE)
+    statuses = knowledge.statuses([c["id"] for c in listed["rows"]])
+    claims = [{**c, "status": statuses[c["id"]]} for c in listed["rows"]]
     documents = _documents(ctx, name)
     return _page(request, "case.html.j2", case=case, members=members, claims=claims, kinds=CLAIM_KINDS, query=query,
+                 claims_total=listed["total"], page=listed["page"], pages=listed["pages"],
+                 address=f"/fall/{name}?" + (urlencode({"q": query}) + "&" if query else ""),
                  removals=cases.removals(name, authority=knowledge.authority), topics=knowledge.topics_of("case", name),
                  renderings=PERSON_RENDERINGS, rendering_names=RENDERING_NAMES, documents=documents,
                  fassungen=[(key, d) for key, d in documents.items() if key.startswith("T")],
@@ -386,7 +469,7 @@ async def claim_page(request: Request):
                  assessments=knowledge.assessments(claim_id), decisions=DECISIONS, documents=documents,
                  shares=_shares(request.app.state.config, knowledge, claim_id), private=ctx.is_private,
                  bases=knowledge.bases(claim_id) if ctx.is_private else [],
-                 successors=[c for c in knowledge.claims(case=claim["case_name"]) if c["supersedes"] == claim_id])
+                 successors=knowledge.claims(case=claim["case_name"], supersedes=claim_id))
 
 
 @_guarded
@@ -398,6 +481,7 @@ async def text_page(request: Request):
     start, end = int(request.query_params.get("von", 0)), int(request.query_params.get("bis", 0))
     parts = _excerpt(text, start, end) if 0 <= start < end <= len(text) else None
     return _page(request, "text.html.j2", version=version, text=text if parts is None else None,
+                 page_note=texts.page_note(texts.page_statistics(text, version["representation"])),
                  parts={"before": text[:start], "quote": text[start:end], "after": text[end:]} if parts else None)
 
 
@@ -639,16 +723,16 @@ def create_app(config: Config) -> Starlette:
     # Uploads stay in memory up to the limit, never in a temporary file outside the workspace (C1.0c).
     MultiPartParser.spool_max_size = MAX_BODY_BYTES
     routes = [Route("/", overview), Route("/faelle", home), Route("/fall/{name}", case_page), Route("/fall/{name}/aussage", add_claim, methods=["POST"]),
-              Route("/aussage/{id:int}", claim_page), Route("/aussage/{id:int}/pruefen", assess, methods=["POST"]),
-              Route("/aussage/{id:int}/beleg", add_evidence, methods=["POST"]),
-              Route("/aussage/{id:int}/nachpruefen", verify, methods=["POST"]),
+              Route("/aussage/{id:nr}", claim_page), Route("/aussage/{id:nr}/pruefen", assess, methods=["POST"]),
+              Route("/aussage/{id:nr}/beleg", add_evidence, methods=["POST"]),
+              Route("/aussage/{id:nr}/nachpruefen", verify, methods=["POST"]),
               Route("/sperren", block_item, methods=["POST"]),
               Route("/fall/{name}/woertlich", add_verbatim, methods=["POST"]),
               Route("/fall/{name}/verlaufsaussage", add_verbatim_finding, methods=["POST"]),
               Route("/original/{rid}", original_page), Route("/schutzstufe", set_protection, methods=["POST"]),
-              Route("/aussage/{id:int}/verlauf", add_history, methods=["POST"]),
-              Route("/aussage/{id:int}/freigeben", release_text, methods=["POST"]), *source_routes(),
-              Route("/textfassung/{id:int}", text_page), *writing_routes(), *topic_routes(), *research_routes(), *sharing_routes(), *collection_routes(),
+              Route("/aussage/{id:nr}/verlauf", add_history, methods=["POST"]),
+              Route("/aussage/{id:nr}/freigeben", release_text, methods=["POST"]), *source_routes(),
+              Route("/textfassung/{id:nr}", text_page), *writing_routes(), *topic_routes(), *research_routes(), *sharing_routes(), *collection_routes(),
               Mount("/kern", app=StaticFiles(directory=pages.KERN_DIR), name="kern")]
     app = Starlette(routes=routes, middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS),
                                                           www_redirect=False),

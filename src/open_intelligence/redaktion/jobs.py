@@ -16,6 +16,8 @@ import secrets
 import threading
 import time
 
+from open_intelligence.data import sqlite_busy
+
 KEEP_SECONDS = 3600
 MAX_JOBS = 50
 
@@ -64,7 +66,10 @@ class Jobs:
 
         def run():
             try:
-                job.result = work(progress)
+                # The job is one call of its own: a busy database is worded by what the job had stored by then,
+                # and the error carries that to the page that shows it (data.sqlite_busy, #198 4.11).
+                with sqlite_busy.call():
+                    job.result = work(progress)
             except Exception as error:  # noqa: BLE001 - every failure is reported on the job page
                 job.error = error
             finally:
@@ -80,6 +85,12 @@ class Jobs:
         """The job that is running for ``slug`` now, if any."""
         with self._lock:
             return next((j for j in self._jobs.values() if j.running and j.slug == slug), None)
+
+    def last(self, slug: str) -> Job | None:
+        """The job for ``slug`` that ended last, if this process still knows one (``KEEP_SECONDS``)."""
+        with self._lock:
+            return max((j for j in self._jobs.values() if not j.running and j.slug == slug),
+                       key=lambda j: j.finished, default=None)
 
     def _prune(self):
         now = time.monotonic()

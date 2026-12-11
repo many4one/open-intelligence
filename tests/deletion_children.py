@@ -83,9 +83,14 @@ def _child_quote_then_crash(root, sha256):
 
 
 def _child_report_then_crash(root, record):
-    from open_intelligence.reports import cli as report_cli
-    report_cli.render.markdown = lambda record: os._exit(9)  # dies after report.json, before report.md
-    report_cli._write(reports.directory(context(root, None)) / "abgebrochen", record)
+    """A report folder as the removed ``report`` command left it when its process died after ``report.json``
+    and before the rendered pages: the record alone, in a folder of its own (existing stores hold such folders;
+    ``reports.prune`` and the deletion still clean them)."""
+    import json
+    directory = reports.directory(context(root, None)) / "abgebrochen"
+    directory.mkdir(mode=0o700)
+    (directory / "report.json").write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    os._exit(9)
 
 
 def _child_index_then_crash(root, retrieval_id):

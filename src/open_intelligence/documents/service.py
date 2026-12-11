@@ -18,7 +18,7 @@ Authorization:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import hashlib
 import json
 import time
@@ -72,6 +72,25 @@ def _capture(retrieval) -> dict:
 
 
 DELETED_MEANWHILE = "the original was deleted while it was processed; nothing of it was kept"
+# What stands in the place of the warnings of an extraction where its original may not be shown now (K3a, A10).
+# A warning is derived from the original: Docling's own messages are kept, shortened, and may repeat its text.
+WARNINGS_WITHHELD = "warnings withheld: the original may not be shown now (blocked or no longer permitted)"
+
+
+def _shown_warnings(warnings: list, withheld) -> list:
+    """The warnings of an extraction as a caller may show them: as they are, or one fixed note where ``withheld()``
+    says that the original may not be shown now. No warnings stay no warnings. A decision that cannot be made
+    (blocks or store unreadable, ``StoreError``) withholds. ``withheld`` is an existing decision, never a rule of
+    its own: the blocks of the knowledge layer (``ScopeContext.original_blocked``, ``data.blocks``, for every
+    module) for a run of ``process``, whose authority is one for processing; the decision of the search for an
+    index record (``_Authorizer.problems``: those blocks first, then the rules of every stored copy) for the
+    status report."""
+    if not warnings:
+        return warnings
+    try:
+        return [WARNINGS_WITHHELD] if withheld() else warnings
+    except StoreError:
+        return [WARNINGS_WITHHELD]
 
 
 def process(ctx: ScopeContext, retrieval_id: str, *, authority, extraction: ExtractionConfig,
@@ -94,7 +113,24 @@ def process(ctx: ScopeContext, retrieval_id: str, *, authority, extraction: Extr
         return ProcessOutcome(retrieval.retrieval_id, "capture_added" if added else "unchanged", sha256=retrieval.sha256,
                               chunks=previous["chunk_count"])
     started = time.monotonic()
-    result = extract(content, retrieval.content_type, retrieval.record_id, config=extraction, docling=docling)
+    try:
+        # Docling works in a staging of this store and one run at a time per store (``docling_run``).
+        result = extract(content, retrieval.content_type, retrieval.record_id,
+                         config=replace(extraction, store=str(ctx.root)), docling=docling)
+    except StoreError as error:            # no staging while a deletion of an original is not finished
+        return ProcessOutcome(retrieval.retrieval_id, "refused", str(error))
+    seconds = round(time.monotonic() - started, 3)
+    if result.aborted is not None:
+        # Ended or refused by its protection (K3a, F6): nothing of the run is used, an earlier index of this
+        # original stays as it was, and the reason is kept so that it survives a restart.
+        with deletion_lock(ctx.root, exclusive=False):  # nothing of a deleted original is written (#163)
+            if not ctx.holds(retrieval.retrieval_id, authority=authority):
+                return ProcessOutcome(retrieval.retrieval_id, "refused", DELETED_MEANWHILE)
+            index.record_abort(retrieval.sha256, retrieval_id=retrieval.retrieval_id, engine=result.engine,
+                               code=result.aborted["code"], number=result.aborted["number"])
+        shown = _shown_warnings(result.warnings, lambda: ctx.original_blocked(retrieval.sha256))
+        return ProcessOutcome(retrieval.retrieval_id, "failed", "; ".join(shown), retrieval.sha256,
+                              result.format, result.engine, 0, shown, seconds, result.device)
     pieces = chunk(result.blocks, source_sha256=retrieval.sha256, config=chunking, processing_digest=configuration)
     seconds = round(time.monotonic() - started, 3)
     with deletion_lock(ctx.root, exclusive=False):  # no deletion between this check and the commit (#163)
@@ -108,8 +144,11 @@ def process(ctx: ScopeContext, retrieval_id: str, *, authority, extraction: Extr
                               **chunking.describe(), **({"device": result.device} if result.device else {})},
             "duration_seconds": seconds})
     status = {"ok": "indexed", "partial": "indexed"}.get(result.status, result.status)
-    return ProcessOutcome(retrieval.retrieval_id, status, "; ".join(result.warnings), retrieval.sha256, result.format,
-                          result.engine, len(pieces), result.warnings, seconds, result.device)
+    # What is returned is shown (command line, Redaktion): no warning of an original that may not be shown (A10).
+    # The index keeps the warnings with the row, as it keeps the chunks; both are withheld where they are read.
+    shown = _shown_warnings(result.warnings, lambda: ctx.original_blocked(retrieval.sha256))
+    return ProcessOutcome(retrieval.retrieval_id, status, "; ".join(shown), retrieval.sha256, result.format,
+                          result.engine, len(pieces), shown, seconds, result.device)
 
 
 class _Authorizer:
@@ -126,8 +165,10 @@ class _Authorizer:
         self.blocked = blocked
 
     def problems(self, sha256_hex: str, captures: list) -> list[str]:
-        blocked = self.blocked if self.blocked is not None else self.ctx.blocked_originals()
-        if sha256_hex in blocked:  # blocked in the knowledge layer: no rule of a source lets it out
+        # a search gives the blocks it read at its start; a single decision asks for this original by its key
+        blocked = (sha256_hex in self.blocked if self.blocked is not None
+                   else self.ctx.original_blocked(sha256_hex))
+        if blocked:  # blocked in the knowledge layer: no rule of a source lets it out
             return ["blocked"]
         key = (sha256_hex, json.dumps(captures, sort_keys=True, default=str))
         if key in self.cache:
@@ -433,6 +474,10 @@ def status(ctx: ScopeContext, *, authority) -> dict:
     documents = index.documents()
     stale = [{"sha256": d["sha256"], "problems": authorizer.problems(d["sha256"], d["captures"])}
              for d in documents if authorizer.problems(d["sha256"], d["captures"])]
+    # The report is shown as it is (``documents status``, also as JSON): no warning of an original that may not
+    # be shown now (A10); the document stays listed, with its status and its counts.
+    documents = [{**d, "warnings": _shown_warnings(
+        d["warnings"], lambda d=d: bool(authorizer.problems(d["sha256"], d["captures"])))} for d in documents]
     by_status: dict = {}
     for d in documents:
         by_status[d["status"]] = by_status.get(d["status"], 0) + 1
@@ -470,6 +515,16 @@ def rebuild(ctx: ScopeContext, *, authority, reprocess: bool, extraction: Extrac
                 removed = index.remove_capture(capture["retrieval_id"])
                 removed_captures += removed["captures"]
                 removed_documents += removed["documents"]
+    # A kept abort of a retrieval that is gone or no longer permitted goes as its captures go (K2 before keeping).
+    for sha256_hex, retrieval_id in index.aborted_retrievals():
+        try:
+            holder, retrieval = ctx.find_original(retrieval_id, authority=authority)
+            if retrieval.sha256 != sha256_hex:
+                raise StoreError("not_found", "retrieval does not hold this original")
+            for operation in PROCESS:
+                holder.check(retrieval, operation, authority=authority, configured=True)
+        except StoreError:
+            index.remove_capture(retrieval_id)
     reprocessed = []
     if reprocess:
         for document in index.documents():

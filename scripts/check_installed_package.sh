@@ -28,7 +28,5 @@ for distribution in dist/*.whl dist/*.tar.gz; do
     if "$package_env/bin/open-intelligence" originals show "$retrieval" --actor installed-package-check --store "$store"; then
       exit 1
     fi
-    "$package_env/bin/open-intelligence" analyze-original "$retrieval" --dry-run --json --workspace package-check \
-      --actor installed-package-check --store "$store" > /dev/null
   )
 done

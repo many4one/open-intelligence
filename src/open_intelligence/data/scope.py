@@ -539,14 +539,14 @@ class ScopeContext:
         from open_intelligence.documents.index import DocumentIndex
         return DocumentIndex(self.directory, scope=self.scope)
 
-    def shares_received(self) -> list[tuple]:
+    def shares_received(self, uids=None) -> list[tuple]:
         """(sharing workspace, share record) of every share another workspace addressed to this one
         (``data.shares``; C2.1): the records only, no content. Nothing for the public area, which is no
-        target of a share. Read anew at every call."""
+        target of a share. Read anew at every call. With ``uids`` only those shares, asked by their key."""
         if not self.is_private:
             return []
         from open_intelligence.data import shares
-        return shares.addressed_to(self.root, self.scope.split(":", 1)[1])
+        return shares.addressed_to(self.root, self.scope.split(":", 1)[1], uids)
 
     def claim_index(self):
         """The claim index (derived search data over usable claims, C1.4) of this context's own partition."""
@@ -571,10 +571,22 @@ class ScopeContext:
 
     def blocked_originals(self) -> frozenset[str]:
         """SHA-256 of the originals blocked for this scope in the knowledge layer: its own blocks and, for a
-        workspace, those of the public area it reads (``data.blocks``, the one reading for every module).
-        Whoever shows anything of an original asks here. Unreadable block data raises (fail closed)."""
+        workspace, those of the public area it reads (``data.blocks``, the one place that reads them for every
+        module): all of them, for whoever lists or searches the holdings. Unreadable block data raises (fail
+        closed)."""
         from open_intelligence.data import blocks
         return blocks.blocked_originals(self)
+
+    def blocked_among(self, sha256s) -> frozenset[str]:
+        """Which of these originals are blocked for this scope, asked by their key (``data.blocks``): the
+        effort follows the number asked for, not the holdings. Unreadable block data raises (fail closed)."""
+        from open_intelligence.data import blocks
+        return blocks.blocked_among(self, sha256s)
+
+    def original_blocked(self, sha256: str) -> bool:
+        """Whether this one original is blocked for this scope: the single check of whoever shows or reads an
+        original (``blocked_among`` for one)."""
+        return sha256 in self.blocked_among([sha256])
 
     def permitted_copies(self, sha256: str, operations, *, authority) -> list[tuple]:
         """(store, retrieval) of every stored copy of these bytes through which this scope may do
@@ -630,7 +642,7 @@ class ScopeContext:
         import sqlite3
         from open_intelligence.data.original_store import StoreError
         try:
-            if sha256 in self.blocked_originals():
+            if self.original_blocked(sha256):
                 return "blocked"
             self.permitted_copies(sha256, operations, authority=authority)
         except StoreError as error:

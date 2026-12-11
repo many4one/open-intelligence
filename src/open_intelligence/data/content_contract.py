@@ -78,10 +78,20 @@ COLUMNS: dict[str, dict[str, dict[str, str]]] = {
         "publications": "id o, export o, target w, legal_review w, compliance w, event o, at o, actor w, uid o",
         "shares": "id o, uid o, claim o, state o, target o, purpose w, source_protection o, carried o, created_at o, "
                   "created_by w, revoked_at o, revoked_by w, revoked_reason w",
+        # schema 16, part 2: a text extraction that failed. The reason is a code of a closed set, ``number`` its
+        # one figure; no column takes a message or anything a child process wrote (CHECKs of the table hold the
+        # codes, the tools and the forms). ``pointer`` and ``actor`` as in ``text_versions``; the row goes with
+        # its original.
+        "text_failures": "id o, original_sha256 o, pointer i, representation o, code o, number o, tool o, "
+                         "tool_version o, at o, actor w",
         "text_proposals": "id o, version o, position o, text w, origin o, model_run o, at o, actor w, uid o",
         "text_releases": "id o, claim o, evidence o, at o, actor w, uid o, note w",
         "text_versions": "id o, sha256 o, original_sha256 o, retrieval_id o, pointer i, representation o, tool o, "
-                         "tool_version o, chars o, pages o, created_at o, created_by w, uid o",
+                         "tool_version o, chars o, pages o, created_at o, created_by w, uid o, "
+                         # schema 16 (B-21): counts of the parser's messages by class and two flags; numbers only
+                         # (a CHECK of the table holds that), never anything of standard error
+                         "diag_syntax_errors o, diag_internal_errors o, diag_syntax_warnings o, diag_other o, "
+                         "diag_complete o, possibly_incomplete o",
         "verifications": "id o, evidence o, method o, result o, detail w, at o, actor w, uid o",
     }.items()},
     "cases.sqlite3": {t: _table(s) for t, s in {
@@ -99,6 +109,9 @@ COLUMNS: dict[str, dict[str, dict[str, str]]] = {
         "sqlite_sequence": "name o, seq o",
     }.items()},
     "documents.sqlite3": {t: _table(s) for t, s in {
+        # format 3 (K3a, F6): a run of Docling that was ended or refused; a code of a fixed set (a CHECK holds it
+        # to lower-case letters and _) and one figure, never anything of the document or of the child
+        "aborted": "sha256 o, retrieval_id o, engine o, code o, number o, aborted_at o",
         "captures": "sha256 o, retrieval_id o, provider o, record_kind o, record_id w",
         "chunks": "id o, chunk_id o, sha256 o, sequence o, text i, headings i, heading_path i, pages o, kinds o, "
                   "text_start o, text_end o, byte_start o, byte_end o",
@@ -214,6 +227,7 @@ STORE_FILES: tuple[tuple[str, str, str], ...] = (
 AREA_FILES: tuple[tuple[str, str, str], ...] = (
     ("index.sqlite3", NONE, "Index der Originale: eingeordnet in COLUMNS"),
     ("documents.sqlite3", NONE, "Dokumentindex: eingeordnet in COLUMNS"),
+    (".docling.lock", NONE, "Sperrdatei: ein Docling-Lauf je Speicher (documents/docling_run.py)"),
     ("wissen.sqlite3", NONE, "Wissensspeicher: eingeordnet in COLUMNS"),
     ("cases.sqlite3", NONE, "Falldatenbank: eingeordnet in COLUMNS"),
     ("graph.sqlite3", NONE, "Entitätsspeicher: eingeordnet in COLUMNS"),
@@ -224,7 +238,7 @@ AREA_FILES: tuple[tuple[str, str, str], ...] = (
     ("wissen/texte/<sha>.txt", CONTENT, "Textfassungen"),
     ("wissen/texte/.tmp-<id>", CONTENT, "Textfassung beim Schreiben (knowledge/store.py: _write_text)"),
     ("analyses/*.json", CONTENT, "Analyseergebnisse"),
-    ("analyses/.*.json.<id>.tmp", CONTENT, "Analyse beim Schreiben (ai/cli.py)"),
+    ("analyses/.*.json.<id>.tmp", CONTENT, "Analyse beim Schreiben (bis 11.12.2026: ai/cli.py; Altbestand)"),
     ("reports/*/report.json", CONTENT, "gespeicherter Bericht"),
     ("reports/*/.report.json.*.tmp", CONTENT, "Bericht beim Schreiben (reports/store.py)"),
     ("reports/**", CONTENT, "weitere Dateien eines gespeicherten Berichts"),
@@ -248,12 +262,10 @@ INTERMEDIATE_FILES: dict[str, str] = {
                      "deletion_identifier/.kennung.<hex>.neu: a random identifier (NONE)",
     "data/original_store.py": "objects/../.tmp-<hex>: the original (CONTENT)",
     "knowledge/store.py": "wissen/texte/.tmp-<hex>: the text version (CONTENT)",
-    "ai/cli.py": "analyses/.<name>.<hex>.tmp: the analysis (CONTENT)",
     "reports/store.py": "reports/<run>/.report.json.<pid>.tmp: the report (CONTENT)",
     "data/protection.py": "modell-laeufe/<run>.<hex>.unfertig: the proof under its own name (WORDING)",
     "data/output.py": "ausgaben/.<uid>.lock.neu: an empty lock file (NONE); ausgaben/<uid>/geprueft: content (CONTENT); "
                       "ausgaben/.<uid>.epoche.<hex>.neu (NONE) and .<uid>.ziel.<hex>.neu (WORDING): records being written",
-    "review/gitsync.py": "outside every store: the git working copy of the frozen gold review (not part of a store)",
     "knowledge/erasure.py": "modell-laeufe/<run>.texte.<order>.neu: erased texts (WORDING); "
                             "modell-laeufe/.<run>.verwendet.<hex>.neu: a mark of use without a note (WORDING)",
 }

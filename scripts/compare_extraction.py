@@ -7,8 +7,9 @@ check of each block against the page text that ``pdftotext`` reads independently
     python scripts/compare_extraction.py export OUT.json FILE...
     python scripts/compare_extraction.py compare OLD.json NEW.json
 
-The export runs offline with the models from OI_DOCLING_ARTIFACTS. Nothing is written
-besides OUT.json. The comparison prints Markdown; it judges nothing, it lists differences.
+The export runs offline with the models from OI_DOCLING_ARTIFACTS. Docling runs only in a store (its
+staging, K1, K3a F6): the export makes a throwaway store next to OUT.json and removes it at the end; nothing
+else is written besides OUT.json. The comparison prints Markdown; it judges nothing, it lists differences.
 """
 
 import json
@@ -16,6 +17,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections import Counter
 from pathlib import Path
 
@@ -44,23 +46,33 @@ def page_texts(path: Path) -> list[str] | None:
 def export(out: Path, files: list[Path]) -> int:
     from importlib.metadata import version
 
-    from open_intelligence.documents.chunking import ChunkConfig, chunk
-    from open_intelligence.documents.extract import extract
+    from open_intelligence.data.scope import WorkspaceRegistry
+    from open_intelligence.documents.extract import ExtractionConfig, extract
 
-    result = {"docling": version("docling"), "files": {}}
-    for path in files:
-        extraction = extract(path.read_bytes(), None, path.name)
-        chunks = chunk(extraction.blocks, source_sha256="0" * 64, config=ChunkConfig(), processing_digest="compare")
-        result["files"][path.name] = {
-            "status": extraction.status, "pages": extraction.pages, "warnings": extraction.warnings,
-            "blocks": [{"kind": b.kind, "level": b.level, "page": b.page, "text": b.text,
-                        "rows": [list(r) for r in b.rows] if b.rows else None} for b in extraction.blocks],
-            "chunks": [{"text": c.text, "headings": list(c.headings), "pages": list(c.pages), "kinds": list(c.kinds),
-                        "text_start": c.text_start, "text_end": c.text_end} for c in chunks],
-            "page_texts": page_texts(path)}
-        print(f"{path.name}: {extraction.status}, {len(extraction.blocks)} blocks, {len(chunks)} chunks", file=sys.stderr)
+    with tempfile.TemporaryDirectory(prefix=".oi-compare-", dir=out.resolve().parent) as work:
+        store = Path(work) / "store"
+        WorkspaceRegistry(store).create("vergleich", actor="compare", purpose="open-source-research",
+                                        protection="standard")
+        config = ExtractionConfig(store=str(store))
+        result = {"docling": version("docling"), "files": {}}
+        for path in files:
+            result["files"][path.name] = one(path, extract(path.read_bytes(), None, path.name, config=config))
     out.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
     return 0
+
+
+def one(path: Path, extraction) -> dict:
+    from open_intelligence.documents.chunking import ChunkConfig, chunk
+
+    chunks = chunk(extraction.blocks, source_sha256="0" * 64, config=ChunkConfig(), processing_digest="compare")
+    print(f"{path.name}: {extraction.status}, {len(extraction.blocks)} blocks, {len(chunks)} chunks", file=sys.stderr)
+    return {
+        "status": extraction.status, "pages": extraction.pages, "warnings": extraction.warnings,
+        "blocks": [{"kind": b.kind, "level": b.level, "page": b.page, "text": b.text,
+                    "rows": [list(r) for r in b.rows] if b.rows else None} for b in extraction.blocks],
+        "chunks": [{"text": c.text, "headings": list(c.headings), "pages": list(c.pages), "kinds": list(c.kinds),
+                    "text_start": c.text_start, "text_end": c.text_end} for c in chunks],
+        "page_texts": page_texts(path)}
 
 
 def block_words(block: dict) -> list[str]:

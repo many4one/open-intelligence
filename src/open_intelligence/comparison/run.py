@@ -199,11 +199,12 @@ class Result:
 
 
 def run(order: dict, *, store: str | None = None, actor: str, workspace: str | None = None, ctx=None,
-        authority=None) -> Result:
+        authority=None, text=None) -> Result:
     """Resolve the order's documents and compare them. An adapter hands in the context and the authority it
     works with (``ctx``, ``authority``; B-16); without them they are made from ``store``, ``workspace`` and
-    ``actor`` as before."""
-    ctx, documents = load(order, store=store, actor=actor, workspace=workspace, ctx=ctx, authority=authority)
+    ``actor`` as before. ``text``: where the text of a document comes from (``load``)."""
+    ctx, documents = load(order, store=store, actor=actor, workspace=workspace, ctx=ctx, authority=authority,
+                          text=text)
     min_tokens = int((order.get("settings") or {}).get("min_tokens", reuse.MIN_TOKENS))
     record = {"format": RESULT_FORMAT, "title": order["title"].strip(), "description": (order.get("description") or "").strip(),
               "order_sha256": order["_sha256"], "case": order.get("case"), "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -230,8 +231,14 @@ def versions_of(documents: list[dict]) -> list[history.Version]:
 
 
 def load(order: dict, *, store: str | None = None, actor: str, workspace: str | None = None,
-         roles: tuple[str, ...] = ("source", "target"), ctx=None, authority=None) -> tuple:
-    """(context, documents with text and, for targets with a kind, their structure)."""
+         roles: tuple[str, ...] = ("source", "target"), ctx=None, authority=None, text=None) -> tuple:
+    """(context, documents with text and, for targets with a kind, their structure).
+
+    ``text(retrieval, content, pointer)``: (text, representation) of a document that was read here, if the
+    caller holds its text already; None if it does not and the text is to be gained from the bytes
+    (``text_of``), as it is without ``text``; it raises if the text may not be gained here. The knowledge
+    store hands in its stored text versions (K3a, #198 4.8), so a Verlauf it computes gains no text that is
+    stored already."""
     from open_intelligence.core.foundation import Operation
     if authority is None:
         authority = cli_common.operator_authority(actor, {Operation.READ, Operation.PROCESS})
@@ -255,15 +262,16 @@ def load(order: dict, *, store: str | None = None, actor: str, workspace: str | 
             continue
         for number, item in enumerate(order[role + "s"], 1):
             retrieval, content = read_permitted(ctx, authority, item["sha256"])
-            text, representation = text_of(retrieval, content, item.get("json_pointer"))
+            held = text(retrieval, content, item.get("json_pointer")) if text is not None else None
+            text_now, representation = held or text_of(retrieval, content, item.get("json_pointer"))
             documents.append({"key": f"{prefix}{number}", "role": role, "label": item["label"].strip(),
                               "note": (item.get("note") or "").strip(), "link": item.get("link") or retrieval.source_url,
                               "sha256": retrieval.sha256, "retrieval_id": retrieval.retrieval_id,
                               "provider": retrieval.provider, "record_kind": retrieval.record_kind,
                               "record_id": retrieval.record_id, "scope": retrieval.scope,
                               "date": item.get("date") or None, "kind": item.get("kind"),
-                              "representation": representation, "chars": len(text),
-                              "pages": text.count("\f") + 1 if "\f" in text else None, "text": text})
+                              "representation": representation, "chars": len(text_now),
+                              "pages": text_now.count("\f") + 1 if "\f" in text_now else None, "text": text_now})
     for document in documents:
         # Versions of a law get their structure (Artikel, Vorschriften, Begründung); a
         # Beschlussempfehlung is a synopsis, so only its report's Begründung sections are read.

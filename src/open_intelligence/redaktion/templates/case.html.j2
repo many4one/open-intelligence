@@ -10,6 +10,7 @@
 
 <h2 id="aussagen">Aussagen</h2>
 {% if claims %}
+{% if pages > 1 %}<p role="status"><strong>{{ claims_total }} Aussagen</strong> · Seite {{ page }} von {{ pages }}</p>{% endif %}
 <table>
 <tr><th>Nr.</th><th>Aussage</th><th>Zitat</th><th>Verlauf</th><th>Stützung</th><th></th></tr>
 {% for c in claims %}
@@ -20,6 +21,7 @@
 <td>{% if c.status.usable %}<span class="status status-ok">verwendbar</span>{% else %}<span class="status status-nein">nicht verwendbar</span>{% endif %}</td></tr>
 {% endfor %}
 </table>
+{% if pages > 1 %}<p>{% if page > 1 %}<a href="{{ address }}seite={{ page - 1 }}#aussagen">vorige Seite</a> {% endif %}{% if page < pages %}<a href="{{ address }}seite={{ page + 1 }}#aussagen">nächste Seite</a>{% endif %}</p>{% endif %}
 {% else %}<p>Noch keine Aussagen.</p>{% endif %}
 
 <div class="zwei">

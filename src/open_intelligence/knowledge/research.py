@@ -86,10 +86,12 @@ def parts(ctx: ScopeContext, *, person: str, now=None) -> list[Part]:
     return found + sorted(released.values(), key=lambda p: p.label)
 
 
-def _knowledge(part: Part, authority) -> KnowledgeStore:
+def _knowledge(part: Part, authority, gain_text: bool = True) -> KnowledgeStore:
     """The knowledge store of a part: read and write for the own scope (its own derived data may be brought up
-    to date), read-only for every other."""
-    return KnowledgeStore(part.ctx, authority, read_only=part.kind != OWN)
+    to date), read-only for every other. ``gain_text``: whether the store of the own scope may gain the text of
+    an original that has no stored text version (``KnowledgeStore``; the Redaktion says no); a store that is
+    only read never does."""
+    return KnowledgeStore(part.ctx, authority, read_only=part.kind != OWN, gain_text=gain_text)
 
 
 def _title(retrieval) -> str:
@@ -192,7 +194,7 @@ def _usable(knowledge: KnowledgeStore, part: Part, ids: list[int], blocked_here)
             if part.kind == OWN or not knowledge.claim_sources(claim["id"]) & blocked_here]
 
 
-def _topics(ctx: ScopeContext, authority, searched: list[Part]) -> list[dict]:
+def _topics(ctx: ScopeContext, authority, searched: list[Part], gain_text: bool = True) -> list[dict]:
     """Per scope of ``searched`` the topics that have at least one claim the search would show now
     (``_usable``): identity, title and the scope they were read in (``scope_key``). Not yet checked against
     the releases as they are at the end; whoever gives them out does that (``topics``, ``view``)."""
@@ -201,7 +203,7 @@ def _topics(ctx: ScopeContext, authority, searched: list[Part]) -> list[dict]:
     for part in searched:
         try:
             with sqlite_schema.reading_only() if part.kind != OWN else _nothing():
-                knowledge = _knowledge(part, authority)
+                knowledge = _knowledge(part, authority, gain_text)
                 if not knowledge.path.is_file():
                     continue
                 listed = []
@@ -224,7 +226,7 @@ def _merged(listed: list[dict]) -> list[dict]:
     return sorted(merged.values(), key=lambda t: (t["title"].lower(), t["identity"]))
 
 
-def topics(ctx: ScopeContext, authority, *, person: str, now=None) -> list[dict]:
+def topics(ctx: ScopeContext, authority, *, person: str, now=None, gain_text: bool = True) -> list[dict]:
     """The topics the view offers for the search in claims, one per identity (``thema:<name>``): the same
     topic in several scopes is one topic here. A topic is listed only if, in a scope of the view, it has at
     least one claim that the search would show now (``_usable``). A topic whose claims are all unchecked,
@@ -232,12 +234,13 @@ def topics(ctx: ScopeContext, authority, *, person: str, now=None) -> list[dict]
     documents or cases: what a scope does not show contributes to no topic (docs/c1-plan.md §6), and choosing
     a listed topic always finds something."""
     searched = parts(ctx, person=person, now=now)
-    _, found = _still_valid(ctx, searched, _topics(ctx, authority, searched), person=person, now=now)
+    _, found = _still_valid(ctx, searched, _topics(ctx, authority, searched, gain_text), person=person, now=now)
     return _merged(found)
 
 
 def view(ctx: ScopeContext, authority, *, person: str, what: str | None = None, query: str = "",
-         topic: str = "", mode: str = "words", phrase: bool = False, encoder=None, now=None) -> dict:
+         topic: str = "", mode: str = "words", phrase: bool = False, encoder=None, now=None,
+         gain_text: bool = True) -> dict:
     """Everything one answer of the research view shows, on **one last reading of the releases**:
 
     - ``report``: the search (``documents`` for ``what == "documents"`` with a query, ``claims`` for
@@ -250,13 +253,16 @@ def view(ctx: ScopeContext, authority, *, person: str, what: str | None = None, 
     to what that reading names: results, their numbers and facets, the list of searched scopes, the topics.
     Nothing is read after it. So an answer never holds the results of a search that was checked a moment
     earlier next to a list of releases read a moment later: a release that ended while the answer was put
-    together has left nothing in it. For every entry point that shows more than one of the three."""
+    together has left nothing in it. For every entry point that shows more than one of the three.
+
+    ``gain_text``: whether the check of a claim of the **own** scope may gain the text of an original that has
+    no stored text version (``KnowledgeStore``; false for the Redaktion, K3a #198 4.9). No other scope's ever is."""
     report = None
     if what == "documents" and (query or "").strip():
         report = documents(ctx, authority, query, person=person, mode=mode, phrase=phrase, encoder=encoder, now=now)
     elif what == "claims" and ((query or "").strip() or (topic or "").strip()):
-        report = claims(ctx, authority, query, person=person, topic=topic, now=now)
-    listed = _topics(ctx, authority, parts(ctx, person=person, now=now))
+        report = claims(ctx, authority, query, person=person, topic=topic, now=now, gain_text=gain_text)
+    listed = _topics(ctx, authority, parts(ctx, person=person, now=now), gain_text)
     final = parts(ctx, person=person, now=now)  # the last reading; nothing below reads anything
     keys = {part.key for part in final}
     if report is not None:
@@ -309,7 +315,7 @@ def _evidence(knowledge: KnowledgeStore, claim_id: int) -> list[dict]:
 
 
 def claims(ctx: ScopeContext, authority, query: str = "", *, person: str, topic: str = "",
-           limit: int = CLAIM_LIMIT, now=None) -> dict:
+           limit: int = CLAIM_LIMIT, now=None, gain_text: bool = True) -> dict:
     """Usable claims of every scope of the view that match ``query`` (through each scope's claim index) and,
     with ``topic`` (an identity ``thema:<name>``), are assigned to that topic in their scope. At least one of
     the two is needed. Per hit: scope, case, text, kind, the checks (``status``), the evidence with its place,
@@ -331,7 +337,7 @@ def claims(ctx: ScopeContext, authority, query: str = "", *, person: str, topic:
     for part in searched:
         try:
             with sqlite_schema.reading_only() if part.kind != OWN else _nothing():
-                knowledge = _knowledge(part, authority)
+                knowledge = _knowledge(part, authority, gain_text)
                 if not knowledge.path.is_file():
                     continue  # no knowledge in this scope: nothing to find, nothing to report
                 ids = None

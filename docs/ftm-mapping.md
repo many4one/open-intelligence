@@ -40,7 +40,7 @@ with `scripts/extract_ftm_schema.py`). CI checks the export against the real lib
 | GLEIF reporting exception | extension on the LEI entity | JSON pointer |
 | GLEIF relationship record | `Ownership` parent → child | JSON pointer |
 | SEC Schedule 13D XML | issuer `Company`; reporting persons `Person`/`Company`; `Ownership` with shares and percentage; signature titles → `Directorship` (only if signer and organization match reporting persons of the same filing exactly) | exact element bytes, `exact_in_original` |
-| AI analysis (`analyze-original`) | verified entity findings; relationships as `UnknownLink` with the predicate as role; claims are not imported | quotation bytes, model, prompt version, support verdict |
+| AI analysis (files written by `analyze-original`, removed on 2026-12-11) | verified entity findings; relationships as `UnknownLink` with the predicate as role; claims are not imported | quotation bytes, model, prompt version, support verdict |
 | ICIJ Offshore Leaks CSV | nodes → `Company`/`LegalEntity` with `icij` identity; edges → `UnknownLink` with ICIJ's label; address nodes skipped | archive SHA-256, member, row |
 
 SEC 13D and GLEIF parsing is format-specific parsing of structured sources, not
