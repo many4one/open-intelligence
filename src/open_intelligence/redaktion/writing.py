@@ -144,15 +144,18 @@ async def article_page(request: Request):
     by_position = {}
     for problem in problems:
         by_position.setdefault(problem["position"], []).append(problem)
-    usable = articles.k.claims()
-    statuses = articles.k.statuses([c["id"] for c in usable])
-    usable = [c for c in usable if statuses[c["id"]]["usable"]]
+    # The claims that can be taken over, one page of them by number (#198 4.6): the status is read for these
+    # rows alone. A claim that is not usable or is hidden keeps its place and cannot be chosen.
+    offered = articles.k.claims_page(case=None, page=page_number(request.query_params.get("seite")), size=PAGE_SIZE)
+    statuses = articles.k.statuses([c["id"] for c in offered["rows"]])
+    offered["rows"] = [{"id": c["id"], "text": c["text"], "usable": statuses[c["id"]]["usable"]}
+                       for c in offered["rows"]]
     batch = len(shown["batch"])
     exported = [e for e in Exporter(_articles_of(request.app.state.config, reference=True)).exports(slug)
                 if not e["holds"]] if version else []
     hit = {p["position"]: e["id"] for e in exported if e["number"] == version["number"] for p in e["passages"]}
     return _page(request, "article.html.j2", article=article, version=version, passages=passages, reviews=reviews,
-                 exported=exported, hit=hit, usable=usable, batch=batch,
+                 exported=exported, hit=hit, offered=offered, batch=batch,
                  comments=comments, earlier=earlier, problems=problems, by_position=by_position,
                  notices=shown["notices"], approval=shown["approval"],
                  proposals=[p for p in shown["proposals"] if not p["decision"]], **_names())
@@ -295,7 +298,9 @@ async def take_over(request: Request):
     slug = request.path_params["slug"]
     form = await request.form()
     after = str(form.get("after", ""))
-    result = articles.take_over(slug, _number(form, "claim"), actor=config.actor,
+    # the number typed in, if any, else the claim chosen from the page of the list
+    chosen = "nummer" if str(form.get("nummer", "")).strip() else "claim"
+    result = articles.take_over(slug, _number(form, chosen), actor=config.actor,
                                 after=_number(form, "after") if after.isdigit() else None,
                                 basis=_seen(form, required=False))
     return _back(f"/artikel/{slug}", f"A{result['claim']} übernommen als Passage {result['position']} "

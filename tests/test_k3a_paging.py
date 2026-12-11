@@ -299,3 +299,115 @@ def test_a_way_out_still_reads_anew(root, tmp_path, monkeypatch):
     readings = Readings(monkeypatch)
     assert client.get(f"/artikel/{made.slug}").status_code == 200
     assert readings.count == 2
+
+
+# -- the claims offered for taking over on the page of an article ---------------------------------------------
+
+@pytest.fixture
+def offered(root):
+    """An article with its usable claim (A1), then a claim nobody confirmed, a blocked one, and a second usable
+    claim of a second article."""
+    first = approved_article(root)
+    store = knowledge_of(root)
+    open_, hidden = claim(store, "Eine Aussage, die niemand bestätigt hat."), claim(store, "Eine gesperrte Aussage.")
+    store.block("claim", hidden, reason="privacy", actor="jutta")
+    second = approved_article(root, "zweiter")
+    return {"usable": [first.claim, second.claim], "open": open_, "hidden": hidden, "slug": first.slug}
+
+
+def options(page: str) -> list[tuple[str, bool, str]]:
+    """(number, can be chosen, words) of every claim the page offers."""
+    select = page.split('<select id="uclaim"')[1].split("</select>")[0]
+    return [(value, not disabled, text(words)) for value, disabled, words in
+            re.findall(r'<option value="(\d+)"( disabled)?>(.*?)</option>', select, flags=re.S)]
+
+
+def test_the_page_of_an_article_offers_one_page_of_claims(root, offered, tmp_path, monkeypatch):
+    monkeypatch.setattr(writing, "PAGE_SIZE", 3)
+    _, client = redaktion(root, tmp_path)
+    read = Read(monkeypatch)
+    first = client.get(f"/artikel/{offered['slug']}")
+    shown = options(first.text)
+    assert [(number, free) for number, free, _ in shown] == [
+        (str(offered["usable"][0]), True), (str(offered["open"]), False), (str(offered["hidden"]), False)]
+    assert shown[1][2].endswith("niemand bestätigt hat. (nicht verwendbar)")
+    assert shown[2][2] == f"A{offered['hidden']}: [gesperrt]" and "Eine gesperrte Aussage" not in first.text
+    assert "Seite 1 von 2, 4 Aussagen" in text(first.text)
+    assert f'href="/artikel/{offered["slug"]}?seite=2#uebernehmen"' in first.text
+    wanted = [offered["usable"][0], offered["open"], offered["hidden"]]
+    assert wanted in read.statuses and not [ids for ids in read.statuses if offered["usable"][1] in ids]
+    second = client.get(f"/artikel/{offered['slug']}?seite=2")
+    assert [(number, free) for number, free, _ in options(second.text)] == [(str(offered["usable"][1]), True)]
+    assert "nächste Seite" not in second.text.split('id="uebernehmen"')[1]
+
+
+def test_what_the_page_offers_is_what_the_whole_list_says(root, offered, tmp_path):
+    """One page holds all four: usable exactly where ``usable_claims`` says so."""
+    _, client = redaktion(root, tmp_path)
+    shown = options(client.get(f"/artikel/{offered['slug']}").text)
+    usable = {str(c["id"]) for c in knowledge_of(root).usable_claims()}
+    assert {number for number, free, _ in shown if free} == usable == {str(n) for n in offered["usable"]}
+    assert "Seite 1 von" not in text(client.get(f"/artikel/{offered['slug']}").text)
+
+
+def test_a_workspace_without_claims_offers_none(root, tmp_path):
+    articles = Articles(knowledge_of(root))
+    articles.create("leer", title="Leer", actor="jutta")
+    _, client = redaktion(root, tmp_path)
+    page = client.get("/artikel/leer")
+    assert page.status_code == 200 and "Noch keine Aussage." in text(page.text) and "uclaim" not in page.text
+
+
+@pytest.fixture
+def draft(root, offered):
+    articles = Articles(knowledge_of(root))
+    articles.create("entwurf", title="Entwurf", actor="jutta")
+    articles.save("entwurf", "# Entwurf\n\nEin Absatz. {: .meinung}\n", actor="jutta")
+    return offered
+
+
+def take_over(root, tmp_path, **fields):
+    from test_k3a_redaktion import post
+    app, client = redaktion(root, tmp_path)
+    return post(app, client, "/artikel/entwurf/uebernehmen", basis_version="1", **fields)
+
+
+def cited(root) -> list[int]:
+    return sorted({c for p in Articles(knowledge_of(root)).passages("entwurf") for c in p["claims"]})
+
+
+def test_a_claim_is_taken_over_by_its_number(root, draft, tmp_path):
+    answer = take_over(root, tmp_path, nummer=str(draft["usable"][1]))
+    assert answer.status_code == 303 and cited(root) == [draft["usable"][1]]
+
+
+def test_a_claim_is_taken_over_from_the_list(root, draft, tmp_path):
+    answer = take_over(root, tmp_path, claim=str(draft["usable"][0]), nummer="")
+    assert answer.status_code == 303 and cited(root) == [draft["usable"][0]]
+
+
+def test_a_number_typed_in_counts_before_the_list(root, draft, tmp_path):
+    answer = take_over(root, tmp_path, claim=str(draft["usable"][0]), nummer=f" {draft['usable'][1]} ")
+    assert answer.status_code == 303 and cited(root) == [draft["usable"][1]]
+
+
+@pytest.mark.parametrize("which", ["open", "hidden", "none", "words", "nothing"])
+def test_a_claim_that_may_not_be_used_is_refused_whatever_way_it_is_named(root, draft, tmp_path, which):
+    number = {"open": str(draft["open"]), "hidden": str(draft["hidden"]), "none": "99999", "words": "A1",
+              "nothing": ""}[which]
+    for fields in ({"nummer": number}, {"claim": number}):
+        answer = take_over(root, tmp_path, **fields)
+        assert answer.status_code == 400, fields
+        assert "Eine gesperrte Aussage" not in answer.text
+    assert cited(root) == [] and Articles(knowledge_of(root)).version("entwurf")["number"] == 1
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_the_pages_of_all_claims_are_the_whole_list_cut_into_pages(root, cases, size):
+    """``case`` ``None``: every claim, with and without a case, also the one of the deleted case."""
+    store = knowledge_of(root)
+    whole = store.claims()
+    assert len(whole) == 12
+    for number in range(1, -(-len(whole) // size) + 1):
+        page = store.claims_page(case=None, page=number, size=size)
+        assert page["rows"] == whole[(number - 1) * size:number * size] and page["total"] == 12

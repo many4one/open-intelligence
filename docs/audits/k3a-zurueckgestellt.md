@@ -284,8 +284,11 @@ Menge nicht, sie antwortet dort weiter, und zwar richtig.
    (`exports_page`) zeigen eine Seite (`?seite=`, 50 Zeilen wie in der Quellenliste) und berechnen nur deren
    Zeilen; eine gesperrte Aussage behält wie bisher ihren Platz ohne Text. Der Artikeleditor fragt den Status
    der zitierten Aussagen in einer Frage. Artikel- und Passagenseite lesen die verborgenen Wortlaute einmal
-   (`Articles.page`); die Prüfung eines festgehaltenen Exports liest weiter neu. Offen: (k) die Auswahl
-   „Aussage übernehmen“ der Artikelseite liest weiter alle Aussagen des Bereichs mit ihrem Status; (l) Prüfliste
+   (`Articles.page`); die Prüfung eines festgehaltenen Exports liest weiter neu. (k) Die Auswahl
+   „Aussage übernehmen“ der Artikelseite zeigt seit dem 11.12.2026 eine Seite von 50 Aussagen nach Nummer mit
+   dem Status nur dieser Zeilen (nicht verwendbare und gesperrte sichtbar, nicht wählbar) und ein Nummernfeld;
+   eine Textsuche gibt es dort bewusst nicht, weil ein Treffer den Wortlaut einer gesperrten Aussage verriete
+   (Entscheidung der Eigentümerin). Offen: (l) Prüfliste
    und Übersicht sind zurückgestellt (eigener Schritt nach K3a, Entscheidung der Eigentümerin vom 11.12.2026);
    (m) die zwei als offen übersprungenen T6-Tests in `tests/test_k3a_redaktion.py` stehen unverändert, ihre
    Nachweise liegen in `tests/test_k3a_paging.py`.
