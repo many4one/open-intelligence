@@ -20,7 +20,7 @@
 <td><a href="/pruefungen">{{ counts.open }}</a></td><td><a href="/artikel">{{ counts.articles }}</a></td><td>{{ counts.approved }}</td></tr>
 </table>
 <h2>Zuletzt bearbeitete Artikel</h2>
-{% for a in articles|reverse %}{% if loop.index <= 5 %}<p><a href="/artikel/{{ a.slug }}">{{ a.title }}</a> <span class="muted">{{ a.kind }}{% if a.latest %}, Version {{ a.latest.number }}, {{ status_names.get(a.latest.status, a.latest.status) if status_names is defined else a.latest.status }}{% endif %}</span></p>{% endif %}{% else %}<p>Noch keine Artikel.</p>{% endfor %}
+{% for a in articles|reverse %}{% if loop.index <= 5 %}<p><a href="/artikel/{{ a.slug }}">{{ a.title }}</a> <span class="muted">{{ a.kind }}{% if a.latest %}, Version {{ a.latest.number }}, {% if a.latest.status == "approved" and not a.latest.holds %}Freigabe gilt nicht mehr{% else %}{{ status_names.get(a.latest.status, a.latest.status) if status_names is defined else a.latest.status }}{% endif %}{% endif %}</span></p>{% endif %}{% else %}<p>Noch keine Artikel.</p>{% endfor %}
 <h2>Was noch kommt</h2>
 <p class="muted">Wissensbibliothek, Organisationen und Buchprojekte sind in der Navigation als „Phase C“ markiert. Als Nächstes kommen lokale KI-Vorschläge (siehe Entwicklungsplan). Dokumentenimport, Bibliothek je Bereich, Themen, die fallübergreifende Recherche, das Teilen einzelner Aussagen, das Arbeiten mit geteilten Aussagen und Sammlungen (Dossier, Buch als geordnete Artikelfassungen) gibt es bereits; eigene Buchbestandteile wie Vorwort und Anhänge folgen später.</p>
 {% endblock %}

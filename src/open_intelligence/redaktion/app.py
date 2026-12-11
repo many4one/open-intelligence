@@ -389,7 +389,9 @@ async def overview(request: Request):
                  counts={"claims": len(claims), "usable": sum(1 for c in claims if c["status"]["usable"]),
                          "open": sum(1 for c in claims if c["status"]["needs_decision"]),
                          "articles": len(articles),
-                         "approved": sum(1 for a in articles if a["latest"] and a["latest"]["status"] == "approved")})
+                         # approved now: recorded as approved and the approval still holds (B-17)
+                         "approved": sum(1 for a in articles if a["latest"] and a["latest"]["status"] == "approved"
+                                         and a["latest"]["holds"])})
 
 
 @_guarded

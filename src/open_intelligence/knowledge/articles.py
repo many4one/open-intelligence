@@ -594,6 +594,10 @@ class Articles:
             row["latest"] = {"number": latest["number"], "status": latest["status"]} if latest else None
             if latest:  # the title the latest version gives itself (its first "# " heading)
                 row["title"] = HIDDEN if latest["protected"] else (latest["title"] or row["title"])
+            if latest and latest["status"] == "approved":
+                # The recorded status is not the answer to „is it approved now“ (B-17, #198 4.12): whether the
+                # approvals of an approved version hold is asked from ``approval``, as for a collection.
+                row["latest"]["holds"] = self.approval(row["slug"], latest["number"], texts=texts)["holds"]
         return rows
 
     def _raw_version(self, slug: str, number: int | None = None) -> dict | None:

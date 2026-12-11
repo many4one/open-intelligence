@@ -290,6 +290,14 @@ Menge nicht, sie antwortet dort weiter, und zwar richtig.
    (m) die zwei als offen übersprungenen T6-Tests in `tests/test_k3a_redaktion.py` stehen unverändert, ihre
    Nachweise liegen in `tests/test_k3a_paging.py`.
 
+   **B-17 und B-18 (11.12.2026, #198 4.12, 4.13):** Artikelliste, Dossierliste und Übersicht zeigen „Freigabe
+   gilt nicht mehr“, wenn `Articles.approval` das sagt (`articles()` liefert `latest.holds` für freigegebene
+   Fassungen); die Übersicht zählt nur geltende Freigaben. Freigabe und Export einer Sammlung laufen als
+   Auftrag mit dem Schlüssel `sammlung:<slug>`; das Formular wartet bis zu drei Sekunden, ohne andere Anfragen
+   aufzuhalten, eine bis dahin bekannte Ablehnung steht wie bisher in seiner Antwort. Offen: (n) die
+   Auftragsseite einer Sammlung zeigt keinen Fortschritt je Teil, nur die Laufzeit; (o) die Artikelliste fragt
+   die Freigabe je freigegebenem Artikel ab, ihre Kosten wachsen mit deren Zahl.
+
 Die Messungen, Prototypen, Rot- und Mutationsnachweise liegen im lokalen Messverzeichnis (`ap3/sperrzustand/`).
 
 Zum selben Thema, aus den Prüfungen von Schritt 3.1:

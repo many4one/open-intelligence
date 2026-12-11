@@ -226,7 +226,6 @@ def test_t10_an_approval_that_holds_is_shown_as_approved(root, tmp_path):
     assert overview_count(overview, "freigegeben") == "1"
 
 
-@not_yet
 @pytest.mark.parametrize("address", ["/artikel", "/dossiers"])
 @pytest.mark.parametrize("ended", ENDINGS)
 def test_t10_the_list_of_articles_shows_that_the_approval_no_longer_holds(root, tmp_path, ended, address):
@@ -239,7 +238,6 @@ def test_t10_the_list_of_articles_shows_that_the_approval_no_longer_holds(root, 
     assert NO_LONGER.search(row), f"{address} shows: {row}"
 
 
-@not_yet
 @pytest.mark.parametrize("ended", ENDINGS)
 def test_t10_the_overview_shows_that_the_approval_no_longer_holds(root, tmp_path, ended):
     article = approved_article(root)
@@ -250,7 +248,6 @@ def test_t10_the_overview_shows_that_the_approval_no_longer_holds(root, tmp_path
     assert NO_LONGER.search(line), f"the overview shows: {line}"
 
 
-@not_yet
 @pytest.mark.parametrize("ended", ENDINGS)
 def test_t10_the_overview_counts_only_approvals_that_hold(root, tmp_path, ended):
     """The count „freigegeben“ of the overview is a shown status too: an approval that no longer holds is not
@@ -314,7 +311,6 @@ def collection(root):
     return collections
 
 
-@not_yet
 def test_b18_approving_a_collection_is_taken_on_as_a_job_and_not_done_by_the_request(root, collection, tmp_path,
                                                                                      monkeypatch):
     app, client = redaktion(root, tmp_path)
@@ -333,7 +329,6 @@ def test_b18_approving_a_collection_is_taken_on_as_a_job_and_not_done_by_the_req
     assert approval["holds"] and [a["purpose"] for a in approval["approvals"]] == [PURPOSE]
 
 
-@not_yet
 def test_b18_exporting_a_collection_is_taken_on_as_a_job_and_not_done_by_the_request(root, collection, tmp_path,
                                                                                     monkeypatch):
     collection.approve("band", purpose=PURPOSE, actor="anna")
@@ -351,7 +346,6 @@ def test_b18_exporting_a_collection_is_taken_on_as_a_job_and_not_done_by_the_req
     assert (tmp_path / "exporte" / "band-export" / "index.html").is_file()
 
 
-@not_yet
 @pytest.mark.parametrize("step", ["approve", "export"])
 def test_b18_the_redaktion_answers_another_request_while_a_collection_is_approved_or_exported(
         root, collection, tmp_path, monkeypatch, step):
