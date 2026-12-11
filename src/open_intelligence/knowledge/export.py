@@ -709,11 +709,27 @@ class Exporter:
         """Recorded exports with whether they still hold: the approval, the claims and the originals are
         checked again, and the files against the manifest. ``affected`` lists what changed; an export is
         never a publication."""
+        return self._checked(slug)
+
+    def exports_page(self, *, page: int, size: int) -> dict:
+        """One page of ``exports()``: ``rows`` are its rows at the places ``(page - 1) * size`` to
+        ``page * size``, each checked again as there; ``total`` is the number of recorded exports, ``page`` the
+        page shown (the last one if there are fewer) and ``pages`` their number. An export the page does not
+        show is not checked (#198 4.6)."""
+        with self.k._db() as db:
+            total = db.execute("SELECT COUNT(*) FROM exports e JOIN articles a ON a.id = e.article "
+                               "JOIN article_versions v ON v.id = e.version").fetchone()[0]
+        pages = max(1, -(-total // size))
+        page = min(max(page, 1), pages)
+        return {"rows": self._checked(None, limit=size, offset=(page - 1) * size), "total": total, "page": page,
+                "pages": pages}
+
+    def _checked(self, slug: str | None, *, limit: int = -1, offset: int = 0) -> list[dict]:
         with self.k._db() as db:
             rows = [dict(r) for r in db.execute(
                 "SELECT e.*, a.slug, v.number FROM exports e JOIN articles a ON a.id = e.article "
-                "JOIN article_versions v ON v.id = e.version" + (" WHERE a.slug = ?" if slug else "") + " ORDER BY e.id",
-                (slug,) if slug else ())]
+                "JOIN article_versions v ON v.id = e.version" + (" WHERE a.slug = ?" if slug else "")
+                + " ORDER BY e.id LIMIT ? OFFSET ?", ((slug,) if slug else ()) + (limit, offset))]
             for row in rows:   # an export whose record a deletion erased (K2, ADR-080 section 3)
                 row["erased_by"] = erasure.erased_since(db, [("exports", row["uid"])], "")
         for row in rows:

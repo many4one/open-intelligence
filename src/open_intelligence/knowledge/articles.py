@@ -1037,12 +1037,13 @@ class Articles:
                 found[p["position"]] = dict(row) if row else None
         return found
 
-    def reviews(self, slug: str, number: int | None = None) -> dict[int, dict | None]:
-        """The valid review of each passage of a version, as it may be shown (no note for a hidden passage)."""
+    def reviews(self, slug: str, number: int | None = None, *, texts=None) -> dict[int, dict | None]:
+        """The valid review of each passage of a version, as it may be shown (no note for a hidden passage).
+        ``texts``: see ``_hidden``; handed on by ``page`` alone."""
         version = self._raw_version(slug, number)
         if version is None:
             return {}
-        _, passages = self._shown(version)
+        _, passages = self._shown(version, texts)
         hidden = {p["position"] for p in passages if p["hidden"]}
         return {position: (None if review is None else {**review, "note": None} if position in hidden else review)
                 for position, review in self._valid_reviews(version).items()}
@@ -1191,15 +1192,15 @@ class Articles:
                                "actor": actor}], saved["number"], own_states=True)
         return {"version": saved["number"], "position": passage["position"], "claim": claim_id}
 
-    def batch_candidates(self, slug: str) -> list[dict]:
+    def batch_candidates(self, slug: str, *, texts=None) -> list[dict]:
         """Passages that may be reviewed together: titles, headings, table headers and passages labelled
         opinion, assessment, hypothesis or transition that cite no claim, and that have no valid review yet.
-        Nothing about them is decided in advance."""
+        Nothing about them is decided in advance. ``texts``: see ``_hidden``; handed on by ``page`` alone."""
         version = self._raw_version(slug)
         if version is None:
             return []
         valid = self._valid_reviews(version)
-        _, passages = self._shown(version)
+        _, passages = self._shown(version, texts)
         return [p for p in passages if not p["hidden"] and valid.get(p["position"]) is None
                 and (p["kind"] in STRUCTURE or (p["label"] in NON_FACTUAL and not p["claims"]))]
 
@@ -1229,14 +1230,15 @@ class Articles:
         self._insert_reviews(prepared, basis_version)
         return {"reviewed": sorted(decisions), "open": sorted(eligible - set(decisions))}
 
-    def problems(self, slug: str, number: int | None = None) -> list[dict]:
+    def problems(self, slug: str, number: int | None = None, *, texts=None) -> list[dict]:
         """What stands in the way of approving a version: hidden content, unlabelled body passages,
         unreviewed passages (title, headings and table headers included), reviews that lapsed (text,
-        context or evidence states changed) or ask for a change, and cited claims that are not usable."""
+        context or evidence states changed) or ask for a change, and cited claims that are not usable.
+        ``texts``: see ``_hidden``; handed on by ``page`` alone."""
         version = self._raw_version(slug, number)
         if version is None:
             return [{"position": None, "code": "no_version", "problem": "no version"}]
-        shown, passages = self._shown(version)
+        shown, passages = self._shown(version, texts)
         if shown["body"] is None:
             return [{"position": None, "code": "protected", "detail": shown["protected"], "problem": shown["protected"]}]
         valid = self._valid_reviews(version)
@@ -1299,15 +1301,16 @@ class Articles:
                               + (f": {review['finding']}" if review["finding"] else "")})
         return found
 
-    def notices(self, slug: str, number: int | None = None) -> list[dict]:
+    def notices(self, slug: str, number: int | None = None, *, texts=None) -> list[dict]:
         """What a person should know before approving a version and what is **no** obstacle (``problems`` lists
         those): today, every cited claim whose quote rests on a text version that may be incomplete
         (``KnowledgeStore.text_notices``, finding B-21), with the passage that cites it. The approval stays
-        possible; it is then given knowing this. Nothing is listed for a version that is not shown."""
+        possible; it is then given knowing this. Nothing is listed for a version that is not shown.
+        ``texts``: see ``_hidden``; handed on by ``page`` alone."""
         version = self._raw_version(slug, number)
         if version is None:
             return []
-        shown, passages = self._shown(version)
+        shown, passages = self._shown(version, texts)
         if shown["body"] is None:
             return []
         found = []
@@ -1401,13 +1404,13 @@ class Articles:
                                                            _now(), actor))
         return self.version(slug)
 
-    def approval(self, slug: str, number: int | None = None) -> dict:
+    def approval(self, slug: str, number: int | None = None, *, texts=None) -> dict:
         """The approvals of a version (one per purpose: version SHA-256, who, when) and whether they
-        hold today; B4 builds releases on this."""
+        hold today; B4 builds releases on this. ``texts``: see ``_hidden``; handed on by ``page`` alone."""
         version = self._raw_version(slug, number)
         if version is None:
             raise KnowledgeError(f"article {slug} has no version")
-        problems = self.problems(slug, version["number"])
+        problems = self.problems(slug, version["number"], texts=texts)
         holds = version["status"] == "approved" and not problems
         return {"version": version["number"], "version_id": version["id"], "sha256": version["sha256"],
                 "status": version["status"], "holds": holds, "problems": problems,
@@ -1441,6 +1444,10 @@ class Articles:
     def comments(self, slug: str, number: int | None = None) -> list[dict]:
         """Comments of a version (all versions without ``number``), with whether they are resolved. A
         comment on a hidden passage, or on the whole of a version with hidden content, has no text."""
+        return self._comments(slug, number)[0]
+
+    def _comments(self, slug: str, number: int | None = None, texts=None) -> tuple[list[dict], dict[int, list[dict]]]:
+        """(``comments``, the passages of every version that has a comment, as they may be shown)."""
         article = self.article(slug)
         with self.k._db() as db:
             rows = [dict(r) for r in db.execute(
@@ -1448,7 +1455,9 @@ class Articles:
                 "ON v.id = c.version LEFT JOIN comment_resolutions r ON r.comment = c.id WHERE v.article = ?"
                 + (" AND v.number = ?" if number else "") + " ORDER BY c.id",
                 (article["id"], number) if number else (article["id"],))]
-        shown, texts = {}, self._hidden_texts() if rows else []
+        shown = {}
+        if texts is None:
+            texts = self._hidden_texts() if rows else []
         for row in rows:
             if row["number"] not in shown:
                 shown[row["number"]] = self._shown(self._raw_version(slug, row["number"]), texts)
@@ -1457,7 +1466,28 @@ class Articles:
             row["hidden"] = (row["position"] in hidden) or (row["position"] is None and bool(version["protected"]))
             if row["hidden"]:
                 row["text"] = row["resolution"] = None
-        return rows
+        return rows, {number: passages for number, (_, passages) in shown.items()}
+
+    def page(self, slug: str) -> dict:
+        """What the page of an article shows of its latest version, from one reading of the hidden wordings
+        (#198 4.5, 4.6): ``version`` and ``passages`` (``shown``), ``reviews``, ``problems``, ``notices``,
+        ``batch`` (``batch_candidates``), ``approval``, ``proposals``, ``comments`` (of every version) and
+        ``commented`` (the passages of every version that has a comment). Each is what the method of its name
+        gives when it is asked on its own. Nothing of it is kept, and nothing here decides a way out: an
+        export, a change of status and every write read anew. Without a version: ``version`` and ``approval``
+        are ``None`` and the lists are empty."""
+        self.article(slug)
+        raw = self._raw_version(slug)
+        if raw is None:
+            return {"version": None, "passages": [], "reviews": {}, "problems": [], "notices": [], "batch": [],
+                    "approval": None, "proposals": self.proposals(slug), "comments": [], "commented": {}}
+        texts = self._hidden_texts()
+        version, passages = self._shown(raw, texts)
+        comments, commented = self._comments(slug, None, texts)
+        return {"version": version, "passages": passages, "reviews": self.reviews(slug, texts=texts),
+                "problems": self.problems(slug, texts=texts), "notices": self.notices(slug, texts=texts),
+                "batch": self.batch_candidates(slug, texts=texts), "approval": self.approval(slug, texts=texts),
+                "proposals": self.proposals(slug, texts=texts), "comments": comments, "commented": commented}
 
     def propose(self, slug: str, position: int, text: str, *, actor: str, model_run: int | None = None,
                 basis: int | None = None) -> int:
@@ -1487,16 +1517,18 @@ class Articles:
                                                                "model" if model_run else "person", model_run, _now(),
                                                                actor)).lastrowid
 
-    def proposals(self, slug: str) -> list[dict]:
+    def proposals(self, slug: str, *, texts=None) -> list[dict]:
         """The proposals of an article with their decision; the text only while its passage is shown and
-        it cites or repeats nothing hidden."""
+        it cites or repeats nothing hidden. ``texts``: see ``_hidden``; handed on by ``page`` alone."""
         article = self.article(slug)
         with self.k._db() as db:
             rows = [dict(r) for r in db.execute(
                 "SELECT p.*, v.number, d.decision, d.new_version FROM text_proposals p JOIN article_versions v "
                 "ON v.id = p.version LEFT JOIN proposal_decisions d ON d.proposal = p.id WHERE v.article = ? "
                 "ORDER BY p.id", (article["id"],))]
-        shown, texts = {}, self._hidden_texts() if rows else []
+        shown = {}
+        if texts is None:
+            texts = self._hidden_texts() if rows else []
         for row in rows:
             if row["number"] not in shown:
                 shown[row["number"]] = self._shown(self._raw_version(slug, row["number"]), texts)[1]

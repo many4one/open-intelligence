@@ -278,8 +278,17 @@ Menge nicht, sie antwortet dort weiter, und zwar richtig.
    `diff`); `shown` liefert Fassung und Passagen aus einer Berechnung, der Artikeleditor nutzt sie. Nichts wird
    über den Aufruf hinaus gehalten; die Prüfungen vor einem Schreiben und die Schutzentscheidung lesen neu.
    Offen: (j) das eine Lesen selbst geht weiter durch alle Aussagen und Zitate des Bereichs und gleicht sie ab
-   (`_hidden_texts`), seine Kosten wachsen also mit dem Bestand; die Artikelseite rechnet die Fassung noch je
-   Teilfrage einzeln (Schritt 3.4).
+   (`_hidden_texts`), seine Kosten wachsen also mit dem Bestand.
+
+   **Blättern (11.12.2026, #198 4.6):** Die Aussagen eines Falls (`claims_page`) und die Exportliste
+   (`exports_page`) zeigen eine Seite (`?seite=`, 50 Zeilen wie in der Quellenliste) und berechnen nur deren
+   Zeilen; eine gesperrte Aussage behält wie bisher ihren Platz ohne Text. Der Artikeleditor fragt den Status
+   der zitierten Aussagen in einer Frage. Artikel- und Passagenseite lesen die verborgenen Wortlaute einmal
+   (`Articles.page`); die Prüfung eines festgehaltenen Exports liest weiter neu. Offen: (k) die Auswahl
+   „Aussage übernehmen“ der Artikelseite liest weiter alle Aussagen des Bereichs mit ihrem Status; (l) Prüfliste
+   und Übersicht sind zurückgestellt (eigener Schritt nach K3a, Entscheidung der Eigentümerin vom 11.12.2026);
+   (m) die zwei als offen übersprungenen T6-Tests in `tests/test_k3a_redaktion.py` stehen unverändert, ihre
+   Nachweise liegen in `tests/test_k3a_paging.py`.
 
 Die Messungen, Prototypen, Rot- und Mutationsnachweise liegen im lokalen Messverzeichnis (`ap3/sperrzustand/`).
 

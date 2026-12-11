@@ -2180,6 +2180,27 @@ class KnowledgeStore:
         # the claims of a case are those of the case that exists now, not of a deleted one of the same name
         return rows if case is None else [row for row in rows if row["case_name"] == case]
 
+    def claims_page(self, *, case: str, page: int, size: int) -> dict:
+        """One page of ``claims(case=…)``: ``rows`` are the rows ``claims(case=case)`` gives at the places
+        ``(page - 1) * size`` to ``page * size``, ``total`` is how many it gives in all, ``page`` the page
+        shown (the last one if there are fewer) and ``pages`` their number. Which claims belong to the case is
+        read from the claims alone, as in ``claim_counts``; evidence, blocks and permissions are read for the
+        rows of the page only (#198 4.6). A blocked claim keeps its place and comes without text, as in
+        ``claims``."""
+        present = self._case_presence()
+        with self._db() as db:
+            found = db.execute("SELECT id, case_name, created_at FROM claims WHERE case_name = ? ORDER BY id", (case,))
+            ids = [row["id"] for row in found if not case or present(claim=row)]
+        pages = max(1, -(-len(ids) // size))
+        page = min(max(page, 1), pages)
+        shown = ids[(page - 1) * size:page * size]
+        self._sweep(shown)
+        rows = []
+        for portion in _portions(shown):
+            with self._db() as connection, blocks.reading(connection) as db:
+                rows += [self._claim_row(db, claim_id, present) for claim_id in portion]
+        return {"rows": rows, "total": len(ids), "page": page, "pages": pages}
+
     def claim_counts(self) -> dict[str, int]:
         """How many claims each case has now, by its name, and under ``""`` how many belong to no case: the
         numbers ``claims()`` gives when its rows are counted by ``case_name`` (a claim of a deleted case counts

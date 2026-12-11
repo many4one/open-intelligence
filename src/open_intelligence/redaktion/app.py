@@ -30,7 +30,7 @@ import re
 import secrets
 import sqlite3
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from starlette.applications import Starlette
@@ -124,6 +124,14 @@ class Config:
         self.session = secrets.token_urlsafe(32)
         self.started = False  # the start token was used
         self.csrf = hmac.new(self.session.encode(), b"csrf", hashlib.sha256).hexdigest()
+
+
+PAGE_SIZE = 50   # rows of a list of claims or exports on one page (as in the library, ``sources.PAGE_SIZE``)
+
+
+def page_number(value) -> int:
+    """The page an address asks for (``?seite=``): plain ASCII digits, else the first (never an error)."""
+    return int(value) if isinstance(value, str) and re.fullmatch(r"[0-9]{1,9}", value) else 1
 
 
 def _stores(config: Config, *, reference: bool = False):
@@ -413,11 +421,14 @@ async def case_page(request: Request):
     query = request.query_params.get("q", "").strip().lower()
     if query:
         members = [m for m in members if query in m["label"].lower()]
-    claims = knowledge.claims(case=name)
-    statuses = knowledge.statuses([c["id"] for c in claims])
-    claims = [{**c, "status": statuses[c["id"]]} for c in claims]
+    # The claims of the case, one page of them: status, blocks and permissions are read for these rows only.
+    listed = knowledge.claims_page(case=name, page=page_number(request.query_params.get("seite")), size=PAGE_SIZE)
+    statuses = knowledge.statuses([c["id"] for c in listed["rows"]])
+    claims = [{**c, "status": statuses[c["id"]]} for c in listed["rows"]]
     documents = _documents(ctx, name)
     return _page(request, "case.html.j2", case=case, members=members, claims=claims, kinds=CLAIM_KINDS, query=query,
+                 claims_total=listed["total"], page=listed["page"], pages=listed["pages"],
+                 address=f"/fall/{name}?" + (urlencode({"q": query}) + "&" if query else ""),
                  removals=cases.removals(name, authority=knowledge.authority), topics=knowledge.topics_of("case", name),
                  renderings=PERSON_RENDERINGS, rendering_names=RENDERING_NAMES, documents=documents,
                  fassungen=[(key, d) for key, d in documents.items() if key.startswith("T")],

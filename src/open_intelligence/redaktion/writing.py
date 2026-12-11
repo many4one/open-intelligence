@@ -20,8 +20,8 @@ from starlette.routing import Route
 from open_intelligence.knowledge.articles import BASES, KINDS, Articles, front_matter
 from open_intelligence.knowledge.export import ExportError, Exporter
 from open_intelligence.knowledge.store import ARTICLE_LABELS, KnowledgeError
-from open_intelligence.redaktion.app import (Config, InputError, _back, _busy, _guarded, _number, _page, _secure,
-                                             _stores)
+from open_intelligence.redaktion.app import (PAGE_SIZE, Config, InputError, _back, _busy, _guarded, _number, _page,
+                                             _secure, _stores, page_number)
 from open_intelligence.redaktion.messages import german
 
 MAX_IMPORT_BYTES = 2_000_000
@@ -69,19 +69,20 @@ def _names() -> dict:
             "kind_names": KIND_NAMES, "labels": ARTICLE_LABELS, "bases": BASES}
 
 
-def _earlier_open(articles: Articles, slug: str, version: dict, passages: list[dict]) -> list[dict]:
+def _earlier_open(version: dict, passages: list[dict], comments: list[dict], commented: dict) -> list[dict]:
     """Open comments on earlier versions. A new version does not settle them: each stays shown, with the
-    version and passage it was made on and, where the same wording still stands, the passage it now is."""
+    version and passage it was made on and, where the same wording still stands, the passage it now is.
+    ``comments`` of every version and the passages of the versions that have one (``Articles.page``)."""
     if not version:
         return []
     here = {p["text_sha256"]: p["position"] for p in passages if p.get("text_sha256")}
     texts: dict[int, dict] = {}
     found = []
-    for c in articles.comments(slug):
+    for c in comments:
         if c["resolved"] or c["number"] >= version["number"]:
             continue
         if c["position"] and c["number"] not in texts:
-            texts[c["number"]] = {p["position"]: p.get("text_sha256") for p in articles.passages(slug, c["number"])}
+            texts[c["number"]] = {p["position"]: p.get("text_sha256") for p in commented[c["number"]]}
         sha = texts.get(c["number"], {}).get(c["position"]) if c["position"] else None
         found.append({**c, "now": here.get(sha) if sha else None})
     return found
@@ -135,29 +136,26 @@ async def import_article(request: Request):
 async def article_page(request: Request):
     _, articles = _articles(request)
     slug = request.path_params["slug"]
-    version = articles.version(slug)
+    shown = articles.page(slug)   # one reading of what is hidden for everything the page shows (#198 4.5, 4.6)
+    version, passages, reviews, problems = shown["version"], shown["passages"], shown["reviews"], shown["problems"]
     article = _article(articles, slug, version)
-    passages = articles.passages(slug) if version else []
-    reviews = articles.reviews(slug) if version else {}
-    comments = articles.comments(slug, version["number"]) if version else []
-    earlier = _earlier_open(articles, slug, version, passages)
-    problems = articles.problems(slug) if version else []
+    comments = [c for c in shown["comments"] if c["number"] == version["number"]] if version else []
+    earlier = _earlier_open(version, passages, shown["comments"], shown["commented"])
     by_position = {}
     for problem in problems:
         by_position.setdefault(problem["position"], []).append(problem)
     usable = articles.k.claims()
     statuses = articles.k.statuses([c["id"] for c in usable])
     usable = [c for c in usable if statuses[c["id"]]["usable"]]
-    batch = len(articles.batch_candidates(slug)) if version else 0
+    batch = len(shown["batch"])
     exported = [e for e in Exporter(_articles_of(request.app.state.config, reference=True)).exports(slug)
                 if not e["holds"]] if version else []
     hit = {p["position"]: e["id"] for e in exported if e["number"] == version["number"] for p in e["passages"]}
     return _page(request, "article.html.j2", article=article, version=version, passages=passages, reviews=reviews,
                  exported=exported, hit=hit, usable=usable, batch=batch,
                  comments=comments, earlier=earlier, problems=problems, by_position=by_position,
-                 notices=articles.notices(slug) if version else [],
-                 approval=articles.approval(slug) if version else None,
-                 proposals=[p for p in articles.proposals(slug) if not p["decision"]], **_names())
+                 notices=shown["notices"], approval=shown["approval"],
+                 proposals=[p for p in shown["proposals"] if not p["decision"]], **_names())
 
 
 @_guarded
@@ -169,11 +167,16 @@ async def edit_page(request: Request):
     if version and version["protected"]:
         raise KnowledgeError(f"the latest version {version['protected']}; restore an earlier version or write anew")
     cited = []
-    for claim_id in sorted({c for p in passages for c in p["claims"]}):
+    numbers = sorted({c for p in passages for c in p["claims"]})
+    try:   # one question for the cited claims (#198 4.6); a number without a claim has no status
+        statuses = articles.k.statuses(numbers)
+    except KnowledgeError:
+        statuses = {}
+    for claim_id in numbers:
         try:
-            claim = articles.k.claim(claim_id)
-            cited.append({"id": claim_id, "text": claim["text"], "usable": articles.k.status(claim_id)["usable"]})
-        except KnowledgeError:
+            cited.append({"id": claim_id, "text": articles.k.claim(claim_id)["text"],
+                          "usable": statuses[claim_id]["usable"]})
+        except (KnowledgeError, KeyError):
             cited.append({"id": claim_id, "text": None, "usable": False})
     return _page(request, "edit.html.j2", article=article, version=version, cited=cited,
                  body=version["body"] if version else f"# {article['title']}\n\n", **_names())
@@ -203,8 +206,8 @@ async def save_article(request: Request):
 async def passage_page(request: Request):
     _, articles = _articles(request)
     slug, position = request.path_params["slug"], int(request.path_params["position"])
-    version = articles.version(slug)
-    passages = articles.passages(slug)
+    shown = articles.page(slug)   # one reading of what is hidden for everything the page shows (#198 4.5, 4.6)
+    version, passages = shown["version"], shown["passages"]
     passage = next((p for p in passages if p["position"] == position), None)
     if passage is None:
         raise KnowledgeError(f"article {slug} has no passage {position}")
@@ -217,12 +220,14 @@ async def passage_page(request: Request):
             claims.append({"id": claim_id, "text": None, "status": None})
     return _page(request, "passage.html.j2", slug=slug, version=version, passage=passage, neighbours=neighbours,
                  last=len(passages),
-                 claims=claims, review=articles.reviews(slug).get(position),
-                 comments=[c for c in articles.comments(slug, version["number"]) if c["position"] == position],
-                 earlier=[c for c in _earlier_open(articles, slug, version, passages) if c["now"] == position],
-                 proposals=[p for p in articles.proposals(slug)
+                 claims=claims, review=shown["reviews"].get(position),
+                 comments=[c for c in shown["comments"]
+                           if c["number"] == version["number"] and c["position"] == position],
+                 earlier=[c for c in _earlier_open(version, passages, shown["comments"], shown["commented"])
+                          if c["now"] == position],
+                 proposals=[p for p in shown["proposals"]
                             if not p["decision"] and p["number"] == version["number"] and p["position"] == position],
-                 problems=[p for p in articles.problems(slug) if p["position"] == position], **_names())
+                 problems=[p for p in shown["problems"] if p["position"] == position], **_names())
 
 
 @_guarded
@@ -515,7 +520,9 @@ async def open_reviews(request: Request):
 @_guarded
 async def all_exports(request: Request):
     _, articles = _articles(request, reference=True)
-    return _page(request, "exports.html.j2", exports=Exporter(articles).exports(), **_names())
+    listed = Exporter(articles).exports_page(page=page_number(request.query_params.get("seite")), size=PAGE_SIZE)
+    return _page(request, "exports.html.j2", exports=listed["rows"], total=listed["total"], page=listed["page"],
+                 pages=listed["pages"], **_names())
 
 
 @_guarded
