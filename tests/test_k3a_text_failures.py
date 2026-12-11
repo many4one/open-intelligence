@@ -55,7 +55,8 @@ from open_intelligence.redaktion.messages import german
 from test_k3a_child_process import GOOD_TEXT, STDERR_MARK, TEXT_MARK, scene, unreadable_for_others  # noqa: F401
 from test_k3a_diagnostics import wait_for
 from test_k3a_real_poppler import readable
-from test_k3a_schema16 import (assert_migrated, catalogue, dump, fresh, held_at_15, migrate, old,  # noqa: F401
+from test_k3a_schema16 import (assert_migrated, catalogue, dump, fresh, held_at_15, held_at_16,  # noqa: F401
+                                migrate, old,
                                prepared_at_15, put_html, put_text, root, version_of)
 from test_k3a_text_reuse import as_the_redaktion, knowledge_of, redaktion, rows_of, send
 from test_redaktion_library import EVERYTHING
@@ -184,6 +185,7 @@ def test_1_a_new_database_has_the_table_and_text_versions_has_nothing_of_it(fres
     assert stored(fresh) == []
 
 
+@pytest.mark.usefixtures("held_at_16")       # about the step to 16 alone; the step to 17 does not run (#204)
 def test_1_a_database_at_15_is_migrated_to_the_schema_of_a_new_one_with_every_row(old, fresh):
     before, digests = dump(old.path), table_digests(old.path)
     migrate(old)
@@ -194,6 +196,7 @@ def test_1_a_database_at_15_is_migrated_to_the_schema_of_a_new_one_with_every_ro
     assert knowledge_of(old.root).verify_store()["problems"] == []
 
 
+@pytest.mark.usefixtures("held_at_16")       # about the step to 16 alone; the step to 17 does not run (#204)
 def test_1_a_database_at_16_with_the_first_part_only_gets_the_second_when_it_is_opened(part_1, fresh):
     before, digests = dump(part_1.path), table_digests(part_1.path)
     knowledge = knowledge_of(part_1.root)
@@ -220,6 +223,7 @@ def test_1_a_database_at_16_with_the_first_part_only_gets_the_second_when_it_is_
     assert catalogue(part_1.path) == catalogue(fresh) and dump(part_1.path)["text_failures"][1] == []
 
 
+@pytest.mark.usefixtures("held_at_16")       # about the step to 16 alone; the step to 17 does not run (#204)
 def test_1_whoever_only_reads_a_database_without_the_second_part_refuses_it_and_changes_nothing(part_1):
     before = part_1.path.read_bytes()
     with pytest.raises(KnowledgeError, match="not at the current schema version"):
@@ -231,6 +235,7 @@ def test_1_whoever_only_reads_a_database_without_the_second_part_refuses_it_and_
     assert not {e for e in catalogue(part_1.path) if (e[0], e[1]) in ADDED}
 
 
+@pytest.mark.usefixtures("held_at_16")       # about the step to 16 alone; the step to 17 does not run (#204)
 def test_1_the_step_runs_again_after_the_erasure_step_set_the_version_back_and_keeps_the_rows(root, fresh):
     original = no_text(root)
     knowledge = knowledge_of(root)
@@ -246,6 +251,7 @@ def test_1_the_step_runs_again_after_the_erasure_step_set_the_version_back_and_k
         assert stored(knowledge.path) == rows, "the repeated step changed a row of the table"
 
 
+@pytest.mark.usefixtures("held_at_16")       # about the step to 16 alone; the step to 17 does not run (#204)
 def test_1_a_table_of_an_earlier_set_of_codes_is_made_anew_with_its_rows(root, fresh):
     """The set of codes is closed by a CHECK and can grow: a table whose wording differs from today's is made
     anew by the part of the step, with every row it held."""
@@ -274,6 +280,7 @@ class Stopped(Exception):
 
 
 @pytest.mark.parametrize("start", ["at 15", "at 16 with the first part"])
+@pytest.mark.usefixtures("held_at_16")       # about the step to 16 alone; the step to 17 does not run (#204)
 def test_1_an_error_at_any_statement_rolls_the_step_back_and_the_next_run_ends_correctly(request, fresh, start):
     made = request.getfixturevalue("old" if start == "at 15" else "part_1")
     before, schema, version = dump(made.path), catalogue(made.path), version_of(made.path)
@@ -317,6 +324,7 @@ def test_1_an_error_at_any_statement_rolls_the_step_back_and_the_next_run_ends_c
 
 @pytest.mark.parametrize("marker", ["CREATE TABLE text_failures", "CREATE TRIGGER text_versions_end_failure", "COMMIT"])
 @pytest.mark.parametrize("start", ["at 15", "at 16 with the first part"])
+@pytest.mark.usefixtures("held_at_16")       # about the step to 16 alone; the step to 17 does not run (#204)
 def test_1_a_process_killed_in_the_step_leaves_a_database_the_next_run_migrates(request, fresh, start, marker):
     made = request.getfixturevalue("old" if start == "at 15" else "part_1")
     before, version = dump(made.path), version_of(made.path)

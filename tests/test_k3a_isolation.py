@@ -51,6 +51,7 @@ from open_intelligence.redaktion.messages import german
 from protection_fixtures import AUTHORITY
 from test_k3a_child_process import BOUND, GOOD_TEXT, LIFETIME, left_behind, scene  # noqa: F401 - ``scene``: fixture
 from test_k3a_real_poppler import GOOD, pdf, store, text_page  # noqa: F401 - ``store``: fixture
+from test_k3a_schema16 import held_at_16  # noqa: F401 - fixture
 
 MACOS = pytest.mark.skipif(sys.platform != "darwin",
                            reason="Kindprozessschutz: das Profil von sandbox-exec gibt es nur unter macOS")
@@ -439,6 +440,7 @@ def test_the_code_has_its_sentence_and_an_unknown_code_keeps_the_general_one():
 
 
 @REAL
+@pytest.mark.usefixtures("held_at_16")       # about the step to 16 alone; the step to 17 does not run (#204)
 def test_a_database_with_the_set_of_codes_before_this_package_takes_the_new_code_once_it_is_opened(store):  # noqa: F811
     """The set of codes is a CHECK of the table ``text_failures``. A knowledge database that reached version 16
     with the set of ``da91192`` (without this code) gets today's table when its workspace is opened for writing,

@@ -64,6 +64,15 @@ ADDED_BY_16 = {("table", "text_failures"), ("index", "sqlite_autoindex_text_fail
                ("trigger", "text_failures_not_beside_a_text_version"), ("trigger", "text_failures_key_kept"),
                ("trigger", "text_versions_end_failure")}
 
+# What the step to 17 adds (#204: the marks of wordings; ``test_wording_marks``): two tables derived from the
+# texts, their indexes and the triggers that keep them true. ``table_digests`` leaves the two tables out.
+ADDED_BY_17 = {("table", "wording_marks"), ("table", "wording_marks_procedure"),
+               ("index", "sqlite_autoindex_wording_marks_1"), ("index", "wording_marks_mark"),
+               ("index", "wording_marks_pending"),
+               ("trigger", "claims_mark_new"), ("trigger", "claims_mark_changed"), ("trigger", "claims_mark_gone"),
+               ("trigger", "evidence_mark_new"), ("trigger", "evidence_mark_changed"),
+               ("trigger", "evidence_mark_gone")}
+
 
 @contextmanager
 def held_at(version: int):
@@ -97,7 +106,7 @@ def as_before_16(path) -> None:
 
 def unchanged_but_16(entries: set) -> set:
     """The entries of a schema catalogue without the two the step to 16 words anew and without those it adds."""
-    return {entry for entry in entries if (entry[0], entry[1]) not in CHANGED_BY_16 | ADDED_BY_16}
+    return {entry for entry in entries if (entry[0], entry[1]) not in CHANGED_BY_16 | ADDED_BY_16 | ADDED_BY_17}
 
 
 def kept(path, rows_before: dict) -> bool:
@@ -137,11 +146,14 @@ def of_type(entries: set, *types: str) -> set:
 
 def made_indexes(path) -> list:
     """The indexes of a database that a ``CREATE INDEX`` made and that are neither unique nor partial, as
-    (table, columns in order); as a list, so one that exists twice is seen."""
+    (table, columns in order); as a list, so one that exists twice is seen. The tables the step to 17 adds are
+    not looked at: their indexes are that step's own (``ADDED_BY_17``)."""
     db = sqlite_schema.open_read_only(path)
     try:
         found = []
         for (table,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
+            if ("table", table) in ADDED_BY_17:
+                continue
             for _, name, unique, origin, partial in db.execute(f'PRAGMA index_list("{table}")').fetchall():
                 if origin == "c" and not unique and not partial:
                     found.append((table, tuple(r[2] for r in db.execute(f'PRAGMA index_info("{name}")'))))

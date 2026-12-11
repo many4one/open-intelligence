@@ -236,6 +236,19 @@ def held_at_15():
         yield
 
 
+@pytest.fixture
+def held_at_16(monkeypatch):
+    """For a test about the step to 16 alone: the knowledge store makes and expects schema version 16, and the step
+    to 17 (#204, the marks of wordings) does not run. That step is the subject of ``test_wording_marks``; that a
+    database of schema 14 reaches today's version is held in ``test_k3a_schema15``."""
+    monkeypatch.setattr(knowledge_store, "SCHEMA_VERSION", 16)
+
+
+# every test of this file is such a test
+pytestmark = pytest.mark.usefixtures("held_at_16")
+
+
+
 def version_of(path) -> int:
     db = sqlite_schema.open_read_only(path)
     try:
@@ -359,12 +372,15 @@ def old(tmp_path, prepared_at_15) -> SimpleNamespace:
 
 @pytest.fixture(scope="module")
 def fresh(tmp_path_factory):
-    """A knowledge database the current code made from nothing."""
+    """A knowledge database the current code made from nothing, at schema 16 (``held_at_16``; made once for the
+    file, so the version is held here too)."""
     root = tmp_path_factory.mktemp("k3a-schema-neu") / "store"
     WorkspaceRegistry(root).create("fall", actor="jutta", purpose="test", protection="standard")
     knowledge = knowledge_of(root)
-    with knowledge._db():
-        pass
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(knowledge_store, "SCHEMA_VERSION", 16)
+        with knowledge._db():
+            pass
     return knowledge.path
 
 

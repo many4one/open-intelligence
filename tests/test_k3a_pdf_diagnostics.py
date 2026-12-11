@@ -40,7 +40,7 @@ from open_intelligence.knowledge.store import KnowledgeError, KnowledgeStore
 from open_intelligence.redaktion.messages import german
 from test_k3a_diagnostics import Store, garbled, one_page_less_counted
 from test_k3a_real_poppler import IMAGE_ONLY, LINE, pdf, readable, text_page
-from test_k3a_schema16 import catalogue, dump, fresh, put_html, root, version_of  # noqa: F401
+from test_k3a_schema16 import catalogue, dump, fresh, held_at_16, put_html, root, version_of  # noqa: F401
 from test_k3a_text_failures import no_text, refused, stored
 from test_k3a_text_reuse import knowledge_of, redaktion, rows_of
 from test_redaktion_library import EVERYTHING
@@ -367,6 +367,7 @@ def earlier(root):  # noqa: F811
     return SimpleNamespace(root=root, path=path, rows=rows, original=original)
 
 
+@pytest.mark.usefixtures("held_at_16")       # about the step to 16 alone; the step to 17 does not run (#204)
 def test_2_a_database_at_16_with_the_earlier_codes_gets_todays_wording_when_opened_and_keeps_its_rows(earlier, fresh):  # noqa: F811
     before = dump(earlier.path)
     knowledge = knowledge_of(earlier.root)
@@ -387,6 +388,7 @@ def test_2_a_database_at_16_with_the_earlier_codes_gets_todays_wording_when_open
         db.close()
 
 
+@pytest.mark.usefixtures("held_at_16")       # about the step to 16 alone; the step to 17 does not run (#204)
 def test_2_whoever_only_reads_a_database_with_the_earlier_codes_refuses_it_and_changes_nothing(earlier):
     before = earlier.path.read_bytes()
     with pytest.raises(KnowledgeError, match="not at the current schema version"):
@@ -397,6 +399,7 @@ def test_2_whoever_only_reads_a_database_with_the_earlier_codes_refuses_it_and_c
     assert earlier.path.read_bytes() == before
 
 
+@pytest.mark.usefixtures("held_at_16")       # about the step to 16 alone; the step to 17 does not run (#204)
 def test_2_opened_again_nothing_is_done_and_whoever_only_reads_is_served(earlier, fresh):  # noqa: F811
     knowledge = knowledge_of(earlier.root)
     with knowledge._db():
@@ -415,6 +418,7 @@ class Stopped(Exception):
     """Not an error of SQLite: the process stops here."""
 
 
+@pytest.mark.usefixtures("held_at_16")       # about the step to 16 alone; the step to 17 does not run (#204)
 def test_2_an_error_at_any_statement_rolls_the_rebuild_back_and_the_next_run_ends_correctly(earlier, fresh):  # noqa: F811
     before, schema = dump(earlier.path), catalogue(earlier.path)
     real_connect, stopped_at, number = sqlite3.connect, [], 0

@@ -42,6 +42,7 @@ from pathlib import Path
 import re
 import sqlite3
 import subprocess
+import unicodedata
 import uuid
 
 from open_intelligence.comparison import run as comparison
@@ -796,11 +797,159 @@ def _schema_16(db) -> None:
     db.execute("PRAGMA user_version = 16")
 
 
+# Version 17 (#204, ADR-081): a fingerprint of the beginning of every claim text and quote, so that hidden wording
+# is looked for from the text that is checked (``Articles._hidden_texts``) and not by reading every claim and quote.
+# ``mark``: the fingerprint (``wording_mark``), ``MARK_SHORT`` for a text too short to count as repeated wording, or
+# NULL while it is not computed. The triggers keep the table true to the texts by themselves: whatever writes or
+# changes a text leaves its mark NULL, whatever empties or deletes it removes the row (the mark is derived from the
+# wording and goes with it, ADR-080). The marks are computed before the writing transaction commits and at the next
+# opening for writing (``_fill_marks``); a mark that is NULL when hidden wording is asked for refuses the question.
+WORDING_MARKS = """
+CREATE TABLE IF NOT EXISTS wording_marks (
+    kind TEXT NOT NULL CHECK (kind IN ('claim', 'quote')),
+    id INTEGER NOT NULL,
+    mark INTEGER,
+    PRIMARY KEY (kind, id)
+);
+CREATE INDEX IF NOT EXISTS wording_marks_mark ON wording_marks(mark);
+CREATE INDEX IF NOT EXISTS wording_marks_pending ON wording_marks(kind, id) WHERE mark IS NULL;
+CREATE TABLE IF NOT EXISTS wording_marks_procedure (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    procedure TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS claims_mark_new AFTER INSERT ON claims
+BEGIN
+    INSERT OR REPLACE INTO wording_marks (kind, id, mark) SELECT 'claim', NEW.id, NULL WHERE COALESCE(NEW.text, '') != '';
+END;
+CREATE TRIGGER IF NOT EXISTS claims_mark_changed AFTER UPDATE OF text ON claims
+BEGIN
+    DELETE FROM wording_marks WHERE kind = 'claim' AND id = OLD.id;
+    INSERT OR REPLACE INTO wording_marks (kind, id, mark) SELECT 'claim', NEW.id, NULL WHERE COALESCE(NEW.text, '') != '';
+END;
+CREATE TRIGGER IF NOT EXISTS claims_mark_gone AFTER DELETE ON claims
+BEGIN
+    DELETE FROM wording_marks WHERE kind = 'claim' AND id = OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS evidence_mark_new AFTER INSERT ON evidence
+BEGIN
+    INSERT OR REPLACE INTO wording_marks (kind, id, mark)
+    SELECT 'quote', NEW.id, NULL WHERE NEW.kind = 'quote' AND COALESCE(NEW.quote, '') != '';
+END;
+CREATE TRIGGER IF NOT EXISTS evidence_mark_changed AFTER UPDATE OF quote, kind ON evidence
+BEGIN
+    DELETE FROM wording_marks WHERE kind = 'quote' AND id = OLD.id;
+    INSERT OR REPLACE INTO wording_marks (kind, id, mark)
+    SELECT 'quote', NEW.id, NULL WHERE NEW.kind = 'quote' AND COALESCE(NEW.quote, '') != '';
+END;
+CREATE TRIGGER IF NOT EXISTS evidence_mark_gone AFTER DELETE ON evidence
+BEGIN
+    DELETE FROM wording_marks WHERE kind = 'quote' AND id = OLD.id;
+END;
+"""
+MARK_SHORT = -1
+MARK_TABLES = ("wording_marks", "wording_marks_procedure")
+# How a mark is made. A database whose marks were made another way (another length, another Unicode table of the
+# Python that wrote them: ``str.casefold`` follows it) gets them anew at its next opening for writing, and answers
+# no question about hidden wording until then.
+MARK_PROCEDURE = f"1:sha256/8:whitespace-casefold:{MIN_REUSE_CHARS}:unicode-{unicodedata.unidata_version}"
+
+
+def wording_norm(text: str) -> str:
+    """A text as wordings are compared: white space collapsed, case folded (``articles._norm``)."""
+    return " ".join((text or "").split()).casefold()
+
+
+def _mark_of(beginning: str) -> int:
+    return int.from_bytes(hashlib.sha256(beginning.encode("utf-8")).digest()[:8], "big") >> 1
+
+
+def wording_mark(text: str) -> int:
+    """The fingerprint of a claim text or quote: of the first ``MIN_REUSE_CHARS`` characters of its normalized
+    form; ``MARK_SHORT`` for a shorter text (it never counts as repeated wording)."""
+    normalized = wording_norm(text)
+    return _mark_of(normalized[:MIN_REUSE_CHARS]) if len(normalized) >= MIN_REUSE_CHARS else MARK_SHORT
+
+
+def marks_within(normalized: str) -> set[int]:
+    """The fingerprints of every place of a normalized text at which a wording could begin. A wording occurs in
+    the text only if the fingerprint of its beginning is among these."""
+    spans = {normalized[i:i + MIN_REUSE_CHARS] for i in range(len(normalized) - MIN_REUSE_CHARS + 1)}
+    return {_mark_of(span) for span in spans}
+
+
+def _fill_marks(db) -> None:
+    """Compute every mark that is not computed (inside the transaction of the caller)."""
+    for kind, column, table in (("claim", "text", "claims"), ("quote", "quote", "evidence")):
+        rows = db.execute(f"SELECT m.id, t.{column} FROM wording_marks m JOIN {table} t ON t.id = m.id "
+                          "WHERE m.kind = ? AND m.mark IS NULL", (kind,)).fetchall()
+        db.executemany("UPDATE wording_marks SET mark = ? WHERE kind = ? AND id = ?",
+                       [(wording_mark(text), kind, number) for number, text in rows])
+    # a mark without its text (never made by the triggers) is no mark of anything
+    db.execute("DELETE FROM wording_marks WHERE mark IS NULL")
+
+
+def _marks_17(db) -> None:
+    """Version 16 to 17, and the same work at any later opening for writing (``_lacks_marks``): the table, its
+    indexes and triggers where missing; a row for every claim text and quote that has none; every mark anew if
+    the procedure is not today's; every mark that is not computed."""
+    for statement in sqlite_schema.statements(WORDING_MARKS):
+        db.execute(statement)
+    found = db.execute("SELECT procedure FROM wording_marks_procedure WHERE id = 1").fetchone()
+    if found is None or found[0] != MARK_PROCEDURE:
+        db.execute("DELETE FROM wording_marks")
+        db.execute("INSERT OR IGNORE INTO wording_marks (kind, id, mark) SELECT 'claim', id, NULL FROM claims "
+                   "WHERE COALESCE(text, '') != ''")
+        db.execute("INSERT OR IGNORE INTO wording_marks (kind, id, mark) SELECT 'quote', id, NULL FROM evidence "
+                   "WHERE kind = 'quote' AND COALESCE(quote, '') != ''")
+        db.execute("INSERT OR REPLACE INTO wording_marks_procedure (id, procedure) VALUES (1, ?)", (MARK_PROCEDURE,))
+    _fill_marks(db)
+
+
+def _mark_problems(db) -> list[str]:
+    """Every claim text and quote whose stored mark is not the mark of its text, and every mark without a text
+    (``knowledge verify``; #204). Reads every text: for the check on request, never for a page. No wording in
+    the lines."""
+    if SCHEMA_VERSION < 17:
+        return []
+    problems = []
+    for kind, column, table, where in (("claim", "text", "claims", ""), ("quote", "quote", "evidence", "WHERE t.kind = 'quote'")):
+        for number, text, mark, has in db.execute(
+                f"SELECT t.id, t.{column}, m.mark, m.id IS NOT NULL FROM {table} t LEFT JOIN wording_marks m "
+                f"ON m.kind = '{kind}' AND m.id = t.id {where}"):
+            expected = wording_mark(text) if text else None
+            if (mark if has else None) != expected:
+                problems.append(f"{kind} {number}: the mark of its wording is {'missing' if not has else 'wrong'} "
+                                "('knowledge migrate' makes the marks anew)")
+        for (number,) in db.execute(f"SELECT m.id FROM wording_marks m LEFT JOIN {table} t ON t.id = m.id "
+                                    "WHERE m.kind = ? AND t.id IS NULL", (kind,)):
+            problems.append(f"{kind} {number}: a mark without its text ('knowledge migrate' makes the marks anew)")
+    return problems
+
+
+def _schema_17(db) -> None:
+    _marks_17(db)
+    db.execute("PRAGMA user_version = 17")
+
+
+def marks_open(db) -> bool:
+    """Whether the marks cannot be relied on now: one is not computed, or they were made by another procedure.
+    Two looks by an index and a primary key, so the cost does not depend on what is stored."""
+    found = db.execute("SELECT procedure FROM wording_marks_procedure WHERE id = 1").fetchone()
+    return (found is None or found[0] != MARK_PROCEDURE
+            or db.execute("SELECT 1 FROM wording_marks WHERE mark IS NULL LIMIT 1").fetchone() is not None)
+
+
+def _lacks_marks(db) -> bool:
+    if SCHEMA_VERSION < 17:         # a store held at an earlier version (tests of the earlier steps)
+        return False
+    return marks_open(db)
+
+
 # What ``status()["basis"]`` may be for a usable claim: no basis ever, every basis holds, or every basis ended
 # and a person released the claim from it. ``affected`` (a basis may not be used) and ``ended`` (a basis was
 # ended and no person decided yet) are not.
 BASIS_HOLDS = ("none", "ok", "released")
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 
 
 # The record of a failed model run during which an original was deleted (#192 6.10, A2): values of the code only,
@@ -917,6 +1066,8 @@ def table_digests(path: Path, columns: dict[str, list[str]] | None = None) -> di
         version = db.execute("PRAGMA user_version").fetchone()[0]
         tables = {}
         for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").fetchall():
+            if name in MARK_TABLES:     # derived from the texts of other tables and made anew from them (#204)
+                continue
             present = [r[1] for r in db.execute(f'PRAGMA table_info("{name}")')]
             values = [c for c in (columns or {}).get(name, present) if c != "uid" and c in present]
             columns_here = present
@@ -1205,13 +1356,17 @@ class KnowledgeStore:
                  12: _collections,                                        # 12 -> 13: collections (C2.3)
                  13: erasure.install,                                     # 13 -> 14: erasure records (K2)
                  14: _lookup_indexes,                                     # 14 -> 15: indexes of lookups (K3a)
-                 15: _schema_16}                                          # 15 -> 16: identity of text versions
+                 15: _schema_16,                                          # 15 -> 16: identity of text versions
+                 16: _schema_17}                                          # 16 -> 17: marks of wordings (#204)
         sqlite_schema.upgrade(db, SCHEMA_VERSION, steps, unknown=lambda version: KnowledgeError(
             f"{self.path} has an unknown schema version {version}"))
         # The step to 16 got a second part (``text_failures``) after databases had reached 16 with the first,
         # and the set of failure codes in that table's CHECK grew after that: what such a database lacks is made
         # now, in one transaction, by the parts of the step.
         sqlite_schema.complete(db, _lacks_of_16, SCHEMA_16)
+        # A mark that is not computed (a text changed outside ``_transaction``) or marks of another procedure
+        # (#204): made now. Asked at every opening, by an index.
+        sqlite_schema.complete(db, _lacks_marks, (_marks_17,))
 
     def migrate(self) -> dict:
         """Bring this scope's knowledge database to the current schema and show that nothing was lost: row
@@ -1221,8 +1376,16 @@ class KnowledgeStore:
             return {"path": str(self.path), "exists": False, "problems": []}
         try:
             before = table_digests(self.path)
-            with self._db():
-                pass
+            with self._db() as db:
+                if _mark_problems(db):      # a mark that is not its text's (#204): every mark is made anew
+                    db.execute("BEGIN IMMEDIATE")
+                    try:
+                        db.execute("DELETE FROM wording_marks_procedure")
+                        _marks_17(db)
+                        db.execute("COMMIT")
+                    except BaseException:
+                        db.execute("ROLLBACK")
+                        raise
             # Columns a migration adds are new; every value of the columns that existed must be unchanged.
             after = table_digests(self.path, {t: v["columns"] for t, v in before["tables"].items()})
         except (sqlite3.DatabaseError, ValueError, TypeError) as error:
@@ -1269,6 +1432,7 @@ class KnowledgeStore:
             problems += self._text_file_problems(db)
             problems += self._text_failure_problems(db)
             problems += self._takeover_problems(db)
+            problems += _mark_problems(db)
         problems += [f"unfinished deletion: {item} ('originals purge-derived --confirm' finishes it)"
                      for item in self.unfinished_deletions() if "proof of run" not in item]
         return {"path": str(self.path), "erasures": count, "problems": sorted(problems)}
@@ -1322,6 +1486,8 @@ class KnowledgeStore:
             committing = False
             try:
                 yield db
+                if SCHEMA_VERSION >= 17 and db.total_changes != before:
+                    _fill_marks(db)     # the marks of the texts this transaction wrote (#204), before it commits
                 changes = db.total_changes != before
                 committing = True
                 db.execute("COMMIT")

@@ -17,6 +17,11 @@ def killed_at(root: str, workspace: str, marker: str) -> None:
     from open_intelligence.knowledge.store import KnowledgeStore
     from protection_fixtures import AUTHORITY
 
+    # This process is about the step to 16 alone, as the tests that start it (their ``held_at_16`` does not reach a
+    # spawned process): the step to 17 (#204) does not run here.
+    from open_intelligence.knowledge import store as knowledge_store
+    knowledge_store.SCHEMA_VERSION = 16
+
     ctx = context(root, workspace)
     path = str(ctx.directory / "wissen.sqlite3")
     real = sqlite3.connect

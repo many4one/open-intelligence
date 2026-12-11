@@ -52,9 +52,10 @@ from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.protection import Output
 from open_intelligence.data.scope import PROTECTION_LEVELS
 from open_intelligence.knowledge.history_refs import canonical
+from open_intelligence.knowledge import store as knowledge_store
 from open_intelligence.knowledge.store import (ARTICLE_LABELS, ARTICLE_STATUSES, BASIS_HOLDS, MIN_REUSE_CHARS,
                                               KnowledgeError,
-                                              KnowledgeStore, row_number)
+                                              KnowledgeStore, marks_open, marks_within, row_number)
 
 PARSER = "article-passages-v2"
 KINDS = ("artikel", "dossier", "kapitel", "notiz")
@@ -398,9 +399,8 @@ def foreign_text_obstacles(ctx, authority, text: str) -> list[str]:
                      "not resolve")
     knowledge = KnowledgeStore(ctx, authority, read_only=True)
     if knowledge.path.is_file() and not knowledge.path.is_symlink():
-        for what, wording in Articles(knowledge)._hidden_texts(record=False):
-            if wording in normalized:
-                found.append(f"it repeats {what}")
+        for what, _ in Articles(knowledge)._hidden_texts(record=False).within(normalized):
+            found.append(f"it repeats {what}")
     try:
         uids = [item["share"] for item in shared.received(ctx, authority)] if ctx.is_private else []
         for uid, wording in shared.wording(ctx, authority, uids) if uids else ():
@@ -429,6 +429,125 @@ def _conflict(basis: int, now: int) -> VersionConflict:
                            f"{now or '–'}; look at the current version first")
 
 
+class HiddenWordings:
+    """What ``Articles._hidden_texts`` returns: the hidden wordings of one workspace as one call sees them.
+
+    ``within(normalized)`` answers from the text that is checked (#204, ADR-081): the claims and quotes whose
+    stored mark is the fingerprint of a place in that text are the candidates; those whose whole wording the text
+    repeats are brought up to date and asked for blocks, by the same rules as ever. Nothing about whether a wording is hidden is
+    taken from a mark. What was decided about a candidate holds for this object, so one call decides once; the
+    object is never kept beyond the call that made it.
+
+    Iterating reads every claim and quote of the workspace, as before #204: (what, normalized text) of each
+    hidden one. It is the reference the tests compare ``within`` with; no page uses it."""
+
+    def __init__(self, knowledge: KnowledgeStore, record: bool):
+        self.k, self.record = knowledge, record
+        self._decided: dict[tuple[str, int], tuple[str, str] | None] = {}
+        self._all: list[tuple[str, str]] | None = None
+        # what this object found: the marks of a text, the marks looked up, the candidates per mark, the answers
+        self._marks_of: dict[str, frozenset] = {}
+        self._looked: set[int] = set()
+        self._by_mark: dict[int, list] = {}
+        self._answers: dict[str, list] = {}
+
+    def __iter__(self):
+        k = self.k
+        with k._db() as db:
+            ids = [r["id"] for r in db.execute("SELECT id FROM claims")]
+        if self.record:
+            k._sweep(ids)
+        found = []
+        with k._db() as db:
+            for row in db.execute("SELECT id, text FROM claims"):
+                if (k._block(db, "claim", row["id"]) or k._derived_hidden(db, row["id"])) \
+                        and len(_norm(row["text"])) >= MIN_REUSE_CHARS:
+                    found.append((f"the wording of hidden claim A{row['id']}", _norm(row["text"])))
+            for row in db.execute("SELECT * FROM evidence WHERE kind = 'quote'"):
+                if k._hidden_evidence(db, dict(row)) and len(_norm(row["quote"] or "")) >= MIN_REUSE_CHARS:
+                    found.append((f"the quote of hidden evidence {row['id']}", _norm(row["quote"])))
+        return iter(found)
+
+    def _marks(self, normalized: str) -> frozenset:
+        if normalized not in self._marks_of:
+            self._marks_of[normalized] = frozenset(marks_within(normalized))
+        return self._marks_of[normalized]
+
+    def look_up(self, texts: list[str]) -> None:
+        """Find the candidates of several normalized texts in one search (the passages of an article and its
+        whole body): the claims and quotes whose mark is the fingerprint of a place in one of them, each with its
+        wording as stored now. ``within`` does this for a text that was not looked up."""
+        marks = sorted(set().union(*(self._marks(text) for text in texts)) - self._looked)
+        if not marks or knowledge_store.SCHEMA_VERSION < 17:
+            return
+        with self.k._db() as db:
+            if marks_open(db):
+                # A mark is missing or made another way: a hidden wording could be overlooked, so nobody is
+                # told that the text repeats none.
+                raise StoreError("store_unavailable", "the marks of the wordings are not complete")
+            found = []
+            for start in range(0, len(marks), 500):
+                part = marks[start:start + 500]
+                found += db.execute(
+                    f"SELECT kind, id, mark FROM wording_marks WHERE mark IN ({', '.join('?' * len(part))})", part)
+            for kind, number, mark in found:
+                if kind == "claim":
+                    row = db.execute("SELECT id AS claim, text FROM claims WHERE id = ?", (number,)).fetchone()
+                else:
+                    row = db.execute("SELECT claim, quote AS text FROM evidence WHERE id = ? AND kind = 'quote'",
+                                     (number,)).fetchone()
+                if row:
+                    self._by_mark.setdefault(mark, []).append((kind, number, row["claim"], _norm(row["text"] or "")))
+        self._looked.update(marks)
+
+    def _candidates(self, normalized: str) -> list[tuple[str, int, int, str]]:
+        """(kind, number, claim, wording) of what begins like a place in the text; claims first, each kind by
+        number, as when all are read."""
+        self.look_up([normalized])
+        found = {item for mark in self._marks(normalized) for item in self._by_mark.get(mark, ())}
+        return sorted(found, key=lambda item: (item[0] != "claim", item[1]))
+
+    def within(self, normalized: str) -> list[tuple[str, str]]:
+        """(what, normalized text) of every hidden wording that ``normalized`` (a normalized text) repeats,
+        claims first, each kind by number."""
+        k = self.k
+        if knowledge_store.SCHEMA_VERSION < 17:     # a store held at an earlier version (tests of earlier steps)
+            if self._all is None:
+                self._all = list(self)
+            return [item for item in self._all if item[1] in normalized]
+        if normalized in self._answers:
+            return self._answers[normalized]
+        # A candidate only begins like a place in the text. Many wordings can begin alike, so each is compared in
+        # full first (its text is at hand), and only one the text really repeats is brought up to date and asked
+        # whether it is hidden.
+        repeated = [(kind, number, claim) for kind, number, claim, wording in self._candidates(normalized)
+                    if len(wording) >= MIN_REUSE_CHARS and wording in normalized]
+        new = [item for item in repeated if item[:2] not in self._decided]
+        if new:
+            if self.record:
+                k._sweep(sorted({claim for _, _, claim in new}))
+            with k._db() as db:
+                for kind, number, _ in new:
+                    self._decided[(kind, number)] = None
+                    if kind == "claim":
+                        row = db.execute("SELECT id, text FROM claims WHERE id = ?", (number,)).fetchone()
+                        if row and (k._block(db, "claim", number) or k._derived_hidden(db, number)) \
+                                and len(_norm(row["text"])) >= MIN_REUSE_CHARS:
+                            self._decided[(kind, number)] = (f"the wording of hidden claim A{number}",
+                                                             _norm(row["text"]))
+                    else:
+                        row = db.execute("SELECT * FROM evidence WHERE id = ? AND kind = 'quote'",
+                                         (number,)).fetchone()
+                        if row and k._hidden_evidence(db, dict(row)) \
+                                and len(_norm(row["quote"] or "")) >= MIN_REUSE_CHARS:
+                            self._decided[(kind, number)] = (f"the quote of hidden evidence {number}",
+                                                             _norm(row["quote"]))
+        self._answers[normalized] = [self._decided[item[:2]] for item in repeated
+                                     if self._decided[item[:2]] is not None
+                                     and self._decided[item[:2]][1] in normalized]
+        return self._answers[normalized]
+
+
 class Articles:
     """The articles of one scope, kept in its knowledge database and read with the same authority.
 
@@ -443,24 +562,11 @@ class Articles:
 
     # -- what is hidden ---------------------------------------------------------------------------
 
-    def _hidden_texts(self, *, record: bool = True) -> list[tuple[str, str]]:
-        """(what, normalized text) of every hidden claim wording and hidden quote long enough to search.
-        ``record`` false: read only (permissions that changed are not swept and recorded first)."""
-        k = self.k
-        with k._db() as db:
-            ids = [r["id"] for r in db.execute("SELECT id FROM claims")]
-        if record:
-            k._sweep(ids)
-        found = []
-        with k._db() as db:
-            for row in db.execute("SELECT id, text FROM claims"):
-                if (k._block(db, "claim", row["id"]) or k._derived_hidden(db, row["id"])) \
-                        and len(_norm(row["text"])) >= MIN_REUSE_CHARS:
-                    found.append((f"the wording of hidden claim A{row['id']}", _norm(row["text"])))
-            for row in db.execute("SELECT * FROM evidence WHERE kind = 'quote'"):
-                if k._hidden_evidence(db, dict(row)) and len(_norm(row["quote"] or "")) >= MIN_REUSE_CHARS:
-                    found.append((f"the quote of hidden evidence {row['id']}", _norm(row["quote"])))
-        return found
+    def _hidden_texts(self, *, record: bool = True) -> "HiddenWordings":
+        """The hidden claim wordings and hidden quotes of the workspace that are long enough to search, for one
+        call: ``within(text)`` finds those a text repeats. ``record`` false: read only (permissions that changed
+        are not swept and recorded first)."""
+        return HiddenWordings(self.k, record)
 
     def _hidden_claim(self, claim: int) -> str | None:
         try:
@@ -470,7 +576,7 @@ class Articles:
         return f"cites claim A{claim} ({row['text_hidden']})" if row["text_hidden"] else None
 
     def _hidden(self, body: str, passages: list[dict], *, record: bool = True,
-                texts: list[tuple[str, str]] | None = None) -> tuple[dict[int, str], str | None]:
+                texts: "HiddenWordings | None" = None) -> tuple[dict[int, str], str | None]:
         """({position: why it is hidden}, why the whole body is hidden). A passage is hidden when it
         cites a hidden claim (the stored reference counts, whatever the wording) or repeats hidden
         wording; the whole body when hidden wording runs across passages. ``record`` false: the same from
@@ -487,15 +593,16 @@ class Articles:
             if record:
                 return self._hidden_claim(claim)
             return f"cites claim A{claim} ({now[claim]['hidden']})" if now[claim]["hidden"] else None
+        whole = _norm(body)
+        texts.look_up([whole, *(_norm(p["text"]) for p in passages)])    # one search for all of them (#204)
         for p in passages:
             reason = next((r for r in (hidden_claim(c) for c in p["claims"]) if r), None)
             if reason is None:
-                reason = next((f"repeats {what}" for what, text in texts if text in _norm(p["text"])), None)
+                reason = next((f"repeats {what}" for what, _ in texts.within(_norm(p["text"]))), None)
             if reason:
                 hidden[p["position"]] = reason
-        whole = _norm(body)
-        across = next((f"repeats {what}" for what, text in texts if text in whole
-                       and not any(text in _norm(p["text"]) for p in passages)), None)
+        across = next((f"repeats {what}" for what, text in texts.within(whole)
+                       if not any(text in _norm(p["text"]) for p in passages)), None)
         return hidden, across
 
     def _protect(self, body: str, passages: list[dict]) -> None:
@@ -587,7 +694,24 @@ class Articles:
     def articles(self) -> list[dict]:
         with self.k._db() as db:
             rows = [dict(r) for r in db.execute("SELECT * FROM articles ORDER BY id")]
-        texts = self._hidden_texts() if rows else []
+        return self._listed(rows)
+
+    def articles_page(self, *, page: int, size: int, kind: str | None = None) -> dict:
+        """One page of ``articles()`` (of one kind, if given), in the same order: ``rows`` as there, ``total``
+        the number of articles listed over all pages, ``page`` (within 1 and ``pages``) and ``pages``. Only the
+        articles of the page are read and decided (#204)."""
+        where, values = ("WHERE kind = ?", (kind,)) if kind else ("", ())
+        with self.k._db() as db:
+            total = db.execute(f"SELECT COUNT(*) FROM articles {where}", values).fetchone()[0]
+            pages = max(1, -(-total // size))
+            page = min(max(1, page), pages)
+            rows = [dict(r) for r in db.execute(f"SELECT * FROM articles {where} ORDER BY id LIMIT ? OFFSET ?",
+                                                (*values, size, (page - 1) * size))]
+        return {"rows": self._listed(rows), "total": total, "page": page, "pages": pages}
+
+    def _listed(self, rows: list[dict]) -> list[dict]:
+        """These rows of ``articles`` as a list shows them: the latest version as it may be shown now."""
+        texts = self._hidden_texts() if rows else HiddenWordings(self.k, True)
         for row in rows:
             latest = self._raw_version(row["slug"])
             latest = self._shown(latest, texts)[0] if latest else None
@@ -642,7 +766,7 @@ class Articles:
             row["shares"] = json.loads(row.get("shares") or "[]")
         return rows
 
-    def _shown(self, version: dict, texts: list[tuple[str, str]] | None = None) -> tuple[dict, list[dict]]:
+    def _shown(self, version: dict, texts: "HiddenWordings | None" = None) -> tuple[dict, list[dict]]:
         """A version and its passages as they may be shown: hidden passages without text, the body with
         ``[gesperrt]`` in their place (no body at all if hidden wording runs across passages), the title
         only if the title passage is shown, status and approval notes only while nothing is hidden.
@@ -695,7 +819,7 @@ class Articles:
         with self.k._db() as db:
             numbers = [r["number"] for r in db.execute("SELECT number FROM article_versions WHERE article = ? "
                                                        "ORDER BY number", (article["id"],))]
-        texts = self._hidden_texts() if numbers else []
+        texts = self._hidden_texts() if numbers else HiddenWordings(self.k, True)
         return [{k: v for k, v in self._shown(self._raw_version(slug, n), texts)[0].items() if k != "body"}
                 for n in numbers]
 
@@ -1461,7 +1585,7 @@ class Articles:
                 (article["id"], number) if number else (article["id"],))]
         shown = {}
         if texts is None:
-            texts = self._hidden_texts() if rows else []
+            texts = self._hidden_texts() if rows else HiddenWordings(self.k, True)
         for row in rows:
             if row["number"] not in shown:
                 shown[row["number"]] = self._shown(self._raw_version(slug, row["number"]), texts)
@@ -1532,7 +1656,7 @@ class Articles:
                 "ORDER BY p.id", (article["id"],))]
         shown = {}
         if texts is None:
-            texts = self._hidden_texts() if rows else []
+            texts = self._hidden_texts() if rows else HiddenWordings(self.k, True)
         for row in rows:
             if row["number"] not in shown:
                 shown[row["number"]] = self._shown(self._raw_version(slug, row["number"]), texts)[1]

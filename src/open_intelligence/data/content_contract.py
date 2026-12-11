@@ -84,6 +84,10 @@ COLUMNS: dict[str, dict[str, dict[str, str]]] = {
         # its original.
         "text_failures": "id o, original_sha256 o, pointer i, representation o, code o, number o, tool o, "
                          "tool_version o, at o, actor w",
+        # schema 17 (#204): the fingerprint of the beginning of a claim text or quote. Derived from the wording:
+        # the triggers of the table remove the row when the text is emptied or deleted.
+        "wording_marks": "kind o, id o, mark i",
+        "wording_marks_procedure": "id o, procedure o",
         "text_proposals": "id o, version o, position o, text w, origin o, model_run o, at o, actor w, uid o",
         "text_releases": "id o, claim o, evidence o, at o, actor w, uid o, note w",
         "text_versions": "id o, sha256 o, original_sha256 o, retrieval_id o, pointer i, representation o, tool o, "

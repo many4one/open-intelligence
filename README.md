@@ -1105,6 +1105,15 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   `knowledge migrate` applies it on request and shows that no row or value was lost (row counts and
   checksums before and after, every row with a valid uid, no uid changed). A uid opens nothing: every
   read is checked as before.
+- **Schema version 17** (#204, ADR-081) adds a mark for every claim text and every quote: a short fingerprint of
+  the beginning of its wording, in a table of its own that the database keeps in step with the texts. With it,
+  the check „does this text repeat a hidden wording“ looks up the few claims and quotes whose beginning occurs
+  in the text and decides them as before; it no longer reads every claim of the workspace. **After updating,
+  once:** open each workspace for writing (start the Redaktion on it) or run `knowledge migrate`; on large
+  holdings this takes a while and reads every wording once. Until then a store that is only read (a share, the
+  research across workspaces, the check of a package) refuses the database, as at every schema step. A mark that
+  is missing never reads as „nothing found“: the question is refused. `knowledge verify` recomputes every mark
+  and names each that does not belong to its text; `knowledge migrate` makes the marks anew.
 - **Schema version 16** (K3a) makes the representation (PDF text layer, HTML text extraction, page source,
   plain text) part of what identifies a text version, next to the SHA-256 of the text, the SHA-256 of the
   original and the pointer. Before, a page whose HTML text extraction was byte for byte the same as its older
@@ -1465,16 +1474,18 @@ article versions of one workspace; it holds no text of its own and never has mor
   cannot be chosen (a blocked one without its text), and a field takes the number of a claim directly. The
   selection has no text search: a match would give away words of a blocked claim. Search claims on the page
   „Recherche“ and enter the number.
-- A page reads the hidden wordings of the workspace once and uses that reading for everything it shows. Saving,
-  approving and exporting read them anew and never use what a page read.
+- Whether a text repeats a hidden wording is found from the text (schema version 17): an article page, saving,
+  approving and exporting look up the claims and quotes whose beginning occurs in the text and decide only
+  these, each time anew. The time follows the length of the text, not the size of the holdings.
+- The list of articles and the list of dossiers show 50 rows per page (`?seite=N`) and ask the approval question
+  for these rows only.
 - Approving and exporting a collection run as a job with its own page, like the export of an article. A refusal
   known within three seconds is answered on the form as before; one known later is worded the same on the page
   of the job. One job per collection at a time; a second one is refused with a message.
 - The list of articles and the overview say „Freigabe gilt nicht mehr“ for an approved version whose approval
   no longer holds (a block, a deletion, an ended share or a withdrawn permission below it), and the overview
   counts it no longer as approved.
-- Still growing with the holdings: the overview, the page „Prüfungen“, the one reading of hidden wordings per
-  article page and the approval question per approved article in the list of articles
+- Still growing with the holdings: the overview and the page „Prüfungen“
   ([docs/audits/k3a-zurueckgestellt.md](docs/audits/k3a-zurueckgestellt.md)).
 
 **Importing a document** (C1.1, „Dokument aufnehmen“ on the same page). The upload uses the same import core as
