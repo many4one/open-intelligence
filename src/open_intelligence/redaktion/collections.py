@@ -16,13 +16,13 @@ import asyncio
 import time
 
 from starlette.requests import Request
-from starlette.responses import RedirectResponse, Response
+from starlette.responses import Response
 from starlette.routing import Route
 
 from open_intelligence.knowledge.articles import Articles
 from open_intelligence.knowledge.collections import KIND_NAMES, Collections
 from open_intelligence.knowledge.store import COLLECTION_KINDS, row_number
-from open_intelligence.redaktion.app import Config, InputError, _back, _guarded, _number, _page, _secure, _stores
+from open_intelligence.redaktion.app import Config, InputError, _back, _guarded, _number, _page, _stores
 from open_intelligence.redaktion.writing import _FOLDER, STATUS_NAMES
 
 
@@ -57,7 +57,9 @@ async def _taken_on(request: Request, kind: str, slug: str, purpose: str, number
         await asyncio.sleep(0.02)
     if not job.running and job.error is not None:
         raise job.error   # a refusal that is known by now is the answer to the form, as before
-    return _secure(RedirectResponse(f"/sammlung/{slug}/auftrag/{job.id}", status_code=303))
+    # ``_back``: the one place of the Redaktion that answers a form with a redirect (no response is built here)
+    # and without a message: the page of the job says how it stands
+    return _back(f"/sammlung/{slug}/auftrag/{job.id}", "")
 
 
 @_guarded
