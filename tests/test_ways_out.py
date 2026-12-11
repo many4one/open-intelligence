@@ -83,10 +83,6 @@ INVENTORY = {
     "redaktion/writing.py": {"response": 3},
     "reports/cli.py": {"write": 4},
     "reports/store.py": {"write": 2},
-    "review/__main__.py": {"process": 1},
-    "review/gitsync.py": {"process": 2, "write": 4},
-    "review/gold.py": {"dynamic": 1, "process": 1, "write": 10},
-    "review/ratings.py": {"write": 5},
     "tls.py": {"network": 3},
 }
 
@@ -253,4 +249,4 @@ def test_only_frozen_modules_use_the_temporary_directory_of_the_system():
                      else [node.module or ""] if isinstance(node, ast.ImportFrom) else [])
             if any(name == "tempfile" or name.startswith("tempfile.") for name in names):
                 using.add(module.relative_to(package).as_posix())
-    assert using == {"review/gold.py", "review/gitsync.py"}, using
+    assert using == set(), using   # the frozen gold review, which did, was removed

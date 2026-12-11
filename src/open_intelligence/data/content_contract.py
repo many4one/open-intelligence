@@ -267,7 +267,6 @@ INTERMEDIATE_FILES: dict[str, str] = {
     "data/protection.py": "modell-laeufe/<run>.<hex>.unfertig: the proof under its own name (WORDING)",
     "data/output.py": "ausgaben/.<uid>.lock.neu: an empty lock file (NONE); ausgaben/<uid>/geprueft: content (CONTENT); "
                       "ausgaben/.<uid>.epoche.<hex>.neu (NONE) and .<uid>.ziel.<hex>.neu (WORDING): records being written",
-    "review/gitsync.py": "outside every store: the git working copy of the frozen gold review (not part of a store)",
     "knowledge/erasure.py": "modell-laeufe/<run>.texte.<order>.neu: erased texts (WORDING); "
                             "modell-laeufe/.<run>.verwendet.<hex>.neu: a mark of use without a note (WORDING)",
 }

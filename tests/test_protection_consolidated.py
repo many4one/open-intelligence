@@ -7,14 +7,12 @@ import sqlite3
 
 import pytest
 
-from open_intelligence.acquisition.common import public_restrictions
 from open_intelligence.cases.store import CaseStore, FoundBy
 from open_intelligence.cli_common import context
-from open_intelligence.data.original_store import OriginalRecord, OriginalStore, StoreError
+from open_intelligence.data.original_store import OriginalStore, StoreError
 from open_intelligence.documents import service as documents_service
 from open_intelligence.knowledge import library
 from open_intelligence.knowledge.store import KnowledgeError, KnowledgeStore
-from open_intelligence.review.sources import ReviewData, ReviewError
 from test_embeddings import FakeEncoder
 from test_knowledge import AUTHORITY, put
 from test_library_protection import OPEN, SECRET, block, blocked_and_open, refuse, stored_twice
@@ -194,36 +192,6 @@ def test_blocked_and_unselected_documents_take_no_place_before_the_scan_limit(ro
 
 
 # -- 3. the frozen review interface ------------------------------------------------------------------------
-
-def test_the_review_interface_shows_nothing_of_a_blocked_original(root, data):
-    visible, blocked = blocked_and_open(root)
-    review = ReviewData(str(root), workspace="fall", actor="jutta")
-    ids = {d["sha256"]: [c["chunk_id"] for c in context(root, "fall").document_index().chunks(d["sha256"])]
-           for d in context(root, "fall").document_index().documents()}
-    assert review.original(visible.retrieval_id)["retrieval"]["sha256"] == visible.sha256
-    assert "Offene Steuer" in review.extracted_text(visible.sha256)
-    assert review.chunks_for(visible.sha256, quote="Offene Steuer")
-    with pytest.raises(ReviewError):
-        review.original(blocked.retrieval_id)
-    assert review.extracted_text(blocked.sha256) is None
-    assert review.chunks_for(blocked.sha256, quote="Geheime Steuer") == []
-    assert review.chunk(ids[blocked.sha256][0]) == {"chunk_id": ids[blocked.sha256][0], "withheld": ["blocked"]}
-    assert review._evidence(blocked.retrieval_id, "Geheime Steuer", None)["status"] == "original_unavailable"
-    found = review.search("Kapitalertragsteuer")
-    assert [r["source_sha256"] for r in found["results"]] == [visible.sha256]
-    assert review.overview()["documents"] == 1  # the open one; the blocked one is not counted
-    assert blocked.retrieval_id not in str(review.related(visible))
-
-
-def test_the_review_interface_knows_a_block_set_while_it_runs(root, data):
-    visible = indexed(root, connector_original(root, name="offen", title="Offen", text=OPEN))
-    review = ReviewData(str(root), workspace="fall", actor="jutta")  # one long session
-    assert review.original(visible.retrieval_id)
-    block(root, visible)
-    with pytest.raises(ReviewError):
-        review.original(visible.retrieval_id)
-    assert review.extracted_text(visible.sha256) is None and review.search("Steuer")["results"] == []
-
 
 # -- 4. identical bytes in the knowledge layer ----------------------------------------------------------------
 
@@ -435,38 +403,6 @@ def test_a_blocked_original_protects_the_history_findings_that_rest_on_it(root, 
 
 # 3. the frozen review interface and current source permissions
 
-def test_the_review_interface_respects_a_withdrawn_permission_without_a_block(root, data, monkeypatch):
-    visible = indexed(root, connector_original(root, name="offen", title="Offen", text=OPEN))
-    closed = indexed(root, connector_original(root, name="zu", title="Entzogen", text=SECRET))
-    review = ReviewData(str(root), workspace="fall", actor="jutta")
-    assert "Geheime" in review.extracted_text(closed.sha256) and review.original(closed.retrieval_id)
-    assert review.chunks_for(closed.sha256, quote="Geheime Steuer")
-    refuse(monkeypatch, closed.retrieval_id)  # the source's current rules no longer permit reading; no block
-    assert closed.sha256 not in context(root, "fall").blocked_originals()
-    assert review.extracted_text(closed.sha256) is None
-    assert review.chunks_for(closed.sha256, quote="Geheime Steuer") == []
-    with pytest.raises(ReviewError):
-        review.original(closed.retrieval_id)
-    assert review._evidence(closed.retrieval_id, "Geheime Steuer", None)["status"] == "original_unavailable"
-    assert "Offene Steuer" in review.extracted_text(visible.sha256) and review.original(visible.retrieval_id)
-
-
-def test_the_review_interface_applies_the_strictest_copy_of_a_partition(root, data, monkeypatch):
-    first, second = stored_twice(root)
-    # the index record names both captures; it is decided as a whole, as in the search
-    added = documents_service.process(context(root, "fall"), second.retrieval_id, authority=EVERYTHING,
-                                      extraction=documents_service.ExtractionConfig(),
-                                      chunking=documents_service.ChunkConfig())
-    assert added.status == "capture_added"
-    review = ReviewData(str(root), workspace="fall", actor="jutta")
-    assert review.original(first.retrieval_id) and review.extracted_text(first.sha256)
-    refuse(monkeypatch, second.retrieval_id)
-    for retrieval in (first, second):
-        with pytest.raises(ReviewError):
-            review.original(retrieval.retrieval_id)
-    assert review.extracted_text(first.sha256) is None and review.chunks_for(first.sha256, quote="Dasselbe") == []
-
-
 # 4. the stored original, asked for directly at the knowledge store
 
 @pytest.mark.parametrize("refused", ["own", "public"])
@@ -515,17 +451,6 @@ def test_search_withholds_an_original_whose_copy_outside_the_index_forbids(root,
     report = documents_service.search(ctx, "Kostendeckel", authority=EVERYTHING)
     assert report["results"] == [] and report["coverage"]["withheld_results"] >= 1
     assert library.search(knowledge, "Kostendeckel").hits == {}
-
-
-def test_review_withholds_an_original_whose_copy_outside_the_index_forbids(root, data, monkeypatch):
-    first, second = stored_twice(root)
-    review = ReviewData(str(root), workspace="fall", actor="jutta")
-    assert review.extracted_text(first.sha256)
-    [chunk] = [c["chunk_id"] for c in review.chunks_for(first.sha256, quote="Kostendeckel")]
-    refuse(monkeypatch, second.retrieval_id)
-    assert review.extracted_text(first.sha256) is None
-    assert review.chunks_for(first.sha256, quote="Kostendeckel") == []
-    assert "withheld" in review.chunk(chunk)
 
 
 def test_a_forbidding_copy_in_another_partition_withholds_nothing_here(root, data, monkeypatch):
@@ -641,113 +566,7 @@ def test_an_original_deleted_while_a_search_runs_is_not_in_its_results(root, dat
     assert "gelöschten Originals" not in repr(report)
 
 
-# -- second final review: stored content of the review interface, protection that changes during a search ------
-
-import json  # noqa: E402
-
-from open_intelligence.review.sources import CLAIMS_FORMAT  # noqa: E402
-
-SECRET_STATEMENT = "GEHEIME-AUSSAGE-AUS-DER-ANALYSE"
-
-
-def stored_analysis(root, retrieval, workspace="fall"):
-    """A stored AI analysis of ``retrieval`` as ``analyze-original`` writes it (the fields the review reads)."""
-    ctx = context(root, workspace)
-    ctx.analyses_dir.mkdir(parents=True, exist_ok=True)
-    analysis_id = "a" * 32
-    (ctx.analyses_dir / f"{analysis_id}.json").write_text(json.dumps({
-        "scope": ctx.scope, "model": {"model": "m"},
-        "source": {"retrieval_id": retrieval.retrieval_id, "sha256": retrieval.sha256, "title": "Geheimer Titel"},
-        "findings": [{"id": "f1", "type": "claim", "content": {"statement": SECRET_STATEMENT},
-                      "quote": "Kapitalertragsteuer", "evidence": {"byte_start": 4, "byte_end": 23,
-                                                                   "quote": "Kapitalertragsteuer"}}]}))
-    return analysis_id
-
-
-def saved_run(tmp_path, name, data):
-    runs = tmp_path / "runs"
-    runs.mkdir(exist_ok=True)
-    (runs / name).write_text(json.dumps(data))
-    return runs
-
-
-def secret_original(root):
-    return indexed(root, connector_original(root, name="analyse", title="Analysiert",
-                                            text="Die Kapitalertragsteuer, gespeichert analysiert."))
-
-
-@pytest.mark.parametrize("change", ["block", "refuse"])
-def test_stored_analyses_of_a_protected_original_show_nothing_of_it(root, data, monkeypatch, change):
-    target = secret_original(root)
-    analysis = stored_analysis(root, target)
-    review = ReviewData(str(root), workspace="fall", actor="jutta")
-    assert review.analyses() and SECRET_STATEMENT in repr(review.findings(analysis))
-    block(root, target) if change == "block" else refuse(monkeypatch, target.retrieval_id)
-    review = ReviewData(str(root), workspace="fall", actor="jutta")
-    assert review.analyses() == [] and review.overview()["analyses"] == 0
-    shown = repr(review.findings(analysis))
-    assert SECRET_STATEMENT not in shown and "Kapitalertragsteuer" not in shown and "Geheimer Titel" not in shown
-
-
-@pytest.mark.parametrize("change", ["block", "refuse"])
-def test_saved_claims_of_a_protected_original_show_nothing_of_it(root, data, tmp_path, monkeypatch, change):
-    target = secret_original(root)
-    runs = saved_run(tmp_path, "aussagen.json", {"format": CLAIMS_FORMAT, "claims": [
-        {"id": "c1", "statement": SECRET_STATEMENT, "quote": "Kapitalertragsteuer", "retrieval_id": target.retrieval_id}]})
-    review = ReviewData(str(root), workspace="fall", actor="jutta", runs_dir=runs)
-    assert SECRET_STATEMENT in repr(review.run("aussagen.json"))
-    block(root, target) if change == "block" else refuse(monkeypatch, target.retrieval_id)
-    shown = repr(review.run("aussagen.json"))
-    assert SECRET_STATEMENT not in shown and "Kapitalertragsteuer" not in shown
-
-
-def test_saved_claims_without_a_checkable_original_are_withheld_even_with_a_demo_mark(root, data, tmp_path,
-                                                                                   monkeypatch):
-    target = secret_original(root)
-    claims = [{"id": "c1", "statement": SECRET_STATEMENT, "quote": "irgendwas", "retrieval_id": "0" * 32}]
-    runs = saved_run(tmp_path, "produktiv.json", {"format": CLAIMS_FORMAT, "claims": claims})
-    saved_run(tmp_path, "demo.json", {"format": CLAIMS_FORMAT, "demo": True, "claims": claims + [
-        {"id": "c2", "statement": "ECHTE-QUELLE", "quote": "Kapitalertragsteuer", "retrieval_id": target.retrieval_id}]})
-    review = ReviewData(str(root), workspace="fall", actor="jutta", runs_dir=runs)
-    assert SECRET_STATEMENT not in repr(review.run("produktiv.json"))  # not checkable: withheld
-    demo = review.run("demo.json")
-    assert SECRET_STATEMENT not in repr(demo) and demo["withheld"] == 1  # a mark in the file is no permission
-    assert "ECHTE-QUELLE" in repr(demo)  # what names a stored, permitted original is shown, demo or not
-    refuse(monkeypatch, target.retrieval_id)
-    assert "ECHTE-QUELLE" not in repr(review.run("demo.json"))  # "demo" unlocks nothing that is stored
-
-
-@pytest.mark.parametrize("change", ["block", "refuse"])
-def test_saved_rankings_of_a_protected_original_show_nothing_of_it(root, data, tmp_path, monkeypatch, change):
-    target = secret_original(root)
-    report = documents_service.search(context(root, "fall"), "Kapitalertragsteuer", authority=EVERYTHING)
-    assert report["results"]
-    runs = saved_run(tmp_path, "suche.json", report)
-    saved_run(tmp_path, "vergleich.json", {"rankings": {"q1": {"words": [
-        {"rank": 1, "chunk_id": r["chunk_id"], "sha256": r["source_sha256"], "text": r["text"]}
-        for r in report["results"]]}}, "model": None})
-    review = ReviewData(str(root), workspace="fall", actor="jutta", runs_dir=runs)
-    assert "gespeichert analysiert" in repr(review.run("suche.json"))
-    block(root, target) if change == "block" else refuse(monkeypatch, target.retrieval_id)
-    for name in ("suche.json", "vergleich.json"):
-        shown = repr(review.run(name))
-        assert "gespeichert analysiert" not in shown and target.sha256 not in shown, name
-
-
-def test_saved_rankings_without_a_checkable_original_are_withheld(root, data, tmp_path):
-    runs = saved_run(tmp_path, "fremd.json", {"query": "q", "results": [
-        {"rank": 1, "chunk_id": "c", "source_sha256": "f" * 64, "text": "FREMDER-TEXT"}]})
-    assert "FREMDER-TEXT" not in repr(ReviewData(str(root), workspace="fall", actor="jutta",
-                                                 runs_dir=runs).run("fremd.json"))
-
-
-def test_related_originals_follow_the_current_source_rules(root, data, monkeypatch):
-    first = connector_original(root, name="verwandt", title="Text", text="Erste Fassung des Eintrags.")
-    second = connector_original(root, name="verwandt", title="PDF", text="Zweite Fassung des Eintrags.")
-    review = ReviewData(str(root), workspace="fall", actor="jutta")
-    assert [r["retrieval_id"] for r in review.related(first)] == [second.retrieval_id]
-    refuse(monkeypatch, second.retrieval_id)
-    assert review.related(first) == []
+# -- second final review: protection that changes during a search ---------------------------------------------
 
 
 def test_a_block_during_a_hybrid_search_leaves_no_trace_in_ranks_and_counts(root, data):
@@ -798,107 +617,9 @@ def test_a_search_whose_protection_keeps_changing_stops_with_a_store_error(root,
     assert stopped.value.code == "changed" and "Kapitalertragsteuer" not in str(stopped.value)
 
 
-def test_the_review_reports_a_search_stopped_for_changing_protection(root, data, monkeypatch):
-    target = indexed(root, connector_original(root, name="wechsel", title="W", text="Die Kapitalertragsteuer hier."))
-    monkeypatch.setattr(documents_service, "SEARCH_ATTEMPTS", 1)
-    real = documents_service._ranked_words
-
-    def ranked(*args, **kwargs):
-        hits = real(*args, **kwargs)
-        block(root, target)
-        return hits
-    monkeypatch.setattr(documents_service, "_ranked_words", ranked)
-    with pytest.raises(ReviewError, match="changed"):
-        ReviewData(str(root), workspace="fall", actor="jutta").search("Kapitalertragsteuer")
-
-
 # -- third final review: origin partition of saved results, "demo" unlocks nothing, overview, last check ----------
 
 SHARED_BYTES = "Die Kapitalertragsteuer, privat und öffentlich mit denselben Bytes gespeichert."
-
-
-def private_and_public_copy(root):
-    """The same bytes stored (and indexed) in the workspace and in the public area: two partitions."""
-    private = indexed(root, connector_original(root, name="geteilt", title="Privat", text=SHARED_BYTES))
-    public = put(root, SHARED_BYTES, "geteilt.txt", workspace=None)
-    assert public.sha256 == private.sha256 and public.retrieval_id != private.retrieval_id
-    return private, public
-
-
-def saved_search(tmp_path, root, name="suche.json"):
-    report = documents_service.search(context(root, "fall"), "Kapitalertragsteuer", authority=EVERYTHING,
-                                      own_only=True)
-    assert report["results"] and all(r["index_scope"].startswith("private:") for r in report["results"])
-    return saved_run(tmp_path, name, report), report
-
-
-def test_a_permitted_public_copy_never_releases_a_saved_result_of_a_private_copy(root, data, tmp_path, monkeypatch):
-    private, public = private_and_public_copy(root)
-    runs, report = saved_search(tmp_path, root)
-    saved_run(tmp_path, "vergleich.json", {"rankings": {"q": {"words": [
-        {"rank": 1, "chunk_id": r["chunk_id"], "sha256": r["source_sha256"],
-         "retrieval_id": r["sources"][0]["retrieval_id"], "text": r["text"]} for r in report["results"]]}}})
-    review = ReviewData(str(root), workspace="fall", actor="jutta", runs_dir=runs)
-    shown = review.run("suche.json")
-    [entry] = shown["queries"]["Kapitalertragsteuer"]["words"]
-    assert entry["index_scope"] == report["results"][0]["index_scope"] and entry["sources"]  # origin kept
-    refuse(monkeypatch, private.retrieval_id)  # the public copy still permits everything
-    for name in ("suche.json", "vergleich.json"):
-        assert "privat und öffentlich" not in repr(review.run(name)), name
-
-
-def test_saved_results_that_cannot_be_traced_to_a_partition_are_withheld(root, data, tmp_path):
-    target = secret_original(root)
-    runs = saved_run(tmp_path, "alt.json", {"rankings": {"q": {"words": [
-        {"rank": 1, "chunk_id": "c", "sha256": target.sha256, "text": "ALTDATEN-OHNE-HERKUNFT"}]}}})
-    saved_run(tmp_path, "alt-suche.json", {"query": "q", "results": [
-        {"rank": 1, "chunk_id": "c", "source_sha256": target.sha256, "text": "ALTDATEN-OHNE-HERKUNFT"}]})
-    review = ReviewData(str(root), workspace="fall", actor="jutta", runs_dir=runs)
-    for name in ("alt.json", "alt-suche.json"):
-        assert "ALTDATEN-OHNE-HERKUNFT" not in repr(review.run(name)), name
-
-
-def test_saved_results_of_a_deleted_original_are_withheld(root, data, tmp_path):
-    target = secret_original(root)
-    runs, _ = saved_search(tmp_path, root)
-    context(root, "fall").originals().delete(target.retrieval_id, authority=EVERYTHING)
-    shown = repr(ReviewData(str(root), workspace="fall", actor="jutta", runs_dir=runs).run("suche.json"))
-    assert "gespeichert analysiert" not in shown
-
-
-def test_a_demo_mark_in_a_productive_file_unlocks_nothing(root, data, tmp_path):
-    target = secret_original(root)
-    runs = saved_run(tmp_path, "markiert.json", {"format": CLAIMS_FORMAT, "demo": True, "claims": [
-        {"id": "c1", "statement": SECRET_STATEMENT, "quote": "x", "retrieval_id": "0" * 32}]})
-    saved_run(tmp_path, "markiert-suche.json", {"demo": True, "query": "q", "results": [
-        {"rank": 1, "chunk_id": "c", "source_sha256": "f" * 64, "index_scope": "public", "text": "FREMDER-TEXT",
-         "sources": [{"retrieval_id": "0" * 32}]}]})
-    review = ReviewData(str(root), workspace="fall", actor="jutta", runs_dir=runs)
-    assert SECRET_STATEMENT not in repr(review.run("markiert.json"))
-    assert "FREMDER-TEXT" not in repr(review.run("markiert-suche.json"))
-    assert target  # the workspace has stored originals; none of them is named
-
-
-def test_findings_check_the_scope_of_the_analysis_like_the_list(root, data):
-    target = secret_original(root)
-    analysis = stored_analysis(root, target)
-    path = context(root, "fall").analyses_dir / f"{analysis}.json"
-    record = json.loads(path.read_text())
-    record["scope"] = context(root, "anderer").scope  # an analysis of another scope, copied here
-    path.write_text(json.dumps(record))
-    review = ReviewData(str(root), workspace="fall", actor="jutta")
-    assert review.analyses() == []
-    assert SECRET_STATEMENT not in repr(review.findings(analysis))
-
-
-def test_the_overview_counts_only_documents_that_may_be_shown_now(root, data, monkeypatch):
-    shown = indexed(root, connector_original(root, name="zaehlen1", title="A", text="Erstes zählbares Dokument."))
-    withdrawn = indexed(root, connector_original(root, name="zaehlen2", title="B", text="Zweites zählbares Dokument."))
-    before = ReviewData(str(root), workspace="fall", actor="jutta").overview()
-    refuse(monkeypatch, withdrawn.retrieval_id)
-    after = ReviewData(str(root), workspace="fall", actor="jutta").overview()
-    assert after["documents"] == before["documents"] - 1 and after["chunks"] < before["chunks"]
-    assert shown
 
 
 def test_a_block_after_ranking_while_the_report_is_assembled_is_still_caught(root, data):
