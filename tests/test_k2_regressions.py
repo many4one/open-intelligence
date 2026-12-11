@@ -129,12 +129,11 @@ def test_every_store_connection_sets_secure_delete(tmp_path, store):
 
 
 def test_every_sqlite_connection_of_the_package_goes_through_a_store_function():
-    """ADR-080 section 5: no ``sqlite3.connect`` outside the connection functions of the stores, but the read-only
-    exception of the frozen evaluation (F6), which has its own test."""
+    """ADR-080 section 5: no ``sqlite3.connect`` outside the connection functions of the stores."""
     package = Path(__file__).resolve().parents[1] / "src" / "open_intelligence"
     allowed = {("knowledge/store.py", "_db"), ("cases/store.py", "_db"), ("graph/store.py", "_db"),
                ("documents/index.py", "_db"), ("data/original_store.py", "_db"), ("data/claim_index.py", "_db"),
-               ("data/sqlite_schema.py", "open_read_only"), ("evaluation/comparable.py", None)}
+               ("data/sqlite_schema.py", "open_read_only")}
     import ast
     found = []
     for path in sorted(package.rglob("*.py")):
@@ -275,31 +274,6 @@ def test_n6_a_proof_with_a_second_name_is_no_proof_and_a_deletion_does_not_make_
     with pytest.raises(StoreError), deletion_lock(root, exclusive=False):
         protection.read_run(ctx, run, ledger=_ledger(ctx))
     assert os.stat(proof).st_nlink == 2
-
-
-# -- F6: the frozen evaluation opens the document index read-only --------------------------------------
-
-@pytest.mark.parametrize("statement", [
-    "INSERT INTO partition (singleton, scope) VALUES (2, 'x')", "UPDATE chunks SET text = 'x'", "DELETE FROM chunks",
-    "CREATE TABLE neu (a)", "DROP TABLE chunks", "PRAGMA user_version = 99", "VACUUM",
-    "INSERT INTO chunks_fts (chunks_fts) VALUES ('optimize')"])
-def test_f6_the_evaluation_connection_cannot_write(tmp_path, statement):
-    """Owner's decision F6: ``evaluation/comparable.py`` may open a database directly because the connection
-    is read-only (``mode=ro``). Every kind of write through it fails, and the file is unchanged."""
-    from open_intelligence.evaluation import comparable
-    ctx = workspace(tmp_path / "store")
-    with ctx.document_index()._db(create=True):
-        pass
-    path = ctx.document_index().path
-    before = path.read_bytes()
-    db = comparable._open(path)
-    try:
-        with pytest.raises(sqlite3.OperationalError, match="readonly|read-only|read only"):
-            db.execute(statement)
-            db.commit()
-    finally:
-        db.close()
-    assert path.read_bytes() == before
 
 
 # -- R2: wording in the keys of JSON columns ------------------------------------------------------------

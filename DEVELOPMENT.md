@@ -1,6 +1,6 @@
 # Developing Open Intelligence
 
-Current goal and priorities: [docs/plan.md](docs/plan.md). Frozen components: [docs/eingefroren.md](docs/eingefroren.md).
+Current goal and priorities: [docs/plan.md](docs/plan.md). Removed components and archive tags: [docs/eingefroren.md](docs/eingefroren.md).
 Working rules for coding agents: [AGENTS.md](AGENTS.md).
 
 ## Environment
@@ -47,7 +47,7 @@ uv run --locked open-intelligence          # checks configuration, prints "boots
 
 The earlier demonstration commands (`analyze-fixture`, `analyze-lei`,
 `analyze-sec`, `persist-lei`, `read-stored-lei`, `delete-stored-lei`) and their
-runtime were removed; connectors, `originals`, `analyze-original` and `graph`
+runtime were removed; connectors, `originals` and `graph`
 replace them.
 
 Entity store: `graph import|import-analysis|show|export-ftm|stats|revoke-source`
@@ -65,7 +65,6 @@ scope context. `tests/cli_contract.json` records every command, option, default 
 choice; `tests/test_cli_contract.py` fails on any unintended change. After a deliberate
 CLI change, regenerate it with `python tests/cli_contract.py > tests/cli_contract.json`.
 
-AI analysis: `analyze-original` (parsed by `ai/cli.py`).
 
 ## Code layout
 
@@ -89,10 +88,7 @@ src/open_intelligence/
   acquisition/imports.py import core for a chosen file: rules, provenance, type by content
   ai/model.py            OpenAI-compatible chat adapter (kept for C2; no active caller today)
   ai/document.py         original -> text with a per-character map to original bytes
-  ai/analyze.py          general extraction prompt, excerpts, coverage, budget (frozen)
   ai/evidence.py         byte-level quotation verification against the original (kept)
-  ai/support.py          model-based semantic-support check (frozen)
-  ai/cli.py              analyze-original command (frozen)
   graph/store.py         entity store: entities, relationships, assertions, statements
   graph/importers.py     GLEIF, SEC 13D XML and analysis-result importers
   graph/ftm.py           FtM export/import with OI sidecar; graph/ftm_schema.json (FtM subset)
@@ -105,7 +101,7 @@ src/open_intelligence/
   comparison/            comparison orders, Verlauf per Vorschrift, static HTML pages (KERN), compare command
   knowledge/             knowledge store, articles, marks, export, knowledge command (ADR-068)
   redaktion/             local editorial workplace (Starlette, Jinja2, KERN), redaktion command
-  reports/               store.py: revocation of stored reports (active); pipeline, rendering, report command (frozen)
+  reports/               store.py: revocation of stored reports (the report command was removed)
   cli.py                 entry point and dispatch
   data/original_store.py durable original store: SQLite metadata + content-addressed
                          files, operator authority, source restrictions, scope, verify, delete
@@ -136,10 +132,8 @@ Core does not import `data` or `analysis`. Keep that direction.
   `followthemoney` package (installed only for the check) and checks the ICIJ
   Offshore Leaks CSV headers (`scripts/ftm_compat_check.py`).
 - `.github/workflows/docker-live.yml` builds the image, acquires real SEC filings,
-  removes/recreates containers, moves the store to another directory, verifies it
-  and runs `analyze-original` with two models (`OI_MODEL_BASE_URL`,
-  `OI_MODEL_API_KEY`, `OI_MODEL_A`, `OI_MODEL_B` repository secrets; deleted on
-  2026-11-17, so the analysis step currently has no model and fails).
+  removes/recreates containers, moves the store to another directory and verifies it
+  (its AI analysis step went with `analyze-original` on 2026-12-11).
 - `.github/workflows/lobby-pilot.yml` runs `scripts/lobby_pilot.py` with
   `examples/pilot-lobby-registers.json` (secrets `LOBBYREGISTER_API_KEY`,
   optional `LDA_API_KEY`), twice.

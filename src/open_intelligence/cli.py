@@ -17,10 +17,8 @@ COMMANDS = (
     ("lobby", "acquisition", "search and store lobbying and foreign-agent register records"),
     ("originals", "acquisition", "list, show, export, verify, delete or import stored originals"),
     ("workspace", "acquisition", "create or list private research workspaces"),
-    ("analyze-original", "analysis", "AI analysis of a stored original with verified quotations"),
     ("graph", "graph", "entity and relationship store, FollowTheMoney export"),
     ("documents", "documents", "extract stored originals (local) and search them (full text, semantic)"),
-    ("report", "report", "write a cited report from stored documents with a language model"),
     ("compare", "compare", "find shared wording between stored documents; HTML pages per pair"),
     ("case", "case", "collect stored originals under a research question and compare them"),
     ("knowledge", "knowledge", "claims with evidence and reviews, knowledge entries and links"),
@@ -50,14 +48,8 @@ def _dispatch(command: str, argv: list[str]) -> int:
     if target == "redaktion":
         from open_intelligence.redaktion import cli as redaktion_cli
         return redaktion_cli.main(argv)
-    if target == "knowledge":
-        from open_intelligence.knowledge import cli as knowledge_cli
-        return knowledge_cli.main(argv)
-    if target == "report":
-        from open_intelligence.reports import cli as report_cli
-        return report_cli.main(argv)
-    from open_intelligence.ai import cli as ai_cli
-    return ai_cli.main(argv)
+    from open_intelligence.knowledge import cli as knowledge_cli
+    return knowledge_cli.main(argv)
 
 
 def main() -> int:

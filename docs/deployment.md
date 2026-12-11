@@ -17,7 +17,6 @@ docker compose build
 docker compose run --rm oi research "Company Name" --source sec --actor "$USER"
 docker compose run --rm oi acquire sec <CIK> --form 10-K --max-filings 1 --actor "$USER"
 docker compose run --rm oi originals verify --actor "$USER"
-docker compose run --rm oi analyze-original <ID> --model <model> --allow-external --actor "$USER"
 ```
 
 - Store location in the container: `/data/store` (`OI_STORE`). On the host it is
@@ -39,7 +38,7 @@ Removing or rebuilding the container does not touch the data directory.
 
 ## Move the store to another Linux host
 
-1. Stop all writers: no `acquire`, `research` or `analyze-original` may run.
+1. Stop all writers: no `acquire` or `research` may run.
 2. Copy the data directory. Either copy everything while nothing runs:
    ```sh
    rsync -a --numeric-ids data/ newhost:/srv/open-intelligence/data/

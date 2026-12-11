@@ -16,17 +16,16 @@ review time per hit, exact sources), not by the number of ADRs, documents or pas
 
 Current goal, building blocks and order: [docs/plan.md](docs/plan.md).
 
-## Frozen components
+## Removed and archived components
 
-[docs/eingefroren.md](docs/eingefroren.md) lists components that stay in the repository but
-are not developed further (gold standard and review cockpit, `evaluation`, report pipeline,
-`analyze-original`, review interface). Experiments of the document-analysis phase (model
+The components that were frozen (gold standard and review cockpit, `evaluation`, report pipeline,
+`analyze-original`, review interface) were removed from the repository on 2026-12-11; the tag
+`archive/eingefroren-vollstaendig-2026-12-11` holds their last complete state. Experiments of the document-analysis phase (model
 comparison, phase-B runner, line references, section analysis, retrieval experiments E1–E9a)
-are not on `main`; they are kept as `archive/*` tags, listed in the same file. Do not
-extend frozen components or bring archived experiments back wholesale; take over a single
-piece (for example the line-reference evidence) only when an active building block needs it. Change them only to keep tests
-and security intact, or when an active building block needs them; then first move them back
-to active in `docs/plan.md`. Do not resume the abandoned goals listed in `docs/plan.md`
+were never on `main`; they are kept as `archive/*` tags. [docs/eingefroren.md](docs/eingefroren.md) lists
+both, and the parts that are kept without an active user. Do not bring removed components or archived
+experiments back wholesale; take over a single piece (for example the line-reference evidence) only when
+an active building block needs it, and then first name it as active in `docs/plan.md`. Do not resume the abandoned goals listed in `docs/plan.md`
 (sentence-level meaning-faithful claim extraction as product core, automatic speaker and
 semantic-support verification, gold-standard coverage as progress measure).
 

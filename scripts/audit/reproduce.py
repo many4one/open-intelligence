@@ -35,7 +35,6 @@ from open_intelligence.acquisition import cli as acquisition_cli  # noqa: E402
 from open_intelligence.acquisition.common import public_restrictions  # noqa: E402
 from open_intelligence.acquisition.deletion import delete_original, pending  # noqa: E402
 from open_intelligence.acquisition.imports import import_original  # noqa: E402
-from open_intelligence.ai import cli as ai_cli  # noqa: E402
 from open_intelligence.cases import cli as case_cli  # noqa: E402
 from open_intelligence.cases.store import CaseStore  # noqa: E402
 from open_intelligence.comparison import cli as comparison_cli  # noqa: E402
@@ -173,70 +172,7 @@ def internal_upload(work: Path) -> None:
         say(f"  letzte Zeile: {line}")
 
 
-# -- 3: a blocked original and a „trusted“ endpoint in analyze-original (frozen component) ----------------------------
-
-class Sent(BaseException):
-    """Raised by the recorder instead of sending: the request was complete and about to leave."""
-
-
-def blocked_external(work: Path) -> None:
-    root = work / "store"
-    registry = WorkspaceRegistry(root)
-    registry.create("offen", actor=ACTOR, purpose="Nachstellung", protection="standard")
-    registry.create("streng", actor=ACTOR, purpose="Nachstellung", protection="keine_externe_ki")
-    marker = "Vertrauliche Angabe 4711 zum Verfahren"
-    text = f"Gutachten. {marker}. " + "Weiterer Text des Gutachtens. " * 30
-    seen = {}
-
-    def recorder(config):
-        class Model:
-            def __init__(self):
-                self.config = config
-
-            def complete(self, messages):
-                seen["host"], seen["text"] = config.host, " ".join(m["content"] for m in messages)
-                raise Sent
-        return Model()
-    factory, ai_cli.MODEL_FACTORY = ai_cli.MODEL_FACTORY, recorder
-
-    def analyse(workspace: str, rid: str, *extra) -> str:
-        seen.clear()
-        try:
-            code, line = quiet(ai_cli.main, [rid, "--max-chunks", "1", *extra, *common(root, workspace)])
-        except Sent:
-            return (f"Anfrage an {seen['host']} war fertig zum Senden; Wortlaut des Dokuments in der Anfrage: "
-                    f"{marker in seen['text']}")
-        return f"nicht gesendet (Exit {code}): {line}"
-    try:
-        os.environ.update({"OI_MODEL_BASE_URL": "https://models.example.net/v1", "OI_MODEL": "m",
-                           "OI_MODEL_API_KEY": "nachstellung"})
-        os.environ.pop("OI_TRUSTED_MODEL_ENDPOINTS", None)
-        ctx = cli_common.context(str(root), "offen")
-        made = import_original(ctx, AUTH, content=text.encode(), name="gutachten.txt",
-                               public_url="https://example.org/gutachten.txt", allow_external=True).retrieval
-        knowledge = KnowledgeStore(ctx, AUTH)
-        knowledge.add_verbatim_claim(sha256=made.sha256, quote=marker, actor=ACTOR)
-        say(f"a) Bereich „offen“ (standard), externe Verarbeitung beim Import erlaubt, ohne Sperre: "
-            f"{analyse('offen', made.retrieval_id, '--allow-external')}")
-        version = knowledge.text_versions_of(made.sha256)[0]["id"]
-        knowledge.block("text_version", version, reason="privacy", actor=ACTOR)
-        say(f"   Textfassung gesperrt (Grund privacy); Original in blocked_originals: "
-            f"{made.sha256 in ctx.blocked_originals()}")
-        say(f"   analyze-original --allow-external danach: {analyse('offen', made.retrieval_id, '--allow-external')}")
-
-        strict = cli_common.context(str(root), "streng")
-        inner = import_original(strict, AUTH, content=text.encode(), name="gutachten.txt").retrieval
-        say(f"b) Bereich „streng“ (keine_externe_ki), interner Upload, Endpunkt nicht gelistet: "
-            f"{analyse('streng', inner.retrieval_id, '--allow-external')}")
-        os.environ.update({"OI_MODEL_BASE_URL": "https://gpu.example.net/v1",
-                           "OI_TRUSTED_MODEL_ENDPOINTS": "https://gpu.example.net/v1"})
-        say(f"   derselbe Aufruf, Endpunkt https://gpu.example.net/v1 in OI_TRUSTED_MODEL_ENDPOINTS: "
-            f"{analyse('streng', inner.retrieval_id)}")
-    finally:
-        ai_cli.MODEL_FACTORY = factory
-        for name in ("OI_MODEL_BASE_URL", "OI_MODEL", "OI_MODEL_API_KEY", "OI_TRUSTED_MODEL_ENDPOINTS"):
-            os.environ.pop(name, None)
-
+# -- 3: a blocked original and a „trusted“ endpoint in analyze-original: removed with the command (2026-12-11) --
 
 # -- 4: the text file of a deleted original after an interrupted deletion --------------------------------------------
 
@@ -494,7 +430,6 @@ SCENARIOS = {
     "interner-upload": (internal_upload, "Interner Upload im Fallpaket, im Wissensexport abgelehnt", "B-01"),
     "loeschung-textdatei": (deletion_text_file, "Textfassung bleibt nach unterbrochener Löschung liegen", "B-02"),
     "loeschung-freitext": (deletion_free_text, "Gelöschter Wortlaut in Freitexten außerhalb von WORDING", "B-03"),
-    "gesperrt-extern": (blocked_external, "analyze-original: gesperrtes Original; gelisteter Endpunkt", "B-06, B-07"),
     "muster": (patterns, "Laufzeit der Zitat- und Überschriftenmuster", "B-10"),
     "falldatenbank": (case_database_remnants, "Überschriebene Begründung in der Datei cases.sqlite3", "B-11"),
     "export-umzug": (moved_exports, "Exporte nach einem Umzug von Speicher und Exportordner", "B-12"),

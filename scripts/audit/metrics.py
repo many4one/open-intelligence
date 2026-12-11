@@ -32,7 +32,7 @@ import xml.etree.ElementTree as ElementTree
 
 PACKAGE = "open_intelligence"
 WINDOW = 8
-FROZEN = ("gold", "review", "evaluation", "report", "analyze", "finalize")  # test files of frozen components
+FROZEN = ("gold", "review", "evaluation", "report", "analyze", "finalize")  # test files of the frozen components (removed 2026-12-11)
 
 
 def code_lines(text: str) -> list[tuple[int, str]]:

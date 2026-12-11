@@ -379,18 +379,6 @@ def test_a_graph_import_does_not_keep_an_original_deleted_meanwhile(root, monkey
     assert clean(root, None, original.sha256)
 
 
-def test_an_analysis_result_of_an_original_deleted_meanwhile_is_not_kept(root):
-    from open_intelligence.ai import cli as ai_cli
-    original = put_sec(root)
-    ctx = context(root, None)
-    path = ctx.analyses_dir / "a.json"
-    record = {"source": {"retrieval_id": original.retrieval_id, "sha256": original.sha256}, "findings": []}
-    assert ai_cli._save(path, record, ctx, original, EVERYTHING) and path.exists()
-    delete_original(ctx, EVERYTHING, original.retrieval_id, actor=ACTOR)
-    assert not path.exists()  # the deletion removed it
-    assert ai_cli._save(path, record, ctx, original, EVERYTHING) is False and not path.exists()  # not rewritten
-
-
 # -- findings of the independent review (#166) ---------------------------------------------------
 
 def object_file(root, workspace, sha256):

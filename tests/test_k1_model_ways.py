@@ -485,29 +485,6 @@ def test_a_result_without_the_proof_that_covers_it_is_not_stored(root, monkeypat
 
 # == through the commands ============================================================================
 
-def test_the_analysis_goes_through_the_guard_and_records_the_proof_of_its_run(root, monkeypatch, capsys):
-    """``analyze-original`` with the real adapter: the guard decides each request, the analysis record names the
-    class of the endpoint and the proof of the run."""
-    from open_intelligence.ai import cli as ai_cli
-    net = Net(monkeypatch, answers=[(200, {}, json.dumps({"choices": [{"message": {"content": json.dumps(
-        {"findings": []})}, "finish_reason": "stop"}], "model": "m"}).encode())] * 3)
-    made = original(root, "offen", ("Gutachten. " + "Weiterer Text des Gutachtens. " * 30).encode(), name="g.txt")
-    for name, value in (("OI_MODEL_BASE_URL", EXTERNAL), ("OI_MODEL", "m"), ("OI_MODEL_API_KEY", KEY)):
-        monkeypatch.setenv(name, value)
-    arguments = [made.retrieval_id, "--max-chunks", "1", "--json", "--actor", "tester", "--store", str(root),
-                 "--workspace", "offen"]
-    assert ai_cli.main(arguments) == 2 and "not listed in OI_TRUSTED_MODEL_ENDPOINTS" in capsys.readouterr().err
-    assert net.posted == []
-    code = ai_cli.main([*arguments, "--allow-external"])
-    record = json.loads(capsys.readouterr().out)
-    assert code in (0, 3) and len(net.posted) == 1
-    assert record["disclosure"]["endpoint_class"] == "external" and record["disclosure"]["external_transmission"]
-    proof = record["runs"][-1]["proof"]
-    assert proof["requests"] == 1 and proof["external"] is True
-    opened = context(root, "offen")
-    assert protection.read_run(opened, proof["run"], ledger=_ledger(opened))["proof_sha256"] == proof["proof_sha256"]
-
-
 # == a real server on the loopback address ============================================================
 
 class Runtime(http.server.BaseHTTPRequestHandler):
@@ -693,50 +670,6 @@ def test_a_request_without_an_answer_stays_in_the_proof_as_of_unknown_transmissi
     assert made.sha256 != sha
 
 
-def test_a_stand_in_for_the_adapter_is_decided_but_proves_nothing(root, monkeypatch):
-    """Review, point 6: tests replace the adapter by an object that answers without a network. Its requests
-    are decided, but the guard controls neither its connection nor its bytes. The proof of such a run says so
-    (synthetic), and no result is stored on it. It is never asked as a local endpoint."""
-    from open_intelligence.ai.model import ModelReply, guarded
-
-    class StandIn:
-        def __init__(self, config):
-            self.config, self.calls = config, 0
-
-        def complete(self, messages):
-            self.calls += 1
-            return ModelReply(SAID, 1, 1, "m", "stop")
-    made = original(root, "offen", b"Amtlicher Text mit einer Aussage dazu.")
-    ctx = context(root, "offen")
-    guard = ModelGuard(ctx, WITH_CONSENT, protection.originals_subject([made.sha256]), since=output.begin(ctx),
-                       env={})
-    model = guarded(ModelConfig(EXTERNAL, "m"), guard, StandIn)
-    assert model.complete(MESSAGES).text == SAID
-    proof = guard.finish()
-    assert proof["synthetic"] is True and proof["requests"][0]["transmission"] == "substitute"
-    assert proof["requests"][0]["response_sha256"] is None
-    store = KnowledgeStore(ctx, WITH_CONSENT)
-    result = store.propose({"provider": "x", "model": "m", "external": True, "inputs": [made.sha256],
-                            "proof": proof["run"], "result": SAID}, proposal(made.sha256), actor="tester", since=output.begin(store.ctx))
-    assert result["outcome"] == "failed" and "stand-in" in store.model_run(result["run"])["detail"]
-    assert store.claims() == []
-    # as a local endpoint a stand-in is never asked: there is no connection whose address could be checked
-    register(root, "streng")
-    inner = original(root, "streng", b"Interner Text.")
-    local_guard = ModelGuard(context(root, "streng"), AUTHORITY, protection.originals_subject([inner.sha256]),
-                             since=output.begin(context(root, "streng")), env={})
-    stand_in = guarded(ModelConfig(LOCAL, "m", trusted_endpoints=(LOCAL,)), local_guard, StandIn)
-    assert "after these checks" in refused(lambda: stand_in.complete(MESSAGES)) and stand_in._model.calls == 0
-    # and the commands use it only where a test replaced the module attribute; no option or variable selects it
-    import inspect
-
-    from open_intelligence.ai import cli as ai_cli
-    from open_intelligence.reports import cli as report_cli
-    assert ai_cli.MODEL_FACTORY is OpenAICompatibleModel and report_cli.MODEL_FACTORY is None
-    for module in (ai_cli, report_cli):
-        assert "environ" not in inspect.getsource(module).split("MODEL_FACTORY", 1)[1].split("\n", 1)[0]
-
-
 def test_a_record_of_a_run_says_what_became_of_each_request(root, monkeypatch):
     ctx, made, proof, _ = a_run(root, "offen", monkeypatch)
     subject = protection.originals_subject([made.sha256])
@@ -760,77 +693,6 @@ def test_a_record_of_a_run_says_what_became_of_each_request(root, monkeypatch):
 
 # == review of ``de689c0`` ============================================================================
 # 1: no result without the proof of its run
-
-def analysis_run(root, monkeypatch, capsys, *extra):
-    from open_intelligence.ai import cli as ai_cli
-    net = Net(monkeypatch, answers=[(200, {}, json.dumps({"choices": [{"message": {"content": json.dumps(
-        {"findings": []})}, "finish_reason": "stop"}], "model": "m"}).encode())] * 3)
-    made = original(root, "offen", ("Gutachten. " + "Weiterer Text des Gutachtens. " * 30).encode(), name="g.txt")
-    for name, value in (("OI_MODEL_BASE_URL", EXTERNAL), ("OI_MODEL", "m"), ("OI_MODEL_API_KEY", KEY)):
-        monkeypatch.setenv(name, value)
-    code = ai_cli.main([made.retrieval_id, "--max-chunks", "1", "--actor", "tester", "--store", str(root),
-                        "--workspace", "offen", "--allow-external", *extra])
-    said = capsys.readouterr()
-    saved = [json.loads(p.read_text()) for p in (context(root, "offen").directory / "analyses").glob("*.json")]
-    return code, said, net, saved
-
-
-def proof_cannot_be_written(monkeypatch):
-    def record_run(*args, **options):
-        raise protection.refused("the proof of the run could not be written (disk full)")
-    monkeypatch.setattr(protection, "record_run", record_run)
-
-
-def test_an_analysis_whose_proof_cannot_be_recorded_is_no_successful_run(root, monkeypatch, capsys):
-    """Review of ``de689c0``, point 1: the request was sent and answered, then the proof of the run cannot be
-    written. On ``de689c0`` the command printed a line, saved the record as an analysed run and ended with
-    success. Now it fails, the record says that this run has no proof and how many requests went out, and the
-    excerpt of this run does not count as analysed."""
-    from open_intelligence.cli_common import FAILED
-    proof_cannot_be_written(monkeypatch)
-    code, said, net, saved = analysis_run(root, monkeypatch, capsys)
-    assert len(net.posted) == 1 and code == FAILED
-    assert "1 request" in said.err and "may have reached" in said.err and SECRET not in said.err
-    (record,) = saved
-    run = record["runs"][-1]
-    assert run["proof"] is None and run["state"] == "no proof" and run["requests_sent"] == {"answered": 1, "unknown": 0}
-    assert [e["status"] for e in record["excerpts"].values()] == ["no proof"] and record["findings"] == []
-    assert record["coverage"]["complete"] is False
-
-
-def test_an_analysis_with_its_proof_says_so(root, monkeypatch, capsys):
-    code, said, net, saved = analysis_run(root, monkeypatch, capsys)
-    (record,) = saved
-    assert code == 0 and record["runs"][-1]["state"] == "proven" and record["runs"][-1]["proof"]["requests"] == 1
-
-
-def test_a_report_whose_proof_cannot_be_recorded_is_neither_stored_as_one_nor_exported(tmp_path, monkeypatch, capsys):
-    """The same for ``report``: on ``de689c0`` the report was written and, with ``--out-dir``, exported, with
-    ``run_proof: null``."""
-    import test_reports
-    from test_documents import process, store
-    root = tmp_path / "store"
-    monkeypatch.setenv("OI_MODEL_BASE_URL", test_reports.LOCAL)
-    monkeypatch.setenv("OI_MODEL", "fake-27b")
-    monkeypatch.setenv("OI_TRUSTED_MODEL_ENDPOINTS", test_reports.LOCAL)
-    monkeypatch.delenv("OI_EMBEDDING_MODEL", raising=False)
-    models = []
-    monkeypatch.setattr(test_reports.report_cli, "MODEL_FACTORY",
-                        lambda config: models.append(test_reports.FakeModel(config)) or models[-1])
-    for content, name, kind in ((test_reports.HTML, "antwort.html", "text/html"),
-                                (test_reports.LDA, "filing.json", "application/json")):
-        assert process(root, store(root, None, content, name=name, content_type=kind).retrieval_id).status == "indexed"
-    proof_cannot_be_written(monkeypatch)
-    out = tmp_path / "export"
-    code = test_reports.run(root, test_reports.QUESTION, "--out-dir", str(out))
-    said = capsys.readouterr()
-    assert models and models[0].calls, "the model was asked"
-    assert code != 0 and not out.exists(), said.err
-    assert "proof of this run could not be recorded" in said.err and "may have reached" in said.err
-    reports = context(root, None).directory / "reports"
-    stored = [p.name for folder in reports.iterdir() for p in folder.iterdir()] if reports.exists() else []
-    assert "report.md" not in stored and "report.html" not in stored      # at most the record of what happened
-
 
 # 2: the proposal that is taken over is one the answer holds, with its own evidence
 
@@ -940,51 +802,6 @@ def test_a_registration_changed_while_the_endpoint_was_checked_refuses(root, mon
 
 # 4: one class of the endpoint, for the checks before, the collection, the records and the decision
 
-@pytest.mark.parametrize("workspace", ["offen", "streng"])
-def test_a_registered_local_runtime_is_local_for_the_report_command_too(root, monkeypatch, capsys, workspace):
-    """Review of ``de689c0``, point 4: ``report`` took every endpoint that is not listed for an external
-    service. A registered local runtime needed ``--allow-external``, an internal file was left out of the
-    passages, and the record said "external". (Its plain-HTTP address was refused before that.)"""
-    from test_documents import process
-    from open_intelligence.reports import cli as report_cli
-    net = Net(monkeypatch, addresses=("127.0.0.1",))
-    register(root, workspace)
-    inner = original(root, workspace, b"<p>Interne Notiz zur Kapitalertragsteuer und ihrer Zeugin.</p>",
-                     name="notiz.html", provider="local-file")
-    assert process(root, inner.retrieval_id, workspace).status == "indexed"
-    monkeypatch.setenv("OI_MODEL_BASE_URL", LOCAL)
-    monkeypatch.setenv("OI_MODEL", "m")
-    monkeypatch.delenv("OI_EMBEDDING_MODEL", raising=False)
-    monkeypatch.setattr(report_cli, "MODEL_FACTORY", None)
-    code = report_cli.main(["Kapitalertragsteuer Zeugin", "--actor", "tester", "--store", str(root),
-                            "--workspace", workspace])
-    said = capsys.readouterr()
-    assert "external" not in said.err.lower() and "not sent" not in said.err.lower(), said.err
-    assert net.posted, "the passage of the internal file was sent to the local runtime"
-    assert b"Interne Notiz" in net.posted[0][1]
-    (folder,) = (context(root, workspace).directory / "reports").iterdir()
-    record = json.loads((folder / "report.json").read_text())
-    assert record["disclosure"]["endpoint_class"] == "local" and record["disclosure"]["external_transmission"] is False
-    assert "local model runtime" in record["disclosure"]["basis"]
-    assert record["search"]["not_sent_not_permitted"] == 0 and code is not None
-
-
-def test_the_analysis_names_a_local_runtime_as_local(root, monkeypatch, capsys):
-    from open_intelligence.ai import cli as ai_cli
-    net = Net(monkeypatch, addresses=("127.0.0.1",), answers=[(200, {}, json.dumps({"choices": [{"message": {
-        "content": json.dumps({"findings": []})}, "finish_reason": "stop"}], "model": "m"}).encode())])
-    register(root, "streng")
-    made = original(root, "streng", ("Interner Vermerk. " * 40).encode(), name="v.txt", provider="local-file")
-    monkeypatch.setenv("OI_MODEL_BASE_URL", LOCAL)
-    monkeypatch.setenv("OI_MODEL", "m")
-    code = ai_cli.main([made.retrieval_id, "--max-chunks", "1", "--json", "--actor", "tester", "--store", str(root),
-                        "--workspace", "streng"])
-    record = json.loads(capsys.readouterr().out)
-    assert code == 0 and len(net.posted) == 1
-    assert record["disclosure"]["endpoint_class"] == "local" and record["disclosure"]["external_transmission"] is False
-    assert record["runs"][-1]["proof"]["external"] is False
-
-
 # 5: the proof of a run is used once
 
 def test_of_many_at_once_one_stores_a_result_on_a_proof(root, monkeypatch):
@@ -1039,85 +856,6 @@ def chat(payload) -> tuple:
                                 "model": "m"}).encode()
 
 
-def analysis(root, monkeypatch, capsys, made, answers, *extra):
-    """One run of ``analyze-original`` over ``made`` with the real adapter; (exit code or the exception that
-    ended it, what was printed, the network, the analysis file as it stands)."""
-    from open_intelligence.ai import cli as ai_cli
-    net = Net(monkeypatch, answers=list(answers))
-    for name, value in (("OI_MODEL_BASE_URL", EXTERNAL), ("OI_MODEL", "m"), ("OI_MODEL_API_KEY", KEY)):
-        monkeypatch.setenv(name, value)
-    try:
-        code = ai_cli.main([made.retrieval_id, "--max-chunks", "1", "--actor", "tester", "--store", str(root),
-                            "--workspace", "offen", "--allow-external", *extra])
-    except BaseException as error:       # an abrupt end (the tests of R3) or an error nothing handled
-        code = error
-    said = capsys.readouterr()
-    (saved,) = [json.loads(p.read_text()) for p in (context(root, "offen").directory / "analyses").glob("*.json")]
-    return code, said, net, saved
-
-
-def file_system_fails_at(monkeypatch, ctx, step):
-    """A real error of the file system at one step of writing the proof of a run (``OSError``, as the system
-    raises it), only for files of the proofs."""
-    import errno
-    runs = ctx.directory / protection.RUNS
-    full = OSError(errno.ENOSPC, "No space left on device")
-    if step == "mkdir":
-        runs.parent.mkdir(parents=True, exist_ok=True)
-        runs.write_text("no directory")                      # the place of the proofs is a file: mkdir fails
-        return
-    real_open, real_fdopen, real_fsync, mine = os.open, os.fdopen, os.fsync, set()
-
-    def opening(path, flags, *more, **options):
-        if protection.RUNS not in str(path):
-            return real_open(path, flags, *more, **options)
-        if step == "open":
-            raise full
-        fd = real_open(path, flags, *more, **options)
-        mine.add((fd, os.fstat(fd).st_ino))        # by number and file: a number is used again after a close
-        return fd
-
-    def ours(fd):
-        try:
-            return (fd, os.fstat(fd).st_ino) in mine
-        except OSError:
-            return False
-
-    def fdopening(fd, *more, **options):
-        handle = real_fdopen(fd, *more, **options)
-        if not ours(fd) or step not in ("write", "flush"):
-            return handle
-
-        class Failing:
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *error):
-                handle.close()
-
-            def __getattr__(self, name):
-                return getattr(handle, name)
-
-            def write(self, text):
-                if step == "write":
-                    handle.write(text[:len(text) // 2])      # half of it is in the file
-                    handle.flush()
-                    raise full
-                return handle.write(text)
-
-            def flush(self):
-                raise full
-        return Failing()
-
-    def fsyncing(fd):
-        if ours(fd) and step == "fsync":
-            raise full                                       # the whole text is in the file, not known to be kept
-        return real_fsync(fd)
-    monkeypatch.setattr(os, "open", opening)
-    monkeypatch.setattr(os, "fdopen", fdopening)
-    monkeypatch.setattr(os, "fsync", fsyncing)
-
-
 def proofs(root) -> list:
     """Every file of the place of the proofs that reads as a proof of a run."""
     ctx, found = context(root, "offen"), []
@@ -1128,53 +866,6 @@ def proofs(root) -> list:
         except StoreError:
             pass
     return found
-
-
-@pytest.mark.parametrize("step", ["mkdir", "open", "write", "flush", "fsync"])
-def test_a_file_system_error_while_the_proof_is_written_is_no_successful_analysis(root, monkeypatch, capsys, step):
-    """Review of ``aed2ea9``, R1: the commands handled only a refusal of the decision module. A real error of
-    the file system ended ``analyze-original`` with an unhandled exception, the excerpt stayed stored as
-    analysed, and after a failed ``fsync`` (or a write cut short) a file stood at the place of the proof."""
-    from open_intelligence.cli_common import FAILED
-    made = original(root, "offen", GUTACHTEN, name="g.txt")
-    file_system_fails_at(monkeypatch, context(root, "offen"), step)
-    code, said, net, saved = analysis(root, monkeypatch, capsys, made, [chat(FOUND)])
-    assert len(net.posted) == 1 and code == FAILED, code
-    assert "proof of this run could not be recorded" in said.err and "may have reached" in said.err
-    assert proofs(root) == [], "nothing at the place of the proofs reads as a proof"
-    runs = context(root, "offen").directory / protection.RUNS
-    assert not runs.is_dir() or list(runs.iterdir()) == [], "nothing unfinished is left behind"
-    assert saved["findings"] == [] and saved["coverage"]["excerpts_analyzed"] == [] and "provisional" not in saved
-    assert saved["runs"][-1]["state"] == "no proof" and saved["runs"][-1]["requests_sent"] == {"answered": 1, "unknown": 0}
-
-
-@pytest.mark.parametrize("step", ["mkdir", "fsync"])
-def test_a_file_system_error_while_the_proof_is_written_is_no_report(tmp_path, monkeypatch, capsys, step):
-    import test_reports
-    from test_documents import process, store
-    root = tmp_path / "store"
-    monkeypatch.setenv("OI_MODEL_BASE_URL", test_reports.LOCAL)
-    monkeypatch.setenv("OI_MODEL", "fake-27b")
-    monkeypatch.setenv("OI_TRUSTED_MODEL_ENDPOINTS", test_reports.LOCAL)
-    monkeypatch.delenv("OI_EMBEDDING_MODEL", raising=False)
-    monkeypatch.setattr(test_reports.report_cli, "MODEL_FACTORY", lambda config: test_reports.FakeModel(config))
-    for content, name, kind in ((test_reports.HTML, "antwort.html", "text/html"),
-                                (test_reports.LDA, "filing.json", "application/json")):
-        assert process(root, store(root, None, content, name=name, content_type=kind).retrieval_id).status == "indexed"
-    ctx = context(root, None)
-    runs = ctx.directory / protection.RUNS
-    file_system_fails_at(monkeypatch, ctx, step)
-    out = tmp_path / "export"
-    try:
-        code = test_reports.run(root, test_reports.QUESTION, "--out-dir", str(out))
-    except OSError as error:
-        code = error
-    said = capsys.readouterr()
-    assert code not in (0, None) and not isinstance(code, OSError), code
-    assert "proof of this run could not be recorded" in said.err and not out.exists()
-    reports = ctx.directory / "reports"
-    assert not reports.exists() or not any(p.name.startswith("report.") for f in reports.iterdir() for p in f.iterdir())
-    assert not runs.is_dir() or list(runs.glob("*.json")) == []
 
 
 def test_half_a_proof_is_no_proof(root, monkeypatch):
@@ -1199,87 +890,7 @@ def judged(record, verdict="supported") -> tuple:
                               for f in record["findings"] for n in range(1, 6)]})
 
 
-def test_assessments_of_earlier_findings_by_a_run_without_proof_are_discarded(root, monkeypatch, capsys):
-    """Review of ``aed2ea9``, R2. Run 1 extracts a finding and has its proof. Run 2 continues the analysis and
-    assesses that finding; its proof cannot be recorded. On ``aed2ea9`` the assessment of run 2 stayed in the
-    finding of run 1."""
-    from open_intelligence.cli_common import FAILED
-    made = original(root, "offen", GUTACHTEN, name="g.txt")
-    code, said, net, first = analysis(root, monkeypatch, capsys, made, [chat(FOUND)])
-    assert code == 0 and len(first["findings"]) == 1 and first["findings"][0]["evidence"]["verified"]
-    assert first["findings"][0]["semantic_support"]["status"] == "not_assessed"
-    with monkeypatch.context() as patch:
-        proof_cannot_be_written(patch)
-        code, said, net, second = analysis(root, patch, capsys, made, [judged(first)], "--resume", "--assess-support")
-    assert code == FAILED and len(net.posted) == 1, said.err        # the assessment was asked for and answered
-    assert second["findings"] == first["findings"] and second["excerpts"] == first["excerpts"]
-    assert second["usage"] == first["usage"] and second["disclosure"] == first["disclosure"]
-    assert second["runs"][0] == first["runs"][0] and second["runs"][-1]["state"] == "no proof"
-    assert second["runs"][-1]["requests_sent"] == {"answered": 1, "unknown": 0} and "provisional" not in second
-    # with its proof, the same continuation is kept
-    code, said, net, third = analysis(root, monkeypatch, capsys, made, [judged(first)], "--resume", "--assess-support")
-    assert code == 0 and third["findings"][0]["semantic_support"]["status"] == "supported"
-    assert third["runs"][-1]["state"] == "proven"
-
-
 # R3: what a run has not proved yet is stored as provisional, and never taken up as a result
-
-def test_what_a_run_saves_before_its_proof_is_marked_provisional(root, monkeypatch, capsys):
-    """Review of ``aed2ea9``, R3: every save during a run showed the excerpt as analysed, like a finished one."""
-    import copy
-    from open_intelligence.ai import cli as ai_cli
-    made = original(root, "offen", GUTACHTEN, name="g.txt")
-    real, saves = ai_cli._save, []
-
-    def saving(path, record, *more, **options):
-        saves.append(copy.deepcopy(record))
-        return real(path, record, *more, **options)
-    monkeypatch.setattr(ai_cli, "_save", saving)
-    code, said, net, saved = analysis(root, monkeypatch, capsys, made, [chat(FOUND)])
-    assert code == 0 and len(saves) >= 2
-    for before in saves[:-1]:
-        assert "not proven" in before["provisional"]["state"]
-        assert before["findings"] == [] and before["coverage"]["excerpts_analyzed"] == []   # nothing counts yet
-        assert before["provisional"]["record"]["coverage"]["excerpts_analyzed"] == [1]
-    assert "provisional" not in saves[-1] and saves[-1]["coverage"]["excerpts_analyzed"] == [1]
-    assert saved["runs"][-1]["state"] == "proven" and len(saved["findings"]) == 1
-
-
-def test_a_run_that_ends_abruptly_before_its_proof_leaves_no_result_and_is_not_taken_up(root, monkeypatch, capsys):
-    """The process ends after the answer and before the proof: nothing more is written, so the file is what the
-    last save of the run left. On ``aed2ea9`` that was an analysed excerpt with its findings; a continuation
-    took it for done and asked nothing."""
-    made = original(root, "offen", GUTACHTEN, name="g.txt")
-    with monkeypatch.context() as patch:
-        def ends(self):
-            raise KeyboardInterrupt
-        patch.setattr(ModelGuard, "finish", ends)
-        ended, said, net, left = analysis(root, patch, capsys, made, [chat(FOUND)])
-    assert isinstance(ended, KeyboardInterrupt) and len(net.posted) == 1
-    assert left["findings"] == [] and left["coverage"]["excerpts_analyzed"] == [] and left["coverage"]["complete"] is False
-    assert "not proven" in left["provisional"]["state"] and proofs(root) == []
-    code, said, net, again = analysis(root, monkeypatch, capsys, made, [chat(FOUND)], "--resume")
-    assert code == 0 and len(net.posted) == 1, "the excerpt is asked again"
-    assert again["analysis_id"] == left["analysis_id"] and "provisional" not in again
-    assert [run.get("state") for run in again["runs"]] == ["ended without proof", "proven"]
-    assert again["runs"][0]["requests_sent"] == "unknown" and "not known" in said.err
-    assert len(again["findings"]) == 1 and again["coverage"]["excerpts_analyzed"] == [1]
-
-
-def test_assessments_of_a_run_that_ended_abruptly_are_not_taken_up(root, monkeypatch, capsys):
-    made = original(root, "offen", GUTACHTEN, name="g.txt")
-    code, said, net, first = analysis(root, monkeypatch, capsys, made, [chat(FOUND)])
-    with monkeypatch.context() as patch:
-        def ends(self):
-            raise KeyboardInterrupt
-        patch.setattr(ModelGuard, "finish", ends)
-        ended, said, net, left = analysis(root, patch, capsys, made, [judged(first, "unsupported")], "--resume",
-                                          "--assess-support")
-    assert isinstance(ended, KeyboardInterrupt) and len(net.posted) == 1
-    assert left["findings"] == first["findings"]                       # as run 1 proved them
-    code, said, net, again = analysis(root, monkeypatch, capsys, made, [judged(first)], "--resume", "--assess-support")
-    assert code == 0 and len(net.posted) == 1 and again["findings"][0]["semantic_support"]["status"] == "supported"
-
 
 # R4: the mark of a used proof stays unless it is certain that nothing was stored
 
@@ -1394,78 +1005,6 @@ def test_a_proof_is_never_overwritten_and_other_unfinished_files_are_left_alone(
 
 
 # 2: a separate analysis process is killed before its proof, and the analysis is continued
-
-class Killing(http.server.BaseHTTPRequestHandler):
-    """A model runtime that answers the first chat request and, when the second one has arrived, kills the
-    process that sent it (SIGKILL: no handler, no cleanup runs there)."""
-    victim, posts, kill = None, [], True
-
-    def log_message(self, *args):
-        pass
-
-    def do_GET(self):
-        body = json.dumps({"data": [{"id": "m"}]}).encode()
-        self.send_response(200)
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def do_POST(self):
-        import signal
-        data = self.rfile.read(int(self.headers["Content-Length"]))
-        type(self).posts.append(data)
-        if type(self).kill and len(type(self).posts) == 2:
-            os.kill(type(self).victim.pid, signal.SIGKILL)
-            return
-        body = chat(FOUND if b"Musterbank" in data else {"entities": [], "relationships": [], "claims": []})[2]
-        self.send_response(200)
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-
-def test_a_killed_analysis_process_leaves_no_result_and_its_transmissions_count_as_unknown(root):
-    """Condition 2, with a real second process: ``analyze-original`` runs as its own process against a server
-    on the loopback address, is killed while its second request is out (the first excerpt is answered and
-    saved, the proof is not written), and the analysis is then continued by another process."""
-    import subprocess
-    import sys
-    Killing.victim, Killing.posts, Killing.kill = None, [], True
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Killing)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        url = f"http://127.0.0.1:{server.server_address[1]}/v1"
-        listeners, how = model_module._listeners(server.server_address[1])
-        names = sorted({name for _, name, _ in listeners or []})
-        register(root, "offen", base_url=url, runtime=(names or ["unbekannt"])[0])
-        text = ("Gutachten. Die Musterbank AG zahlte im Jahr 2025 eine Strafe. " + "Weiterer Text des Gutachtens. " * 200)
-        made = original(root, "offen", text.encode(), name="g.txt")
-        environment = {**{k: v for k, v in os.environ.items() if not k.startswith("OI_")},
-                       "OI_MODEL_BASE_URL": url, "OI_MODEL": "m"}
-        command = [sys.executable, "-m", "open_intelligence", "analyze-original", made.retrieval_id, "--max-chunks", "2",
-                   "--chunk-chars", "2000", "--actor", "tester", "--store", str(root), "--workspace", "offen"]
-        Killing.victim = subprocess.Popen(command, env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        out, err = Killing.victim.communicate(timeout=120)
-        assert Killing.victim.returncode < 0 and len(Killing.posts) == 2, (Killing.victim.returncode, err[-600:])
-        (path,) = (context(root, "offen").directory / "analyses").glob("*.json")
-        left = json.loads(path.read_text())
-        assert left["findings"] == [] and left["coverage"]["excerpts_analyzed"] == [] and "runs" in left
-        assert "not proven" in left["provisional"]["state"] and "unknown" in left["provisional"]["requests_sent"]
-        assert left["provisional"]["record"]["coverage"]["excerpts_analyzed"] == [1]      # answered, not proven
-        assert proofs(root) == []
-        Killing.kill, Killing.posts = False, []
-        done = subprocess.run([*command, "--resume"], env=environment, capture_output=True, timeout=120)
-        assert done.returncode == 0, done.stderr[-600:]
-        assert b"not known" in done.stderr and len(Killing.posts) == 2, "both excerpts are asked again"
-        again = json.loads(path.read_text())
-        assert "provisional" not in again and again["coverage"]["excerpts_analyzed"] == [1, 2]
-        assert [run.get("state") for run in again["runs"]] == ["ended without proof", "proven"]
-        assert again["runs"][0]["requests_sent"] == "unknown"
-        assert len(again["findings"]) == 1 and len(proofs(root)) == 1
-    finally:
-        server.shutdown()
-        server.server_close()
-
 
 # == final review of K1 (``3cbdc84``) ==================================================================
 # 3: the proof is kept, with its entry in the directory, or there is none

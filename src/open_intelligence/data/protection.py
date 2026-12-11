@@ -107,17 +107,17 @@ WAYS = (
     WayOut(15, "saving model proposals", (), DECIDED,
            "no output itself: KnowledgeStore.propose takes a run that names originals only with the proof of the "
            "run (record_run); C2.4 is its first caller"),
-    WayOut(16, "report export (frozen)", ("reports/cli.py",), DECIDED),
+    WayOut(16, "report export (removed)", (), EXEMPT,
+           "the report command was removed from the repository on 2026-12-11; the stored reports of existing "
+           "stores stay covered by the deletion (reports/store.py)"),
     WayOut(17, "connector requests", ("acquisition/http.py", "tls.py"), EXEMPT,
            "search terms and identifiers to public sources; planned with R1 (ADR-075)"),
-    WayOut(18, "git push of ratings (frozen)", ("review/gitsync.py", "review/ratings.py", "review/gold.py",
-                                               "review/__main__.py"), EXEMPT,
-           "ratings and originals of the public gold corpus from a store of its own; no content of a workspace"),
-    WayOut(19, "evaluation result file (frozen)", ("evaluation/__main__.py", "evaluation/comparable.py"), EXEMPT,
-           "reads document indexes named by their path, outside any workspace context, and takes indexes of the "
-           "public area only (both are checked; a workspace's index is refused); writes counts, provider names, "
-           "digests over everything and the checked parameters of the run into a new file; no wording, no "
-           "identifiers (examined in K1, appendix D)"),
+    # The numbers of the ways are quoted in ADR-079 and the audits, so a way that no longer exists keeps its
+    # number: its code was removed with the frozen components (tag archive/eingefroren-vollstaendig-2026-12-11).
+    WayOut(18, "git push of ratings (removed)", (), EXEMPT,
+           "the gold review and its Git exchange were removed from the repository on 2026-12-11"),
+    WayOut(19, "evaluation result file (removed)", (), EXEMPT,
+           "the evaluation package was removed from the repository on 2026-12-11"),
 )
 
 
