@@ -34,7 +34,7 @@ Keine Entscheidung ist vollständig abgelöst (Stand mit ADR-075). Teilweise abg
 | 012 | Nicht-destruktive Pack-Komposition | zurückgestellt | – | – |
 | 013 | Teilerfolg | zurückgestellt | – | – |
 | 014 | Retry und Rerun | zurückgestellt | – | – |
-| 015 | Budget als Laufzeitgrenze | zurückgestellt; Grundsätze **geplant** nur für Rechercheprojekte (ADR-074) | nur im eingefrorenen `analyze-original` umgesetzt | verfeinert durch 028 |
+| 015 | Budget als Laufzeitgrenze | zurückgestellt; Grundsätze **geplant** nur für Rechercheprojekte (ADR-074) | war nur im entfernten `analyze-original` umgesetzt (bis 11.12.2026) | verfeinert durch 028 |
 | 016 | Verpflichtende Provenienz | **aktiv** | SHA-256, Byte- und Zeichenbereiche, Werkzeug und Version, Modellläufe, `uid` (ADR-070) | – |
 | 017 | Kontrollierte Planerweiterung | zurückgestellt; Grundsätze **geplant** nur für Rechercheprojekte (ADR-074) | Erweiterung nur als Änderungsvorschlag mit Freigabe; nicht umgesetzt | teilweise durch 025 |
 | 018 | Menschlich bearbeitbare KI-Pläne | zurückgestellt; Grundsätze **geplant** nur für Rechercheprojekte (ADR-073) | Recherchekonzept bearbeitbar vor P2; nicht umgesetzt | verfeinert durch 026 |
@@ -59,7 +59,7 @@ Keine Entscheidung ist vollständig abgelöst (Stand mit ADR-075). Teilweise abg
 | 046 | Zweckgebundene Offenlegung, Veröffentlichung | **aktiv** (Offenlegung) / geplant (Veröffentlichung, Schritt F) | Export mit Vorprüfung und Manifest; keine Veröffentlichung | – |
 | 047 | Policy-gesteuerte externe Aktionen | geplant | Upload und Veröffentlichung (Schritt F); heute erlaubt keine Schutzstufe sie (ADR-071) | – |
 | 048 | Ergebnisse externer Aktionen | geplant | Schritt F | – |
-| 049–051 | Evaluation, Neubewertung, Referenzen | zurückgestellt | `evaluation/` und Goldstandard eingefroren (`docs/eingefroren.md`) | – |
+| 049–051 | Evaluation, Neubewertung, Referenzen | zurückgestellt | `evaluation/` und Goldstandard am 11.12.2026 entfernt (`docs/eingefroren.md`) | – |
 | 052–054 | Community-Registry, Vertrauen, Moderation | zurückgestellt | – | – |
 | 055 | Selbst gehostet und offline | **aktiv** | vollständig lokal betreibbar; Modelle lokal (Ollama) | – |
 | 056 | Datenschutzfreundliche Diagnose | **aktiv** | nur lokale Diagnose (JSON auf stderr), keine Telemetrie | – |

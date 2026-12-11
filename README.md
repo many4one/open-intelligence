@@ -18,10 +18,10 @@ topics, cross-case search) is under way: [docs/c1-plan.md](docs/c1-plan.md). Mon
 phase C. Goal, building blocks and order: [docs/plan.md](docs/plan.md) (German); terms:
 [CONTEXT.md](CONTEXT.md); which architecture decisions apply now:
 [docs/architecture/decisions/README.md](docs/architecture/decisions/README.md#geltungsstatus-heute-stand-25112026).
-Frozen components (gold standard, report pipeline, `analyze-original`, review interface) stay usable
-but are no longer developed. Parts kept without an active user today (U.S. sources, the entity store)
-are listed in [docs/eingefroren.md](docs/eingefroren.md), as are the `archive/*` tags of earlier
-experiments.
+The frozen components (gold standard, report pipeline, `analyze-original`, review interface) were removed
+on 2026-12-11; their last complete state is the tag `archive/eingefroren-vollstaendig-2026-12-11`. Parts kept without an active user today
+(U.S. sources, the entity store) are listed in [docs/eingefroren.md](docs/eingefroren.md), as are the
+`archive/*` tags of earlier experiments.
 
 ## Parliamentary documents and court decisions
 
@@ -216,7 +216,7 @@ uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
   original is shown: every read checks the original first.
 
   **Not reached, and not reversible by this command** (besides claims in a person's own words, above):
-  - exported folders, case packages, compare pages and `report --out-dir` written outside the store;
+  - exported folders, case packages, compare pages and folders the removed `report --out-dir` wrote outside the store;
   - copies outside the database files: backups, Time Machine, file-system and SSD remnants, journals;
   - content already sent to an external model provider (it cannot be recalled; ADR-039 records what was
     sent).
@@ -279,7 +279,6 @@ uv run open-intelligence workspace protect case-1 --protection keine_externe_ki 
 uv run open-intelligence originals import notes.pdf --title "Notes" --author "Team" --date 2026-11 --workspace case-1 --actor "your-name"
 uv run open-intelligence originals import paper.pdf --public-url https://example.org/paper.pdf --workspace case-1 --actor "your-name"
 uv run open-intelligence acquire sec <CIK> --workspace case-1 --actor "your-name"
-uv run open-intelligence analyze-original <ID> --workspace case-1 --actor "your-name"
 uv run open-intelligence graph import <ID> --workspace case-1 --actor "your-name"
 ```
 
@@ -377,7 +376,7 @@ them, never the other instead:
 | Kind | Commands | Decided for |
 |---|---|---|
 | **Internal working output** (yours, not for passing on) | `compare`, `case compare` (the local view), `originals export` (a personal working copy), the preview and the Markdown working copy of an article (also as downloads in the Redaktion) | the workspace's level and its blocks |
-| **Output to third parties** | `case package`, `case coverage --out`, `case order --output`, `originals export --for-third-parties`, `graph export-ftm`, `report --out-dir`, the released exports of articles and collections | the same, and the rules for passing on |
+| **Output to third parties** | `case package`, `case coverage --out`, `case order --output`, `originals export --for-third-parties`, `graph export-ftm`, the released exports of articles and collections | the same, and the rules for passing on |
 
 What this means when you use them:
 
@@ -411,7 +410,9 @@ Once a file lies in its target, the system cannot take it back; what you do with
 
 ### What is sent to a model (ADR-079)
 
-`analyze-original` and `report` send text to a chat model. Every single request, also a repeated one, is
+No command of the repository sends text to a chat model today (`analyze-original` and `report`, which did,
+were removed on 2026-12-11); the adapter and its guard stay for the local AI proposals planned in
+[docs/plan.md](docs/plan.md). Every single request through the adapter, also a repeated one, is
 decided right before it is sent, for exactly its bytes and the address it goes to; the connection is made
 directly (no proxy, no redirect followed). Where a model runs decides what it may get:
 
@@ -419,7 +420,7 @@ directly (no proxy, no redirect followed). Where a model runs decides what it ma
 |---|---|---|---|
 | **local** | registered for the workspace with its literal loopback address, and before every request: connected to that address, the registered process holds the port, the registered model is served | allowed; if the process cannot be checked: sent and recorded as "not verified" | only if the process check passed |
 | **administratively trusted** | listed in `OI_TRUSTED_MODEL_ENDPOINTS` (your own remote machine, also behind a tunnel on `localhost`) | only originals that permit external processing | refused |
-| **external** | everything else | with `--allow-external`, and only originals that permit external processing | refused |
+| **external** | everything else | only with the operator's express permission for the call, and only originals that permit external processing | refused |
 
 ```sh
 uv run open-intelligence workspace register-model-runtime fall-2 --base-url http://127.0.0.1:11434/v1 \
@@ -435,15 +436,10 @@ documents** (`docs/plan.md`). A listing in
 (`modell-laeufe/`): which requests were decided and sent, to which class of endpoint, with which checks; it
 holds digests, no text. Error messages and logs hold neither the text of a request nor a key.
 
-Both commands take the class of the endpoint from this one table: a registered local runtime needs no
-`--allow-external` and gets passages of internal files; its plain-HTTP loopback address is accepted. The
+A registered local runtime gets passages of internal files; its plain-HTTP loopback address is accepted. The
 process at the port is looked at before the request and again after the answer; if it changed, the answer is
 not used and the proof says "not verified" (the request itself is out by then). **Without the proof of its
-run there is no result:** if the proof cannot be recorded, the command fails, an analysis keeps nothing of
-that run and leaves its excerpts open, a report is neither written nor exported, and the message says how many
-requests may have reached the endpoint. While an analysis runs, its file shows what earlier runs proved; what the
-running one brings stands under `provisional` and counts only once its proof is recorded. A run that ends
-before that leaves nothing: `--resume` asks its excerpts again.
+run there is no result:** a caller of the adapter that cannot record the proof keeps nothing of that run.
 
 ### Cases: collect documents under a question, generate the order
 
@@ -1567,13 +1563,13 @@ The dependency group `redaktion` (Starlette, uvicorn, python-multipart) is insta
 use Starlette's TestClient with `httpx`, which Starlette 1.10 reports as deprecated in favour of `httpx2`
 (one warning in the test run); the switch is left for later on purpose.
 
-## Frozen components
+## Removed components
 
 `open-intelligence report`, `analyze-original`, the review interface
-(`python -m open_intelligence.review`) and the gold-standard tools still work and are
-tested, but are not developed further. The model comparison (`bench`), the phase-B runner
-(`answer`) and the retrieval experiments are not on `main`; they are kept as `archive/*`
-tags. Commands, archive tags, raw data and removed GitHub workflows:
+(`python -m open_intelligence.review`), the evaluation checks and the gold-standard tools were removed
+from the repository on 2026-12-11; the tag `archive/eingefroren-vollstaendig-2026-12-11` holds their last complete state. The model comparison
+(`bench`), the phase-B runner (`answer`) and the retrieval experiments were never on `main`; they are
+kept as `archive/*` tags. Archive tags, raw data and removed GitHub workflows:
 [docs/eingefroren.md](docs/eingefroren.md).
 
 
@@ -1616,20 +1612,17 @@ src/open_intelligence/
   knowledge/   claims, evidence states, assessments, text versions, history references, articles, export (ADR-068)
   redaktion/   the local editorial workplace (Starlette, Jinja2, KERN)
   graph/       entity/relationship store, importers, FollowTheMoney export (kept, no active user)
-  ai/          document preparation (active); model adapter and byte-level quotation check (kept); analyze/support (frozen)
+  ai/          document preparation (active); model adapter and byte-level quotation check (kept)
   core/        source versions, byte locations, operations, source restrictions
-  reports/     store of report records (active, revocation); pipeline and rendering (frozen)
-  evaluation/  frozen evaluation checks
-  review/      frozen local review interface and gold review
+  reports/     store of report records (revocation of reports that existing stores hold)
   analysis/    SEC Schedule 13D signature roles (used by the SEC importer)
 fixtures/      test inputs (retrieved originals, recorded source responses)
-eval/          frozen gold standard and evaluation baseline
 tests/         automated tests
 docs/
   plan.md        current goal and order
   c1-plan.md     phase C, first section (import, library, topics, search)
   wissensplattform.md  target picture of the knowledge platform
-  eingefroren.md frozen components, parts without an active user, archive tags
+  eingefroren.md removed components, parts without an active user, archive tags
   architecture/  architecture descriptions and ADRs (current applicability: decisions/README.md)
   compliance/    source-use requirements (Lobbyregister)
   mvp1/          MVP1 decision records (historical)
@@ -1641,7 +1634,7 @@ docs/
 - [Plan](docs/plan.md): current goal, building blocks and order; [C1 plan](docs/c1-plan.md);
   [knowledge platform](docs/wissensplattform.md) (target picture); [terms](CONTEXT.md);
   [research planner](docs/rechercheplaner.md) (architecture accepted, ADR-073–075; not implemented yet).
-- [Frozen components, parts without an active user, archive tags](docs/eingefroren.md).
+- [Removed components, parts without an active user, archive tags](docs/eingefroren.md).
 - [Lobbying registers](docs/lobby-registers.md) and the
   [Lobbyregister source-use requirements](docs/compliance/lobbyregister-source-use-and-reconciliation.md).
 - [Documents and search](docs/documents.md), [entity store and FtM mapping](docs/ftm-mapping.md).

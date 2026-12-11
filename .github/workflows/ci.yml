@@ -50,7 +50,7 @@ jobs:
       - name: Install locked dependencies
         run: uv sync --locked
 
-      - name: Install poppler (PDF tests of the gold evaluation)
+      - name: Install poppler (PDF tests)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils > /dev/null
 
       - name: Smoke test console entry point
