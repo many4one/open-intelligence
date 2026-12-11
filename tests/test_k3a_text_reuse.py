@@ -459,6 +459,13 @@ def start_preflight(world, app, client):
     return answer.headers["location"]
 
 
+def start_collection_job(world, app, client):
+    """The job that approves the collection ``band`` (B-18): the address of its page."""
+    answer = send(app, client, "POST", "/sammlung/band/freigeben", {"purpose": PURPOSE, "basis_version": "1"})
+    assert answer.status_code == 303
+    return answer.headers["location"]
+
+
 def before_k3a(w, made):
     """The request ``made`` in a store as one from before K3a is: the claim ``html`` rests on the older text
     version of ``page``, and today's text version of ``page`` was never stored (``forget_todays_text``)."""
@@ -679,6 +686,7 @@ ASKS = [
     ("POST /sammlung/{slug}/export", "an article in it cites a claim on an older HTML text version",
      lambda w: ("/sammlung/web/export", {"purpose": PURPOSE, "basis_version": "1", "folder": "web-export"}),
      []),
+    ("GET /sammlung/{slug}/auftrag/{id}", "", start_collection_job, []),
 ]
 
 
@@ -706,7 +714,7 @@ def test_t13h_no_request_of_the_redaktion_extracts_text(world, tmp_path, monkeyp
     the text of a document without a stored text version makes none either."""
     app, client = redaktion(world, tmp_path)
     seen = Extractions(monkeypatch, app)
-    made = request_of(world) if request_of not in (start_text_job, start_preflight) \
+    made = request_of(world) if request_of not in (start_text_job, start_preflight, start_collection_job) \
         else (request_of(world, app, client), None)
     seen.finish()
     seen.forget()
