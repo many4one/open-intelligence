@@ -164,12 +164,12 @@ async def article_page(request: Request):
 async def edit_page(request: Request):
     _, articles = _articles(request)
     slug = request.path_params["slug"]
-    version = articles.version(slug)
+    version, passages = articles.shown(slug)
     article = _article(articles, slug, version)
     if version and version["protected"]:
         raise KnowledgeError(f"the latest version {version['protected']}; restore an earlier version or write anew")
     cited = []
-    for claim_id in sorted({c for p in (articles.passages(slug) if version else []) for c in p["claims"]}):
+    for claim_id in sorted({c for p in passages for c in p["claims"]}):
         try:
             claim = articles.k.claim(claim_id)
             cited.append({"id": claim_id, "text": claim["text"], "usable": articles.k.status(claim_id)["usable"]})

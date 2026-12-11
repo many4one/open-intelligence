@@ -273,6 +273,14 @@ Menge nicht, sie antwortet dort weiter, und zwar richtig.
    nicht lesbar, zeigt sie Fallnamen und Zahlen trotzdem, statt abzulehnen; beides hängt nicht an Sperren, jede
    Seite, die Inhalte zeigt, lehnt weiter ab. Prüfliste und Übersicht lesen weiter den ganzen Bestand.
 
+   **Verborgene Wortlaute (11.12.2026, #198 4.5):** Ein Aufruf einer öffentlichen Methode von `Articles` liest
+   die verborgenen Wortlaute einmal und reicht sie weiter (`versions`, `articles`, `comments`, `proposals`,
+   `diff`); `shown` liefert Fassung und Passagen aus einer Berechnung, der Artikeleditor nutzt sie. Nichts wird
+   über den Aufruf hinaus gehalten; die Prüfungen vor einem Schreiben und die Schutzentscheidung lesen neu.
+   Offen: (j) das eine Lesen selbst geht weiter durch alle Aussagen und Zitate des Bereichs und gleicht sie ab
+   (`_hidden_texts`), seine Kosten wachsen also mit dem Bestand; die Artikelseite rechnet die Fassung noch je
+   Teilfrage einzeln (Schritt 3.4).
+
 Die Messungen, Prototypen, Rot- und Mutationsnachweise liegen im lokalen Messverzeichnis (`ap3/sperrzustand/`).
 
 Zum selben Thema, aus den Prüfungen von Schritt 3.1:

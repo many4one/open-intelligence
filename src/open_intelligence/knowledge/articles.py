@@ -469,12 +469,17 @@ class Articles:
             return f"cites claim A{claim}, which does not exist"
         return f"cites claim A{claim} ({row['text_hidden']})" if row["text_hidden"] else None
 
-    def _hidden(self, body: str, passages: list[dict], *, record: bool = True) -> tuple[dict[int, str], str | None]:
+    def _hidden(self, body: str, passages: list[dict], *, record: bool = True,
+                texts: list[tuple[str, str]] | None = None) -> tuple[dict[int, str], str | None]:
         """({position: why it is hidden}, why the whole body is hidden). A passage is hidden when it
         cites a hidden claim (the stored reference counts, whatever the wording) or repeats hidden
         wording; the whole body when hidden wording runs across passages. ``record`` false: the same from
-        what is stored now, reading only (asked by the protection decision inside a write transaction)."""
-        texts = self._hidden_texts(record=record)
+        what is stored now, reading only (asked by the protection decision inside a write transaction).
+        ``texts``: the hidden wordings (``_hidden_texts``) a public method read at its beginning and hands on,
+        so that one call reads them once (#198 4.5). They are never kept beyond that call, and the checks
+        before a write and the protection decision read them anew (they pass none)."""
+        if texts is None:
+            texts = self._hidden_texts(record=record)
         hidden = {}
         now = {} if record else self.k.rests_on({c for p in passages for c in p["claims"]})
 
@@ -582,8 +587,10 @@ class Articles:
     def articles(self) -> list[dict]:
         with self.k._db() as db:
             rows = [dict(r) for r in db.execute("SELECT * FROM articles ORDER BY id")]
+        texts = self._hidden_texts() if rows else []
         for row in rows:
-            latest = self.version(row["slug"])
+            latest = self._raw_version(row["slug"])
+            latest = self._shown(latest, texts)[0] if latest else None
             row["latest"] = {"number": latest["number"], "status": latest["status"]} if latest else None
             if latest:  # the title the latest version gives itself (its first "# " heading)
                 row["title"] = HIDDEN if latest["protected"] else (latest["title"] or row["title"])
@@ -631,12 +638,13 @@ class Articles:
             row["shares"] = json.loads(row.get("shares") or "[]")
         return rows
 
-    def _shown(self, version: dict) -> tuple[dict, list[dict]]:
+    def _shown(self, version: dict, texts: list[tuple[str, str]] | None = None) -> tuple[dict, list[dict]]:
         """A version and its passages as they may be shown: hidden passages without text, the body with
         ``[gesperrt]`` in their place (no body at all if hidden wording runs across passages), the title
-        only if the title passage is shown, status and approval notes only while nothing is hidden."""
+        only if the title passage is shown, status and approval notes only while nothing is hidden.
+        ``texts``: see ``_hidden``."""
         passages = self._raw_passages(version)
-        hidden, across = self._hidden(version["body"], passages)
+        hidden, across = self._hidden(version["body"], passages, texts=texts)
         shown = dict(version)
         shown["hidden_passages"] = hidden
         shown["protected"] = across or (f"{len(hidden)} passages hidden" if hidden else None)
@@ -669,19 +677,26 @@ class Articles:
 
     def version(self, slug: str, number: int | None = None) -> dict | None:
         """A version (the latest without ``number``) with its status, as it may be shown."""
+        return self.shown(slug, number)[0]
+
+    def shown(self, slug: str, number: int | None = None) -> tuple[dict | None, list[dict]]:
+        """A version (the latest without ``number``) and its passages, as they may be shown, from one
+        computation of what is hidden: what ``version`` and ``passages`` give, for a caller that needs both
+        (#198 4.5). ``(None, [])`` for an article without a version."""
         version = self._raw_version(slug, number)
-        return self._shown(version)[0] if version else None
+        return self._shown(version) if version else (None, [])
 
     def versions(self, slug: str) -> list[dict]:
         article = self.article(slug)
         with self.k._db() as db:
             numbers = [r["number"] for r in db.execute("SELECT number FROM article_versions WHERE article = ? "
                                                        "ORDER BY number", (article["id"],))]
-        return [{k: v for k, v in self.version(slug, n).items() if k != "body"} for n in numbers]
+        texts = self._hidden_texts() if numbers else []
+        return [{k: v for k, v in self._shown(self._raw_version(slug, n), texts)[0].items() if k != "body"}
+                for n in numbers]
 
     def passages(self, slug: str, number: int | None = None) -> list[dict]:
-        version = self._raw_version(slug, number)
-        return self._shown(version)[1] if version else []
+        return self.shown(slug, number)[1]
 
     def save(self, slug: str, body: str, *, actor: str, title: str | None = None, origin: str = "written",
              tools: str = "", source_name: str = "", source_sha256: str = "", basis: int | None = None) -> dict:
@@ -818,7 +833,9 @@ class Articles:
     def diff(self, slug: str, a: int, b: int) -> list[dict]:
         """Passages of version ``a`` against ``b``: equal ones skipped, changed ones with a word diff;
         hidden passages only as ``[gesperrt]``."""
-        old, new = self.passages(slug, a), self.passages(slug, b)
+        versions = [self._raw_version(slug, number) for number in (a, b)]
+        texts = self._hidden_texts()
+        old, new = (self._shown(version, texts)[1] for version in versions)
         result = []
 
         def text(p):
@@ -1431,10 +1448,10 @@ class Articles:
                 "ON v.id = c.version LEFT JOIN comment_resolutions r ON r.comment = c.id WHERE v.article = ?"
                 + (" AND v.number = ?" if number else "") + " ORDER BY c.id",
                 (article["id"], number) if number else (article["id"],))]
-        shown = {}
+        shown, texts = {}, self._hidden_texts() if rows else []
         for row in rows:
             if row["number"] not in shown:
-                shown[row["number"]] = self._shown(self._raw_version(slug, row["number"]))
+                shown[row["number"]] = self._shown(self._raw_version(slug, row["number"]), texts)
             version, passages = shown[row["number"]]
             hidden = {p["position"] for p in passages if p["hidden"]}
             row["hidden"] = (row["position"] in hidden) or (row["position"] is None and bool(version["protected"]))
@@ -1479,10 +1496,13 @@ class Articles:
                 "SELECT p.*, v.number, d.decision, d.new_version FROM text_proposals p JOIN article_versions v "
                 "ON v.id = p.version LEFT JOIN proposal_decisions d ON d.proposal = p.id WHERE v.article = ? "
                 "ORDER BY p.id", (article["id"],))]
+        shown, texts = {}, self._hidden_texts() if rows else []
         for row in rows:
-            _, passages = self._shown(self._raw_version(slug, row["number"]))
+            if row["number"] not in shown:
+                shown[row["number"]] = self._shown(self._raw_version(slug, row["number"]), texts)[1]
+            passages = shown[row["number"]]
             _, proposed = read(row["text"])
-            hidden_text, across = self._hidden(row["text"], proposed)
+            hidden_text, across = self._hidden(row["text"], proposed, texts=texts)
             row["hidden"] = bool(any(p["hidden"] for p in passages if p["position"] == row["position"])
                                  or hidden_text or across)
             if row["hidden"]:
