@@ -8,19 +8,14 @@ name: Documents with Docling (CPU)
 # 4. measures extraction time and peak memory on the committed fixtures and public
 #    Bundestag PDFs, and posts the result as a PR comment and job summary.
 # The regular CI does not install Docling or download models.
+# This run repeats the whole suite, so it runs only on demand: add the label "run-docling" to the pull request
+# (remove and add it again to repeat) or start the workflow by hand.
 
 on:
   workflow_dispatch:
   pull_request:
     branches: [main]
-    paths:
-      - 'src/open_intelligence/documents/**'
-      - 'tests/test_documents*.py'
-      - 'fixtures/documents/**'
-      - 'scripts/measure_documents.py'
-      - 'pyproject.toml'
-      - 'uv.lock'
-      - '.github/workflows/documents-docling.yml'
+    types: [labeled]
 
 permissions:
   contents: read
@@ -32,7 +27,7 @@ defaults:
 jobs:
   lock:
     name: Lock file for the documents group
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request' && github.event.label.name == 'run-docling' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -70,7 +65,7 @@ jobs:
   docling:
     name: Docling extraction, tests and measurements
     needs: lock
-    if: always() && (needs.lock.result == 'success' || needs.lock.result == 'skipped')
+    if: always() && (needs.lock.result == 'success' || needs.lock.result == 'skipped') && (github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-docling')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:

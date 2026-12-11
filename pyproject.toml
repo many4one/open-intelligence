@@ -58,5 +58,6 @@ explicit = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--import-mode=importlib"
+addopts = "--import-mode=importlib --strict-markers"
+markers = ["schwer: a test of a file that takes 5 seconds or more (tests/conftest.py); the quick stage leaves it out"]
 pythonpath = ["tests"]  # shared test helpers (fixed_rules, gold_fixture)
