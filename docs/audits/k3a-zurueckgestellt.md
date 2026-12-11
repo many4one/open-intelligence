@@ -380,6 +380,35 @@ dem Architekturaudit, folgt der Umbau der verborgenen Wortlaute: Kandidaten übe
 Fingerabdruck des Textanfangs vom Artikeltext aus, frische Prüfung nur für diese (Schemaschritt, Löschregel,
 ADR). Prüfliste und Übersicht folgen ebenfalls nach K3a.
 
+## Abnahme von K3a am 11.12.2026
+
+**Ergebnis:** von der Eigentümerin abgenommen am Stand `5bd2351` (Baum `b431c55`), mit den benannten Ausnahmen
+unten; PR #200 gemergt als `81644eb`.
+
+| Nachweis | Ergebnis |
+|---|---|
+| Ganze Suite lokal, macOS, Python 3.12.14 | 4.641 bestanden, 77 übersprungen; ebenso in der Umgebung mit Docling |
+| CI am selben Commit: ganze Suite (Linux), Docling-Lauf, macOS-Prüfung (Apple Silicon) | alle grün; Linux 4.669 bestanden, 48 übersprungen, 1 erwarteter Fehlschlag |
+| Wiederholung K2: Löschung von Anfang bis Ende an einem neuen Prüfspeicher (`k2-abnahme-macbook.md`, B1 bis B4) | jede Ausgabe wie dort erwartet; nach der Löschung enthält keine Datei den Wortlaut, ein erneuter Import bringt den Beleg nicht zurück |
+| Wiederholung K1: `scripts/audit/reproduce.py`, alle Szenarien | überall Ablehnung oder kein Rest |
+| Tests zu K1, K2 und dem Schreiber mit zweitem Dateisystem (RAM-Disk, `OI_TEST_OTHER_FS`) | 693 bestanden, keiner übersprungen |
+| Redaktion im Browser an einer Kopie des kleinen synthetischen Bestands | Blättern der Fallseite, Auswahl „Aussage übernehmen“ mit Nummernfeld (gesperrte Aussage abgelehnt, verwendbare übernommen), „Freigabe gilt nicht mehr“, Sammlungsfreigabe als Auftrag: wie beschrieben |
+
+Die Schritte hat Claude auf dem MacBook der Eigentümerin ausgeführt und ihr berichtet; die Abnahme hat sie
+erklärt. Nicht geprüft: der echte Bestand (nicht geöffnet); die vollständige Messreihe P1 bis P7 nach 4.14 des
+Auftrags (gemessen ist die Vergleichstabelle bei 100.000 Dokumenten oben); der Export eines Artikels und einer
+Sammlung im Browser (durch Tests und `reproduce.py` gedeckt).
+
+**Benannte Ausnahmen:** Artikelseiten rund 520 s je Aufruf bei 100.000 Aussagen; Prüfliste und Übersicht rund
+74 s; öffentliche Quellensuche 11,7 s; keine unabhängige Zweitprüfung der Schritte 3.3 bis 3.5.
+
+**Bei der Abnahme aufgefallen, nicht geändert:** Die Übersicht zeigt in „Zuletzt bearbeitete Artikel“ den
+Rohwert `approved` statt „freigegeben“; die Ablehnung einer nicht verwendbaren Aussage bei der Übernahme ist
+englisch.
+
+**Reihenfolge danach (Entscheidung der Eigentümerin):** zuerst der Umbau der verborgenen Wortlaute, dann das
+Architekturaudit als Vereinfachungsaudit; Prüfliste und Übersicht sowie eine zweite Exportstufe als Vorschläge.
+
 ## Weitere Punkte für das Audit
 
 - Die Sammelmeldung „no export: N obstacles, e.g. …“ und die Form `part 1 (…): …` bleiben in der Redaktion englisch (für alle Hindernisse).
