@@ -113,11 +113,6 @@ WAYS = (
     WayOut(18, "git push of ratings (frozen)", ("review/gitsync.py", "review/ratings.py", "review/gold.py",
                                                "review/__main__.py"), EXEMPT,
            "ratings and originals of the public gold corpus from a store of its own; no content of a workspace"),
-    WayOut(19, "evaluation result file (frozen)", ("evaluation/__main__.py", "evaluation/comparable.py"), EXEMPT,
-           "reads document indexes named by their path, outside any workspace context, and takes indexes of the "
-           "public area only (both are checked; a workspace's index is refused); writes counts, provider names, "
-           "digests over everything and the checked parameters of the run into a new file; no wording, no "
-           "identifiers (examined in K1, appendix D)"),
 )
 
 
