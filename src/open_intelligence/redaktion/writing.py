@@ -102,7 +102,9 @@ def _article(articles: Articles, slug: str, version: dict | None = None) -> dict
 @_guarded
 async def articles_page(request: Request):
     _, articles = _articles(request)
-    return _page(request, "articles.html.j2", articles=articles.articles(), kinds=KINDS, **_names())
+    listed = articles.articles_page(page=page_number(request.query_params.get("seite")), size=PAGE_SIZE)
+    return _page(request, "articles.html.j2", articles=listed["rows"], total=listed["total"], page=listed["page"],
+                 pages=listed["pages"], address="/artikel", kinds=KINDS, **_names())
 
 
 @_guarded
@@ -533,7 +535,10 @@ async def all_exports(request: Request):
 @_guarded
 async def dossiers(request: Request):
     _, articles = _articles(request)
-    return _page(request, "articles.html.j2", articles=[a for a in articles.articles() if a["kind"] == "dossier"],
+    listed = articles.articles_page(page=page_number(request.query_params.get("seite")), size=PAGE_SIZE,
+                                    kind="dossier")
+    return _page(request, "articles.html.j2", articles=listed["rows"], total=listed["total"], page=listed["page"],
+                 pages=listed["pages"], address="/dossiers",
                  kinds=("dossier",) + tuple(k for k in KINDS if k != "dossier"), heading="Dossiers", **_names())
 
 

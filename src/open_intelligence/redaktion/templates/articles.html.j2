@@ -3,6 +3,7 @@
 {% block body %}
 <h1>{{ heading or "Artikel" }}</h1>
 {% if articles %}
+{% if pages > 1 %}<p role="status"><strong>{{ total }} {{ heading or "Artikel" }}</strong> · Seite {{ page }} von {{ pages }}</p>{% endif %}
 <table>
 <tr><th>Artikel</th><th>Art</th><th>Version</th><th>Status</th></tr>
 {% for a in articles %}
@@ -10,6 +11,7 @@
 <td>{{ a.latest.number if a.latest else "–" }}</td><td>{% if not a.latest %}noch kein Text{% elif a.latest.status == "approved" and not a.latest.holds %}<span class="status status-nein">Freigabe gilt nicht mehr</span><br><span class="muted">vermerkt als freigegeben; eine Passage oder Aussage ist betroffen</span>{% else %}{{ status_names[a.latest.status] }}{% endif %}</td></tr>
 {% endfor %}
 </table>
+{% if pages > 1 %}<p>{% if page > 1 %}<a href="{{ address }}?seite={{ page - 1 }}">vorige Seite</a> {% endif %}{% if page < pages %}<a href="{{ address }}?seite={{ page + 1 }}">nächste Seite</a>{% endif %}</p>{% endif %}
 {% else %}<p>Noch keine Artikel.</p>{% endif %}
 <div class="zwei">
 <form class="karte" method="post" action="/artikel">
