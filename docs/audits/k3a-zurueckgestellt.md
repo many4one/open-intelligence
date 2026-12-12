@@ -409,6 +409,21 @@ englisch.
 **Reihenfolge danach (Entscheidung der Eigentümerin):** zuerst der Umbau der verborgenen Wortlaute, dann das
 Architekturaudit als Vereinfachungsaudit; Prüfliste und Übersicht sowie eine zweite Exportstufe als Vorschläge.
 
+## Umbau der verborgenen Wortlaute abgeschlossen am 12.12.2026
+
+Die benannte Ausnahme „Artikelseiten rund 520 s je Aufruf bei 100.000 Aussagen“ ist erledigt (Auftrag #204,
+PR #205, Merge-Commit `9a264ee`; [ADR-081](../architecture/decisions/0081-hidden-wordings-found-from-the-text.md),
+Schemaschritt 17). Abnahme der Eigentümerin am Stand `fe20a35` nach ganzer Suite (Linux), Docling-Lauf und
+macOS-Prüfung, alle ohne Fehlschlag.
+
+Gemessen auf dem synthetischen Bestand mit 100.000 Aussagen: Artikelseite 0,35 s, Bearbeiten-Seite 0,04 s,
+Speichern 0,03 s, Artikelliste 0,03 s. Ein Artikel von rund 600.000 Zeichen: Seite 1,6 s, Speichern 2,4 s; die
+Zeit folgt der Länge des Textes, nicht dem Bestand.
+
+**Weiter offen:** Prüfliste und Übersicht (rund 74 s bei 100.000 Aussagen), die öffentliche Quellensuche
+(11,7 s) und die beiden Anzeigebefunde der Abnahme von K3a. Nach dem Aktualisieren ist jede Wissensdatenbank
+einmal umzustellen (`knowledge migrate`, je Arbeitsbereich und für den öffentlichen Bereich; README).
+
 ## Weitere Punkte für das Audit
 
 - Die Sammelmeldung „no export: N obstacles, e.g. …“ und die Form `part 1 (…): …` bleiben in der Redaktion englisch (für alle Hindernisse).
