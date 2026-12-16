@@ -4,7 +4,8 @@
 |---|---|
 | Geprüfter Stand | `main`, Commit `f3b4ca5` (nach K3a und dem Umbau der verborgenen Wortlaute) |
 | Auftrag | #207, freigegeben am 12.12.2026 |
-| Durchgeführt | 12. bis 15.12.2026 |
+| Durchgeführt | 12. bis 15.12.2026, ergänzende Durchsicht am 16.12.2026 |
+| Stand | Zwischenstand. Das Suchziel aus #207 ist offen. Einzelne Befunde warten auf Gegenprüfung (Abschnitt 8). |
 | Autorin | Jutta, erstellt mit Claude |
 | Art | nur Analyse: Kein Code und kein Test wurde geändert, der echte Bestand nicht geöffnet |
 | Dazu gehören | [Vereinfachungsplan](vereinfachungsplan.md) (Vorschlag) und [Verzeichnis der Zusagen](vereinfachungsaudit-zusagen.md) |
@@ -28,36 +29,36 @@ jedem Export beiliegt und nennt, worauf er beruht. *Quellenmarke*: der Verweis `
    lohnt sich nicht.
 3. **Wie werden die vier Prüfaufträge entschieden?** Abschnitt 5 gibt zu jedem eine Empfehlung.
 
-**Wichtiger als die Vereinfachung sind Lücken, die das Audit gefunden hat.** Die Suche nach Vereinfachungen brachte
-mehr Fehler zutage als erwartet. Sie sind nicht behoben, weil du entschieden hast, das Audit zuerst zu beenden.
+**Die Schutzlücken haben Vorrang.** Die folgenden Hinweise gelten für den geprüften Stand. Die Dokumentation
+dieser Befunde behebt sie noch nicht.
 
 | Was passieren kann | Bis zur Behebung |
 |---|---|
-| **Gesperrter Wortlaut steht in einem Export oder einer Teilung**, wenn eine zitierte Aussage ihn wiederholt, der Schlusspunkt fehlt oder ein Wort hervorgehoben ist | Beim Sperren drei bis vier Wörter aus der Mitte des Satzes außerhalb des Programms notieren; danach zeigt das Programm ihn nicht mehr. Nach jedem Export und **vor der Weitergabe** den fertigen Ordner danach durchsuchen, alle Seiten und `manifest.json`. Vor einer Teilung die Aussage und ihre Zitate ebenso |
-| **Ein gesperrtes Zitat steht trotzdem im Fallpaket, in der Kopie für Dritte oder in einer Anfrage an ein fremdes Modell**, weil nur das Zitat gesperrt ist, nicht das Dokument | Bei Datenschutz oder Recht die **Textfassung** des Dokuments sperren, nicht nur das Zitat oder die Aussage. Dann ist keine Aussage mehr verwendbar, die sich nur auf dieses Dokument stützt, und eine Sperre lässt sich nicht zurücknehmen |
+| **Gesperrter Wortlaut kann in Exporten und Teilungen erscheinen**, auch in einer anderen zitierten Aussage oder mit abweichender Formatierung | Betroffene Ausgaben und Teilungen zurückhalten, solange die Sperre nicht sicher eingehalten wird. Die Suche nach wenigen Wörtern in den Dateien kann sichtbaren Text übersehen. Keine ungeschützte Abschrift anlegen. |
+| **Eine Zitatsperre allein schützt die Stelle weder im Fallpaket noch in einer Originalkopie oder Modellanfrage.** | Bei einem Verbot der Weitergabe diese Wege für das betroffene Dokument aussetzen. Die Sperre der ganzen Textfassung entzieht auch andere darauf gestützte Belege und ist endgültig. Vor einer solchen Sperre den Umfang prüfen. |
 | **Ein Umzug nach der zweiten Anleitung verliert Arbeitsbereiche und Sperren** | im Abschnitt „Move the store to another Linux host“ von `docs/deployment.md` nur den ersten Weg benutzen: alle Programme beenden, dann den ganzen Datenordner kopieren. Den zweiten Weg mit `.backup` nicht |
-| **Eine Störung am öffentlichen Bereich entzieht Aussagen dauerhaft die Quelle**; schon das Lesen genügt | `knowledge prune --apply` nicht benutzen. Nach Absturz, Plattenfehler oder Umzug zuerst `originals verify` ohne `--workspace` ausführen, bevor du die Redaktion öffnest. Meldet es einen Fehler: Redaktion geschlossen lassen, nichts abrufen, nichts importieren. Beschädigt ist dann das Verzeichnis der Originale (`index.sqlite3`); `documents rebuild-index` hilft hier nicht. Den Bestand erst sichern, wie er ist, dann die letzte vollständige Sicherung zurückspielen (nächste Zeile) |
-| **Eine zurückgespielte Sicherung vergisst Sperren, beendete Teilungen und Löschungen** | Ab heute jede davon mit Datum und Kennung außerhalb des Programms notieren. Nach dem Zurückspielen und vor der Redaktion: `originals verify --repair` ausführen und alles seit dem Sicherungstag wiederholen, auch zurückgezogene Freigaben |
-| **Gelöschter Text bleibt stehen:** nach `block --delete` im Suchindex (gezeigt wird er nicht), und lesbar in eigenen Artikeln, wenn er dort leicht verändert steht | Meist nichts tun. Nur wenn der Text auch aus dem Suchindex muss: `originals delete`. **Das lässt sich nicht rückgängig machen:** Das Original, seine Zitate und wörtlichen Aussagen werden gelöscht, geänderte Artikel verlieren ihre Freigabe. Umschreibungen, Exporte, Pakete und Sicherungen bleiben. Danach die eigenen Artikel nach dem notierten Stück durchsuchen |
+| **Eine Störung im öffentlichen Bereich kann Belege dauerhaft entziehen**, schon beim Lesen | Bei Verdacht die Redaktion geschlossen lassen, Schreibvorgänge aussetzen und den aktuellen Stand sichern. Kein `knowledge prune --apply`. Auf einer Kopie zuerst `originals verify` ohne `--workspace` für den öffentlichen Bereich ausführen. Fehler am Index, fehlerhafte Originale und Meldungen zu verwaisten oder unbekannten Dateien unterscheiden. Ein Fehler allein begründet noch kein Zurückspielen. Siehe Abschnitt 4.3. |
+| **Eine ältere Sicherung kann spätere Einschränkungen aufheben.** | Sperren, Löschungen, beendete Teilungen und widerrufene Freigaben einschließlich Recherchefreigaben mit Datum, Bereich und zulässiger Kennung getrennt vom Bestand geschützt festhalten. Vor der Wiederverwendung alle Änderungen abgleichen und nachtragen. Ohne aktuellen Nachweis betroffene Inhalte gesperrt halten. |
+| **Nach Löschen einer Textfassung können Abschnitte im Suchindex bleiben und neu entstehen.** Leicht veränderte Artikeltexte können lesbar bleiben. | Fehlende Treffer beweisen keine Löschung. Bei Löschpflicht keine erneute Verarbeitung. Vor dem endgültigen Löschen eines Originalabrufs die betroffenen Bereiche und weiteren Kopien klären. Bereinigung je Bereich prüfen. Frühere Ausgaben und Sicherungen gesondert behandeln. |
 | **Eine korrigierte Fassung macht die alte Aussage sofort und endgültig unbrauchbar**, auch wenn du die Korrektur verwirfst | eine Korrektur erst anlegen, wenn du sicher bist und den neuen Beleg bereit hast |
-| **`case confirm --role source` bestätigt auch abgelehnte Papiere** (einmal nachgestellt) | Papiere einzeln bestätigen und vor einem Paket die Liste des Falls durchsehen |
+| **`case confirm --role source` bestätigt auch vorher abgelehnte Papiere.** | Papiere einzeln bestätigen und die Liste vor dem Erstellen eines Pakets prüfen. |
 
-Zwei dieser Ratschläge habe ich auf einem erzeugten Bestand ausprobiert: `originals verify` meldet ein fehlendes und ein
-beschädigtes Verzeichnis und vermerkt dabei nichts; der Ausweg nach einem beendeten Programm steht in Abschnitt 4.3.
+Die Gegenproben vom 16.12. bestätigten unter anderem das Exportleck, den dauerhaften Entzug bei fehlendem
+öffentlichem Index und die Sammelbestätigung abgelehnter Papiere. Die Ergebnisse stehen in Abschnitt 8.
 
 **Meine Empfehlung.** Zuerst die Pakete 1 bis 4 des Plans: Anleitung, Leck, Störung, Testregel. Danach die übrigen
 Lücken, dann die Vereinfachung. **Dafür brauche ich jetzt fünf Entscheidungen** (ausführlich im Plan, Abschnitt 7; die
 übrigen fallen erst mit ihrem Paket an):
 
-1. Darf ein Export, eine Teilung oder eine Freigabe abgelehnt werden, wenn eine zitierte Aussage gesperrten Wortlaut
-   wiederholt? *Empfehlung: ja.*
-2. Was heißt die Sperre eines einzelnen Zitats: Die Stelle darf in Artikeln, Sammlungen und Teilungen nicht
-   erscheinen, oder nur diese Aussage stützt sich nicht mehr darauf? *Empfehlung: je nach Sperrgrund.*
-3. Darf eine Freigabe abgelehnt werden, wenn die Quelle im letzten Moment entzogen wurde oder nicht prüfbar ist, und
-   bleibt ein schon ungültiger Beleg nach einem Entzug verborgen? *Empfehlung: ja zu beidem.*
-4. Gilt künftig die neue Regel für bestehende Tests und für den Nachweis je Art von Änderung? *Empfehlung: ja.*
-5. (Im Plan Nummer 8.) Darf ein gesperrtes, nicht gelöschtes Original weiter für die Suche verarbeitet werden?
-   *Empfehlung: vorerst ja, und das Glossar berichtigen.*
+1. **Wiederholter gesperrter Wortlaut.** Freigabe, Export und Teilung auch dann ablehnen, wenn eine zitierte
+   Aussage denselben Wortlaut aus einer erlaubten Quelle übernimmt.
+2. **Einzelzitat.** Einen rein redaktionellen Rückzug als eigene Handlung anbieten. Bestehende Sperren erhalten.
+   Bei einem Verbot der Weitergabe alle betroffenen Wege absichern, auch Volltextkopien und Modellanfragen.
+3. **Entzug und Störung.** In beiden Fällen die Freigabe ablehnen. Bereits ungültige Belege nach belegtem Entzug
+   dauerhaft verbergen. Bei technischer Unklarheit nur vorläufig verbergen, nichts entziehen oder löschen.
+4. **Testregel.** Über den Regeltext und über die konkreten Änderungen an bestehenden Tests getrennt entscheiden.
+5. **Verarbeitung für die Suche** (Plan Nr. 8). Nur zulassen, wenn Sperrgrund und Quellregeln dies ausdrücklich
+   erlauben. Bei unklarer Erlaubnis aussetzen. Nach einer Löschung keine Neuerzeugung des betroffenen Textes.
 
 **Wie sicher ist das?** Jede der 139 Feststellungen aus der Hauptsuche wurde von einem zweiten Agenten am Code
 geprüft: 42 bestätigt, 97 im Detail berichtigt, keine widerlegt. Alles wurde aber vom selben Modell geprüft, das den
@@ -79,10 +80,11 @@ die vierte Nachsuche fand vier neue Fehler (Abschnitt 8).
 | 7. Dokumentation | bis zu 3.033 Zeilen Lesestoff für eine kleine Änderung (Obergrenze; 1.681 davon sind das README, das nur aktuell zu halten ist); Projektstand an 7 Stellen | Projektstand an 1 Stelle; kürzerer Lesepfad in Teilen |
 | 8. Code ohne Nutzer | rund 3.000 Zeilen behaltene Bausteine, 660 Zeilen Nachweise für Modellaufrufe. Sonst nur wenige kleine Funktionen ohne Aufruf; 94 % der Zeilen führt die Suite aus (Unterprogramme nicht mitgezählt) | bleibt: Die Nachweise braucht C2.4, über die Bausteine entscheiden spätere Schritte |
 
-Nicht gezählt wurde, auf wie viele Arten abgeleitete Werte aktuell gehalten werden.
+Für abgeleitete Werte fehlt die Zahl der Verfahren zum Aktuellhalten. Für die Tests wurden private Zugriffe
+und betroffene Dateien gezählt. Der Anteil betroffener Testfälle wurde nicht ermittelt.
 
 **Sechs typische Änderungen.** Für die „geänderte Schutzregel“ aus dem Auftrag steht das Beispiel eines neuen
-Sperrgrunds.
+Sperrgrunds. Die Aufschlüsselung nach Dateien, Tests, Verzeichnissen und Dokumenten ist unvollständig.
 
 | Änderung | Heute, am Beispiel | Nach dem Plan |
 |---|---|---|
@@ -107,7 +109,8 @@ ist die gemeinsame Ursache von acht Funden.
 Versuch 5.149-mal für eine Artikelseite mit 30 zitierten Aussagen. Mit drei gehaltenen Verbindungen zeigte sie
 auf einem kleinen Bestand dasselbe in 0,3 statt 5,5 Sekunden, ohne eine Prüfung wegzulassen. Gibt es eine öffentliche
 Wissensdatenbank, waren es 2,4 statt 5,8 Sekunden, weil die Sperrfragen diese Datenbank weiter jedes Mal öffnen; auch
-diese Verbindung gehört deshalb zu Paket 15, ihr Gewinn ist nicht gemessen.
+diese Verbindung gehört deshalb zu Paket 15, ihr Gewinn ist nicht gemessen. Für den Lauf ohne öffentliche
+Wissensdatenbank nennt der Plan ein anderes Wertepaar. Ob die Bedingungen übereinstimmten, ist noch zu klären.
 
 **Verfahren.** In den Bausteinen B2 bis B6 kamen auf eine Zeile Code rund 0,4 Zeilen Tests, in den
 Korrekturschritten 1,5 bis 3,5. Die Regel, dass bestehende Tests unverändert bleiben, steht nur in einem Auftrag.
@@ -124,7 +127,9 @@ mit gleichem Nachweis.
 Lokal auf einem MacBook mit erzeugten Beständen aus 10.000 und 100.000 Dokumenten mit je einer Aussage und wenigen
 Sperren. Jede Seite und jedes Kommando lief in einem eigenen Programmstart; angegeben ist der mittlere Wert, bei
 langen Vorgängen der einzige. Zeitweise liefen kleine Versuche von bis zu drei Agenten daneben; die Werte sind daher
-Größenordnungen.
+Größenordnungen. Eine Zuordnung der Messungen zu allen 30 GET-Adressen fehlt. Für `/faelle`, `/exporte`,
+`/dossiers` und `/recherche/freigaben` etwa weist die Tabelle keine eigenen Zeiten aus. Die rund eine Sekunde
+für Übersicht und Prüfliste ist ein Ziel für die ganze Seite. Die 0,5 s im Prototyp betreffen nur den Aussagenteil.
 
 | Vorgang | 10.000 | 100.000 | Speicher bei 100.000 |
 |---|---|---|---|
@@ -201,10 +206,16 @@ ausgeschlossen. Auch die semantische Suche liest bei jeder Frage alle Vektoren; 
 
 ### 4.3 Schaden und Wiederherstellung (Teil C, Frage 2)
 
-- **Beschädigte Datenbank:** Widersprechen sich die beiden Lesungen der Sperren, lehnt das Programm ab. Kein Kommando
-  prüft die Dateien insgesamt, und `knowledge verify` bricht in diesem Fall selbst ab (Paket 12).
-- **Ältere Sicherung zurückgespielt:** Sperren, beendete Teilungen und Löschungen seither sind verloren, ohne Meldung
-  (Paket 17).
+- **Fehler bei `originals verify`.** Ein fehlerhaftes Original (`FAIL`), eine verwaiste Datei (`ORPHAN`) oder
+  eine unbekannte Datei (`UNKNOWN`) können denselben Fehlerstatus ergeben. Diese Meldungen belegen für sich
+  keinen Schaden an `index.sqlite3`. Ein fehlender oder unlesbarer Index ist gesondert zu untersuchen. Ohne
+  `--workspace` prüft das Kommando die Originale des öffentlichen Bereichs. `documents rebuild-index` betrifft
+  den getrennten Suchindex.
+- **Beschädigte Datenbank.** Widersprechen sich die beiden Lesungen der Sperren, lehnt das Programm ab.
+  Eine vollständige Integritätsprüfung fehlt. `knowledge verify` kann bei Schäden selbst abbrechen (Paket 12).
+- **Wiederherstellung.** Eine ältere Sicherung kann frühere Rechte wiederherstellen. `originals verify --repair`
+  erneuert die Löschkennung und prüft Originale. Es holt keine Sperre, Löschung, beendete Teilung oder widerrufene
+  Freigabe nach. Vor jeder Nutzung den aktuellen, getrennt aufbewahrten Stand abgleichen (Paket 17).
 - **Stromausfall:** Der Ordner eines neuen Originals ist nicht gesichert (Paket 11). Auf macOS erzwingt das Programm
   das Schreiben nicht bis auf das Medium; das bleibt eine benannte Grenze.
 - **Programm mitten im Schreiben beendet (öffentlicher Bereich):** Danach lehnen alle Arbeitsbereiche ab und melden,
@@ -232,16 +243,15 @@ abgeleiteter Text beim Löschen verschwindet. Das ist eine Auslegung, die du bes
 
 | Vorgang | Wirkung |
 |---|---|
-| `block` | wird nirgends gezeigt; gespeichert bleibt alles |
-| `block --delete` | zusätzlich verschwinden Textfassung, Zitate, Abschnitte und Vektoren des Suchindexes in diesem Bereich und entstehen nicht neu. **Es bleiben**, ohne gezeigt zu werden: Einträge im Entitätsspeicher (`graph`), ältere Berichte und Analysedateien |
-| `originals delete` | zusätzlich verschwinden das Original selbst und auch diese Einträge, in jedem betroffenen Bereich. **Es bleiben:** Umschreibungen in eigenen Worten, weitere erlaubte Kopien derselben Datei, Exporte, Pakete und Sicherungen |
+| `knowledge block text_version` | Die Textfassung bleibt gespeichert. Die Suche zeigt sie nicht. Die Verarbeitung für den Index ist heute weiter möglich (Entscheidung 8). |
+| `knowledge block text_version … --delete` | Ziel von Paket 11 ist, zusätzlich betroffene Abschnitte und Vektoren zu entfernen und die Neuerzeugung zu verhindern. Einträge im Entitätsspeicher, ältere Berichte und Analysedateien sind davon nicht erfasst. |
+| `originals delete` | Entfernt einen Abruf. Weitere zulässige Kopien können das Original und abgeleitete Inhalte je Bereich weiterhin tragen (ADR-080). Umschreibungen, Exporte, Pakete und Sicherungen bleiben gesondert zu behandeln. |
 
-Ob ein **nur gesperrtes** Original weiter verarbeitet werden darf, entscheidest du (Entscheidung 8). Zwei Teile des
-Audits kamen zu verschiedenen Empfehlungen. Ich rate, es für die Dokumentsuche vorerst zu erlauben und das Glossar zu
-berichtigen: Die Suche zeigt davon nichts, und ein Verbot ändert 26 Testfälle. Eine Ausnahme gibt es heute: `graph show`
-zeigt Zitate aus gesperrten Originalen. Das schließt Paket 8; bis dahin gesperrte Originale nicht mit `graph import`
-aufnehmen. Zu den kleinen Punkten: Der Dateiname in
-`documents status --json` wird verborgen (Paket 8); die übrigen sind strenger als nötig und dürfen bleiben.
+Die Tabelle bezieht sich auf eine Textfassung und einen Originalabruf. Das Sperren einer Aussage oder eines
+einzelnen Belegs hat einen anderen Umfang. **Empfehlung zu Entscheidung 8.** Nur bei belegter Erlaubnis für den
+jeweiligen Zweck weiterverarbeiten. Die 26 betroffenen Testfälle beschreiben den Änderungsaufwand.
+Heute zeigt `graph show` Zitate aus gesperrten Originalen. Bis Paket 8 solche Originale nicht mit `graph import`
+aufnehmen. Auch `documents status --json` nennt noch den Dateinamen (Paket 8).
 
 ### Prüfauftrag 2: Marken und Zitate
 
@@ -268,17 +278,18 @@ und keine Lücke schließen; ein Versuch brach einen bestehenden Test.
    Export an Dritte (Paket 12). Der Satz im README wird entsprechend genauer.
 2. Beide Lesungen bleiben, wie sie sind.
 3. Den gleichzeitigen Verlust aus Tabelle und Index, etwa durch eine alte Sicherung, erkennt nur ein Nachweis
-   außerhalb der Datenbank (Paket 17, Entscheidung 12).
+   außerhalb des zurückgespielten Bestands. Fehlt der aktuelle Nachweis, bleiben betroffene Daten bis zum
+   Abgleich gesperrt (Paket 17, Entscheidung 12).
 4. Vorgezogen aus Schritt D werden die Integritätsprüfung (Paket 12) und, wenn du zustimmst, die Liste außerhalb der
    Datenbank (Paket 17). Der Rest von Schritt D bleibt dort.
 5. Widersprechen sich zwei gespeicherte Angaben, wird abgelehnt. Die Meldung nennt künftig die beschädigte Datei und
    das Prüfkommando, nicht mehr pauschal den Speicher der Originale (Paket 12).
-6. Das Programm repariert eine beschädigte Datenbank nicht selbst. Der Weg bleibt die letzte vollständige Sicherung;
-   danach sind Sperren, beendete Teilungen und Löschungen zu wiederholen.
+6. Das Programm repariert eine beschädigte Datenbank nicht selbst. Nur nach Diagnose eine geeignete Sicherung
+   wiederherstellen und die in Abschnitt 4.3 genannten Einschränkungen abgleichen.
 7. Der zusätzliche Zählvergleich über den dritten Index wird nicht gebaut: Die Integritätsprüfung findet dieselben 16
    von 32 Fällen.
 8. **Offen:** ob auch Erlaubnisse, Teilungen und Freigaben je Frage zweimal gelesen werden müssten. Das wurde nicht
-   untersucht.
+   untersucht. Vor Paket 12 diese Speicher und die Folgen einer fehlerhaften Lesung einzeln bewerten.
 
 ## 6. Übrige zurückgestellte Punkte
 
@@ -327,18 +338,20 @@ Entscheidung.
 ## 8. Vorgehen und Grenzen
 
 **Vorgehen.** Verzeichnis der Zusagen (390 Einträge, 56 Ergänzungen, dazu alle Kommandos und Adressen); 15 Felder mit
-139 Befunden; je Befund eine Prüfung der Tatsache und eine des Vorschlags gegen die Zusagen; für acht Knoten je drei
-unabhängige Entwürfe, ein Vergleich und eine Gegenprüfung; Messung; vier Nachsuchen; eine unabhängige Durchsicht von Bericht und Plan mit 62 Anmerkungen, die eingearbeitet sind. Von 60 Entwurfsschritten hielten
+139 Befunden. Je Befund eine Prüfung der Tatsache und eine des Vorschlags gegen die Zusagen. Für sieben Knoten
+je drei unabhängige Entwürfe, für Verbindungen zwei. Vergleich und Gegenprüfung, Messung, vier Nachsuchen und
+eine unabhängige Durchsicht von Bericht und Plan mit 62 eingearbeiteten Anmerkungen. Von 60 Entwurfsschritten hielten
 8 unverändert, 49 mit Änderungen, 3 nicht. Rund 145 Agentenläufe. Rohdaten und Skripte liegen außerhalb des
 Repositorys.
 
 **Grenzen, die du kennen solltest:**
 
-- **Nicht ausgeschöpft.** Der Auftrag wollte suchen, bis zwei Runden nichts Neues bringen. Ich habe nach der vierten
-  aufgehört, weil der freigegebene Umfang erreicht war. Runde 3 fand noch Wege für gesperrten Wortlaut nach außen,
-  Runde 4 kein neues Leck, aber vier Fehler bei Fällen. Weitere sind wahrscheinlich.
-- **Ein Teil ist nur einmal nachgestellt,** darunter alle vier Funde der letzten Runde. Die zweite Tabelle im Anhang
-  sagt es je Zeile. Die Gegenprüfung ist dann der erste Schritt des Pakets.
+- **Abschlusskriterium offen.** Auftrag #207 verlangt zwei Runden ohne neue Funde. Nach vier Runden endete
+  die Suche bei rund 145 Agentenläufen. Die 100 bis 150 Läufe im Auftrag waren eine Schätzung. Runde 3 fand
+  weitere Wege für gesperrten Wortlaut nach außen, Runde 4 vier Fehler bei Fällen. Die Eigentümerin entscheidet
+  über die Fortsetzung der Suche.
+- **Ein Teil ist nur einmal nachgestellt.** Anhang B nennt den jeweiligen Stand. Offene Gegenprüfungen sind
+  der erste Schritt des betreffenden Pakets.
 - **Ein Entwurf fehlt.** Für den Knoten „Verbindungen“ wurden zwei statt drei Entwürfe verglichen; der dritte Lauf
   brach ab, weil das Guthaben aufgebraucht war.
 - **Nicht auf Vereinfachung untersucht** sind der Textvergleich (`comparison/`) und die US- und
@@ -346,6 +359,22 @@ Repositorys.
 - **Echte Daten** waren nie im Spiel. Wie viele deiner Artikel eine neue Regel beträfe, ist unbekannt.
 - **Der Plan als Ganzes** wurde nie gebaut. „Keine Teständerung gefunden“ ist kein Beweis.
 
+**Ergänzende Durchsicht am 16.12.2026 mit Codex.** 15 gezielte Prüffälle auf künstlichen Daten und 36
+bestehende Tests in einer Kopie. Die Prüffälle sind keine weiteren vollständigen Suchrunden. Die große
+Messreihe und der vollständige Testlauf wurden dabei nicht wiederholt.
+
+- Bei Sperre vor oder nach der Freigabe stand der wiederholte Satz in HTML und Manifest. Eine Hervorhebung
+  unterbrach die gesuchte Vierwortfolge im Dateitext, während der Satz auf der Seite lesbar blieb.
+- Auch ein redaktionell zurückgezogenes Zitat war bei wörtlicher Übernahme im Artikel geschützt. Eine Ausnahme
+  für schon vorhandene Sperren würde das heutige Verhalten abschwächen.
+- Eine verwaiste Datei genügte für einen Fehler bei intaktem Index. Eine widerrufene Recherchefreigabe galt
+  nach Wiederherstellung und erfolgreichem `originals verify --repair` erneut.
+- Nach Löschen einer öffentlichen Textfassung blieben vier Abschnitte im Index des Arbeitsbereichs. Beim
+  separaten Versuch mit Löschung des einzigen Originalabrufs blieben keine. Den genauen Ausgangsfall
+  `neue-fehler-5` vor Paket 11 abgleichen.
+- Bei vollständigem Verlust einer Zeile der Wortlautmarken übersah der laufende Vergleich die Wiederholung.
+  `knowledge verify` erkannte die fehlende Zeile. Diesen Fall von einer noch nicht berechneten Marke unterscheiden
+  (Verzeichnis, `readme-33`, Pakete 2 und 12).
 ## Anhang A: Befunde der Hauptsuche
 
 „Gegenprüfung“ betrifft die Tatsache: „berichtigt“ heißt, der Befund stimmt im Kern, Einzelheiten wurden korrigiert.
@@ -497,11 +526,11 @@ Wo die Gegenprüfung auch Art oder Schwere berichtigt hat, stehen die berichtigt
 
 | Kennung | Befund | Priorität | Entscheidung | Nachweis |
 |---|---|---|---|---|
-| neue-fehler-1 | Störung wird als dauerhafter Entzug vermerkt | hoch | Paket 3 | nachgestellt |
+| neue-fehler-1 | Störung wird als dauerhafter Entzug vermerkt | hoch | Paket 3 | erneut nachgestellt am 16.12. |
 | neue-fehler-2 | Große Exporte scheitern immer | hoch | Paket 3 | nachgestellt |
 | neue-fehler-3 | Beendeter Schreiber sperrt alle Arbeitsbereiche | hoch | Paket 1 (Ausweg), Paket 12 | nachgestellt |
 | neue-fehler-4 | Zitierte Aussage mit gesperrtem Satz wird exportiert | blockierend | Paket 2a | zweimal nachgestellt |
-| neue-fehler-5 | Öffentlich gelöschter Text bleibt im Index des Arbeitsbereichs | hoch | Paket 11 | nachgestellt |
+| neue-fehler-5 | Öffentlich gelöschter Text bleibt im Index des Arbeitsbereichs | hoch | Paket 11 | einmal, Löschart noch abzugleichen |
 | neue-fehler-6 | Verborgener Verlaufsbeleg nennt Vorschrift | gering | Paket 8 | nachgestellt |
 | r2-1 | Hervorhebung oder andere Schreibweise umgeht den Vergleich | hoch | Paket 2c | zweimal nachgestellt |
 | r2-2 | Gelöschtes öffentliches Dokument kommt beim Sammeln wieder | gering | Entscheidung 9 | einmal |
@@ -521,7 +550,7 @@ Wo die Gegenprüfung auch Art oder Schwere berichtigt hat, stehen die berichtigt
 | r3-wege-2 | Gesperrtes Zitat über andere Aussage oder verkürzte Marke | hoch | Paket 2d, Entscheidung 2 | zweimal nachgestellt |
 | r3-wege-3 | Teilung trägt gesperrten Wortlaut weiter | hoch | Paket 2d | zweimal nachgestellt |
 | r3-wege-4 | Manifest bestreitet geteilte Inhalte zu Unrecht | hoch | Paket 2d (nur der Satz; die Grenze ist angenommen) | berichtigt |
-| r3-wege-5 | Sperre eines Zitats erreicht Dokument, Paket und Modell nicht | hoch | Paket 6 (Hinweis beim Sperren) | zweimal, Kopie für Dritte und Modell einmal |
+| r3-wege-5 | Sperre eines Zitats erreicht Dokument, Paket und Modell nicht | hoch | Pakete 2 und 6, Entscheidung 2 | zweimal, Kopie für Dritte und Modell einmal |
 | r3-wege-6 | Kommentare zeigen gesperrten Wortlaut | gering | Paket 2d | zweimal |
 | r3-alltag-1 | Zweites Hochladen macht Exporte „betroffen“ | hoch | Paket 6 | berichtigt |
 | r3-alltag-2 | Korrigierte Fassung ersetzt sofort, ohne Warnung | hoch | Paket 6, Entscheidung 5 | berichtigt: die Wirkung ist gewollt |
@@ -538,7 +567,7 @@ Wo die Gegenprüfung auch Art oder Schwere berichtigt hat, stehen die berichtigt
 | r3-reste-4 | documents status --json nennt Dateinamen | hoch | Paket 8 | einmal |
 | r3-reste-8 | Marke in einer Linkadresse zählt als Beleg | gering | Paket 9 | einmal |
 | r4-faelle-1 | Neuere Fassung, Fall bleibt still auf der alten | hoch | Paket 7 | einmal |
-| r4-faelle-2 | Sammelbestätigung bestätigt Abgelehntes | hoch | Paket 7 | einmal |
+| r4-faelle-2 | Sammelbestätigung bestätigt Abgelehntes | hoch | Paket 7 | erneut nachgestellt am 16.12. |
 | r4-faelle-3 | Frühere Fassung entwertet unveränderte Belege | hoch | Paket 7 | einmal |
 | r4-faelle-4 | Gesperrtes Dokument bricht den Sammellauf ab | hoch | Paket 7 | einmal |
 | messung-1 | Themenseite zeigt alle Aussagen auf einmal: 93 s bei 2.000 | mittel | Paket 16 | einmal gemessen |

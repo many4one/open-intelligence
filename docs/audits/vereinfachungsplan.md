@@ -1,16 +1,18 @@
 # Vereinfachungsplan (Vorschlag)
 
-Stand: 15.12.2026. Autorin: Jutta, erstellt mit Claude. Grundlage: `main` am Stand `f3b4ca5` und der
+Stand der ergänzenden Durchsicht mit Codex: 16.12.2026. Entwurf vom 15.12.2026 von Jutta mit Claude
+auf Basis von `f3b4ca5`. Grundlage ist der
 [Bericht zum Vereinfachungsaudit](vereinfachungsaudit-nach-k3a.md), Auftrag #207.
 
-**Dieser Plan ist ein Vorschlag.** Nichts davon ist umgesetzt oder freigegeben. Jedes Paket beginnt erst nach
-deiner Freigabe, und bis zu deiner Entscheidung über die Testregel (Paket 4) gilt T12 unverändert: Kein
-bestehender Test ändert sich ohne deine Zustimmung. Die Kennungen in Klammern verweisen auf die Befundtabelle
-im Anhang des Berichts.
+**Dieser Plan ist ein Vorschlag.** Die Aufnahme des Berichts gibt keine Änderung an Schutzregeln oder
+bestehenden Tests frei. Jedes Paket beginnt nach deiner Freigabe. Für bestehende Tests gilt weiterhin T12.
+Jede Änderung eines bestehenden Tests braucht deine Zustimmung. Die Kennungen in Klammern verweisen auf die
+Befundtabellen im Anhang des Berichts.
 
 ## 1. Überblick
 
-Vier Abschnitte. Nach jedem Paket kann man aufhören, ohne dass etwas halb fertig bleibt.
+Vier Abschnitte. Jeder Schritt nennt seinen Umfang. Bis zum letzten Teil eines Pakets bleiben die jeweils
+genannten Lücken offen.
 
 | Nr. | Paket | Wozu | Aufwand | Bestehende Tests ändern? |
 |---|---|---|---|---|
@@ -32,7 +34,7 @@ Vier Abschnitte. Nach jedem Paket kann man aufhören, ohne dass etwas halb ferti
 | | **C. Vereinfachung und Tempo** | | | |
 | 14 | Eine Entscheidung „verborgen“ | dieselbe Regel an einer Stelle | M | keine erwartet |
 | 15 | Verbindungen bleiben je Aufruf offen (K3b) | Seiten schneller, ohne eine Prüfung wegzulassen | L | keine gefunden |
-| 16 | Übersicht und Prüfliste bei jeder Größe | aus über einer Minute wird voraussichtlich rund eine Sekunde | L | keine erwartet |
+| 16 | Übersicht und Prüfliste bei jeder Größe | aus über einer Minute wird voraussichtlich rund eine Sekunde | L | ja, T6. Weitere offen |
 | | **D. Eigene Entscheidung** | | | |
 | 17 | Sicherung und Wiederherstellung | nach dem Zurückspielen fällt auf, was fehlt | L | ja, ein Eintrag |
 
@@ -46,12 +48,12 @@ Sperrdateien aus 15.
 
 **Listen der betroffenen Stücke.** Wo eine neue Regel heutige Freigaben treffen kann (Pakete 2, 3, 9 und 10), zeigt
 vorher ein nur lesendes Skript unter `scripts/`, was betroffen ist. Es ist kein neues Kommando, sonst änderte sich
-die Aufzeichnung der Kommandozeile (T12).
+die Aufzeichnung der Kommandozeile (T12). Die Liste nennt Kennungen und Gründe ohne geschützten Wortlaut.
 
-**Vor dem ersten und nach dem letzten Paket.** Vor Paket 1 wird einmal die Abfrage bekannter Schwachstellen
-wiederholt (`scripts/check_vulnerabilities.py`); die letzte ist vom 28.11. Nach dem letzten Paket, das du freigibst,
-steht die Abschlussabnahme K4 auf dem MacBook: ganze Suite, `scripts/audit/reproduce.py`, die Zielwerte P1 bis P7 und
-einige echte Dokumente, die du auswählst.
+**Vor größeren Schritten und nach dem letzten Paket.** Die Abfrage bekannter Schwachstellen
+(`scripts/check_vulnerabilities.py`) läuft vor Paket 1 und vor jedem größeren Schritt gemäß K4. Nach dem letzten
+Paket, das du freigibst, folgt die Abschlussabnahme K4 auf dem MacBook. Dazu gehören die ganze Suite,
+`scripts/audit/reproduce.py`, die Zielwerte P1 bis P7 und einige echte Dokumente, die du auswählst.
 
 **C2.4 (lokale KI-Vorschläge).** Die Freigabe ist deine Entscheidung. Meine Empfehlung: frühestens nach den
 Paketen 1 bis 3 und 8 bis 12. Die Frage „steht hier gesperrter Wortlaut?“ muss dann auch vor einer Anfrage an ein
@@ -69,20 +71,23 @@ der erste Schritt von C2.4 selbst. Auf Abschnitt C muss C2.4 nicht warten.
   geprüfte Liste von 34 Stellen (fast alle falsch oder veraltet, wenige nur überflüssig) und die danach gefundenen.
   Die falschen Sätze in `k3a-zurueckgestellt.md`, die Statustabelle der Entscheidungen (ADR-061, ADR-069), der
   Projektstand an einer Stelle. Vier kleine Texte: die Grenze bei Stromausfall auf macOS (datenschicht-3), die
-  Ausnahme für `data/` in ADR-079 (pakete-1), der README-Satz zu Kopien für externe KI (regel-verborgen-8), Hinweise
+  bisherige Abweichung von ADR-079 in `data/` (pakete-1). Eine dauerhafte Ausnahme braucht eine neue
+  Architekturentscheidung. Hinzu kommen der README-Satz zu Kopien für externe KI (regel-verborgen-8) und Hinweise
   auf entfernte Schnittstellen (pakete-9). Ein neuer Test hält Kommandos und Verweise in den Dokumenten wahr.
 - **Maße.** Wege für den Umzug: 2 auf 1. Stellen mit dem Projektstand: 7 auf 1. Automatische Prüfung der
   geltenden Dokumente: keine auf eine.
 - **Nachweis.** Der neue Text wird einmal an einem erzeugten Bestand mit Arbeitsbereich, öffentlicher Sperre und
-  Fall befolgt; alles kommt an, und die Sperre wirkt.
+  Fall befolgt. Alles kommt an und die Sperre wirkt. Prüffehler durch eine verwaiste Datei und einen fehlenden
+  Index unterscheiden. Bei Wiederherstellung den Widerruf einer Recherchefreigabe nachtragen und nachprüfen.
 
 ### Paket 2: Gesperrter Wortlaut geht nicht hinaus
 
 Vier Schritte, in dieser Reihenfolge einzeln lieferbar:
 
-- **2a. Zitierte Aussagen.** Vor jedem Export wird auch der Text der zitierten Aussagen mit den verborgenen
-  Wortlauten verglichen, für Artikel und Sammlungen, und in der letzten Prüfung noch einmal (neue-fehler-4,
-  blockierend). Kein bestehender Test ändert sich, soweit gefunden.
+- **2a. Zitierte Aussagen.** Den Text der zitierten Aussagen bei Artikel- und Sammlungsfreigabe, vor dem
+  Export und nochmals bei der letzten Entscheidung mit den verborgenen Wortlauten vergleichen. Auch prüfen,
+  wenn der Artikel selbst nur die Kennung zitiert. Die Teilung folgt in 2d. Bestehende Tests müssen nach
+  jetzigem Kenntnisstand nicht geändert werden (neue-fehler-4, blockierend).
 - **2b. Satzzeichen am Rand.** Ein gesperrter Satz wird auch erkannt, wenn sein Schlusspunkt fehlt, beim Sperren
   wie beim Löschen (r3-wege-1). Die Mindestlänge von 20 Zeichen wird weiter am ungekürzten Wortlaut gemessen und
   der heutige Vergleich bleibt daneben bestehen; sonst fielen heute geschützte Wortlaute heraus. Erwartungen in
@@ -100,11 +105,15 @@ Vier Schritte, in dieser Reihenfolge einzeln lieferbar:
   (r3-wege-4). Bedingungen: Die Frage beim Lesen einer Teilung schreibt nichts in den fremden Arbeitsbereich und
   lehnt ab, wenn die Marken dort unvollständig sind. Bei Zitaten zählt die gleiche oder eine darin enthaltene
   Stelle, nicht jede Überschneidung; liegt eine andere Textfassung vor, wird der Wortlaut verglichen und nichts still
-  übergangen.
+  übergangen. Für vollständig fehlende Marken-Zeilen und noch nicht berechnete Marken getrennte Nachweise
+  vorsehen. Der laufende Vergleich erkennt heute nur den zweiten Fall, die vollständige Prüfung beide.
+  Bei einem Verbot der Weitergabe auch Fallpaket, Originalkopie und Modellanfrage berücksichtigen. Ist die
+  betroffene Stelle dort nicht sicher auszuschließen, muss die Ausgabe unterbleiben (r3-wege-5).
 
 - **Maße.** Stellen, die diese Frage stellen müssen, rufen eine Funktion des Wissensspeichers.
-- **Zusagen.** Strenger als heute, nichts wird schwächer. Freigaben, die heute gelten, können verfallen; die
-  Liste der betroffenen Artikel kommt vorher.
+- **Zusagen.** Bestehende Sperren behalten ihren Umfang. Redaktioneller Rückzug ohne künftige
+  Wortlautsperre wäre eine eigene Handlung und braucht eine Entscheidung. Freigaben können verfallen.
+  Vorab je Sperrgrund und Objekt festhalten, was für Anzeige, Verarbeitung, Teilung, Export und Modell gilt.
 - **Nachweis.** Je Variante ein Test, der vorher rot ist, mit dem unveränderten Satz als Gegenprobe. Sperre vor
   dem Schreiben, nach der Freigabe und zwischen Vorabprüfung und Schreiben.
 
@@ -117,11 +126,12 @@ Vier Schritte, in dieser Reihenfolge einzeln lieferbar:
   1. Große Exporte scheitern nicht mehr an „database is locked“ (neue-fehler-2).
   2. Nur eine feste Liste von Antworten gilt als Entzug. Beschädigte Angaben zum Original, ein fehlender oder leerer
      Index und jeder andere technische Fehler heißen „zurzeit nicht prüfbar“.
-  3. „Nicht gefunden“ gilt erst dann als Entzug, wenn kein lesbarer Bereich die Datei des Originals noch hat; eine
-     laufende Löschung wird dabei eigens geprüft. Ohne diese Regel reicht ein einziger Abruf während der Störung, und
-     der Verlust ist wieder dauerhaft (plan-1). Fehlen Index und Dateien zusammen, braucht es einen Nachweis der
-     Löschung, oder der Fall steht als Grenze im Handbuch.
-  4. Ein Beleg, der erst „geändert“ und dann entzogen wurde, wird verborgen (regel-verborgen-1).
+  3. Ein fehlender Treffer ist für sich kein Entzugsbeleg. Laufende Löschungen, neu angelegte leere Indizes und
+     gleichzeitig fehlende Dateien berücksichtigen. Ohne positiven Nachweis eines Entzugs oder einer Löschung
+     bleibt der Beleg vorläufig verborgen. Der nächste erfolgreiche Abgleich entscheidet erneut.
+  4. Ein Beleg, der erst „geändert“ und dann nachweislich entzogen wurde, wird verborgen (regel-verborgen-1).
+     Den früheren Vermerk erhalten. Vorab die Speicherung klären, weil `invalidations` bisher nur einen Grund
+     je Beleg erlaubt.
   5. Die letzte Prüfung vor einer Freigabe liest frisch (wert-speicher-1). Sie fragt nach denselben Belegen wie der
      Abgleich beim Lesen, auch nach ersetzten, widersprechenden und geänderten; sonst bliebe für sie die Lücke offen.
      Diese gemeinsame Auswahl ist noch nicht erprobt.
@@ -139,20 +149,23 @@ Vier Schritte, in dieser Reihenfolge einzeln lieferbar:
   nichts mehr prüfen, sobald Code umzieht.
 - **Inhalt.** Der Regeltext aus Abschnitt 6, wenn du ihn annimmst. Zeitgrenzen und Zusammenfassungen der drei
   GitHub-Abläufe. Gegenproben für die Tests, die beweisen sollen, dass etwas nicht gelesen wird. Die zwei
-  übersprungenen T6-Nachweise. Eine Netzsperre und eine Zeitgrenze für alle Tests; Kindprozesse erfassen sie nicht,
-  und vor deiner Zustimmung laufen sie einmal über die ganze Suite. Vier Dateien gehören nach der Messung auf die
-  Liste der langsamen Tests.
-- **Tests (T12).** `tests/conftest.py`; das Suchwort `4711` in `tests/test_k1_model_ways.py`; Rechenzeit statt Uhrzeit
-  in `tests/test_k3a_pattern_runtime.py` und, zu entscheiden, in `tests/test_k3a_markdown_blocks.py`; ein eindeutiges
-  Ergebnis je Variante in `tests/test_k3a_share_marks.py`; ein gemeldeter Fehler statt geänderter Dateirechte in
-  `tests/test_protection.py`; die zwei Übersprungvermerke in `tests/test_k3a_redaktion.py`, jeder erst mit seinem
-  Nachweis, der für `/pruefungen` in Paket 16.
+  übersprungenen T6-Nachweise werden aufgeteilt. Paket 4 übernimmt den Filter `stand` auf `/quellen`.
+  Der Nachweis für `/pruefungen` gehört zu 16 und ist keine Voraussetzung für den Abschluss von 4.
+  Netzsperre und Zeitgrenzen für Tests, Testschritt und Job gemäß K4. Jeder Kindprozess erhält eine eigene
+  Zeitgrenze. Vor der Übernahme einmal die ganze Suite ausführen.
+- **Tests (T12).** Getrennte Anträge vor jeder Änderung. Die Liste hier ist keine Freigabe. Für
+  `tests/conftest.py` die vier gemessenen langsamen Dateien namentlich und mit Zahl der künftig in der schnellen
+  Stufe entfallenden Fälle vorlegen. Dazu das Suchwort `4711` in `tests/test_k1_model_ways.py`, ein eindeutiges
+  Ergebnis je Variante in `tests/test_k3a_share_marks.py`, ein gemeldeter Fehler statt geänderter Dateirechte in
+  `tests/test_protection.py` und der Filtertest in `tests/test_k3a_redaktion.py`. Für `tests/test_k3a_pattern_runtime.py`
+  und `tests/test_k3a_markdown_blocks.py` kann CPU-Zeit die Messung ergänzen. Für P7 bleibt die verstrichene
+  Zeit auf dem Zielgerät maßgeblich.
 - **Maße.** Fassungen von T12 im Repository: 0 auf 1. Fünf Schritte kosten gebündelt 118 statt 590 Rechenminuten
   (gerechnet, wenn der erste Lauf besteht).
 
 ## 3. Abschnitt B
 
-**Für die Pakete 5 bis 13 gilt gemeinsam:** Sie schließen Lücken und vereinfachen wenig; die acht Maße ändern sich
+**Für die Pakete 5 bis 13 gilt gemeinsam.** Sie schließen Lücken und vereinfachen wenig. Die acht Maße ändern sich
 nur, wo es dasteht. Keine Zusage wird schwächer; wo künftig etwas abgelehnt oder verborgen wird, ist es strenger als
 heute. Nachweis: je Punkt ein Test, der vorher rot und danach grün ist, dazu die ganze Suite. Bei Schutzregeln wird
 jede neue Bedingung einmal absichtlich gebrochen, und ein Test muss das melden. Die berührten Zusagen stehen je Paket
@@ -181,7 +194,8 @@ Später: Protokolleinstellung (-7), Uhrzeiten in Ortszeit (-8), große HTML-Tabe
 - **Vor dem Schaden:** Hinweis beim zweiten Hochladen derselben Datei, gesucht nur im eigenen und im öffentlichen
   Bereich (-1); Warnung, dass eine korrigierte Fassung
   die alte Aussage sofort ersetzt (-2); „Weitergabe“ stimmt bei internen Dokumenten, mit Hinweis vor der Freigabe
-  (-7); beim Sperren eines Zitats der Hinweis, dass das Dokument selbst verwendbar bleibt (r3-wege-5).
+  (-7). Beim Sperren zeigen, welche Wege tatsächlich gesperrt sind und welche offen bleiben (r3-wege-5).
+  Ein Hinweis allein erfüllt kein Weitergabeverbot.
 - **Beim Prüfen:** Geteilte Aussagen stehen auf der Prüfseite der Passage, frisch gelesen und nur solange die
   Teilung gilt (-5).
 - **Wege statt Sackgassen:** Der Artikel lässt sich nach einer Sperre wieder öffnen (-3); ein Zitat mit
@@ -192,8 +206,8 @@ Später: Protokolleinstellung (-7), Uhrzeiten in Ortszeit (-8), große HTML-Tabe
 
 ### Paket 7: Fälle und Verlauf
 
-Vier Fehler aus der letzten Suchrunde, jeder einmal nachgestellt und **noch nicht unabhängig gegengeprüft**; die
-Gegenprüfung ist der erste Schritt.
+Vier Fehler aus der letzten Suchrunde. Die Sammelbestätigung wurde am 16.12. unabhängig nachgestellt.
+Für die drei übrigen Fälle ist die Gegenprüfung der erste Schritt.
 
 1. Beim erneuten Sammeln wird eine neuere Fassung gespeichert, der Fall bleibt ohne Hinweis auf der alten
    (r4-faelle-1).
@@ -223,9 +237,10 @@ verschwindet danach; Seiten ohne Verborgenes bleiben Byte für Byte gleich. (Zus
 
 Zuerst ein Test mit feindlichem Inhalt für Artikel, Sammlung, Vorschau und Paket. Dann ein Kommando, das Beschriftung
 und Notiz eines Dokuments im Fall, Titel und Frage des Falls sowie Text und Notiz einer festgehaltenen Suche korrigiert;
-ohne dieses Kommando gäbe es nach den neuen Regeln der Pakete 9 und 10 keinen Ausweg (plan-3). Es hält die Löschsperre
+ohne dieses Kommando gäbe es nach den neuen Regeln der Pakete 9 und 10 keinen Ausweg. Es hält die Löschsperre
 von der Prüfung bis zum Speichern und vermerkt, dass eine Person den Namen eingegeben hat, damit er nicht als Angabe
-der Quelle gilt. Nummern und Freigaben bleiben. Danach gilt für Titel, Hilfsmittel, Zweck, Empfänger und Beschriftungen dieselbe Prüfung auf verborgenen
+der Quelle gilt. Nummern bleiben erhalten. Frühere Freigaben belegen nur den damaligen Stand.
+Danach gilt für Titel, Hilfsmittel, Zweck, Empfänger und Beschriftungen dieselbe Prüfung auf verborgenen
 Wortlaut, und `[[` wird dort und in Links abgelehnt, auch mit unsichtbaren Zeichen dazwischen (regel-marken-1 bis
 -5). Aus zwei Ausgabefunktionen für formatierten Text wird eine. Beschriftungen, die in gespeicherten
 Verlaufsbelegen stehen, werden neutral ausgegeben statt abgelehnt.
@@ -247,12 +262,14 @@ Quellenangaben aus den Metadaten oder dem Dateinamen (veroeffentlichen-2). Freig
 Empfänger und Stand und werden als betroffen gemeldet (veroeffentlichen-4; eine nachträglich veränderte Datei wird
 weiter nicht erkannt). Ein verschobener Ordner ist ein eigener Zustand, nicht „betroffen“, auch bei Artikeln (B-12).
 **Maße:** Wege zu Dritten, die ihre freien Felder prüfen: 0 auf 5 von 5, zusammen mit Paket 9. **Nachweis:**
-wie Paket 9, dazu: Nach einer Korrektur gelten Nummern und Freigaben weiter. (Zusagen: ADR-079, Abnahmen.) **Tests (T12):** eine Erwartung in
+wie Paket 9. Nach einer Korrektur bleiben frühere Nummern und Nachweise nachvollziehbar. Eine geänderte
+Ausgabe braucht ihre eigene Prüfung und Freigabe. (Zusagen: ADR-045, ADR-079, Abnahmen.) **Tests (T12):** eine Erwartung in
 `tests/test_redaktion_writing.py`; die vollständige Liste braucht einen Lauf.
 
 ### Paket 11: Löschen erreicht den Dokumentindex
 
-`block --delete` leert auch die Abschnitte im Suchindex, und die Verarbeitung legt sie nicht neu an
+Beim Löschen einer Textfassung mit `knowledge block text_version … --delete` werden betroffene Abschnitte
+und Vektoren des Dokumentindexes entfernt. Die Verarbeitung legt sie nicht neu an
 (regel-loeschen-1). Reste einer öffentlichen Löschung in einem Arbeitsbereich werden gefunden und entfernt, auch
 ohne Wissensdatenbank dort (neue-fehler-5). Ordner eines neuen Originals werden gegen Stromausfall gesichert
 (datenschicht-1). Das Löschen fragt nur noch nach den betroffenen Textfassungen (wert-listen-10).
@@ -260,9 +277,11 @@ ohne Wissensdatenbank dort (neue-fehler-5). Ordner eines neuen Originals werden 
 **Bedingung:** Vorher wird mit Dokumenten üblicher Länge gemessen, wie lange das Leeren Suche und Abruf aufhält.
 Geschätzt sind es bei großen Beständen mehrere zehn Sekunden, andere Programme warten nur fünf. Ist es zu lang, gilt
 der benannte Ersatzweg (sicheres Löschen des Suchindex Zeile für Zeile). **Bleibt liegen, ohne gezeigt zu werden:**
-Einträge im Entitätsspeicher, ältere Berichte und Analysedateien; die entfernt nur `originals delete`.
-**Nachweis:** Nach dem Löschen enthält der Suchindex das Markierungswort nicht mehr; ein Abbruch wird gemeldet und zu
-Ende geführt; alle K2-Tests laufen. (Zusagen: ADR-080.)
+Einträge im Entitätsspeicher, ältere Berichte und Analysedateien. Beim Löschen eines Originalabrufs die
+weiterhin erlaubten tragenden Kopien je Bereich berücksichtigen (ADR-080).
+**Nachweis.** Textfassung und Originalabruf getrennt testen, jeweils öffentlich und im Arbeitsbereich, mit und
+ohne weitere tragende Kopie. Wo bereinigt werden muss, darf auch nach Neuaufbau kein Markierungswort auftauchen.
+Ein Abbruch wird gemeldet und zu Ende geführt. Alle K2-Tests laufen (ADR-080).
 
 ### Paket 12: Der Bestand kann sagen, ob er ganz ist
 
@@ -272,7 +291,9 @@ Programm den letzten gespeicherten Stand wieder her (neue-fehler-3). Dieselbe Pr
 Dritte, nicht beim Start. Du lässt sie einmal auf Kopien deiner echten Arbeitsbereiche laufen, bevor der Wortlaut
 der Meldungen feststeht; weicht dort eine Tabelle im Wortlaut ab, wird vorher entschieden, ob das harmlos ist.
 
-Ein unterbrochener Schreibvorgang wird als solcher gemeldet, nie als Schaden; wiederhergestellt wird nur, wenn kein
+Vorab für Erlaubnisse, Freigaben und Teilungen die Folgen widersprüchlicher Lesungen und den Bedarf einer
+Gegenlesung beurteilen. Auch vollständig fehlende Wortlautmarken bei der Prüfung der Inhalte berücksichtigen.
+Ein unterbrochener Schreibvorgang wird als solcher gemeldet, nie als Schaden. Wiederhergestellt wird nur, wenn kein
 anderes Programm schreibt. Kann die SQLite-Version den Suchindex nicht prüfen, steht das in der Ausgabe. Repariert wird
 eine beschädigte Datenbank nicht; der Weg bleibt die letzte vollständige Sicherung. **Maße:** Datenbanken mit
 Integritätsprüfung: 0 auf 6. **Nachweis:** Jeder eingebaute Schaden nennt die Datei; kein Fehlalarm auf Beständen aller
@@ -309,7 +330,9 @@ Der eigentliche Vereinfachungskern mit dem besten Verhältnis von Nutzen zu Aufw
 - **Inhalt.** Ein Aufruf hält je Datei eine Verbindung. **Jede** Erlaubnis, Sperre, Schutzstufe und Teilung wird
   weiter bei jeder Frage neu gelesen; nichts überdauert den Aufruf, und keine Lesetransaktion bleibt offen. Dazu
   eine schriftliche Reihenfolge der Sperrdateien. Braucht eine kurze Architekturentscheidung.
-- **Maße.** Im Versuch auf einem kleinen Bestand: 5,8 s auf 2,4 s mit öffentlichem Bereich, 3,4 s auf 0,15 s ohne.
+- **Maße.** Der Planentwurf nennt für einen kleinen Bestand 5,8 s auf 2,4 s mit öffentlichem Bereich und
+  3,4 s auf 0,15 s ohne. Der Bericht nennt für die zweite Variante 5,5 s auf 0,3 s. Die Versuchsbedingungen
+  sind vor dem Vergleich zu klären. Beide Varianten mit gleicher Artikellänge und Belegzahl erneut messen.
   Der Rest hängt an der Verbindung für die Sperren, die zum Paket gehört; ihr Gewinn ist nicht gemessen.
 - **Nachweis.** Eine Sperre, die zwischen zwei Fragen desselben Aufrufs gesetzt wird, gilt für die zweite. Ein
   zweiter Prozess kann nach jeder Seite sofort schreiben. Die Dauer der Schreibsperren wird vorher und nachher
@@ -322,7 +345,9 @@ Der eigentliche Vereinfachungskern mit dem besten Verhältnis von Nutzen zu Aufw
   die Themenseite
   ebenso (heute 93 Sekunden bei 2.000 Aussagen). „Geteilt“ und „Sammlungen“ lesen nicht mehr bei jedem Aufruf die
   Texte aller Artikel. Ob dafür bestehende Tests zu ändern sind, ist noch nicht geprüft. Ein Helfer
-  fürs Blättern statt vier Fassungen. Vor dem Umbau entsteht der fehlende T6-Nachweis für `/pruefungen`.
+  fürs Blättern statt vier Fassungen. Erster Schritt vor dem Umbau ist der T6-Nachweis für `/pruefungen`
+  in `tests/test_k3a_redaktion.py` (T12). Pro Liste vorher klären, wann eine gesperrte Zeile entfällt und
+  wann ein Platz ohne Wortlaut erhalten bleibt. Beide T6-Platzhalter brauchen ausführbare Tests.
 - **Maße.** Aussagenteil der Prüfliste bei 100.000: von heute gemessen rund 76 s auf rund 0,5 s im Prototyp, ohne
   Aufbau der Seite.
 - **Preis.** Die Regel „wartet auf eine Person“ steht dann an zwei Stellen, die ein Vergleichstest zusammenhält.
@@ -331,25 +356,32 @@ Der eigentliche Vereinfachungskern mit dem besten Verhältnis von Nutzen zu Aufw
   Verwendbar ist sie in der Zeit nicht.
 - **Bedingungen.** Ohne Einzelprüfung gilt eine unentschiedene wörtliche Aussage nur dann als erledigt, wenn sie genau
   einen Beleg hat. Die volle Prüfung merkt sich, was nicht prüfbar war, und die Liste nennt es; die Seite zeigt das
-  Datum der letzten vollen Prüfung. Vor dem Bau zählst du am echten Bestand, wie viele Aussagen das betrifft.
+  Datum der letzten vollen Prüfung und meldet klar, wenn offene Fälle fehlen können. Bei 999, 1.000, 1.001 und
+  100.000 Aussagen die Zeit für die vollständige Seite messen und offene Fälle mit der vollständigen Referenzliste
+  vergleichen. Fehlende Fälle erfordern die ausdrückliche Entscheidung 11 vor der Umstellung.
 
 ## 5. Abschnitt D und was nicht in diesen Plan gehört
 
 ### Paket 17: Sicherung und Wiederherstellung
 
-Nach dem Zurückspielen einer Sicherung sind alle seither gesetzten Sperren, beendeten Teilungen und Löschungen
-verloren, ohne dass es jemand merkt (regel-loeschen-3). Das Paket legt neben die Datenbanken eine Liste aus
-Kennungen und Prüfsummen, ohne Inhalt und ohne Namen. Nach dem Zurückspielen verweigern nur die Kommandos und Seiten,
-die Inhalte zeigen oder übernehmen, bis abgeglichen ist; Prüfen, Migrieren, Text reparieren, Sperren und die Kommandos
-für Originale bleiben benutzbar, denn sie braucht man zum Abgleichen. Es **fügt** einen Mechanismus **hinzu** und
-vereinfacht nichts.
+Nach dem Zurückspielen einer Sicherung können Sperren, beendete Teilungen, Löschungen und widerrufene
+Freigaben einschließlich Recherchefreigaben fehlen (regel-loeschen-3). Den aktuellen Nachweis getrennt
+vom zurückspielbaren Bestand schützen (ADR-061). Nur zulässige Kennungen und Prüfsummen speichern.
+Ein alter Stand derselben Liste in der Sicherung genügt nicht.
 
-**Grenzen.** Fehlt die neuere Liste, fällt das Zurückspielen nicht auf. Löschungen, die vor der Liste abgeschlossen
-waren, kennt sie nicht. Eine noch laufende Redaktion muss vorher beendet werden. **Bis dahin gilt:** jede Sperre, jede
-Löschung und jede beendete Teilung mit Datum und Kennung außerhalb des Programms notieren und nach dem Zurückspielen
-wiederholen. **Nachweis:** sichern, dann sperren, löschen, eine Teilung beenden, zurückspielen; jede Änderung wird
-genannt und zurückgehalten. **Tests (T12):** ein Eintrag in `tests/test_ways_out.py`; für die Verweigerung ist die
-Liste offen. (Zusagen: ADR-061, ADR-080.)
+Vor dem Zurückspielen alle laufenden Prozesse beenden. Ist der aktuelle Nachweis nicht verfügbar, veraltet
+oder noch nicht abgeglichen, bleiben betroffene Inhalte gesperrt. Nur die für Diagnose und Abgleich nötigen
+Einzelaktionen zulassen. Das betrifft auch die Originalkommandos. Insbesondere bleiben `originals show` und
+beide Arten von `originals export` bis zur Klärung ausgeschlossen. `originals verify --repair` erneuert die
+Löschkennung. Das stellt keinen Widerruf wieder her.
+
+**Bis dahin** die genannten Änderungen geschützt mit Datum, Bereich und zulässiger Kennung außerhalb des
+Bestands festhalten. Frühere Ereignisse ohne Nachweis lassen sich nicht daraus ableiten. Ungeklärte Inhalte
+bis zur Klärung zurückhalten. **Nachweis.** Sichern, dann sperren, löschen, eine Teilung beenden und eine
+Recherchefreigabe widerrufen. Den älteren Stand zurückspielen. Mit aktuellem, fehlendem und ebenfalls
+zurückgespieltem Nachweis testen. Weder Recherche noch Export dürfen frühere Rechte wieder gewähren.
+**Tests (T12).** Ein Eintrag in `tests/test_ways_out.py`. Die Liste für die Verweigerung ist offen.
+(Zusagen: ADR-061, ADR-080.)
 
 ### Nach Paket 16 neu messen
 
@@ -393,8 +425,10 @@ Datei.
 > **Existing tests (T12).** No existing test is changed without the owner's approval, and no test is loosened.
 > *Existing* means on `main` before the branch. *Changed* means that anything the test reaches is different: its
 > body, parameters, marks, skips, limits, fixtures, helpers, recorded files or the pytest settings. Deleting is
-> changing; so is adding something that acts on existing tests. Adding a test is free, and so is adding a slow file
-> to `HEAVY`. Only the owner's own words are an approval. Ask by cause: what the test promised, what it promises
+> changing. Adding something that acts on existing tests also needs approval. A new test that leaves existing
+> tests unaffected is free. A new slow file may be added to `HEAVY` without approval. Moving an existing file
+> to `HEAVY` needs approval and a count of the tests removed from the quick stage.
+> Only the owner's own words are an approval. Ask by cause: what the test promised, what it promises
 > afterwards, why, and how many tests it reaches. For pure moves one approval covers the whole list. Numbers in
 > `INVENTORY` and entries of `tests/cli_contract.json` are asked for one by one; a changed number names every call that
 > came, went or moved. Race, revocation and abort tests and `test_k2_*.py` stay unchanged; whoever needs an exception
@@ -410,8 +444,10 @@ Datei.
 > | Behaviour | something a person or a command gets changes | reading; whole suite locally; a test that was red before and is green after |
 > | Protection | can alter who may see, use, keep, share, release, send or delete something, or what is proved about it | as above; each new or changed deciding condition is broken once in a copy and a test must fail |
 >
-> In addition: code that writes or locks is ended before and after each commit while a second process writes. A
-> schema step migrates every accepted earlier version. Code whose reading grows with the holdings gets its query plan
+> In addition, follow any changed move or recovery instructions on a synthetic store and check its contents
+> and restrictions. Keep K4 §5.3, including dependency checks before major steps and time limits for child
+> processes, test steps and jobs. Code that writes or locks is ended before and after each commit while a second process writes.
+> A schema step migrates every accepted earlier version. Code whose reading grows with the holdings gets its query plan
 > and one measurement at 100,000 documents, before and after.
 >
 > *Whole suite* means: with the documents group, `OI_DOCLING_ARTIFACTS` and a second file system
@@ -421,10 +457,11 @@ Datei.
 > one pull request and one acceptance with the three paid runs, all on the same tree. A later push voids them, unless
 > it changes only files of kind Text. If a run of a bundle fails, the faulty step is fixed or taken out and all three
 > runs are repeated. Nobody merges without the owner's explicit release. Merge only if the branch contains the tip of
-> `main`; afterwards compare the tree of `main` with the accepted one, and run the whole suite on `main` if they
-> differ.
+> `main`. After each merge run CI on `main` as required by K4 and compare its tree with the accepted one.
+> If they differ, run the whole suite on `main`.
 
-**Was sich gegenüber heute lockert:** Reine Textänderungen brauchen keinen Testlauf. Das absichtliche Brechen von
+**Was sich gegenüber heute lockert.** Reine Textänderungen brauchen keinen eigenen Testlauf. Geänderte
+Betriebsanleitungen werden praktisch geprüft. Das absichtliche Brechen von
 Bedingungen ist nur noch bei Schutzänderungen Pflicht. Mehrere Schritte dürfen sich einen Pull Request und eine Abnahme
 teilen. Reine Verschiebungen werden als Liste begründet statt einzeln, und mit deiner Zustimmung darf auch ein Test
 entfallen, was der Korrekturplan heute ganz ausschließt. Messwerte vorher und nachher sind nur noch dort Pflicht, wo
@@ -438,17 +475,17 @@ Nötig sind zuerst 1 bis 4 und 8. Die übrigen fallen mit ihrem Paket an.
 | Nr. | Frage | Empfehlung | Für Paket |
 |---|---|---|---|
 | 1 | Dürfen Freigaben, Exporte und Teilungen abgelehnt werden, wenn eine zitierte Aussage gesperrten Wortlaut wiederholt, auch wenn derselbe Satz aus einer anderen, erlaubten Quelle stammt? Die Alternative wäre, nur zu warnen; dann bleibt das Leck bekannt offen. | ja, ablehnen, mit einer Liste der betroffenen Artikel vorab | 2 |
-| 2 | Was bedeutet die Sperre eines einzelnen Zitats: „Diese Stelle darf in Artikeln, Sammlungen und Teilungen nicht erscheinen“ oder nur „diese Aussage stützt sich nicht mehr darauf“? **In beiden Fällen** bleibt das Dokument selbst verwendbar: Fallpaket, Kopie für Dritte und Anfrage an ein externes Modell können die Stelle weiter enthalten. Das verhindert nur die Sperre der ganzen Textfassung; sie entzieht alle Belege aus diesem Dokument. | nach Grund: nur bei „redaktioneller Rückzug“ das Zweite, bei allen anderen Gründen das Erste; beim Sperren wird die Sperre der Textfassung angeboten, nie automatisch gesetzt | 2, 6 |
-| 3 | Darf eine Freigabe abgelehnt werden, wenn die Quelle im letzten Moment entzogen wurde oder gerade nicht prüfbar ist? Ein Dokument mit beschädigten Angaben lässt sich dann auch nicht aus seinem Fall entfernen, bis es repariert ist. Und bleibt ein bereits ungültiger Beleg dauerhaft verborgen, wenn seine Quelle später entzogen wird? Das lässt sich nicht zurücknehmen. | ja zu beidem | 3 |
-| 4 | Nimmst du den Regeltext aus Abschnitt 6 an, und dürfen die in Paket 4 genannten Tests geändert werden? | ja; einzelne Sätze kannst du streichen | 4 |
+| 2 | Soll ein rein redaktioneller Rückzug künftig als eigene Handlung nur die Zuordnung zur Aussage lösen? Wie weit reicht ein Verbot der Weitergabe? | Redaktionellen Rückzug getrennt anbieten. Bestehende Sperren erhalten. Ist die Weitergabe verboten, auch Pakete, Kopien und Modellanfragen prüfen und bei unklarer Abdeckung ablehnen. | 2, 6 |
+| 3 | Darf eine Freigabe abgelehnt werden, wenn die Quelle im letzten Moment entzogen wurde oder gerade nicht prüfbar ist? Ein Dokument mit beschädigten Angaben lässt sich dann auch nicht aus seinem Fall entfernen, bis es repariert ist. Und bleibt ein bereits ungültiger Beleg dauerhaft verborgen, wenn seine Quelle später entzogen wird? Das lässt sich nicht zurücknehmen. | ja, dauerhaft nur bei belegtem Entzug. Eine technische Störung führt ausschließlich zu vorläufigem Schutz | 3 |
+| 4 | Gilt die Testregel aus Abschnitt 6? Welche Änderungen an bestehenden Tests werden jeweils freigegeben? | Über die Regel und die einzelnen Änderungen getrennt entscheiden. Die Regel allein gibt keine Teständerung frei. | 4, 16 |
 | 5 | Soll eine korrigierte Fassung die alte Aussage weiter sofort ersetzen, und soll es einen Weg zurück geben? | sofort ersetzen wie heute, mit Warnung; zurück nur durch eine festgehaltene Entscheidung, nie automatisch | 6 |
 | 6 | Dürfen Titel, Beschriftungen und Notizen gesperrter Dokumente aus allen Ansichten verschwinden? | ja; gespeichert bleiben sie | 8 |
 | 7 | Dürfen freie Felder neben dem Text zur Ablehnung führen, und muss Text in Anführungszeichen in einer Quellenmarke mit dem geprüften Zitat übereinstimmen? | ja zu beidem; bestehende Freigaben können verfallen | 9, 10 |
-| 8 | Darf ein gesperrtes, nicht gelöschtes Original weiter verarbeitet werden? Heute sagt das Glossar nein und der Code ja. | vorerst ja für die Dokumentsuche und das Glossar berichtigen; nach `--delete` nein. Ablehnen kostet 9 Testfunktionen mit 26 Fällen | 1, 11 |
+| 8 | Wann darf ein gesperrtes, nicht gelöschtes Original für die Dokumentsuche verarbeitet werden? | Nur bei belegter Erlaubnis nach Sperrgrund und Quellregeln. Sonst aussetzen. Nach Löschung betroffene Inhalte nicht neu indexieren. Die 9 Testfunktionen mit 26 Fällen sind eine Aufwandsschätzung. | 1, 11 |
 | 9 | Soll ein absichtlich gelöschtes öffentliches Dokument beim nächsten Sammeln wiederkommen? Heute kommt es still zurück. | überspringen und im Bericht nennen; braucht die Liste aus Paket 17 | 17 |
 | 10 | Darf K3b jetzt beginnen, begrenzt auf offene Verbindungen innerhalb eines Aufrufs? Das weicht von deiner Entscheidung E7 ab, K3b erst zusammen mit dem Journal-Modus in Schritt D zu entscheiden. | ja: Keine Lesetransaktion bleibt offen, und der Journal-Modus bleibt, wie er ist | 15 |
 | 11 | Darf die Prüfliste oberhalb von 1.000 Aussagen aus gespeicherten Daten auswählen? Bis zur nächsten vollen Prüfung können dann einzelne Aussagen in der Liste fehlen; verwendbar sind sie in der Zeit nicht. | ja | 16 |
-| 12 | Darf neben den Datenbanken eine dauerhafte Liste der Sperren, beendeten Teilungen und Löschungen liegen? Sie enthält die Prüfsumme jedes gelöschten Dokuments; wer das Dokument schon hat, kann damit feststellen, dass es hier einmal lag. Und dürfen Redaktion, Exporte und lesende Kommandos nach dem Zurückspielen ablehnen, bis abgeglichen ist? | ja, sobald du echte Sicherungen machst, dann früher im Plan | 17 |
+| 12 | Darf getrennt vom zurückspielbaren Bestand eine geschützte Liste der Sperren, beendeten Teilungen, widerrufenen Freigaben und Löschungen liegen? Sie enthält die Prüfsumme jedes gelöschten Dokuments; wer das Dokument schon hat, kann damit feststellen, dass es hier einmal lag. Und dürfen Redaktion, Exporte und lesende Kommandos bei ungeklärter Aktualität bis zum Abgleich für betroffene Inhalte gesperrt bleiben? | ja, sobald du echte Sicherungen machst, dann früher im Plan | 17 |
 | 13 | Darf `verify` den ganzen Aufbau der Datenbanken vergleichen (drei bestehende Tests ändern sich), nach einem beendeten Programm den letzten gespeicherten Stand wiederherstellen und vor jedem Export an Dritte laufen? Exporte dauern dann länger. | ja | 12 |
 | 14 | Darf der NeuRIS-Abruf nach 20 Seiten enden und es sagen, `/themen` nur Zeigbares zählen und die Vorschau fremde Dateien nicht überschreiben? | ja | 13 |
 | 15 | Dürfen neue wörtliche Aussagen keine von dir getippte Quellenangabe mehr nennen? Bestehende werden nur aufgelistet. | ja | 10 |
