@@ -80,6 +80,9 @@ REASONS = {"source_withdrawn": "Quelle zurückgezogen", "permission_revoked": "B
            "legal_requirement": "Rechtliche Anforderung", "editorial_withdrawal": "Redaktioneller Rückzug",
            "other": "Sonstiger Grund"}
 DELETED = "[gelöscht]"
+# who is named as the finder of a withdrawal that a read found (#207 Paket 3, Audit II B-25): not the person who
+# happened to read, since reading decided nothing
+SYSTEM_FINDER = "system (Abgleich beim Lesen)"
 # the note of a relationship that ended because its case was deleted
 CASE_DELETED = "case deleted"
 # A newly entered quote (evidence of a claim, a verbatim claim; command line, Redaktion and model proposals) has
@@ -1543,12 +1546,7 @@ class KnowledgeStore:
                 self.ctx.permitted_copies(sha256, READ_OPERATIONS, authority=self.authority)
                 outcome = ("ok", "")
             except StoreError as error:
-                if error.code == "not_found":
-                    outcome = ("withdrawn", "the original is no longer stored here")
-                elif error.code == "store_unavailable":
-                    outcome = ("unavailable", "original store not readable (StoreError)")
-                else:
-                    outcome = ("withdrawn", f"not permitted any more ({error.code})")
+                outcome = self.ctx.refusal(sha256, error)
             except (OSError, sqlite3.Error) as error:
                 outcome = ("unavailable", f"original store not readable ({type(error).__name__})")
         if cache is not None:
@@ -1652,10 +1650,28 @@ class KnowledgeStore:
                 for row, detail in found:
                     db.execute("INSERT INTO invalidations (evidence, cause, detail, at, actor) SELECT ?, 'withdrawn', ?, ?, ? "
                                "WHERE NOT EXISTS (SELECT 1 FROM invalidations WHERE evidence = ?)",
-                               (row["id"], detail, _now(), self.authority.actor, row["id"]))
+                               (row["id"], detail, _now(), SYSTEM_FINDER, row["id"]))
                 for claim in {row["claim"] for row, _ in found}:
                     self._new_state(db, claim, "evidence withdrawn (original gone or no longer permitted)")
         self._sweep_blocks(claims)
+
+    def withdrawn_but_permitted(self) -> list[dict]:
+        """Evidence recorded as withdrawn although every original it rests on may be read here now (#207, Paket 3
+        point 7): a withdrawal recorded during a fault before Paket 3, or one whose cause was lifted later. Reads
+        only and restores nothing; whether such evidence is to count again is a person's decision. Each entry
+        names identifiers, the date and who recorded it, never a wording or a quote."""
+        found, cache = [], {}
+        with self._db() as db:
+            rows = [dict(r) for r in db.execute(
+                "SELECT e.*, i.at AS withdrawn_at, i.actor AS withdrawn_by FROM evidence e "
+                "JOIN invalidations i ON i.evidence = e.id WHERE i.cause = 'withdrawn' ORDER BY e.id")]
+            for row in rows:
+                sources = self._sources(db, row)
+                if sources and all(self._permission(sha, cache)[0] == "ok" for sha in sources):
+                    found.append({"evidence": row["id"], "claim": row["claim"], "kind": row["kind"],
+                                  "withdrawn_at": row["withdrawn_at"], "withdrawn_by": row["withdrawn_by"],
+                                  "originals": [sha[:12] for sha in sources]})
+        return found
 
     def _sweep_blocks(self, claims: list[int]) -> None:
         """Evidence that rests on a blocked original leaves the current evidence state of its claim: the

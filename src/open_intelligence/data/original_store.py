@@ -226,6 +226,37 @@ class OriginalStore:
             return False
         return path.is_file() and not path.is_symlink()
 
+    def absence_proven(self, sha256: str, *, deletion_recorded: bool = False) -> bool:
+        """Whether this partition proves that it does not store these bytes (#207, Paket 3). Proof is a readable
+        index that names no retrieval of them while no object file of them is stored, and that is not an index
+        created anew beside object files it does not know (an empty index over stored files), unless the journal
+        of deletions names a deletion of these bytes (``deletion_recorded``: then the stored files are left over
+        from it). A partition that was never created (no index and no ``objects/`` folder: both are created
+        together) stores nothing. Every fault proves nothing: a missing index beside the ``objects/`` folder, an
+        unreadable index or folder, a path that is a symbolic link."""
+        try:
+            if any(path.is_symlink() for path in (self.directory, self.index, self.objects)):
+                return False
+            if not self.index.exists():
+                return not self.objects.exists()
+            if self.has_bytes(sha256):
+                return False
+            with self._db() as db:
+                if db.execute("SELECT 1 FROM retrievals WHERE sha256 = ? LIMIT 1", (sha256,)).fetchone():
+                    return False
+                known = db.execute("SELECT 1 FROM retrievals LIMIT 1").fetchone() is not None
+            return known or deletion_recorded or not self._any_object_file()
+        except (StoreError, OSError, sqlite3.Error):
+            return False
+
+    def _any_object_file(self) -> bool:
+        """Whether ``objects/`` holds any file; a folder that cannot be read raises (and so proves nothing)."""
+        def fail(error):
+            raise error
+        if not self.objects.is_dir():
+            return False
+        return any(files for _, _, files in os.walk(self.objects, onerror=fail))
+
     def _object_path(self, digest: str) -> Path:
         if not _HEX.match(digest):
             raise StoreError("invalid_digest")

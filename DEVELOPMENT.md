@@ -35,8 +35,9 @@ together.
 (SEC fair-access rule). `OI_STORE`: default original-store directory.
 Model: `OI_MODEL_BASE_URL`, `OI_MODEL`, `OI_MODEL_API_KEY`, optional
 `OI_MODEL_TIMEOUT`, `OI_MODEL_MAX_OUTPUT_TOKENS`, `OI_MODEL_PRICE_INPUT_PER_MTOK`,
-`OI_MODEL_PRICE_OUTPUT_PER_MTOK`, `OI_MODEL_PRICES`, `OI_TRUSTED_MODEL_ENDPOINTS`, `OI_ALLOW_EXTERNAL_MODEL`
-(see `.env.example`). Docker: see [docs/deployment.md](docs/deployment.md).
+`OI_MODEL_PRICE_OUTPUT_PER_MTOK`, `OI_MODEL_PRICES`, `OI_TRUSTED_MODEL_ENDPOINTS`
+(see `.env.example`). Whether content may go to a model is decided per request by the operator's
+consent, the source rules and the workspace's protection level, not by a setting. Docker: see [docs/deployment.md](docs/deployment.md).
 
 ## Command line
 
@@ -55,7 +56,7 @@ Entity store: `graph import|import-analysis|show|export-ftm|stats|revoke-source`
 
 Source acquisition (network): `research`, `acquire`, `originals`, `dip`, `caselaw`, `lobby`; see the
 README section "Search and download sources". They are parsed by
-`acquisition/cli.py`; `originals` and `workspace create|list` by
+`acquisition/cli.py`; `originals` and `workspace create|list|protect|register-model-runtime` by
 `acquisition/originals_cli.py`.
 
 Shared conventions are in `cli_common.py`: exit codes (0 success, 1 nothing found,
@@ -107,7 +108,8 @@ src/open_intelligence/
                          files, operator authority, source restrictions, scope, verify, delete
   data/scope.py          public area and private workspaces (trusted scope context; stores and indexes
                          are reached through it)
-  data/protection.py     protection levels and the one authorization for every way out (ADR-071)
+  data/protection.py     protection levels and the one decision for every way out and model request
+                         (`decide_output`, `decide_model_request`; ADR-079)
   data/xml_safe.py       safe XML parser and original byte mapping
   core/foundation.py     SourceVersion, SourceLocation, digests, operations, restrictions
   analysis/sec_role.py   SEC Schedule 13D signature roles, used by graph/importers.py
@@ -121,8 +123,10 @@ Core does not import `data` or `analysis`. Keep that direction.
 - `fixtures/inv-001/` holds retrieved SEC and GLEIF originals with their
   acquisition manifests, `fixtures/sources/` recorded source responses. Do not
   edit these bytes; tests check their hashes.
-- `.github/workflows/ci.yml` runs smoke tests and the full suite on every pull
-  request to `main`; it sends no requests to external sources.
+- `.github/workflows/ci.yml` runs the quick stage (`-m "not schwer"`) on every push
+  to a pull request; the whole suite, the Docling run and the macOS check run only
+  with the labels `run-full`, `run-docling` and `run-mac-check` (AGENTS.md,
+  "Testing"). It sends no requests to external sources.
 - Workflows that send requests to real external sources or models start **only
   manually** (Actions → workflow → Run workflow), never on pull requests:
   `docker-live`, `live-acquisition`, `lobby-pilot`, `source-pilot`, `ftm-compat`.

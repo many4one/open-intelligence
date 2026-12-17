@@ -314,4 +314,4 @@ def import_original(writer: Writer, source: Source, body: bytes) -> str:
         import_sec_13d(writer, source, body)
         return "sec-schedule-13d"
     raise ImportError_(f"no structured importer for {source.provider} {source.record_kind}; "
-                       "analyze it with analyze-original and import the analysis instead")
+                       "only stored analysis records can be imported for it (graph import-analysis)")

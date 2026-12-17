@@ -25,9 +25,8 @@ What this protects against: programming errors of callers (a forgotten check, fa
 permit used for something else). It does not protect against foreign Python code in the same process, which
 can replace any function here (ADR-079, section 9).
 
-``authorize`` and ``Way`` are the earlier interface (ADR-071), in which the caller handed in the originals.
-No module of the package calls them any more (a test holds that); they are still here because existing tests
-of the level rules call ``authorize`` directly. Nothing new is built on them.
+The earlier interface of ADR-071 (``authorize`` and ``Way``, in which the caller handed in the originals) was
+removed with K1; a test holds that it does not come back.
 
 Ways in (importing, local processing, local indexes) are not decided here; they stay inside the
 workspace, and the level travels with it (its manifest).

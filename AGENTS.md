@@ -38,8 +38,8 @@ semantic-support verification, gold-standard coverage as progress measure).
 - AI output is a proposal. Keep three checks separate and report each one
   separately; never let a lower one stand in for a higher one:
   1. **Quote verification** (source integrity): the cited text exists verbatim
-     in the stored original at the given byte offsets. This is what Core
-     admission checks. It shows the source says this text; it does not show
+     in the stored original at the given byte offsets (the two methods named
+     below). It shows the source says this text; it does not show
      that the extracted claim follows from it, and it never shows the claim is
      true.
   2. **Semantic support**: whether the quoted passage actually supports the

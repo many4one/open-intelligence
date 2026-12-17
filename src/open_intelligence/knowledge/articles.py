@@ -568,6 +568,15 @@ class Articles:
         are not swept and recorded first)."""
         return HiddenWordings(self.k, record)
 
+    def claim_repeats_hidden(self, claim: int, text: str, texts: "HiddenWordings") -> str | None:
+        """What hidden wording the text of a cited claim repeats (``the wording of hidden claim A5``, ``the quote of
+        hidden evidence 7``), or None (#207, Paket 2a). An article that cites a claim by its identifier hands the
+        claim's text on with it, so that text must not carry a blocked or withdrawn wording out, also when the
+        same sentence comes from another, permitted source (owner decision 1 of 17.12.2026). The claim's own
+        wording does not count here: a hidden claim is refused as such. Names identifiers, never the wording."""
+        own = f"the wording of hidden claim A{claim}"
+        return next((what for what, _ in texts.within(_norm(text)) if what != own), None)
+
     def _hidden_claim(self, claim: int) -> str | None:
         try:
             row = self.k.claim(claim)
@@ -1058,6 +1067,18 @@ class Articles:
                 return f"claim A{claim} is not usable now" + (
                     " (the share it rests on may not be used here now, or a basis was ended)"
                     if status["basis"] not in BASIS_HOLDS else "") + (f": {missing}" if missing else "")
+        # A block set in between on a wording a cited claim's text repeats (#207, Paket 2a): read only, from what
+        # is stored now, like the protection decision inside a write transaction.
+        cited = sorted({c for p in passages for c in p["claims"]})
+        if cited:
+            texts = self._hidden_texts(record=False)
+            with self.k._db() as db:
+                rows = {r["id"]: r["text"] for r in db.execute(
+                    f"SELECT id, text FROM claims WHERE id IN ({', '.join('?' * len(cited))})", cited)}
+            for claim in cited:
+                repeated = self.claim_repeats_hidden(claim, rows.get(claim) or "", texts)
+                if repeated:
+                    return f"the text of the cited claim A{claim} repeats {repeated}"
         now = self._valid_reviews(version, recorded=True)
         for position, review in now.items():  # every passage needs a review that holds now, the one seen before
             if review is None or review["id"] != (reviews.get(position) or {}).get("id"):
@@ -1366,6 +1387,8 @@ class Articles:
         version = self._raw_version(slug, number)
         if version is None:
             return [{"position": None, "code": "no_version", "problem": "no version"}]
+        if texts is None:
+            texts = self._hidden_texts()      # one reading for the passages and the cited claims' texts
         shown, passages = self._shown(version, texts)
         if shown["body"] is None:
             return [{"position": None, "code": "protected", "detail": shown["protected"], "problem": shown["protected"]}]
@@ -1418,6 +1441,12 @@ class Articles:
                     if missing:
                         found[-1]["text_missing"] = missing
                         found[-1]["problem"] += f": {missing}"
+                    continue
+                repeated = self.claim_repeats_hidden(claim, self.k.claim(claim)["text"], texts)
+                if repeated:
+                    found.append({"position": where, "code": "claim_repeats_hidden", "claim": claim,
+                                  "problem": f"the text of the cited claim A{claim} repeats {repeated}; reword the "
+                                  "claim or lift the cause of the block"})
             review = valid[where]
             if review is None:
                 lapsed = p["text_sha256"] in reviewed

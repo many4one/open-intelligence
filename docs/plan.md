@@ -1,7 +1,7 @@
 # Plan: Wissensplattform und Monitoring öffentlicher Quellen
 
 Stand: 30.11.2026 (C1 mit C1.1 bis C1.4 abgeschlossen: [c1-plan.md](c1-plan.md); C2 in vier Schritten,
-C2.1 bis C2.3 abgeschlossen: [c2-plan.md](c2-plan.md); C2.4 gesperrt, bis die Korrekturschritte K0 bis K3a aus dem [Architektur- und Codeaudit II](audits/architecture-audit-after-c2-3.md) umgesetzt und abgenommen sind: [Korrekturplan](audits/korrekturplan-vor-c2-4.md), K0 abgeschlossen (PR #186, lokale Mac-Abnahme ausstehend), **K1 abgeschlossen** (PR #190, Merge-Commit `3d3cc43` vom 30.11.2026; ADR-079 umgesetzt und aktiv; persönliche MacBook-Abnahme auf `03957db`), **K2 abgeschlossen** (PR #195, Merge-Commit `06cbc81` vom 5.12.2026, Auftrag #192; ADR-080 umgesetzt und aktiv; MacBook-Abnahme am 5.12.2026, [Protokoll](audits/k2-abnahme-macbook.md)); **K3a abgeschlossen** (Auftrag #198, PR #200, Merge-Commit `81644eb` vom 11.12.2026; Abnahme am Stand `5bd2351` mit benannten Ausnahmen, [Protokoll](audits/k3a-zurueckgestellt.md#abnahme-von-k3a-am-11122026); mit K3a sind die eingefrorenen Bausteine entfernt, K8c); **Umbau der verborgenen Wortlaute abgeschlossen** (Auftrag #204, PR #205, Merge-Commit `9a264ee` vom 12.12.2026; ADR-081, Schemaschritt 17; die benannte Ausnahme „Artikelseiten“ aus K3a ist damit erledigt, [Protokoll](audits/k3a-zurueckgestellt.md#umbau-der-verborgenen-wortlaute-abgeschlossen-am-12122026)); **Vereinfachungsaudit mit offenen Prüfschritten** (Auftrag #207, Stand 16.12.2026), [Bericht](audits/vereinfachungsaudit-nach-k3a.md) und [Vereinfachungsplan](audits/vereinfachungsplan.md) als Vorschlag. Das Suchziel und einzelne Gegenprüfungen stehen aus. Über die Restprüfung, die Pakete und die Freigabe von C2.4 entscheidet die Eigentümerin.
+C2.1 bis C2.3 abgeschlossen: [c2-plan.md](c2-plan.md); C2.4 gesperrt, bis die Korrekturschritte K0 bis K3a aus dem [Architektur- und Codeaudit II](audits/architecture-audit-after-c2-3.md) umgesetzt und abgenommen sind: [Korrekturplan](audits/korrekturplan-vor-c2-4.md), K0 abgeschlossen (PR #186, lokale Mac-Abnahme ausstehend), **K1 abgeschlossen** (PR #190, Merge-Commit `3d3cc43` vom 30.11.2026; ADR-079 umgesetzt und aktiv; persönliche MacBook-Abnahme auf `03957db`), **K2 abgeschlossen** (PR #195, Merge-Commit `06cbc81` vom 5.12.2026, Auftrag #192; ADR-080 umgesetzt und aktiv; MacBook-Abnahme am 5.12.2026, [Protokoll](audits/k2-abnahme-macbook.md)); **K3a abgeschlossen** (Auftrag #198, PR #200, Merge-Commit `81644eb` vom 11.12.2026; Abnahme am Stand `5bd2351` mit benannten Ausnahmen, [Protokoll](audits/k3a-zurueckgestellt.md#abnahme-von-k3a-am-11122026); mit K3a sind die eingefrorenen Bausteine entfernt, K8c); **Umbau der verborgenen Wortlaute abgeschlossen** (Auftrag #204, PR #205, Merge-Commit `9a264ee` vom 12.12.2026; ADR-081, Schemaschritt 17; die benannte Ausnahme „Artikelseiten“ aus K3a ist damit erledigt, [Protokoll](audits/k3a-zurueckgestellt.md#umbau-der-verborgenen-wortlaute-abgeschlossen-am-12122026)); **Vereinfachungsaudit abgeschlossen** (Auftrag #207, [Bericht](audits/vereinfachungsaudit-nach-k3a.md), [Vereinfachungsplan](audits/vereinfachungsplan.md)); am 17.12.2026 hat die Eigentümerin die Entscheidungen 1 bis 4 und 8 angenommen, **Abschnitt A (Pakete 1 bis 4) in Arbeit**. Über die übrigen Pakete und die Freigabe von C2.4 entscheidet die Eigentümerin. Diese Zeile ist die einzige Stelle mit dem Projektstand; andere Dokumente verweisen hierher.
 26.11.2026 Rechercheplaner angenommen, Strang R unten; 25.11.2026 Architektur-Audit vor C1.1: C1.0e,
 Einstufung der Bausteine, Architekturentscheidungen unten; zuvor 24.11.2026 Wissensplattform ergänzt, [ADR-068](architecture/decisions/0068-knowledge-layer-and-editorial-workplace.md),
 Zielbild [wissensplattform.md](wissensplattform.md)). Ersetzt den Sanierungsplan vom 25.10.2026
@@ -62,9 +62,9 @@ Fundstellen sind deterministisch; ein Modell ist höchstens Lesehilfe.
 | **Archiviert** (nicht in `main`, als `archive/*`-Tags) | Modellvergleich `bench` mit Zeilenbelegen und Abschnittsanalyse, Phase-B-Läufer `answer`, Architekturprüfung, Retrieval-Experimente E1–E9a, OpenSearch-Versuche; einzelne Teile (z. B. Zeilenbelege) werden bei Bedarf übernommen |
 | **Nicht mehr verfolgte Ziele** | satzgenaue, bedeutungstreue Aussagenextraktion als Produktkern; automatische Prüfung von Sprecher und semantischer Stützung; Abdeckungsmetriken gegen einen Goldstandard als Fortschrittsmaß; Retrieval-Optimierung gegen die Gold-Fragen |
 
-Eingefrorene Teile dürfen weiterhin benutzt werden. Änderungen daran nur, damit Tests und
-Sicherheit stimmen oder wenn ein aktiver Baustein sie braucht; dann wird der Teil zuerst
-wieder als aktiv eingestuft (in dieser Datei).
+Die eingefrorenen Teile sind seit dem 11.12.2026 entfernt ([eingefroren.md](eingefroren.md)). Ein einzelnes
+Stück davon wird nur übernommen, wenn ein aktiver Baustein es braucht; dann wird es zuerst hier als aktiv
+eingestuft.
 
 ## Reihenfolge
 
@@ -194,7 +194,7 @@ die Vereinbarung (P1) und gibt das Recherchekonzept mit seiner Außenfreigabe fr
 Recherche alle Fragen durchgehend ab, beginnend mit der eigenen Wissensbasis, und sammelt Entscheidungen im
 Prüfkorb. Sie hält nur bei notwendiger Auftragsänderung, nicht auflösbarem Hindernis, erschöpftem
 Gesamtbudget, Frist oder Haltewunsch. Kein automatischer Abschluss ersetzt eine Aussageprüfung. Jeder
-Netzzugriff geht durch `authorize` (Quellzugriff) mit ausdrücklicher Connector-Erlaubnis je Bereich, neue
+Netzzugriff geht durch eine Entscheidung über den Quellzugriff (geplant, ADR-075) mit ausdrücklicher Connector-Erlaubnis je Bereich, neue
 Schutzstufe `rein_lokal`. Quellenqualität wird bezogen auf Quellentyp, Frage und Aussage bewertet
 (Dokument, Belegeignung, Erkenntnisgrundlage), mit versionierten Bewertungsprofilen, ohne Gesamtnote; die
 Auswahl ist mehrstufig mit einer technischen Grundlinie, die immer nutzbar bleibt. Durchsetzung im Code,
@@ -312,7 +312,7 @@ löst und die dort verbindlich umgesetzt werden:
   Weg, der bei einer rechtlich erforderlichen Löschung auch den geschützten Inhalt abgeleiteter
   Aussagen, Artikelpassagen und Exporte entfernt.
 - **Netzzugriffe der Connectoren ohne Autorisierung** (Befund aus der Planung des Rechercheplaners,
-  26.11.2026): Abrufe über `acquisition/http.py` fragen `authorize` heute nicht, obwohl schon eine Anfrage
+  26.11.2026): Abrufe über `acquisition/http.py` gehen heute durch keine Entscheidung über den Quellzugriff, obwohl schon eine Anfrage
   Rechercheinteressen verrät (ADR-063). Vorschlag: jeder Netzzugriff als Weg „Quellzugriff“, erzwungen im
   `Fetcher`, und die Schutzstufe `rein_lokal` (ADR-075, angenommen, nicht umgesetzt; Schritt R1).
 - **Verbindliche Netzisolation** (offene Architekturanforderung, Eigentümer, Abschlussprüfung K1, 29.11.2026):
@@ -327,7 +327,8 @@ löst und die dort verbindlich umgesetzt werden:
 - **Berechtigungsprüfung vor jedem externen Modellaufruf**, nicht erst beim Speichern des Ergebnisses:
   eine gemeinsame Stelle, über die jeder Aufruf nach außen geht und die Autorität, Quellbedingungen jedes
   beteiligten Originals und die Schutzstufe des Bereichs prüft, bevor Inhalt das Gerät verlässt
-  (ADR-039). Heute prüft `knowledge` dies beim Speichern eines Laufs (#147).
+  (ADR-039). Seit K1 entscheidet `decide_model_request` (ADR-079) vor jeder Modellanfrage; heute schickt
+  kein Kommando Inhalt an ein Modell.
 - **Laufnachweise in Sicherung, Wiederherstellung und Konsistenzprüfung** (Restrisiko aus K1; vom Eigentümer
   am 30.11.2026 für den gegenwärtigen Entwicklungsbetrieb akzeptiert, **verbindlich in Schritt D zu behandeln**).
   Dazu gehört auch der Mehrfachfehler beim Bestätigen eines Laufnachweises: Ein abgelehnter Lauf kann eine Datei

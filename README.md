@@ -11,12 +11,8 @@ what an AI interpreted and what is still an unverified hypothesis. A register en
 self-declaration; a quotation found in the original shows what the source says, not that it
 is true.
 
-**Status (25.11.2026):** the knowledge platform comes first. Cases, the knowledge layer (claims,
-evidence, reviews), articles with passage review, export and the local editorial workplace
-(*Redaktion*) are built and were accepted on a real case (B7). Phase C (document import, library,
-topics, cross-case search) is under way: [docs/c1-plan.md](docs/c1-plan.md). Monitoring follows after
-phase C. Goal, building blocks and order: [docs/plan.md](docs/plan.md) (German); terms:
-[CONTEXT.md](CONTEXT.md); which architecture decisions apply now:
+**Status:** the project's state, goal, building blocks and order stand in one place,
+[docs/plan.md](docs/plan.md) (German). Terms: [CONTEXT.md](CONTEXT.md); which architecture decisions apply now:
 [docs/architecture/decisions/README.md](docs/architecture/decisions/README.md#geltungsstatus-heute-stand-25112026).
 The frozen components (gold standard, report pipeline, `analyze-original`, review interface) were removed
 on 2026-12-11; their last complete state is the tag `archive/eingefroren-vollstaendig-2026-12-11`. Parts kept without an active user today
@@ -114,16 +110,16 @@ python scripts/lobby_pilot.py examples/pilot-lobby-registers.json STORE OUT
 - **Entity store** (SQLite) with FollowTheMoney export; equal names are never merged (kept, no active
   user today).
 - **Docker** setup with a mounted data directory: [docs/deployment.md](docs/deployment.md).
-- Safe XML processing, provenance records, cost ledger and replaceable model adapters.
+- Safe XML processing, provenance records and replaceable model adapters.
 
-Not yet built: document import and library in the Redaktion, topics, cross-case search (phase C);
-monitoring orders, incremental runs, digests and the Lobbyregister compliance layer (after phase C);
+Not yet built: monitoring orders, incremental runs, digests and the Lobbyregister compliance layer (after phase C);
 server operation, tenants and publication (steps D–F). See [docs/plan.md](docs/plan.md).
 
 
 ## Quick start
 
-Requires Linux, Python 3.12 and [uv](https://docs.astral.sh/uv/).
+Requires macOS or Linux, Python 3.12 and [uv](https://docs.astral.sh/uv/). PDF text versions need `pdftotext`
+(Poppler); on macOS it must lie under `/opt/homebrew`.
 
 ```sh
 git clone https://github.com/many4one/open-intelligence.git
@@ -285,7 +281,7 @@ uv run open-intelligence graph import <ID> --workspace case-1 --actor "your-name
 - Without `--workspace` every command works in the **public area** (the store
   root). Only the official public sources above can be stored there.
 - `originals import` stores a file you chose in a workspace through the one import core
-  (`acquisition/imports.py`), which the Redaktion will use as well. Its content type is decided from
+  (`acquisition/imports.py`), which the Redaktion uses as well. Its content type is decided from
   its content, not its name, and only the file's own name is kept.
 - Every workspace has a **protection level** (ADR-071), set by you when it is created or later, and
   only ever made stricter: `standard` (external model processing only where you switch it on and
@@ -938,9 +934,9 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
       **This is no isolation of the file system or the network:** under Linux the child can still read and
       write what the user can and open connections. Something like Landlock is a prerequisite before
       Open Intelligence is used productively under Linux; it is not built. The `execve` rule is a hurdle, not a
-      wall (it recognises the one permitted call by the addresses of its arguments). **The Linux path was
-      written on macOS and has never been run by its author; it counts as unproven until its tests have
-      passed under Linux.**
+      wall (it recognises the one permitted call by the addresses of its arguments). Its tests pass under Linux (the
+      whole suite ran there on 11.12.2026); that proves the filter as written, **not** an isolation of files or
+      the network, which does not exist under Linux here.
   - The process group of the child is ended after every run, a good one included, before the text is
     returned, and always before the child is waited for: no signal goes to a process id or a process group that
     was given back to the system.
@@ -1324,19 +1320,28 @@ without a case (uploads and what the connectors fetched into it); the public are
   shows is derived from the bytes; the strictest copy decides).
 - Blocks hold everywhere, read in one place (`data/blocks.py`): an original whose text version is blocked in
   the knowledge layer is shown by no library page, text version, claim, evidence view, stored-original
-  view or search (`documents search` and every other caller, [docs/documents.md](docs/documents.md)), and
-  not by the review interface. A block set in the public area holds for every workspace that reads it; a
+  view or search (`documents search` and every other caller, [docs/documents.md](docs/documents.md)). Two
+  exceptions stand until package 8 of the simplification plan: a blocked, not deleted original is still
+  processed into the document index (nothing of it is shown), and `graph show` still prints values and quotes
+  derived from it; do not take a blocked original in with `graph import`. A block set in the public area holds for every workspace that reads it; a
   workspace's own block holds in that workspace. If block data cannot be read, nothing is shown. Every
   question about blocks is read twice, through the indexes and from the tables alone; if the two readings
   differ for what is asked, the block data counts as damaged and the question is refused instead of
   answered (the command fails with `store_unavailable`) until the database is repaired. A block that is
   missing from the table and from its index alike is not noticed ([docs/audits/k3a-zurueckgestellt.md](docs/audits/k3a-zurueckgestellt.md), Prüfauftrag 4).
 - The same bytes stored more than once: within a partition the strictest copy decides (ADR-036), in the
-  library, the knowledge layer (text versions, evidence, claims), the cases and for external AI; one
-  readable copy beside a forbidding one is not enough. A workspace's copies and the public area's are
-  decided separately. Evidence that is no longer permitted this way is withdrawn like any other (it and
-  the person's decisions stay stored); a permission that cannot be checked right now hides without
-  withdrawing.
+  library, the knowledge layer (text versions, evidence, claims) and the cases; one readable copy beside a
+  forbidding one is not enough, and a workspace's copies and the public area's are decided separately there.
+  For external AI and every output it is stricter: every stored copy in every partition the workspace reads must
+  permit (ADR-079). Evidence that is no longer permitted is withdrawn like any other (it and the person's
+  decisions stay stored); a permission that cannot be checked right now hides without withdrawing.
+- **A fault is no withdrawal** (#207, Paket 3). Only a proven withdrawal is recorded, and it stays for good: a
+  refusal by the source rules, or an original that no readable partition stores any more where the deletion
+  journal names its deletion or every partition proves it is gone (a readable register that names it nowhere,
+  and no file of it). A damaged entry, a missing register, a register created anew beside stored files or a
+  store that cannot be read prove nothing: the evidence is hidden and not usable until a check succeeds again,
+  and `knowledge prune` deletes nothing for it. A withdrawal found while reading names the system
+  (`system (Abgleich beim Lesen)`) as the one who recorded it, not the person who read.
 - The page of a document shows its metadata and rules, the beginning of its stored text version (and the
   whole one), the stored original, the places it is cited from (claim, quote, place in the text version)
   and search hits inside it.
@@ -1485,8 +1490,9 @@ article versions of one workspace; it holds no text of its own and never has mor
 - The list of articles and the overview say „Freigabe gilt nicht mehr“ for an approved version whose approval
   no longer holds (a block, a deletion, an ended share or a withdrawn permission below it), and the overview
   counts it no longer as approved.
-- Still growing with the holdings: the overview and the page „Prüfungen“
-  ([docs/audits/k3a-zurueckgestellt.md](docs/audits/k3a-zurueckgestellt.md)).
+- Still growing with the holdings: the overview and the page „Prüfungen“, a topic page with many claims, the
+  source search, the claim search and `documents status` (measured at 10,000 and 100,000 documents:
+  [docs/audits/vereinfachungsaudit-nach-k3a.md](docs/audits/vereinfachungsaudit-nach-k3a.md), section 4).
 
 **Importing a document** (C1.1, „Dokument aufnehmen“ on the same page). The upload uses the same import core as
 `originals import` and the same rules:
@@ -1528,9 +1534,9 @@ article versions of one workspace; it holds no text of its own and never has mor
 be released on its page, as `knowledge claim release N --note …` does: with an explicit confirmation and a
 reason, which is stored.
 
-The Redaktion has three areas: on the left a permanent navigation (Übersicht, Fälle, Quellen,
-Wissensbibliothek, Organisationen, Offene Prüfungen, Artikel, Dossiers, Buchprojekte, Exporte; areas not
-built yet are marked *Phase C* and are no links), in the middle the active work, on the right the
+The Redaktion has three areas: on the left a permanent navigation (Übersicht, Fälle, Quellen, Themen,
+Recherche, Geteiltes Wissen, Wissensbibliothek, Organisationen, Offene Prüfungen, Artikel, Dossiers,
+Sammlungen, Buchprojekte, Exporte; the three areas not built yet are marked *Phase C* and are no links), in the middle the active work, on the right the
 context – evidence and original text, review decisions, later AI text proposals. On smaller screens the
 context moves below the work and the navigation becomes a row at the top.
 

@@ -683,6 +683,16 @@ class Exporter:
                 ended += [f"that is the basis of claim A{claim['id']} (or its basis changed)"]
         if ended:
             raise ExportError([f"share {uid} may not be used here now" for uid in ended])
+        # The texts of the cited claims, as the page and the manifest carry them, against the hidden wordings read
+        # now (#207, Paket 2a): a block set while a long preflight ran stops the export here.
+        try:
+            texts = self.articles._hidden_texts(record=False)
+            repeats = [(claim["id"], what) for claim in check["claims"]
+                       for what in [self.articles.claim_repeats_hidden(claim["id"], claim["text"], texts)] if what]
+        except StoreError as error:
+            raise ExportError([error.detail or str(error)]) from None
+        if repeats:
+            raise ExportError([f"the text of the cited claim A{claim} repeats {what}" for claim, what in repeats])
         # The level the manifest states was read when the manifest was written. Read once more now: if it is
         # another one (made stricter meanwhile, here or where a cited share comes from), the manifest would
         # hand the version on under a level that does not hold. Nothing is exported; the person exports again.

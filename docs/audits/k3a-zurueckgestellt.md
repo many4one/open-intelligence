@@ -19,7 +19,7 @@ außerhalb des Repositorys im Messverzeichnis der Betreiberin; die Dateinamen un
 
 **Zu prüfen und zu entscheiden:**
 1. Abgrenzung von Sperrung und Löschung: Was sagt `block` zu, was `block --delete`, was `originals delete`, jeweils für Wissensdatenbank, Textfassungen, Dokumentindex und Vektoren?
-2. Übereinstimmung von Dokumentation und Verhalten: README und `KnowledgeStore.block` sprechen vom Tilgen des Wortlauts „überall in der Datenbank“; `docs/documents.md` sagt, der Index bleibe und nur die Anzeige halte zurück.
+2. Übereinstimmung von Dokumentation und Verhalten: der Docstring von `KnowledgeStore.block` spricht vom Tilgen des Wortlauts „überall in der Datenbank“ (gemeint ist `wissen.sqlite3`; das README sagt es so nicht); `docs/documents.md` sagt, der Index bleibe und nur die Anzeige halte zurück.
 3. Verhältnis zu K1 (ADR-079) und K2 (ADR-080): K2 verlangt die Prüfung „Original noch gehalten“ für abgeleitete Schreibvorgänge nach der Löschung eines **Originals**; das ist erfüllt. Für die Löschung einer Textfassung gibt es keine geschriebene Garantie über den Dokumentindex. Ist das eine Lücke der Garantie oder gewollt?
 4. Entscheidung: Soll ein gesperrtes Original weiter verarbeitet werden dürfen? Soll `block --delete` die Abschnitte im Dokumentindex mit entfernen und ihre Neuerzeugung verhindern? Oder wird die Dokumentation auf das tatsächliche Verhalten berichtigt?
 5. Offene geringfügige Punkte der unabhängigen Prüfung von A10 (G2, G3, H1, H2), darunter: `documents status --json` nennt weiterhin Kennung und Indexpfad gesperrter Originale.
@@ -325,7 +325,9 @@ Zum selben Thema, aus den Prüfungen von Schritt 3.1:
 
 Beide Tests sind bestehende Tests und wurden nicht geändert.
 
-1. **`tests/test_ways_out.py::test_wording_in_a_manipulated_expect_file_appears_nowhere[format]`**
+1. **`tests/test_ways_out.py::test_wording_in_a_manipulated_expect_file_appears_nowhere[format]`** (dieser Test
+   wurde inzwischen entfernt; dieselbe Schwäche hat `tests/test_k1_model_ways.py`, Zeile 158, Berichtigung im
+   Vereinfachungsaudit #207 vorgeschlagen und noch nicht freigegeben)
    - Der Test sucht die Zeichenfolge `4711` in der Ausgabe. Enthält eine Prüfsumme der Ausgabe zufällig diese
      Ziffernfolge, schlägt er fehl, ohne dass Wortlaut ausgegeben wurde.
    - Beobachtet: einmal im Volllauf am Stand `c3aab30`; allein wiederholt grün.
