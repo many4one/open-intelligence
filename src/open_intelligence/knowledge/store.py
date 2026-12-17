@@ -1332,6 +1332,10 @@ class KnowledgeStore:
         # Evidence whose originals' permission could not be checked at the last read: shown nowhere and
         # never usable until a check succeeds again; nothing is withdrawn or deleted for it.
         self._unverifiable: set[int] = set()
+        # Evidence recorded as changed whose original was found no longer permitted at the last read (#207,
+        # Paket 3 point 4, owner decision of 17.12.2026): hidden as withdrawn while that holds, nothing recorded
+        # (``invalidations`` keeps one reason per piece, and the „changed“ stays).
+        self._withdrawn_now: set[int] = set()
 
     # -- database -------------------------------------------------------------------------------
 
@@ -1665,8 +1669,10 @@ class KnowledgeStore:
 
     def _sweep(self, claims: list[int], cache: dict | None = None) -> None:
         """Withdraw the evidence of these claims whose originals are gone or no longer permitted:
-        recorded once, and the claim gets a new evidence state. Runs before every read."""
+        recorded once, and the claim gets a new evidence state. Evidence already recorded as changed is asked as
+        well (``_ask_changed``). Runs before every read."""
         cache = {} if cache is None else cache
+        self._ask_changed(claims, cache)
         with self._db() as db:
             rows = [dict(r) for c in claims for r in db.execute(
                 "SELECT * FROM evidence WHERE claim = ? AND id NOT IN (SELECT evidence FROM invalidations)", (c,))]
@@ -1698,6 +1704,23 @@ class KnowledgeStore:
                 for claim in {row["claim"] for row, _ in found}:
                     self._new_state(db, claim, "evidence withdrawn (original gone or no longer permitted)")
         self._sweep_blocks(claims)
+
+    def _ask_changed(self, claims: list[int], cache: dict | None = None) -> None:
+        """Ask the originals of these claims' evidence recorded as changed (#207, Paket 3 point 4, owner decision of
+        17.12.2026). Reads only and records nothing, so it also runs where nothing may be written (``HiddenWordings``
+        without recording): a withdrawn original hides the piece as withdrawn (``_withdrawn_now``), one that cannot
+        be checked hides it as not checkable (``_unverifiable``), both only while that holds; the „changed“ stays."""
+        cache = {} if cache is None else cache
+        with self._db() as db:
+            rows = [dict(r) for c in claims for r in db.execute(
+                "SELECT e.* FROM evidence e JOIN invalidations i ON i.evidence = e.id "
+                "WHERE e.claim = ? AND i.cause = 'changed'", (c,))]
+            sources = {row["id"]: self._sources(db, row) for row in rows}
+        for evidence, shas in sources.items():
+            outcomes = {self._permission(sha, cache)[0] for sha in shas}
+            withdrawn, unchecked = "withdrawn" in outcomes, bool(outcomes - {"ok", "withdrawn"})
+            (self._withdrawn_now.add if withdrawn else self._withdrawn_now.discard)(evidence)
+            (self._unverifiable.add if unchecked and not withdrawn else self._unverifiable.discard)(evidence)
 
     def withdrawn_but_permitted(self) -> list[dict]:
         """Evidence recorded as withdrawn although every original it rests on may be read here now (#207, Paket 3
@@ -4007,6 +4030,7 @@ class KnowledgeStore:
                 or (self._rests_on_blocked(db, [row]) and "original blocked")
                 or (db.execute("SELECT 1 FROM invalidations WHERE evidence = ? AND cause = 'withdrawn'",
                                (row["id"],)).fetchone() and "withdrawn")
+                or (row["id"] in self._withdrawn_now and "withdrawn")
                 or (row["id"] in self._unverifiable and "permission not checkable")
                 or None)
 
@@ -4255,13 +4279,18 @@ class KnowledgeStore:
         asks every original afresh (no cache) and records nothing. It asks for the same evidence as the sweep: every
         piece not yet recorded as withdrawn, also replaced, contradicting and changed ones. A withdrawal of any of
         them hides the claim's text (or gives it a new evidence state), as a block that rests on the current state
-        gives it a new one; an original that cannot be checked now hides the claim's text on every reading, whatever
+        gives it a new one; a changed piece withdrawn now is not recorded but hidden, so it counts only while the
+        claim's text is not released for it (``_ask_changed``); an original that cannot be checked now hides the claim's text on every reading, whatever
         piece of evidence rests on it (owner decision 3: no release on an uncheckable source). Names identifiers
         only."""
         with self._db() as connection, blocks.reading(connection) as db:
-            rows = [dict(r) for r in db.execute(
-                "SELECT * FROM evidence WHERE claim = ? AND id NOT IN (SELECT evidence FROM invalidations)",
-                (claim_id,))]
+            rows = [dict(r) for r in db.execute(     # by key: the invalidation of each piece, if any
+                "SELECT e.*, i.cause AS invalidated FROM evidence e LEFT JOIN invalidations i ON i.evidence = e.id "
+                "WHERE e.claim = ? AND (i.cause IS NULL OR i.cause = 'changed')", (claim_id,))]
+            changed = {row["id"] for row in rows if row.pop("invalidated") == "changed"}
+            release = db.execute("SELECT evidence FROM text_releases WHERE claim = ? ORDER BY id DESC LIMIT 1",
+                                 (claim_id,)).fetchone()
+            released = set(json.loads(release["evidence"])) if release else set()
             sources = {row["id"]: self._sources(db, row) for row in rows}
             active = set(self._active(db, claim_id))
             current = set(json.loads(self._current_state(db, claim_id)["evidence"]))
@@ -4274,6 +4303,8 @@ class KnowledgeStore:
             for sha in shas:
                 outcome, _ = self._permission(sha)
                 if outcome == "withdrawn":
+                    if evidence in changed and evidence in released:
+                        continue    # hidden while withdrawn, its claim's text released (as for a recorded one)
                     return f"the original {sha[:12]} of evidence {evidence} is no longer permitted here"
                 if outcome != "ok":
                     return f"the original {sha[:12]} of evidence {evidence} cannot be checked now"

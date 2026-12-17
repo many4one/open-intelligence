@@ -463,6 +463,8 @@ class HiddenWordings:
             ids = [r["id"] for r in db.execute("SELECT id FROM claims")]
         if self.record:
             k._sweep(ids)
+        else:
+            k._ask_changed(ids)     # reads only: what is never recorded is asked here (#207, Paket 3 point 4)
         found = []
         with k._db() as db:
             for row in db.execute("SELECT id, text FROM claims"):
@@ -532,6 +534,8 @@ class HiddenWordings:
         if new:
             if self.record:
                 k._sweep(sorted({claim for _, _, claim in new}))
+            else:
+                k._ask_changed(sorted({claim for _, _, claim in new}))
             with k._db() as db:
                 for kind, number, _ in new:
                     self._decided[(kind, number)] = None

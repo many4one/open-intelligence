@@ -136,6 +136,9 @@ Vier Schritte, in dieser Reihenfolge einzeln lieferbar:
   4. Ein Beleg, der erst „geändert“ und dann nachweislich entzogen wurde, wird verborgen (regel-verborgen-1).
      Den früheren Vermerk erhalten. Vorab die Speicherung klären, weil `invalidations` bisher nur einen Grund
      je Beleg erlaubt.
+     *Geklärt am 17.12.2026:* ohne neue Schemaversion. Lesen und letzte Prüfung fragen auch die Originale
+     geänderter Belege; ist eines entzogen oder nicht prüfbar, ist das Zitat verborgen, solange das so ist. Es wird
+     nichts zusätzlich gespeichert, der Vermerk „geändert“ bleibt unverändert.
   5. Die letzte Prüfung vor einer Freigabe liest frisch (wert-speicher-1). Sie fragt nach denselben Belegen wie der
      Abgleich beim Lesen, auch nach ersetzten, widersprechenden und geänderten; sonst bliebe für sie die Lücke offen.
      Diese gemeinsame Auswahl ist noch nicht erprobt.

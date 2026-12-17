@@ -1377,9 +1377,16 @@ without a case (uploads and what the connectors fetched into it); the public are
   store that cannot be read prove nothing: the evidence is hidden and not usable until a check succeeds again,
   and `knowledge prune` deletes nothing for it. A withdrawal found while reading names the system
   (`system (Abgleich beim Lesen)`) as the one who recorded it, not the person who read.
+- **Changed, then withdrawn, is hidden** (#207, Paket 3 point 4). Evidence recorded as changed (a Verlauf finding
+  computed differently) is still asked at every read and by the last check. If its original is no longer
+  permitted, the evidence is hidden as withdrawn and the claim's text is hidden until a person releases it; if it
+  cannot be checked, it is hidden as not checkable. Nothing more is recorded for it (owner decision of 17.12.2026:
+  no new schema version): the „changed“ stays, and once the original is permitted again the evidence shows again.
+  Checks that only read (a package text, a share) ask it as well; once a person has released the claim's text, the
+  last check lets the claim through, as for a recorded withdrawal.
 - **The last check before an approval, a share or a release from ended bases reads afresh** (#207, Paket 3 point
   5). Inside its write transaction it asks, without writing, for every piece of evidence of each cited claim
-  (also replaced and contradicting ones) whether its originals may be read now and whether a block reaches the
+  (also replaced, contradicting and changed ones) whether its originals may be read now and whether a block reaches the
   current evidence state; a withdrawn or uncheckable original stops it at once. Before, such a check could wait
   about five seconds for its own lock and fail with "database is locked".
 - **Large exports are not refused for a lock** (#207, Paket 3 point 1). An article or collection export whose
