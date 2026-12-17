@@ -2528,7 +2528,9 @@ class KnowledgeStore:
         return [self.share_record(share) for share in made]
 
     def _store_shares(self, ids, usable, workspace, level, stricter_here, purpose, actor) -> list[int]:
+        from open_intelligence.knowledge.articles import HiddenWordings
         made = []
+        hidden = HiddenWordings(self, False)     # read only, as everything else checked under the lock
         with self._transaction() as db:
             # Checked again in full under the write lock of this database, immediately before anything is
             # stored: no decision, successor, block or new evidence can be committed here until the shares are.
@@ -2552,6 +2554,10 @@ class KnowledgeStore:
                         or self._blocked_among(db, sources)
                         or any(self._permission(sha256)[0] != "ok" for sha256 in sources)):
                     raise KnowledgeError(f"claim {claim} is not usable now; only a usable claim is shared")
+                # nothing hidden goes with the claim into the other workspace (#207, Paket 2d; r3-wege-3)
+                handed = self.hands_on_hidden(claim, hidden)
+                if handed:
+                    raise KnowledgeError(f"claim {claim} hands on hidden wording ({handed}); it is not shared")
                 if db.execute("SELECT 1 FROM shares WHERE claim = ? AND state = ? AND target = ? AND revoked_at "
                               "IS NULL", (claim, state["id"], workspace.workspace_id)).fetchone():
                     raise KnowledgeError(f"claim {claim} is already shared with {workspace.label} in this "
@@ -2640,6 +2646,15 @@ class KnowledgeStore:
         if not usable:
             return {"status": "unavailable"}
         claim = usable[0]
+        # Nothing hidden of this workspace goes out with the claim (#207, Paket 2d; r3-wege-3): read only, nothing
+        # is written into this workspace for the reader. Marks not computed, or made another way, give nothing
+        # (``HiddenWordings.look_up`` refuses); a mark row missing as a whole is found by ``knowledge verify``.
+        from open_intelligence.knowledge.articles import HiddenWordings
+        try:
+            if self.hands_on_hidden(claim["id"], HiddenWordings(self, False)):
+                return {"status": "unavailable"}
+        except StoreError:
+            return {"status": "unavailable"}
         evidence = []
         for item in self.evidence_view(claim["id"], context_chars=0):
             if not item["active"] or item["hidden"]:
@@ -3826,6 +3841,77 @@ class KnowledgeStore:
                     for r in db.execute("SELECT * FROM evidence_states WHERE claim = ? ORDER BY number", (claim,))]
 
     # -- hiding ---------------------------------------------------------------------------------
+
+    def hidden_place(self, db, original_sha256: str, text_sha256: str | None, chars, quote: str | None, *,
+                     skip: int | None = None) -> str | None:
+        """``the quote of hidden evidence N`` if a place in an original is the place of a hidden quote of the same
+        original, lies within it or holds it whole (#207, Paket 2d; owner decision 2: a block keeps its scope, the
+        blocked passage goes out on no way): in the same text (the same SHA-256 of the text version) by the
+        character ranges; in another text of the same original by the wording (white space and case aside, one
+        contained in the other), and a hidden quote whose wording was deleted cannot be compared there, which is
+        named, never passed over. A place that only overlaps a hidden one is not this, and neither are the same
+        words in another original. ``skip``: the evidence of the place itself.
+
+        The hidden quotes asked about are those blocked themselves or through their claim: found from the blocks
+        by their index, so the effort follows the number of blocks, never the holdings. A block of a text version
+        or an original hides every quote of that original already (the place asked about rests on it as well); a
+        quote hidden only for a moment (its permission cannot be checked now) is no hidden place. Reads only;
+        names identifiers, never the wording."""
+        wording = wording_norm(quote or "")
+        rows = db.execute(
+            "SELECT e.*, t.sha256 AS text_sha256 FROM blocks b CROSS JOIN evidence e CROSS JOIN text_versions t "
+            "WHERE b.target_kind = 'evidence' AND e.id = b.target_id AND e.kind = 'quote' AND t.id = e.text_version "
+            "AND t.original_sha256 = ? UNION SELECT e.*, t.sha256 FROM blocks b CROSS JOIN evidence e CROSS JOIN "
+            "text_versions t WHERE b.target_kind = 'claim' AND e.claim = b.target_id AND e.kind = 'quote' AND "
+            "t.id = e.text_version AND t.original_sha256 = ? ORDER BY 1", (original_sha256, original_sha256))
+        for row in rows.fetchall():
+            row = dict(row)
+            if row["id"] == skip or self._hidden_evidence(db, row) in (None, "permission not checkable"):
+                continue
+            if (text_sha256 is not None and row["text_sha256"] == text_sha256 and chars is not None
+                    and row["char_start"] is not None and row["char_end"] is not None):
+                if (row["char_start"] <= chars[0] and chars[1] <= row["char_end"]) or \
+                        (chars[0] <= row["char_start"] and row["char_end"] <= chars[1]):
+                    return f"the quote of hidden evidence {row['id']}"
+            elif not row["quote"]:
+                return (f"the quote of hidden evidence {row['id']} (another text of the same original, its wording "
+                        "deleted: the place cannot be compared)")
+            elif wording and (wording in wording_norm(row["quote"]) or wording_norm(row["quote"]) in wording):
+                return f"the quote of hidden evidence {row['id']}"
+        return None
+
+    def hands_on_hidden(self, claim_id: int, texts, *, text: str | None = None) -> str | None:
+        """What hidden wording a claim hands on wherever it goes with its text and its quotes (an article that
+        cites it, a share, its export), or None: its text repeats a hidden wording other than its own (#207,
+        Paket 2a; owner decision 1: also when the same sentence comes from another, permitted source), or a quote
+        of its evidence that is shown is the place of a hidden quote of the same original, lies within it or holds
+        it whole (``hidden_place``; Paket 2d: for quotes the place counts, not the same words elsewhere). ``texts``: the ``articles.HiddenWordings`` of the call; ``text``: the
+        claim's text as the caller read it (else read here). Raises ``StoreError`` where the marks of this
+        workspace cannot be relied on. Names identifiers, never the wording."""
+        own = f"the wording of hidden claim A{claim_id}"
+        with self._db() as db:
+            if text is None:
+                row = db.execute("SELECT text FROM claims WHERE id = ?", (claim_id,)).fetchone()
+                text = row["text"] if row else ""
+            quotes = []
+            for row in db.execute("SELECT e.*, t.original_sha256, t.sha256 AS text_sha256 FROM evidence e "
+                                  "CROSS JOIN text_versions t WHERE e.claim = ? AND e.kind = 'quote' AND "
+                                  "t.id = e.text_version ORDER BY e.id", (claim_id,)).fetchall():
+                row = dict(row)
+                if row["quote"] and not self._hidden_evidence(db, row) and not db.execute(
+                        "SELECT 1 FROM invalidations WHERE evidence = ?", (row["id"],)).fetchone():
+                    quotes.append(row)
+            places = {row["id"]: self.hidden_place(db, row["original_sha256"], row["text_sha256"],
+                                                   (row["char_start"], row["char_end"])
+                                                   if row["char_start"] is not None else None,
+                                                   row["quote"], skip=row["id"]) for row in quotes}
+        found = next((what for what, _ in texts.within(wording_norm(text or "")) if what != own), None)
+        if found:
+            return f"its text repeats {found}"
+        for row in quotes:
+            if places[row["id"]]:
+                return f"its quote (evidence {row['id']}) is, lies within or holds {places[row['id']]}"
+        return None
 
     def _hidden_evidence(self, db, row: dict) -> str | None:
         """Why a piece of evidence must not be shown (its content), or None."""

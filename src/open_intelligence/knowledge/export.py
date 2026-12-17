@@ -271,7 +271,7 @@ class Exporter:
                                      "marks belong to the earlier case; approve again")
                 else:
                     resolved, found = marks_module.resolve(self.k, raw["body"], bound_case)
-                    obstacles += found
+                    obstacles += found + marks_module.hidden_places(self.k, resolved)
                     obstacles += [f"{d}; review the approval again"
                                   for d in marks_module.differences(bound.get("marks"), resolved)]
         for spec, entry in resolved.items():
@@ -622,7 +622,9 @@ class Exporter:
                 "known, no internal upload (excerpts only, no full texts)",
                 "every source mark resolved against the case and unchanged since approval",
                 "every cited share usable in this workspace now (not revoked, same evidence state, its claim "
-                "usable where it lies); no content of a shared claim in this export"],
+                "usable where it lies); the export adds no content of a cited share, and the text was compared "
+                "with the claim wording of the shares it cites, directly or through a cited claim's basis (a copy "
+                "of a share's wording in a text that cites no share is not recognized)"],
                 "bound_case": ((check["approval"] or {}).get("binding") or {}).get("case"),
                 # no obstacles, and recorded so that nobody reads the checks above as more than they are (B-21)
                 "notices": [{key: notice[key] for key in ("code", "claim_uid", "evidence_uid", "text_version_uid",
@@ -692,7 +694,7 @@ class Exporter:
         except StoreError as error:
             raise ExportError([error.detail or str(error)]) from None
         if repeats:
-            raise ExportError([f"the text of the cited claim A{claim} repeats {what}" for claim, what in repeats])
+            raise ExportError([f"the cited claim A{claim} hands on hidden wording: {what}" for claim, what in repeats])
         # The level the manifest states was read when the manifest was written. Read once more now: if it is
         # another one (made stricter meanwhile, here or where a cited share comes from), the manifest would
         # hand the version on under a level that does not hold. Nothing is exported; the person exports again.

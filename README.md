@@ -1231,7 +1231,16 @@ uv run open-intelligence knowledge article export altersvorsorge --out ENTWURF.m
   sentence punctuation at its two ends (`. , ; : ! ? …` and quotation marks; not `§`, `%` or brackets), if
   16 characters or more remain; so a blocked sentence continued with a comma, put in quotation marks or written
   as a list item is found (#207, Paket 2b). The same holds for the wording of a shared claim. Emphasis, links,
-  invisible characters and decomposed umlauts inside the wording still hide it (Paket 2c). In stored versions a passage that
+  invisible characters and decomposed umlauts inside the wording still hide it (Paket 2c). The same question
+  is asked of every claim an article cites, by its text and its quotes (approval, export), of a claim that is
+  shared (when it is shared and at every reading of the share, which then gives nothing), of source marks
+  `[[S1 > "…"]]` and of comments and their resolution notes (not shown, not stored) (#207, Pakete 2a and 2d).
+  For a quote the **place** counts: a quote or source mark at the place of a hidden quote of the same original,
+  within it or holding it whole, is refused, not one that only overlaps it, nor the same words in another
+  original. Not yet covered: the claim page and the research view still show the quote of another claim at a
+  hidden place, and a new quote at such a place is accepted; a block of a claim or a quote does not reach case
+  packages, copies for third parties and model requests (only a block of the text version does; Paket 2d,
+  r3-wege-5, open). In stored versions a passage that
   cites such a claim (whatever its wording) or repeats it is hidden on every reading path – body
   (`[gesperrt]`), passages, comparison, internal export, comments, review notes, proposals, status
   notes and JSON output – and the version cannot be restored.
@@ -1468,7 +1477,10 @@ writes itself; the system stores a reference to the share, never a copy of the c
   is rebound to it.
 - The strictest protection level of the shares involved goes with the claim, the passage, the article and
   every share onward: an external model proposal for such an article is refused under `keine_externe_ki`.
-- An export names the share and its evidence state; it does not contain the shared claim or its quote. The
+- An export names the share and its evidence state; it adds nothing of the shared claim or its quote. A text is
+  compared with the claim wording of the shares it cites (directly or through the basis of a cited claim) only: a copy
+  of a shared wording in a text that cites no share is not recognized, and its manifest says so (#207,
+  Paket 2d; r3-wege-4). The
   author's own wording stays as a version after a share ends, no longer approved or usable; exported files
   that were handed on cannot be called back.
 

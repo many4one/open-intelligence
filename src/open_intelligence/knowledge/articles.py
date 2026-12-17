@@ -569,13 +569,10 @@ class Articles:
         return HiddenWordings(self.k, record)
 
     def claim_repeats_hidden(self, claim: int, text: str, texts: "HiddenWordings") -> str | None:
-        """What hidden wording the text of a cited claim repeats (``the wording of hidden claim A5``, ``the quote of
-        hidden evidence 7``), or None (#207, Paket 2a). An article that cites a claim by its identifier hands the
-        claim's text on with it, so that text must not carry a blocked or withdrawn wording out, also when the
-        same sentence comes from another, permitted source (owner decision 1 of 17.12.2026). The claim's own
-        wording does not count here: a hidden claim is refused as such. Names identifiers, never the wording."""
-        own = f"the wording of hidden claim A{claim}"
-        return next((what for what, _ in texts.within(_norm(text)) if what != own), None)
+        """What hidden wording a cited claim hands on with its text or its quotes (``its text repeats the wording of
+        hidden claim A5``), or None: ``KnowledgeStore.hands_on_hidden``, the one answer (#207, Pakete 2a and 2d).
+        An article that cites a claim by its identifier hands the claim's text and quotes on with it."""
+        return self.k.hands_on_hidden(claim, texts, text=text)
 
     def _hidden_claim(self, claim: int) -> str | None:
         try:
@@ -1078,7 +1075,7 @@ class Articles:
             for claim in cited:
                 repeated = self.claim_repeats_hidden(claim, rows.get(claim) or "", texts)
                 if repeated:
-                    return f"the text of the cited claim A{claim} repeats {repeated}"
+                    return f"the cited claim A{claim} hands on hidden wording: {repeated}"
         now = self._valid_reviews(version, recorded=True)
         for position, review in now.items():  # every passage needs a review that holds now, the one seen before
             if review is None or review["id"] != (reviews.get(position) or {}).get("id"):
@@ -1445,7 +1442,7 @@ class Articles:
                 repeated = self.claim_repeats_hidden(claim, self.k.claim(claim)["text"], texts)
                 if repeated:
                     found.append({"position": where, "code": "claim_repeats_hidden", "claim": claim,
-                                  "problem": f"the text of the cited claim A{claim} repeats {repeated}; reword the "
+                                  "problem": f"the cited claim A{claim} hands on hidden wording: {repeated}; reword the "
                                   "claim or lift the cause of the block"})
             review = valid[where]
             if review is None:
@@ -1529,6 +1526,7 @@ class Articles:
             if marks.specs(version["body"]):
                 bound_case = self.case_of(version["body"], case)
                 resolved, obstacles = marks.resolve(self.k, version["body"], bound_case)
+                obstacles += marks.hidden_places(self.k, resolved)
                 if obstacles:
                     raise KnowledgeError(f"cannot approve: {obstacles[0]}")
                 # The case is bound by name **and** incarnation (N21, #192): a case deleted and made again under
@@ -1585,12 +1583,22 @@ class Articles:
             raise KnowledgeError(f"article {slug} has no version")
         if position is not None and position not in {p["position"] for p in self._raw_passages(version)}:
             raise KnowledgeError(f"article {slug} has no passage {position}")
+        self._no_hidden_in_note(text, "the comment")
         with self.k._transaction() as db:
             self._hold(db, version["article"], basis)
             return db.execute("INSERT INTO comments (version, position, text, at, actor) VALUES (?, ?, ?, ?, ?)",
                               (version["id"], position, text.strip(), _now(), actor)).lastrowid
 
+    def _no_hidden_in_note(self, text: str, what: str) -> None:
+        """Refuse a comment or a resolution note that repeats a hidden wording (#207, Paket 2d; r3-wege-6), as a
+        proposal is refused. The message says why and names the identifier, never the wording."""
+        found = next((w for w, _ in self._hidden_texts().within(_norm(text or ""))), None)
+        if found:
+            raise KnowledgeError(f"{what} repeats {found}; write it without that wording (name the claim or "
+                                 "the evidence by its number instead)")
+
     def resolve(self, comment: int, *, actor: str, note: str = "") -> None:
+        self._no_hidden_in_note(note, "the resolution note")
         with self.k._transaction() as db:
             if db.execute("SELECT id FROM comments WHERE id = ?", (comment,)).fetchone() is None:
                 raise KnowledgeError(f"no comment {comment}")
@@ -1600,7 +1608,8 @@ class Articles:
 
     def comments(self, slug: str, number: int | None = None) -> list[dict]:
         """Comments of a version (all versions without ``number``), with whether they are resolved. A
-        comment on a hidden passage, or on the whole of a version with hidden content, has no text."""
+        comment on a hidden passage, or on the whole of a version with hidden content, or whose text or resolution
+        note repeats a hidden wording, has no text."""
         return self._comments(slug, number)[0]
 
     def _comments(self, slug: str, number: int | None = None, texts=None) -> tuple[list[dict], dict[int, list[dict]]]:
@@ -1621,6 +1630,9 @@ class Articles:
             version, passages = shown[row["number"]]
             hidden = {p["position"] for p in passages if p["hidden"]}
             row["hidden"] = (row["position"] in hidden) or (row["position"] is None and bool(version["protected"]))
+            # a comment that itself repeats a hidden wording, on a passage that is shown, is hidden as a proposal is
+            # (#207, Paket 2d; r3-wege-6): its text and its resolution note
+            row["hidden"] = row["hidden"] or any(texts.within(_norm(row[key] or "")) for key in ("text", "resolution"))
             if row["hidden"]:
                 row["text"] = row["resolution"] = None
         return rows, {number: passages for number, (_, passages) in shown.items()}
