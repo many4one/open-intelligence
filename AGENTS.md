@@ -129,6 +129,46 @@ to today's terms in `CONTEXT.md`.
   semantic support on a sample). A verified quote rate alone is not a quality
   measure.
 
+### Existing tests and proof (accepted 17.12.2026)
+
+**Existing tests (T12).** No existing test is changed without the owner's approval, and no test is loosened.
+*Existing* means on `main` before the branch. *Changed* means that anything the test reaches is different: its
+body, parameters, marks, skips, limits, fixtures, helpers, recorded files or the pytest settings. Deleting is
+changing. Adding something that acts on existing tests also needs approval. A new test that leaves existing
+tests unaffected is free. A new slow file may be added to `HEAVY` without approval. Moving an existing file
+to `HEAVY` needs approval and a count of the tests removed from the quick stage.
+Only the owner's own words are an approval. Ask by cause: what the test promised, what it promises
+afterwards, why, and how many tests it reaches. For pure moves one approval covers the whole list. Numbers in
+`INVENTORY` and entries of `tests/cli_contract.json` are asked for one by one; a changed number names every call that
+came, went or moved. Race, revocation and abort tests and `test_k2_*.py` stay unchanged; whoever needs an exception
+asks before starting.
+
+**Proof per kind of change.** The effect decides, not the file; in doubt the stricter kind applies. An independent
+reader confirms the kind.
+
+| Kind | What it is | Proof |
+|---|---|---|
+| Text | Markdown, except `AGENTS.md`, the ADR status table and the rules of the correction plan | one independent reading |
+| Restructuring | same behaviour, other shape or place | reading; whole suite locally; the old path kept as reference, or a test that pins the old behaviour and fails on a deliberate break |
+| Behaviour | something a person or a command gets changes | reading; whole suite locally; a test that was red before and is green after |
+| Protection | can alter who may see, use, keep, share, release, send or delete something, or what is proved about it | as above; each new or changed deciding condition is broken once in a copy and a test must fail |
+
+In addition, follow any changed move or recovery instructions on a synthetic store and check its contents
+and restrictions. Keep K4 §5.3, including dependency checks before major steps and time limits for child
+processes, test steps and jobs. Code that writes or locks is ended before and after each commit while a second process writes.
+A schema step migrates every accepted earlier version. Code whose reading grows with the holdings gets its query plan
+and one measurement at 100,000 documents, before and after.
+
+*Whole suite* means: with the documents group, `OI_DOCLING_ARTIFACTS` and a second file system
+(`OI_TEST_OTHER_FS`), on the final state of the step; name every skipped test.
+
+**Acceptance.** Compare the collected, passed and skipped test ids with those of the base. Several steps may share
+one pull request and one acceptance with the three paid runs, all on the same tree. A later push voids them, unless
+it changes only files of kind Text. If a run of a bundle fails, the faulty step is fixed or taken out and all three
+runs are repeated. Nobody merges without the owner's explicit release. Merge only if the branch contains the tip of
+`main`. After each merge run CI on `main` as required by K4 and compare its tree with the accepted one.
+If they differ, run the whole suite on `main`.
+
 ## Agent skills
 
 ### Issue tracker
