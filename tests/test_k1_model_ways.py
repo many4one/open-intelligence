@@ -155,7 +155,7 @@ def test_a_request_is_sent_only_after_the_decision_and_the_proof_names_its_bytes
     assert proof["synthetic"] is False and proof["unknown_transmissions"] == 0
     assert request["endpoint"]["class"] == "external" and proof["external"] is True and proof["originals"] == [sha]
     stored = (ctx.directory / protection.RUNS / f"{proof['run']}.json").read_text()
-    assert SECRET not in stored and KEY not in stored and "4711" not in stored  # digests and decisions only
+    assert SECRET not in stored and KEY not in stored and "Vertrauliche" not in stored  # digests and decisions only
     assert guard.finish() is None                                               # a run is recorded once
 
 

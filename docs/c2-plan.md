@@ -1,6 +1,6 @@
 # C2: Gemeinsame Bibliothek, Sammlungen, lokale KI-Vorschläge
 
-Stand: 28.11.2026. C1 ist abgeschlossen ([c1-plan.md](c1-plan.md)). Die Aufteilung von C2 in vier Schritte und
+Stand: 28.11.2026 (der aktuelle Projektstand steht in [plan.md](plan.md)). C1 ist abgeschlossen ([c1-plan.md](c1-plan.md)). Die Aufteilung von C2 in vier Schritte und
 ihre Reihenfolge hat der Eigentümer am 27.11.2026 angenommen. Jeder Schritt ist ein eigener PR mit
 unabhängiger Codeprüfung. **C2.1 ist abgeschlossen** (#182, gemergt am 27.11.2026 nach mehreren unabhängigen
 Codeprüfungen; ADR-076 angenommen). **C2.2 ist abgeschlossen** (#183, gemergt am
@@ -11,8 +11,7 @@ Architektur- und Codeaudit des Gesamtsystems (Sicherheit, Konsistenz, Datenbanka
 Codequalität, technische Schulden); bis dahin werden keine zusätzlichen Funktionen umgesetzt.
 Der Audit liegt vor ([Bericht](audits/architecture-audit-after-c2-3.md)). C2.4 bleibt gesperrt, bis die
 Korrekturschritte K0 bis K3a umgesetzt und abgenommen sind ([Korrekturplan](audits/korrekturplan-vor-c2-4.md),
-angenommen am 28.11.2026). K0 ist abgeschlossen ([Bericht](audits/k0-dokumentverarbeitung.md), PR #186); K1 bis
-K3a stehen aus.
+angenommen am 28.11.2026). K0 bis K3a sind abgeschlossen und abgenommen (Stand in [plan.md](plan.md)).
 
 ## Grundsätze für alle Schritte
 

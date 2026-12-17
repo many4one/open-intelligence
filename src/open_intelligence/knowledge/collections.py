@@ -483,7 +483,7 @@ class Collections:
         manifest_sha = digest(text.encode("utf-8"))
         try:
             # The locks of the release first, then the recording transaction (#192, 5.3; N5).
-            with stage.locked(out_dir), self.k._transaction() as db:
+            with stage.locked(out_dir), self.k.pages_kept_until_commit(), self.k._transaction() as db:
                 export_id = db.execute(
                     "INSERT INTO collection_exports (collection, version, purpose, out_dir, manifest_sha256, manifest, "
                     "at, actor) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",

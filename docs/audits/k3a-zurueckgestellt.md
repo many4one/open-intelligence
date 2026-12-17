@@ -19,7 +19,7 @@ außerhalb des Repositorys im Messverzeichnis der Betreiberin; die Dateinamen un
 
 **Zu prüfen und zu entscheiden:**
 1. Abgrenzung von Sperrung und Löschung: Was sagt `block` zu, was `block --delete`, was `originals delete`, jeweils für Wissensdatenbank, Textfassungen, Dokumentindex und Vektoren?
-2. Übereinstimmung von Dokumentation und Verhalten: README und `KnowledgeStore.block` sprechen vom Tilgen des Wortlauts „überall in der Datenbank“; `docs/documents.md` sagt, der Index bleibe und nur die Anzeige halte zurück.
+2. Übereinstimmung von Dokumentation und Verhalten: der Docstring von `KnowledgeStore.block` spricht vom Tilgen des Wortlauts „überall in der Datenbank“ (gemeint ist `wissen.sqlite3`; das README sagt es so nicht); `docs/documents.md` sagt, der Index bleibe und nur die Anzeige halte zurück.
 3. Verhältnis zu K1 (ADR-079) und K2 (ADR-080): K2 verlangt die Prüfung „Original noch gehalten“ für abgeleitete Schreibvorgänge nach der Löschung eines **Originals**; das ist erfüllt. Für die Löschung einer Textfassung gibt es keine geschriebene Garantie über den Dokumentindex. Ist das eine Lücke der Garantie oder gewollt?
 4. Entscheidung: Soll ein gesperrtes Original weiter verarbeitet werden dürfen? Soll `block --delete` die Abschnitte im Dokumentindex mit entfernen und ihre Neuerzeugung verhindern? Oder wird die Dokumentation auf das tatsächliche Verhalten berichtigt?
 5. Offene geringfügige Punkte der unabhängigen Prüfung von A10 (G2, G3, H1, H2), darunter: `documents status --json` nennt weiterhin Kennung und Indexpfad gesperrter Originale.
@@ -290,8 +290,9 @@ Menge nicht, sie antwortet dort weiter, und zwar richtig.
    eine Textsuche gibt es dort bewusst nicht, weil ein Treffer den Wortlaut einer gesperrten Aussage verriete
    (Entscheidung der Eigentümerin). Offen: (l) Prüfliste
    und Übersicht sind zurückgestellt (eigener Schritt nach K3a, Entscheidung der Eigentümerin vom 11.12.2026);
-   (m) die zwei als offen übersprungenen T6-Tests in `tests/test_k3a_redaktion.py` stehen unverändert, ihre
-   Nachweise liegen in `tests/test_k3a_paging.py`.
+   (m) von den zwei als offen übersprungenen T6-Tests in `tests/test_k3a_redaktion.py` ist der Filter `stand` seit
+   dem 17.12.2026 ein echter Test (mit Sperren im Arbeitsbereich und im öffentlichen Bereich, #207 Paket 4); der
+   Test für `/pruefungen` bleibt offen (Paket 16).
 
    **B-17 und B-18 (11.12.2026, #198 4.12, 4.13):** Artikelliste, Dossierliste und Übersicht zeigen „Freigabe
    gilt nicht mehr“, wenn `Articles.approval` das sagt (`articles()` liefert `latest.holds` für freigegebene
@@ -325,7 +326,9 @@ Zum selben Thema, aus den Prüfungen von Schritt 3.1:
 
 Beide Tests sind bestehende Tests und wurden nicht geändert.
 
-1. **`tests/test_ways_out.py::test_wording_in_a_manipulated_expect_file_appears_nowhere[format]`**
+1. **`tests/test_ways_out.py::test_wording_in_a_manipulated_expect_file_appears_nowhere[format]`** (dieser Test
+   wurde inzwischen entfernt; dieselbe Schwäche hat `tests/test_k1_model_ways.py`, Zeile 158, Berichtigung im
+   Vereinfachungsaudit #207 vorgeschlagen und noch nicht freigegeben)
    - Der Test sucht die Zeichenfolge `4711` in der Ausgabe. Enthält eine Prüfsumme der Ausgabe zufällig diese
      Ziffernfolge, schlägt er fehl, ohne dass Wortlaut ausgegeben wurde.
    - Beobachtet: einmal im Volllauf am Stand `c3aab30`; allein wiederholt grün.

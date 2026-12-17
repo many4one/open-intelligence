@@ -1,8 +1,10 @@
 # Running Open Intelligence in Docker
 
 One image, one service, one mounted data directory. The container opens no
-network port; it only makes outgoing requests to SEC EDGAR, GLEIF and the model
-endpoint you configure. The intended server setup is a private host (for
+network port. It makes outgoing requests only to the sources a command fetches
+from (SEC EDGAR, GLEIF, the Bundestag documentation DIP, court decisions, the
+Lobbyregister, LDA and FARA, and the public web pages you fetch); no command sends
+content to a model today. The intended server setup is a private host (for
 example a Hetzner VPS) reachable only through a VPN such as Tailscale.
 
 ## Start
@@ -20,14 +22,15 @@ docker compose run --rm oi originals verify --actor "$USER"
 ```
 
 - Store location in the container: `/data/store` (`OI_STORE`). On the host it is
-  `OI_DATA_DIR/store` (default `./data/store`): `index.sqlite3` plus `objects/`.
-  Analysis results are written to `store/analyses/`.
+  `OI_DATA_DIR/store` (default `./data/store`): the public area's `index.sqlite3`
+  and `objects/`, its knowledge, case and graph databases, and one folder per
+  workspace under `workspaces/`.
 - Secrets come only from `.env` (git-ignored) or the environment; nothing is
   baked into the image.
 - The root filesystem is read-only, all capabilities are dropped and no ports
   are published. To use your own model server (for example in your tailnet),
   list its exact base URL in `OI_TRUSTED_MODEL_ENDPOINTS`; any endpoint not
-  listed is treated as external and needs `--allow-external`. A listed endpoint is
+  listed is treated as external (no command sends content to a model today). A listed endpoint is
   administratively trusted, not local: it gets content only of originals that permit external
   processing, and a workspace at `keine_externe_ki` does not use it (README, "What is sent to a
   model").
@@ -38,25 +41,35 @@ Removing or rebuilding the container does not touch the data directory.
 
 ## Move the store to another Linux host
 
-1. Stop all writers: no `acquire` or `research` may run.
-2. Copy the data directory. Either copy everything while nothing runs:
+There is one way, and it is the consistent full backup below: a copy of the whole
+data directory while nothing writes. Copying only `index.sqlite3` and `objects/`
+loses every workspace, the knowledge databases with their blocks, cases, text
+versions and the deletion journal, and `originals verify` does not notice it.
+
+1. Stop every writer: the Redaktion, every command, every job (`acquire`,
+   `research`, `knowledge`, `documents`, `case` …).
+2. Finish open deletions until none is pending:
+   ```sh
+   docker compose run --rm oi originals purge-derived --confirm --actor "$USER"
+   ```
+3. Copy the whole data directory, nothing running:
    ```sh
    rsync -a --numeric-ids data/ newhost:/srv/open-intelligence/data/
    ```
-   or, if you cannot stop writers completely, take a consistent SQLite copy
-   first and copy the object files afterwards (objects are written before the
-   index refers to them, so this order is safe):
-   ```sh
-   sqlite3 data/store/index.sqlite3 ".backup '/tmp/index.sqlite3'"
-   rsync -a data/store/objects/ newhost:/srv/open-intelligence/data/store/objects/
-   scp /tmp/index.sqlite3 newhost:/srv/open-intelligence/data/store/index.sqlite3
-   ```
-   Never copy `index.sqlite3` alone while a command is writing to it.
-3. On the new host set `OI_DATA_DIR=/srv/open-intelligence/data` and the owner
+   Never copy a single database file while a command is writing to it.
+4. On the new host set `OI_DATA_DIR=/srv/open-intelligence/data` and the owner
    (`OI_UID`/`OI_GID` or `chown 10001:10001`).
-4. Check every original against its recorded SHA-256:
+5. Check every original against its recorded SHA-256, the public area and each
+   workspace:
    ```sh
    docker compose run --rm oi originals verify --actor "$USER"
+   docker compose run --rm oi workspace list --actor "$USER"
+   docker compose run --rm oi originals verify --workspace <name> --actor "$USER"   # for each workspace
+   ```
+   Compare the number of originals and workspaces with the old host.
+6. Write a new deletion identifier (see "Backups and restores" below):
+   ```sh
+   docker compose run --rm oi originals verify --repair --actor "$USER"
    ```
 
 The originals, text versions and databases address each other by digests and
@@ -64,12 +77,39 @@ identifiers, so moving the store does not break them. Absolute paths stand in a
 few records about places outside the store: the folder of a recorded export
 (`exports.out_dir`, `collection_exports.out_dir`) and the target of an
 interrupted copy of an output (`ausgaben/<uid>.ziel`). After a move they name
-the old host's folders; nothing inside the store depends on them.
+the old host's folders; nothing inside the store depends on them. A recorded
+export whose folder moved is shown as affected (Audit II, B-12).
 
-5. Write a new deletion identifier (see "Backups and restores" below):
-   ```sh
-   docker compose run --rm oi originals verify --repair --actor "$USER"
-   ```
+The image installs neither Poppler (`pdftotext`) nor Docling: inside the container
+no PDF text version can be made.
+
+## After a crash, a disk fault or a move
+
+Before the Redaktion opens, check the store of originals of the public area:
+
+```sh
+uv run open-intelligence originals verify --actor "your-name"
+```
+
+If it reports an error, or suddenly far fewer originals: keep the Redaktion
+closed, fetch nothing and import nothing. The register of originals
+(`index.sqlite3`) is damaged; `documents rebuild-index` does not repair it (it
+rebuilds the document search). Copy the store as it is, then restore the last
+complete backup (below). While the register is damaged, claims resting on its
+originals are hidden and not usable; nothing is withdrawn or deleted for that
+alone (#207, Paket 3). Do not run `knowledge prune --apply` until the check
+passes again.
+
+**A program ended in the middle of writing in the public area:** afterwards every
+workspace refuses with "the blocks of store cannot be read". No data is lost. Close
+every other program and run once, **without** `--workspace`:
+
+```sh
+uv run open-intelligence knowledge verify --actor "your-name"
+```
+
+That opens the public knowledge database for writing, which restores its last
+committed state. Do not restore a backup for this.
 
 ## Backups and restores
 
@@ -97,16 +137,23 @@ can lack the erasure records that confirm them (they are then no proof).
 
 **Mac:** Time Machine copies open SQLite files without coordinating with the
 writers. Exclude the store from Time Machine and make full backups by the rule
-above.
+above. On macOS the program does not force writes through to the storage medium
+(`F_FULLFSYNC`); a power cut right after a write can lose that write, also a block, a
+protection level or a deletion that was reported as complete.
 
 Exported folders, case packages and compare pages are written outside the store
-(by `--out-dir`); back them up on their own.
+(by `--out`); back them up on their own.
 
-**Restoring brings deleted content back.** A backup made before a deletion holds
-the deleted original and everything derived from it. Restoring it restores them;
-deletions made after the backup are **not** repeated. Delete them again by hand
-(`originals delete`). A technical answer (a list of deletions that is applied
-again after a restore) is planned for step D (`docs/plan.md`).
+**Restoring brings back what was blocked, deleted or ended since.** A backup made
+before a deletion holds the deleted original and everything derived from it;
+restoring it restores them. The same holds for blocks, ended shares and withdrawn
+approvals of research releases made after the backup: the restored databases no
+longer know them, and nothing reports it. Keep your own list of every block,
+deletion and ended share with date and identifier outside the store, and after a
+restore repeat everything on it since the day of the backup (`originals delete`,
+`knowledge block …`, ending the share again). A technical answer (a list kept
+outside the restorable store) is package 17 of the simplification plan
+(`docs/audits/vereinfachungsplan.md`).
 
 **After every restore**, before the Redaktion or any command writes again, write
 a new deletion identifier:

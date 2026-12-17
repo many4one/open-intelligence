@@ -816,6 +816,10 @@ def _show(store, args) -> None:
     verified = store.verify(args.claim, actor=args.actor) if args.verify else None
     claim = store.claim(args.claim)
     evidence = store.evidence(args.claim)
+    places = store.places_hidden(args.claim)   # a quote at the place of a hidden one is not shown (#207, 2d)
+    for item in evidence:
+        if item["id"] in places:
+            item.update(hidden=places[item["id"]], quote=None)
     data = {"claim": claim, "status": store.status(args.claim), "evidence": evidence, "states": store.states(args.claim),
             "assessments": store.assessments(args.claim), "links": store.links("claim", str(args.claim))}
     if verified is not None:

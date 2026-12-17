@@ -1,7 +1,8 @@
 """#204 (ADR-081): hidden wordings are found from the text that is checked, by a stored fingerprint.
 
-Every claim text and every quote stores a mark of its first ``MIN_REUSE_CHARS`` normalized characters
-(``wording_marks``). ``HiddenWordings.within(text)`` takes the claims and quotes whose mark is the fingerprint of
+Every claim text and every quote stores a mark of the first ``MARK_CHARS`` (16) normalized characters of its core,
+the wording without quotation marks and sentence punctuation at its ends (#207, Paket 2b; before: the first
+``MIN_REUSE_CHARS`` characters of the whole wording) (``wording_marks``). ``HiddenWordings.within(text)`` takes the claims and quotes whose mark is the fingerprint of
 a place in the text as candidates and decides only on them, by the rules that held before. Iterating the same
 object reads every claim and quote as before; it is the reference here.
 
@@ -26,6 +27,7 @@ from open_intelligence.knowledge import store as knowledge_store
 from open_intelligence.knowledge.articles import Articles, _norm
 from open_intelligence.knowledge.store import (MARK_PROCEDURE, MARK_SHORT, MIN_REUSE_CHARS, KnowledgeError,
                                               KnowledgeStore, marks_within, wording_mark, wording_norm)
+from open_intelligence.knowledge.erasure import MARK_CHARS
 from test_k3a_redaktion import root  # noqa: F401
 from test_knowledge import AUTHORITY, put
 
@@ -122,7 +124,7 @@ def test_a_wording_is_in_a_text_only_if_the_mark_of_its_beginning_is_among_the_m
             if _norm(wording) in normalized:
                 assert wording_mark(wording) in marks_within(normalized)
     assert marks_within(_norm("kurz")) == set() and marks_within("") == set()
-    assert len(marks_within("x" * MIN_REUSE_CHARS)) == 1 and len(marks_within("x" * (MIN_REUSE_CHARS - 1))) == 0
+    assert len(marks_within("x" * MARK_CHARS)) == 1 and len(marks_within("x" * (MARK_CHARS - 1))) == 0
 
 
 # -- the table is true to the texts ---------------------------------------------------------------------

@@ -194,7 +194,7 @@ Jede Änderung der Belege ergibt einen neuen Belegstand.
 
 **Prüfvermerk zur Aussage**:
 Die Entscheidung einer Person über eine Aussage und genau einen Belegstand: bestätigt, korrigiert,
-verworfen oder unsicher, mit Begründung. Gilt der Belegstand nicht mehr, ist die Aussage **erneut zu
+verworfen, unsicher oder „weitere Recherche nötig“, mit Begründung. Gilt der Belegstand nicht mehr, ist die Aussage **erneut zu
 prüfen**; widersprechen sich die jüngsten Vermerke, ist sie **strittig**. Bestätigt ist sie nur, wenn
 alle jüngsten Vermerke zum aktuellen Belegstand bestätigen.
 _Avoid_: Prüfvermerk allein, wo der Prüfvermerk zu Fallmitgliedern gemeint sein könnte
@@ -272,7 +272,8 @@ unveränderlicher **Artikelversionen** in Markdown, mit Marken auf Aussagen, Ori
 _Avoid_: Bericht (meint die Markdown-Datei eines Auswertungspakets)
 
 **Passage**:
-Ein Absatz, Listenpunkt oder eine Tabellenzeile einer Artikelversion, gekennzeichnet als Tatsache,
+Ein Absatz, Listenpunkt, eine Tabellenzeile, der Titel, eine Überschrift, ein Tabellenkopf oder ein Zitatblock
+einer Artikelversion, gekennzeichnet als Tatsache,
 Quellenaussage, Hypothese, Meinung, Einordnung oder Überleitung. Die Kennzeichnung hebt keine
 Belegpflicht auf: Wer eine prüfbare Tatsache behauptet, braucht einen Beleg oder die ausdrückliche Prüfung
 „allgemein bekannt“, auch wenn die Passage anders gekennzeichnet ist.
@@ -290,7 +291,9 @@ eine neue Artikelversion; der bestehende Text wird nie überschrieben.
 **Freigabe**:
 Die Entscheidung einer Person, eine bestimmte Artikelversion (oder, wie bisher, ein Auswertungspaket)
 für einen genannten Zweck herauszugeben. Sie setzt bei Artikeln voraus, dass jede Passage geprüft und jede
-verwendete Aussage bestätigt ist. Eine Freigabe ist noch kein Export und keine Veröffentlichung.
+verwendete Aussage verwendbar ist: von einer Person bestätigt oder, bei einer wörtlichen Aussage, technisch
+geprüft. Keine zitierte Aussage darf gesperrten Wortlaut wiederholen, auch wenn derselbe Satz aus einer anderen,
+erlaubten Quelle stammt (Entscheidung vom 17.12.2026). Eine Freigabe ist noch kein Export und keine Veröffentlichung.
 
 **Export**:
 Die lokal erzeugten statischen Seiten einer freigegebenen Artikelversion, mit Manifest und dem Ergebnis
@@ -307,9 +310,20 @@ jedes verwendeten Originals, Gültigkeit von Teilungen und Freigaben, Status der
 Passagenprüfungen. Schlägt sie fehl, entsteht nichts.
 
 **Sperrung**:
-Ein Inhalt wird aus rechtlichen Gründen nirgends mehr gezeigt, exportiert, geteilt oder verarbeitet. Bei
-einer **Löschung** wird er entfernt; ein Grabstein ohne geschützten Inhalt bleibt. Nur anhängen hindert
-beides nicht.
+Ein Inhalt wird aus einem genannten Grund nirgends mehr gezeigt, exportiert oder geteilt. Ein gesperrtes, nicht
+gelöschtes Original wird für die Suche nur mit festgehaltener Erlaubnis nach Sperrgrund und Quellregeln
+verarbeitet, sonst ruht die Verarbeitung (Entscheidung vom 17.12.2026; gebaut in Paket 8 des
+Vereinfachungsplans, bis dahin verarbeitet `documents process` es noch, ohne etwas davon zu zeigen). Bei einer
+**Löschung** wird er entfernt; ein Grabstein ohne geschützten Inhalt bleibt, und nach der Löschung wird nichts
+neu indexiert. Nur anhängen hindert beides nicht. Was jede Art genau erreicht, steht im README
+(„Deleting an original“ unter „Search and download sources“ und „Knowledge: claims, evidence and
+reviews“).
+
+**Entzug**:
+Ein Beleg ist entzogen, wenn nachgewiesen ist, dass sein Original hier nicht mehr erlaubt oder nicht mehr
+gespeichert ist. Das bleibt dauerhaft vermerkt. Eine technische Störung (beschädigte Angaben, fehlender
+Index, nicht lesbarer Speicher) ist kein Entzug: Der Beleg ist dann vorläufig verborgen, bis eine Prüfung
+wieder gelingt (Entscheidung vom 17.12.2026).
 
 **Redaktion**:
 Die lokale Arbeitsoberfläche zum Recherchieren, Prüfen, Schreiben und Exportieren

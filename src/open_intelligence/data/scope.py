@@ -63,6 +63,10 @@ def _locked(path: Path, *, shared: bool = False):
         os.close(fd)
 
 
+# The refusals of an original's source rules that prove a withdrawal (#207, Paket 3). Every other refusal of the
+# original store is a fault that is not decided now (``ScopeContext.refusal``).
+WITHDRAWAL_CODES = frozenset({"restricted"})
+
 def fsync_directory(directory) -> None:
     """Synchronise a directory, so that a file created, renamed or removed in it stays so after a power failure."""
     fd = os.open(directory, os.O_RDONLY)
@@ -634,10 +638,51 @@ class ScopeContext:
         (not stored any more, block data or a store unreadable) is False."""
         return self.show_state(sha256, operations, authority=authority) == "ok"
 
+    def refusal(self, sha256: str, error) -> tuple[str, str]:
+        """What a refusal of ``permitted_copies`` for this original means (#207, Paket 3): ``("withdrawn", detail)``
+        only for a **proven** withdrawal, which callers may record for good; ``("unavailable", detail)`` for
+        everything else, which hides and decides nothing. Proven are a refusal by a copy's source rules
+        (``WITHDRAWAL_CODES``) and an original that no readable partition stores, where the journal of deletions
+        and every readable partition proves that it does not store it (``OriginalStore.absence_proven``; an entry
+        of the journal of deletions for a partition read here lets left-over object files count as left over). Damaged metadata, a missing or newly created empty index and a store that
+        cannot be read prove nothing."""
+        if error.code in WITHDRAWAL_CODES:
+            return "withdrawn", f"not permitted any more ({error.code})"
+        if error.code == "not_found":
+            stores = self.readable()
+            recorded = self.deletion_recorded(sha256, {store.scope for store in stores})
+            if all(store.absence_proven(sha256, deletion_recorded=recorded) for store in stores):
+                return "withdrawn", "the original was deleted here" if recorded else "the original is no longer stored here"
+            return "unavailable", "the original is not found here, and the stores do not prove that it is gone"
+        return "unavailable", f"original store not checkable ({error.code})"
+
+    def deletion_recorded(self, sha256: str, scopes_read) -> bool:
+        """Whether the journal of deletions (``<root>/deletions``, written by ``acquisition/deletion.py`` before
+        anything is deleted) names a deletion of this original in one of ``scopes_read`` (a deletion in another
+        workspace says nothing about the copies here). A journal or an entry that cannot be read proves
+        nothing."""
+        import json
+        directory = self.root / "deletions"
+        try:
+            if directory.is_symlink() or not directory.is_dir():
+                return False
+            for path in directory.glob("*.json"):
+                if path.is_symlink() or not path.is_file():
+                    continue
+                try:
+                    entry = json.loads(path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                if isinstance(entry, dict) and entry.get("sha256") == sha256 and entry.get("scope") in scopes_read:
+                    return True
+        except OSError:
+            return False
+        return False
+
     def show_state(self, sha256: str, operations, *, authority) -> str:
         """Why ``may_show`` answers as it does: ``ok``; ``blocked`` (in the knowledge layer, here or in the
-        public area); ``withdrawn`` (not stored any more, or a copy's rules do not permit ``operations``: this
-        stays so until someone changes it); ``unavailable`` (block data or a store cannot be read now: the
+        public area); ``withdrawn`` (proven: not stored any more, or a copy's rules do not permit ``operations``;
+        ``refusal`` says what counts as proof; this stays so until someone changes it); ``unavailable`` (block data or a store cannot be read now: the
         answer is open, nothing may be shown meanwhile, and nothing is to be decided or discarded on it)."""
         import sqlite3
         from open_intelligence.data.original_store import StoreError
@@ -646,7 +691,7 @@ class ScopeContext:
                 return "blocked"
             self.permitted_copies(sha256, operations, authority=authority)
         except StoreError as error:
-            return "unavailable" if error.code == "store_unavailable" else "withdrawn"
+            return self.refusal(sha256, error)[0]
         except (OSError, sqlite3.Error):
             return "unavailable"
         return "ok"

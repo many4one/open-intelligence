@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -199,7 +200,7 @@ def _manifest(root, label):
     return registry.path(registry.resolve(label).workspace_id) / MANIFEST
 
 
-def test_the_level_is_read_at_every_decision_and_unreadable_counts_as_unknown(root):
+def test_the_level_is_read_at_every_decision_and_unreadable_counts_as_unknown(root, monkeypatch):
     public = put(root, "Amtlich: " + STATEMENT, "amtlich.txt", None).sha256
     ctx = context(root, "offen")  # built while the level is standard
     assert protection.require_level(ctx, Output.THIRD_PARTY) == "standard"
@@ -217,11 +218,17 @@ def test_the_level_is_read_at_every_decision_and_unreadable_counts_as_unknown(ro
         with pytest.raises(StoreError, match="not set or unknown"):
             external_ai(ctx, OUT, public)
     path.write_bytes(kept)
-    path.chmod(0)
-    try:
+    # unreadable: the read fails as it would without permission (not by file permissions, which do not stop root;
+    # K4 section 5.3, owner approval of 17.12.2026)
+    real = Path.read_text
+
+    def unreadable(self, *args, **kwargs):
+        if self == path:
+            raise PermissionError(13, "Permission denied", str(self))
+        return real(self, *args, **kwargs)
+    with monkeypatch.context() as patched:
+        patched.setattr(Path, "read_text", unreadable)
         assert ctx.protection is None
-    finally:
-        path.chmod(0o600)
     assert ctx.protection == "keine_externe_ki"
 
 

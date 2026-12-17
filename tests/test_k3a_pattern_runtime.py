@@ -148,10 +148,10 @@ def bounded(work, limit, cold):
             re.purge()
             quote_match.case_key.cache_clear()      # what the matcher keeps between calls: looked-up case keys
         signal.setitimer(signal.ITIMER_REAL, limit)
-        started = time.perf_counter()
+        started = time.process_time()   # CPU time: a busy machine does not count (#207, Paket 4)
         try:
             work()
-            took = time.perf_counter() - started
+            took = time.process_time() - started
         except Stop:
             return None
         finally:

@@ -53,7 +53,7 @@ from open_intelligence.data.protection import Output
 from open_intelligence.data.scope import PROTECTION_LEVELS
 from open_intelligence.knowledge.history_refs import canonical
 from open_intelligence.knowledge import store as knowledge_store
-from open_intelligence.knowledge.store import (ARTICLE_LABELS, ARTICLE_STATUSES, BASIS_HOLDS, MIN_REUSE_CHARS,
+from open_intelligence.knowledge.store import (repeats, ARTICLE_LABELS, ARTICLE_STATUSES, BASIS_HOLDS, MIN_REUSE_CHARS,
                                               KnowledgeError,
                                               KnowledgeStore, marks_open, marks_within, row_number)
 
@@ -94,7 +94,13 @@ def _now() -> str:
 
 
 def _norm(text: str) -> str:
-    return " ".join(text.split()).casefold()
+    """A text as wordings are compared: as the page shows it (``knowledge_store.wording_norm``; #207, Paket 2c)."""
+    return knowledge_store.wording_norm(text)
+
+
+def _text(text: str) -> str:
+    """A text asked whether it repeats a wording, in both its forms (``knowledge_store.text_norm``)."""
+    return knowledge_store.text_norm(text)
 
 
 def front_matter(text: str) -> tuple[dict, str]:
@@ -390,7 +396,7 @@ def foreign_text_obstacles(ctx, authority, text: str) -> list[str]:
 
     Reads only. What a person writes in their own words about protected content cannot be recognized here."""
     found = []
-    normalized = _norm(text)
+    normalized = _text(text)
     if _norm(INTERNAL_EXPORT) in normalized:
         found.append("it is an internal working copy of an article (not released, not for passing on); release "
                      "the article instead")
@@ -404,7 +410,7 @@ def foreign_text_obstacles(ctx, authority, text: str) -> list[str]:
     try:
         uids = [item["share"] for item in shared.received(ctx, authority)] if ctx.is_private else []
         for uid, wording in shared.wording(ctx, authority, uids) if uids else ():
-            if len(_norm(wording)) >= MIN_REUSE_CHARS and _norm(wording) in normalized:
+            if repeats(_norm(wording), normalized):
                 found.append(f"it repeats the wording of the shared claim of share {uid}")
     except shared.UNREADABLE:
         found.append("the shares addressed to this workspace cannot be read now, so the text cannot be checked "
@@ -457,6 +463,8 @@ class HiddenWordings:
             ids = [r["id"] for r in db.execute("SELECT id FROM claims")]
         if self.record:
             k._sweep(ids)
+        else:
+            k._ask_changed(ids)     # reads only: what is never recorded is asked here (#207, Paket 3 point 4)
         found = []
         with k._db() as db:
             for row in db.execute("SELECT id, text FROM claims"):
@@ -514,18 +522,20 @@ class HiddenWordings:
         if knowledge_store.SCHEMA_VERSION < 17:     # a store held at an earlier version (tests of earlier steps)
             if self._all is None:
                 self._all = list(self)
-            return [item for item in self._all if item[1] in normalized]
+            return [item for item in self._all if repeats(item[1], normalized)]
         if normalized in self._answers:
             return self._answers[normalized]
         # A candidate only begins like a place in the text. Many wordings can begin alike, so each is compared in
         # full first (its text is at hand), and only one the text really repeats is brought up to date and asked
         # whether it is hidden.
         repeated = [(kind, number, claim) for kind, number, claim, wording in self._candidates(normalized)
-                    if len(wording) >= MIN_REUSE_CHARS and wording in normalized]
+                    if repeats(wording, normalized)]
         new = [item for item in repeated if item[:2] not in self._decided]
         if new:
             if self.record:
                 k._sweep(sorted({claim for _, _, claim in new}))
+            else:
+                k._ask_changed(sorted({claim for _, _, claim in new}))
             with k._db() as db:
                 for kind, number, _ in new:
                     self._decided[(kind, number)] = None
@@ -544,7 +554,7 @@ class HiddenWordings:
                                                              _norm(row["quote"]))
         self._answers[normalized] = [self._decided[item[:2]] for item in repeated
                                      if self._decided[item[:2]] is not None
-                                     and self._decided[item[:2]][1] in normalized]
+                                     and repeats(self._decided[item[:2]][1], normalized)]
         return self._answers[normalized]
 
 
@@ -567,6 +577,12 @@ class Articles:
         call: ``within(text)`` finds those a text repeats. ``record`` false: read only (permissions that changed
         are not swept and recorded first)."""
         return HiddenWordings(self.k, record)
+
+    def claim_repeats_hidden(self, claim: int, text: str, texts: "HiddenWordings") -> str | None:
+        """What hidden wording a cited claim hands on with its text or its quotes (``its text repeats the wording of
+        hidden claim A5``), or None: ``KnowledgeStore.hands_on_hidden``, the one answer (#207, Pakete 2a and 2d).
+        An article that cites a claim by its identifier hands the claim's text and quotes on with it."""
+        return self.k.hands_on_hidden(claim, texts, text=text)
 
     def _hidden_claim(self, claim: int) -> str | None:
         try:
@@ -593,16 +609,16 @@ class Articles:
             if record:
                 return self._hidden_claim(claim)
             return f"cites claim A{claim} ({now[claim]['hidden']})" if now[claim]["hidden"] else None
-        whole = _norm(body)
-        texts.look_up([whole, *(_norm(p["text"]) for p in passages)])    # one search for all of them (#204)
+        whole = _text(body)
+        texts.look_up([whole, *(_text(p["text"]) for p in passages)])    # one search for all of them (#204)
         for p in passages:
             reason = next((r for r in (hidden_claim(c) for c in p["claims"]) if r), None)
             if reason is None:
-                reason = next((f"repeats {what}" for what, _ in texts.within(_norm(p["text"]))), None)
+                reason = next((f"repeats {what}" for what, _ in texts.within(_text(p["text"]))), None)
             if reason:
                 hidden[p["position"]] = reason
         across = next((f"repeats {what}" for what, text in texts.within(whole)
-                       if not any(text in _norm(p["text"]) for p in passages)), None)
+                       if not any(repeats(text, _text(p["text"])) for p in passages)), None)
         return hidden, across
 
     def _protect(self, body: str, passages: list[dict]) -> None:
@@ -648,9 +664,9 @@ class Articles:
                 continue
         if not cited and not through:
             return
-        whole = _norm(body)
+        whole = _text(body)
         for uid, text in shared.wording(self.k.ctx, self.k.authority, sorted(set(cited) | through)):
-            if len(_norm(text)) >= MIN_REUSE_CHARS and _norm(text) in whole:
+            if repeats(_norm(text), whole):
                 raise KnowledgeError(f"the text repeats the wording of the shared claim of share {uid}; a passage "
                                      "on a shared claim is written in your own words, nothing of it is copied")
 
@@ -1058,6 +1074,18 @@ class Articles:
                 return f"claim A{claim} is not usable now" + (
                     " (the share it rests on may not be used here now, or a basis was ended)"
                     if status["basis"] not in BASIS_HOLDS else "") + (f": {missing}" if missing else "")
+        # A block set in between on a wording a cited claim's text repeats (#207, Paket 2a): read only, from what
+        # is stored now, like the protection decision inside a write transaction.
+        cited = sorted({c for p in passages for c in p["claims"]})
+        if cited:
+            texts = self._hidden_texts(record=False)
+            with self.k._db() as db:
+                rows = {r["id"]: r["text"] for r in db.execute(
+                    f"SELECT id, text FROM claims WHERE id IN ({', '.join('?' * len(cited))})", cited)}
+            for claim in cited:
+                repeated = self.claim_repeats_hidden(claim, rows.get(claim) or "", texts)
+                if repeated:
+                    return f"the cited claim A{claim} hands on hidden wording: {repeated}"
         now = self._valid_reviews(version, recorded=True)
         for position, review in now.items():  # every passage needs a review that holds now, the one seen before
             if review is None or review["id"] != (reviews.get(position) or {}).get("id"):
@@ -1366,6 +1394,8 @@ class Articles:
         version = self._raw_version(slug, number)
         if version is None:
             return [{"position": None, "code": "no_version", "problem": "no version"}]
+        if texts is None:
+            texts = self._hidden_texts()      # one reading for the passages and the cited claims' texts
         shown, passages = self._shown(version, texts)
         if shown["body"] is None:
             return [{"position": None, "code": "protected", "detail": shown["protected"], "problem": shown["protected"]}]
@@ -1418,6 +1448,12 @@ class Articles:
                     if missing:
                         found[-1]["text_missing"] = missing
                         found[-1]["problem"] += f": {missing}"
+                    continue
+                repeated = self.claim_repeats_hidden(claim, self.k.claim(claim)["text"], texts)
+                if repeated:
+                    found.append({"position": where, "code": "claim_repeats_hidden", "claim": claim,
+                                  "problem": f"the cited claim A{claim} hands on hidden wording: {repeated}; reword the "
+                                  "claim or lift the cause of the block"})
             review = valid[where]
             if review is None:
                 lapsed = p["text_sha256"] in reviewed
@@ -1500,6 +1536,7 @@ class Articles:
             if marks.specs(version["body"]):
                 bound_case = self.case_of(version["body"], case)
                 resolved, obstacles = marks.resolve(self.k, version["body"], bound_case)
+                obstacles += marks.hidden_places(self.k, resolved)
                 if obstacles:
                     raise KnowledgeError(f"cannot approve: {obstacles[0]}")
                 # The case is bound by name **and** incarnation (N21, #192): a case deleted and made again under
@@ -1556,12 +1593,22 @@ class Articles:
             raise KnowledgeError(f"article {slug} has no version")
         if position is not None and position not in {p["position"] for p in self._raw_passages(version)}:
             raise KnowledgeError(f"article {slug} has no passage {position}")
+        self._no_hidden_in_note(text, "the comment")
         with self.k._transaction() as db:
             self._hold(db, version["article"], basis)
             return db.execute("INSERT INTO comments (version, position, text, at, actor) VALUES (?, ?, ?, ?, ?)",
                               (version["id"], position, text.strip(), _now(), actor)).lastrowid
 
+    def _no_hidden_in_note(self, text: str, what: str) -> None:
+        """Refuse a comment or a resolution note that repeats a hidden wording (#207, Paket 2d; r3-wege-6), as a
+        proposal is refused. The message says why and names the identifier, never the wording."""
+        found = next((w for w, _ in self._hidden_texts().within(_text(text or ""))), None)
+        if found:
+            raise KnowledgeError(f"{what} repeats {found}; write it without that wording (name the claim or "
+                                 "the evidence by its number instead)")
+
     def resolve(self, comment: int, *, actor: str, note: str = "") -> None:
+        self._no_hidden_in_note(note, "the resolution note")
         with self.k._transaction() as db:
             if db.execute("SELECT id FROM comments WHERE id = ?", (comment,)).fetchone() is None:
                 raise KnowledgeError(f"no comment {comment}")
@@ -1571,7 +1618,8 @@ class Articles:
 
     def comments(self, slug: str, number: int | None = None) -> list[dict]:
         """Comments of a version (all versions without ``number``), with whether they are resolved. A
-        comment on a hidden passage, or on the whole of a version with hidden content, has no text."""
+        comment on a hidden passage, or on the whole of a version with hidden content, or whose text or resolution
+        note repeats a hidden wording, has no text."""
         return self._comments(slug, number)[0]
 
     def _comments(self, slug: str, number: int | None = None, texts=None) -> tuple[list[dict], dict[int, list[dict]]]:
@@ -1592,6 +1640,9 @@ class Articles:
             version, passages = shown[row["number"]]
             hidden = {p["position"] for p in passages if p["hidden"]}
             row["hidden"] = (row["position"] in hidden) or (row["position"] is None and bool(version["protected"]))
+            # a comment that itself repeats a hidden wording, on a passage that is shown, is hidden as a proposal is
+            # (#207, Paket 2d; r3-wege-6): its text and its resolution note
+            row["hidden"] = row["hidden"] or any(texts.within(_text(row[key] or "")) for key in ("text", "resolution"))
             if row["hidden"]:
                 row["text"] = row["resolution"] = None
         return rows, {number: passages for number, (_, passages) in shown.items()}

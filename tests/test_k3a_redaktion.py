@@ -412,8 +412,55 @@ def test_t6_open_blocks_and_filters_are_applied_before_the_limit_of_a_page():
     raise NotImplementedError
 
 
-@open_proof("T6: Filter stand mit echten Textfassungssperren", "Blättern von /quellen (4.6, Arbeitspaket 3)")
-def test_t6_open_the_filter_stand_gives_the_rows_of_today_with_real_blocks():
-    """The filter ``stand`` of ``/quellen`` gives the same rows as on ``e65bf29`` on every page, with text
-    versions blocked in the workspace and in the public area, and the total is right under each filter."""
-    raise NotImplementedError
+def test_t6_the_filter_stand_gives_the_right_rows_with_real_blocks(root, tmp_path):
+    """The filter ``stand`` of ``/quellen`` on every page, with text versions blocked in the workspace and in the
+    public area: a blocked original is listed under no filter, „mit Textfassung“ lists exactly the originals with a
+    text version of this workspace that counts (one of the public area does not count here), „ohne Textfassung“
+    exactly the others, and each total is right. Written with the owner's approval of 17.12.2026 (#207, Paket 4);
+    the reference is the holdings of the test, not the rows of ``e65bf29``."""
+    workspace = KnowledgeStore(context(root, "fall"), AUTHORITY)
+    public = KnowledgeStore(context(root, None), AUTHORITY)
+    expected = {"text": set(), "ohne-text": set()}
+    blocked = set()
+    for number in range(2 * sources.PAGE_SIZE + 12):
+        name = f"dokument-{number:03}.txt"
+        original = put(root, f"Dokument {number}: {STATEMENT}", name)
+        if number % 4 == 0:                                     # its text version blocked here
+            version = workspace.prepare_text(original.sha256, actor="jutta")
+            workspace.block("text_version", version["id"], reason="privacy", actor="jutta")
+            blocked.add(name)
+        elif number % 4 == 1:                                   # the same bytes in the public area, blocked there
+            put(root, f"Dokument {number}: {STATEMENT}", name, workspace=None)
+            version = public.prepare_text(original.sha256, actor="jutta")
+            public.block("text_version", version["id"], reason="privacy", actor="jutta")
+            blocked.add(name)
+        elif number % 4 == 2:                                   # a text version of this workspace
+            workspace.prepare_text(original.sha256, actor="jutta")
+            expected["text"].add(name)
+        else:                                                   # a text version of the public area only
+            put(root, f"Dokument {number}: {STATEMENT}", name, workspace=None)
+            public.prepare_text(original.sha256, actor="jutta")
+            expected["ohne-text"].add(name)
+    count = len(expected["text"]) + len(expected["ohne-text"])
+    _, client = redaktion(root, tmp_path)
+
+    def listed(address):
+        rows, page = [], 1
+        while True:
+            answer = client.get(f"{address}{'&' if '?' in address else '?'}seite={page}")
+            assert answer.status_code == 200
+            shown = text(answer.text)
+            rows += [re.search(r"dokument-\d{3}\.txt", text("<tr" + row)).group(0) for row in library_rows(answer.text)]
+            total = re.search(r"\d+ von \d+ Dokumenten", shown).group(0)
+            if not re.search(rf"Seite {page} von (?!{page}\b)\d+", shown):
+                return rows, total
+            page += 1
+    everything, total = listed("/quellen")
+    assert sorted(everything) == sorted(expected["text"] | expected["ohne-text"])
+    assert len(everything) > sources.PAGE_SIZE                  # more than one page
+    assert total == f"{count} von {count} Dokumenten" and not set(everything) & blocked
+    for stand, wanted in expected.items():
+        rows, total = listed(f"/quellen?stand={stand}")
+        assert sorted(rows) == sorted(wanted) and len(rows) == len(set(rows))
+        assert total == f"{len(wanted)} von {count} Dokumenten"
+    assert listed("/quellen?stand=unbekannt") == ([], f"0 von {count} Dokumenten")

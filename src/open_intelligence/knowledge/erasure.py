@@ -45,17 +45,42 @@ from pathlib import Path
 import re
 import secrets
 import sqlite3
+import unicodedata
 import uuid
 
 from open_intelligence.data import content_contract as contract
 from open_intelligence.data import protection, sqlite_busy
 from open_intelligence.data.scope import deletion_identity, holds_deletion_lock
 from open_intelligence.documents import source_text
-from open_intelligence.documents.quote_match import Matcher
+from open_intelligence.documents.quote_match import Matcher, case_key
 from open_intelligence.knowledge import hash_rules
 
 DELETED = "[gelöscht]"
 MIN_REUSE_CHARS = 20
+# The marks of wordings and the core of a wording (#207, Paket 2b): a wording of at least ``MIN_REUSE_CHARS``
+# characters is also repeated where its core stands, the wording without the quotation marks and sentence
+# punctuation at its two ends (``Frau X schuldet … Euro.`` in ``…, Frau X schuldet … Euro, sagt er``), if that core
+# has at least ``MARK_CHARS`` characters. Only quotation marks and sentence punctuation are taken off, nothing
+# inside the wording and no other sign (§ and % stay). The length is measured on the whole wording, as before, so
+# no wording protected before drops out; the whole wording is compared as before as well.
+MARK_CHARS = 16
+EDGE = ".,;:!?…\"'„“”‚‘’»«›‹"
+
+
+def wording_core(wording: str) -> str:
+    """The wording without quotation marks, sentence punctuation and white space at its two ends."""
+    return wording.strip(EDGE + " \t\n\r\f\v")
+
+
+def repeats(wording: str, text: str) -> bool:
+    """Whether ``text`` repeats ``wording`` (both compared as they are given: callers pass both normalized the same
+    way): the whole wording, or its core (``wording_core``), from ``MIN_REUSE_CHARS`` on."""
+    if len(wording) < MIN_REUSE_CHARS:
+        return False
+    if wording in text:
+        return True
+    core = wording_core(wording)
+    return len(core) >= MARK_CHARS and core in text
 DATABASE = "wissen.sqlite3"
 # The columns the erasure erases: every column the content contract classifies as wording.
 ERASED = frozenset(contract.wording_columns(DATABASE))
@@ -301,9 +326,185 @@ def install(db) -> None:
     db.execute("PRAGMA user_version = 14")
 
 
+# What a page does not show of Markdown (#207, Paket 2c; owner decision of 17.12.2026): the address of a link or
+# an image beside its text (an address without brackets or line breaks, so a text of many unclosed links is read in
+# one pass; a link whose address holds a bracket counts as written, address included), the mark of a claim,
+# share or source beside its shown text (``[[A7|shown text]]``), a backslash before a character it escapes,
+# emphasis, strike-through and code marks. An underscore counts as a mark only at the edge of a word, as Markdown
+# reads it ("snake_case" keeps its own).
+_LINK = re.compile(r"!?\[([^\[\]]*)\]\([^()\n]*\)")
+_REFERENCE_LINK = re.compile(r"\[([^\[\]]+)\]\[[^\[\]]*\]")
+_SHOWN_MARK = re.compile(r"\[\[[^\[\]|]*\|([^\[\]]*)\]\]")
+_ESCAPE = re.compile(r"\\([\\`*_{}\[\]()#+\-.!~|>])")
+_MARKUP = re.compile(r"\*+|~~|`+|(?<!\w)_+|(?<!_)_+(?!\w)")   # a run of underscores is tried once
+
+
+def visible_text(text: str, *, addresses: bool = False) -> str:
+    """``text`` as a page shows it, for comparing wordings: links and images by their text, marks with a shown
+    text by that text, escapes resolved, emphasis, strike-through and code marks left out, Unicode in its composed
+    form (NFC: a decomposed umlaut is the umlaut). Invisible characters and compatibility forms stay as they are
+    (owner decision of 17.12.2026). ``addresses``: links and marks are kept as written (the address of a link goes
+    out with an export, so a wording in it counts too: ``text_norm``)."""
+    text = unicodedata.normalize("NFC", text or "")    # first, so a mark sees a letter as one character
+    if not addresses:
+        text = _LINK.sub(r"\1", text)
+        text = _REFERENCE_LINK.sub(r"\1", text)
+        text = _SHOWN_MARK.sub(r"\1", text)
+    text = _ESCAPE.sub(r"\1", text)
+    return unicodedata.normalize("NFC", _MARKUP.sub("", text))
+
+
+# Between the two forms of a text (``text_norm``): a character no normalized wording holds, so no wording is found
+# across the two.
+_FORMS_APART = "\x00"
+
+
+def _collapsed(text: str) -> str:
+    return " ".join(text.replace(_FORMS_APART, " ").split()).casefold()
+
+
+def wording_norm(text: str) -> str:
+    """A hidden or shared wording as it is compared and marked (``articles._norm``): as the page shows it
+    (``visible_text``), white space collapsed, case folded."""
+    return _collapsed(visible_text(text))
+
+
+def text_norm(text: str) -> str:
+    """A text that is asked whether it repeats a wording (an article, a passage, a claim that is cited, a comment):
+    as the page shows it and, where it differs, also with its links and marks as written, the two forms kept
+    apart (``_FORMS_APART``). A wording counts as repeated if either form holds it, so nothing that was found
+    before Paket 2c is overlooked now (a wording in the address of a link goes out with the export)."""
+    shown, written = wording_norm(text), _collapsed(visible_text(text, addresses=True))
+    return shown if shown == written else f"{shown} {_FORMS_APART} {written}"
+
+
+# -- the deletion of a wording written with markup (#207, Paket 2c, part 2) -------------------------------------
+#
+# The deletion erases a wording also where a stored text shows it with markup (``**Frau** X …``, a link, a mark with
+# a shown text, an escape, a decomposed umlaut): the text is read as the page shows it (``wording_norm``), each of
+# its characters keeping the place it came from, the wording is found there, and the place it came from is erased.
+# What lies around the wording (an opening ``**`` before it, the address of a link after its text) stays.
+
+def _keep(chars: list, pattern: re.Pattern, group: int | None) -> list:
+    """``chars`` (character, start, end) with every match of ``pattern`` replaced by its ``group`` (None: by nothing)."""
+    text = "".join(c for c, _, _ in chars)
+    out, last = [], 0
+    for found in pattern.finditer(text):
+        out += chars[last:found.start()]
+        if group is not None:
+            out += chars[found.start(group):found.end(group)]
+        last = found.end()
+    return out + chars[last:]
+
+
+_CLUSTER = 32     # the longest run of characters composed together here; a longer one is erased whole
+
+
+def _composed(chars: list) -> list:
+    """``chars`` in Unicode NFC, each composed character keeping the places of the characters it was made of: a
+    character joins the run before it when NFC composes it with that run, else it begins a new run."""
+    out, run, normal = [], [], ""
+
+    def close():
+        if run:
+            start, end = run[0][1], run[-1][2]
+            out.extend((c, start, end) for c in normal)
+    for item in chars:
+        if run and len(run) < _CLUSTER:
+            joined = unicodedata.normalize("NFC", normal + item[0])
+            if joined != normal + item[0]:
+                run.append(item)
+                normal = joined
+                continue
+        close()
+        run, normal = [item], unicodedata.normalize("NFC", item[0])
+    close()
+    return out
+
+
+def mapped_norm(text: str, *, fold=str.casefold) -> tuple[str, list[tuple[int, int]]]:
+    """``text`` as ``wording_norm`` gives it (``fold``: how a character's case is folded) and, for each of its
+    characters, the place (start, end) in ``text`` it comes from."""
+    chars = _composed([(c, i, i + 1) for i, c in enumerate(text or "")])
+    for pattern in (_LINK, _REFERENCE_LINK, _SHOWN_MARK):
+        chars = _keep(chars, pattern, 1)
+    chars = _keep(chars, _ESCAPE, 1)
+    chars = _composed(_keep(chars, _MARKUP, None))
+    collapsed, space = [], None
+    for c, start, end in chars:
+        if c == _FORMS_APART or c.isspace():
+            space = space or (" ", start, end)
+            continue
+        if space and collapsed:
+            collapsed.append(space)
+        space = None
+        collapsed.extend((f, start, end) for f in fold(c))
+    return "".join(c for c, _, _ in collapsed), [(start, end) for _, start, end in collapsed]
+
+
+def erasure_norm(text: str) -> str:
+    """A text as the deletion compares it as the page shows it: ``visible_text``, white space collapsed, and letter
+    case as ``re.IGNORECASE`` takes it (``quote_match.case_key``: ß stays ß, never ss, as for the wording as written)."""
+    return "".join(case_key(c) for c in " ".join(visible_text(text).replace(_FORMS_APART, " ").split()))
+
+
+def _case_keys(char: str) -> str:
+    return case_key(char)
+
+
+class ShownWordings:
+    """The deleted wordings as a page shows them, for the deletion (``patterns``): ``sub`` erases each place of a
+    stored text that shows one of them (the whole normalized wording, or its core from ``MARK_CHARS`` on) with
+    whatever markup, as ``Matcher.sub`` does for the wording as written. Where the place cannot be traced back to
+    the stored text, the whole value is erased: nothing of the wording stays."""
+
+    def __init__(self, wordings):
+        needles = set()
+        for wording in wordings:
+            normalized = erasure_norm(wording)
+            if len(normalized) >= MIN_REUSE_CHARS:
+                needles.add(normalized)
+                core = wording_core(normalized)
+                if core != normalized and len(core) >= MARK_CHARS:
+                    needles.add(core)
+        self.needles = sorted(needles, key=len, reverse=True)
+
+    def __bool__(self) -> bool:
+        return bool(self.needles)
+
+    def sub(self, replacement: str, text: str) -> str:
+        if not self.needles or not text:
+            return text
+        compared = erasure_norm(text)           # the quick look first: most stored texts hold none of them
+        if not any(needle in compared for needle in self.needles):
+            return text
+        normalized, places = mapped_norm(text, fold=_case_keys)
+        if normalized != compared:
+            return replacement
+        spans = []
+        for needle in self.needles:
+            at = normalized.find(needle)
+            while at >= 0:
+                spans.append((places[at][0], places[at + len(needle) - 1][1]))
+                at = normalized.find(needle, at + 1)
+        if not spans:
+            return text
+        merged = []
+        for start, end in sorted(spans):
+            if merged and start <= merged[-1][1]:
+                merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
+            else:
+                merged.append((start, end))
+        pieces, last = [], 0
+        for start, end in merged:
+            pieces += [text[last:start], replacement]
+            last = end
+        return "".join(pieces) + text[last:]
+
+
 # -- the deleted wordings and how a value is erased -------------------------------------------------------
 
-def patterns(wordings) -> list[Matcher]:
+def patterns(wordings) -> list:
     """The patterns a deletion erases: each wording of at least ``MIN_REUSE_CHARS`` characters (white space
     collapsed), with white space and line-end hyphens tolerated, in any case (as before K2). A wording has no
     upper length here: whatever was stored is erased. Each is a matcher of ``source_text.quote_pattern`` with
@@ -312,7 +513,11 @@ def patterns(wordings) -> list[Matcher]:
     for wording in sorted({" ".join((w or "").split()) for w in wordings}):
         if len(wording) >= MIN_REUSE_CHARS:
             out.append(source_text.quote_pattern(wording, ignorecase=True))
-    return out
+            core = wording_core(wording)
+            if core != wording and len(core) >= MARK_CHARS:     # its core as well (#207, Paket 2b)
+                out.append(source_text.quote_pattern(core, ignorecase=True))
+    shown = ShownWordings(wordings)       # and as a page shows it, with whatever markup (#207, Paket 2c)
+    return out + ([shown] if shown else [])
 
 
 def erase_text(found: list[Matcher], value: str) -> str:

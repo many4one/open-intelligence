@@ -41,7 +41,6 @@ uv run open-intelligence documents rebuild-index --actor NAME [--workspace W] [-
   - A result is shown only if every capture of its original is still stored and currently permits READ and REFERENCE. Anything else is counted as *withheld* and not shown.
     Each index record is checked on its own captures **and on every other stored copy of the same bytes in the same partition**, indexed or not (the strictest copy decides, as in the library; `ScopeContext.copies_permit`). The same bytes in a workspace and in the public area are decided separately.
   - A search is returned only if its protection did not change while it ran: at its end the blocks are read again and every original it returns or lists as a diagnostic candidate is checked again. If a block, a withdrawn permission or a deletion happened meanwhile, the whole search runs once more, so results, ranks, scores, counts and diagnostics never rest on an original that is no longer shown; if the protection changed again, the search stops with an error ("search again"). A page already sent is not recalled.
-  - The review interface (`review/`, removed on 2026-12-11) showed stored analyses (of its own scope), saved claims and saved rankings only while the original they name may be shown now (same check as the search). A saved search result is decided in the partition it came from and over the sources it names, so a permitted public copy of the same bytes never releases a result of a private copy; results that cannot be traced to one partition, and entries that name no stored original, are not shown. A `demo` mark inside a file is a label, not a permission; synthetic data is the `review-demo` workspace of `scripts/review_demo.py`, whose fictional originals are stored and checked like any other. Its overview counts only documents that may be shown now.
   - An original whose text version is blocked or deleted in the knowledge layer (`knowledge block text_version …`) is never a result, in any mode and for any caller. The search reads the blocks itself when it runs, through the one reading every module uses (`ScopeContext.blocked_originals`, `data/blocks.py`): those of the searching scope and those of the public area (a block in the public area holds for every workspace, a workspace's block in that workspace). Such an original is left out while ranking, so it appears in no result, snippet, count (`withheld_results`, `indexed_documents`) or diagnostic, and rebuilding the index changes nothing about it. If the blocks cannot be read, the search fails instead of answering. In the semantic and hybrid search a blocked or unselected original is left out before the ranking, so it takes no place before the scan limit, and `coverage.chunks_without_vectors` counts only chunks of originals the search may show.
   - Withheld results never push permitted ones out: the ranking is read page by page until enough permitted results are found, up to 2,000 ranked rows per index. If that bound is reached, `coverage.scan_limit_reached` names the index.
   - A workspace searches its own index and the public index, never another workspace.
@@ -216,8 +215,7 @@ workflows, see [eingefroren.md](eingefroren.md)) compared
 candidate models with full-text search on a real corpus (DIP texts and court decisions on
 Cum-Cum/Cum-Ex, LDA filings of crypto companies) for the questions in
 [semantic-questions.json](../examples/semantic-questions.json), and posts CPU cost and the
-pooled top passages per question for relevance judgment. It runs when the pull-request label
-`run-search-comparison` is added.
+pooled top passages per question for relevance judgment.
 
 ## CPU or Apple GPU
 
@@ -254,7 +252,7 @@ uv run --group documents --group embeddings python scripts/measure_devices.py \
 - `documents.sqlite3` lives next to `index.sqlite3` in the partition directory: the store root for the public area, `workspaces/<id>/` for a workspace.
 - It records its scope when created; opening it with another scope fails.
 - Processing a public original inside a workspace writes the workspace index; the derived data stays private.
-- Deleting an original with `originals delete` also removes it from that scope's document index. Other workspaces withhold such entries at search time until `rebuild-index` removes them.
+- Deleting an original with `originals delete` removes it from the document index of every affected scope at once: the scope it was stored in and, for an original of the public area, every workspace (`acquisition/deletion.py`). Nothing is indexed again after a deletion.
 
 ## Limitations
 
@@ -335,7 +333,10 @@ uv run --group documents --group embeddings python scripts/measure_devices.py \
     original that is blocked or no longer permitted (the decision of the search for an index record), and
     `documents process` prints that note for an original whose text version is blocked or deleted in the
     knowledge layer. The index keeps the warnings with the row, as it keeps the chunks; a block does not remove
-    them, `originals delete` does. A blocked original is still processed when asked (not changed here).
+    them, `originals delete` does. A blocked, not deleted original is still processed when asked; the owner's
+    decision of 17.12.2026 (decision 8 of the simplification plan) is that it may be processed for search only with
+    a documented permission by block reason and source rules, otherwise processing is suspended. That rule is built
+    in package 8; until then this sentence describes the code.
   - A document index of format 3 cannot be opened by a program from before F6 (“unsupported document index
     format”); it can be rebuilt from the originals (`rebuild-index --reprocess`).
 - Separation of scopes is for one local operator, as everywhere in the store. It is not access control between users.

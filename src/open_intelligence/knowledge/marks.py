@@ -166,6 +166,27 @@ def resolve(knowledge, body: str, case: str | None) -> tuple[dict[str, dict], li
     return resolved, obstacles
 
 
+def hidden_places(knowledge, resolved: dict[str, dict]) -> list[str]:
+    """Obstacles for the quote marks of ``resolve`` whose place is the place of a hidden quote, lies within it or
+    holds it whole
+    (``KnowledgeStore.hidden_place``; #207, Paket 2d, r3-wege-2): such a place is shown nowhere. Asked where an
+    approval or an export resolves the marks. Names the document key, never the wording."""
+    found = []
+    quotes = [(spec, entry) for spec, entry in resolved.items() if entry.get("kind") == "quote"]
+    if not quotes or not knowledge.path.is_file():      # no knowledge database yet: nothing is hidden in it
+        return found
+    try:
+        with knowledge._db() as db:
+            for spec, entry in quotes:
+                hidden = knowledge.hidden_place(db, entry["sha256"], entry["text_sha256"], entry["chars"],
+                                                entry["quote"])
+                if hidden:
+                    found.append(f"[[{entry['key']} > …]]: the quoted place is, lies within or holds {hidden}")
+    except StoreError as error:
+        found.append(f"what is hidden in this workspace cannot be read now ({error})")
+    return found
+
+
 # The fields that must not change between approval and export.
 _BOUND = {"document": ("sha256", "pointer"), "quote": ("sha256", "pointer", "chars", "text_sha256"),
           "provision": ("inputs", "finding_sha256")}

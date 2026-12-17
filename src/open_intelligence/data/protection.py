@@ -25,9 +25,8 @@ What this protects against: programming errors of callers (a forgotten check, fa
 permit used for something else). It does not protect against foreign Python code in the same process, which
 can replace any function here (ADR-079, section 9).
 
-``authorize`` and ``Way`` are the earlier interface (ADR-071), in which the caller handed in the originals.
-No module of the package calls them any more (a test holds that); they are still here because existing tests
-of the level rules call ``authorize`` directly. Nothing new is built on them.
+The earlier interface of ADR-071 (``authorize`` and ``Way``, in which the caller handed in the originals) was
+removed with K1; a test holds that it does not come back.
 
 Ways in (importing, local processing, local indexes) are not decided here; they stay inside the
 workspace, and the level travels with it (its manifest).
@@ -51,6 +50,7 @@ import time
 from urllib.parse import urlsplit
 
 from open_intelligence.core.foundation import Operation
+from open_intelligence.data import blocks
 from open_intelligence.data.original_store import LOCAL_FILE, StoreError
 from open_intelligence.data.scope import PROTECTION_LEVELS, read_local_runtimes
 
@@ -420,19 +420,32 @@ _NAMES = {Endpoint.EXTERNAL: "external model processing",
           Endpoint.TRUSTED: "model processing at an administratively trusted (remote) endpoint"}
 
 
-def _sources(ctx, authority, facts: Facts, operations, *, passing_on: bool) -> None:
+# The kinds of subject whose output to third parties takes whole documents (``_sources``, ``whole``): a case
+# package and output made of stored originals (a copy, pages of their text). An article or a collection passes on
+# excerpts, which are checked by their place (``KnowledgeStore.hidden_place``).
+WHOLE_DOCUMENTS = ("case", "originals")
+
+
+def _sources(ctx, authority, facts: Facts, operations, *, passing_on: bool, whole: bool = False) -> None:
     """Every original of the subject, read here and now: not blocked, stored, and **every** stored copy in
     every partition this workspace reads permits ``operations`` under its stored and current rules, which
     must be configured. ``passing_on``: also the rules for handing content to others (no internal upload
-    without a public origin; what goes out in full may be passed on in full)."""
+    without a public origin; what goes out in full may be passed on in full). ``whole``: the way takes whole
+    documents (a case package, a copy, pages of originals, a request to a model outside this machine), so a
+    document with a claim or quote blocked for a reason that forbids passing it on does not go
+    (``blocks.passing_on_barred``; #207, Paket 2d)."""
     try:
         # asked by key, also for a subject without originals: the block data must be readable (#198, 4.3)
         blocked = ctx.blocked_among(facts.originals)
+        barred = blocks.passing_on_barred(ctx, facts.originals) if whole else {}
     except (StoreError, OSError, sqlite3.Error):
         raise refused("the blocks of this workspace cannot be read now, so nothing may leave") from None
     for sha in facts.originals:
         if sha in blocked:
             raise refused(f"original {sha[:12]} is blocked here")
+        if sha in barred:
+            raise refused(f"original {sha[:12]}: a claim or quote resting on it is blocked ({barred[sha]}), so "
+                          "the document as a whole may not be passed on")
         copies = []
         try:
             for holder in ctx.readable():
@@ -521,7 +534,7 @@ def decide_output(ctx, authority, subject, way: Output, purpose: str, *, files, 
             raise refused(f"{ctx.label} (protection level {level}) lets nothing out into a synchronized folder "
                           f"({service})")
     _sources(ctx, authority, facts, (Operation.READ, Operation.REFERENCE) if passing_on else (Operation.READ,),
-             passing_on=passing_on)
+             passing_on=passing_on, whole=passing_on and getattr(subject, "kind", None) in WHOLE_DOCUMENTS)
     return _issue(Permit(secrets.token_hex(16), ctx.scope, authority, way.value, purpose.strip(), operation,
                          subject.kind, facts.reference, facts.version_sha256, facts.originals, level,
                          content_digest(files), files, target, issued=time.monotonic(), full_text=facts.full_text,
@@ -617,7 +630,8 @@ def _model_sources(ctx, authority, facts: Facts, kind: Endpoint) -> None:
         holder_authority = authority
     else:
         holder_authority = replace(authority, operations=authority.operations | {Operation.EXTERNAL_PROCESS})
-    _sources(ctx, holder_authority, facts, (Operation.READ, Operation.EXTERNAL_PROCESS), passing_on=False)
+    _sources(ctx, holder_authority, facts, (Operation.READ, Operation.EXTERNAL_PROCESS), passing_on=False,
+             whole=True)
 
 
 def examine_model_request(ctx, authority, subject, endpoint: ModelEndpoint, *, env=None) -> str:

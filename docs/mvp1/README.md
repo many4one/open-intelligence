@@ -8,8 +8,8 @@ This area records a minimal, domain-independent MVP1 decision basis over Archite
 
 The MVP1 demonstration implementation described here (fixture Runs, Core admission,
 LEI and SEC profiles, local persistence profile) was removed in Phase 2B (October
-2026); the productive path (connectors, original store, `analyze-original`, graph)
-replaces it. These records remain as design history.
+2026); the productive path (connectors, original store, knowledge layer, graph)
+replaces it; `analyze-original` was removed on 2026-12-11. These records remain as design history.
 
 This area preserves the earlier MVP1 decision and first-fixture basis. MVP1-01–08
 are merged. The Investigation-Driven Development phase has ended (October 2026);

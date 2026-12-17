@@ -33,6 +33,7 @@ Trust (review of #147):
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import hashlib
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -80,6 +81,13 @@ REASONS = {"source_withdrawn": "Quelle zurückgezogen", "permission_revoked": "B
            "legal_requirement": "Rechtliche Anforderung", "editorial_withdrawal": "Redaktioneller Rückzug",
            "other": "Sonstiger Grund"}
 DELETED = "[gelöscht]"
+if not blocks.PASSING_ON_BARRED_BY <= set(REASONS):     # one list of reasons (#207, Paket 2d)
+    raise RuntimeError("a reason that forbids passing on is no reason of a block")
+# who is named as the finder of a withdrawal that a read found (#207 Paket 3, Audit II B-25): not the person who
+# happened to read, since reading decided nothing
+SYSTEM_FINDER = "system (Abgleich beim Lesen)"
+# Set while an export records itself (``KnowledgeStore.pages_kept_until_commit``), per thread and task.
+_PAGES_KEPT = contextvars.ContextVar("open_intelligence_knowledge_pages_kept", default=False)
 # the note of a relationship that ended because its case was deleted
 CASE_DELETED = "case deleted"
 # A newly entered quote (evidence of a claim, a verbatim claim; command line, Redaktion and model proposals) has
@@ -851,12 +859,16 @@ MARK_TABLES = ("wording_marks", "wording_marks_procedure")
 # How a mark is made. A database whose marks were made another way (another length, another Unicode table of the
 # Python that wrote them: ``str.casefold`` follows it) gets them anew at its next opening for writing, and answers
 # no question about hidden wording until then.
-MARK_PROCEDURE = f"1:sha256/8:whitespace-casefold:{MIN_REUSE_CHARS}:unicode-{unicodedata.unidata_version}"
+# 2: the mark is made of the beginning of the wording's core, ``MARK_CHARS`` long (#207, Paket 2b).
+# 3: wordings are compared as the page shows them: Markdown markup left out, Unicode NFC (#207, Paket 2c).
+MARK_PROCEDURE = (f"3:sha256/8:visible-nfc-markdown-nfc-whitespace-casefold:core:{erasure.MARK_CHARS}:"
+                  f"{MIN_REUSE_CHARS}:unicode-{unicodedata.unidata_version}")
+repeats = erasure.repeats
 
 
-def wording_norm(text: str) -> str:
-    """A text as wordings are compared: white space collapsed, case folded (``articles._norm``)."""
-    return " ".join((text or "").split()).casefold()
+# Wordings are compared as the page shows them (#207, Paket 2c): the rule lives in ``erasure``, which the deletion
+# reads it from as well.
+visible_text, wording_norm, text_norm = erasure.visible_text, erasure.wording_norm, erasure.text_norm
 
 
 def _mark_of(beginning: str) -> int:
@@ -864,16 +876,22 @@ def _mark_of(beginning: str) -> int:
 
 
 def wording_mark(text: str) -> int:
-    """The fingerprint of a claim text or quote: of the first ``MIN_REUSE_CHARS`` characters of its normalized
-    form; ``MARK_SHORT`` for a shorter text (it never counts as repeated wording)."""
+    """The fingerprint of a claim text or quote: of the first ``MARK_CHARS`` characters of the core of its
+    normalized form (``erasure.wording_core``), or of the wording itself where the core is shorter;
+    ``MARK_SHORT`` for a text shorter than ``MIN_REUSE_CHARS`` (it never counts as repeated wording). Every text
+    that repeats the wording (``repeats``) has a place that begins with these characters."""
     normalized = wording_norm(text)
-    return _mark_of(normalized[:MIN_REUSE_CHARS]) if len(normalized) >= MIN_REUSE_CHARS else MARK_SHORT
+    if len(normalized) < MIN_REUSE_CHARS:
+        return MARK_SHORT
+    core = erasure.wording_core(normalized)
+    return _mark_of((core if len(core) >= erasure.MARK_CHARS else normalized)[:erasure.MARK_CHARS])
 
 
 def marks_within(normalized: str) -> set[int]:
     """The fingerprints of every place of a normalized text at which a wording could begin. A wording occurs in
     the text only if the fingerprint of its beginning is among these."""
-    spans = {normalized[i:i + MIN_REUSE_CHARS] for i in range(len(normalized) - MIN_REUSE_CHARS + 1)}
+    size = erasure.MARK_CHARS
+    spans = {normalized[i:i + size] for i in range(len(normalized) - size + 1)}
     return {_mark_of(span) for span in spans}
 
 
@@ -1139,6 +1157,16 @@ def _portions(ids: list) -> list[list]:
     return [ids[at:at + STATUS_PORTION] for at in range(0, len(ids), STATUS_PORTION)]
 
 
+def _masked(text: str, ranges) -> str:
+    """``text`` with every range in ``ranges`` replaced by ``[gesperrt]`` padded to the same length, so the
+    character positions of everything else stay as they are (#207, Paket 2d)."""
+    for start, end in ranges:
+        if 0 <= start < end <= len(text):
+            mark = "[gesperrt]"[: end - start]
+            text = text[:start] + mark + " " * (end - start - len(mark)) + text[end:]
+    return text
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -1304,6 +1332,10 @@ class KnowledgeStore:
         # Evidence whose originals' permission could not be checked at the last read: shown nowhere and
         # never usable until a check succeeds again; nothing is withdrawn or deleted for it.
         self._unverifiable: set[int] = set()
+        # Evidence recorded as changed whose original was found no longer permitted at the last read (#207,
+        # Paket 3 point 4, owner decision of 17.12.2026): hidden as withdrawn while that holds, nothing recorded
+        # (``invalidations`` keeps one reason per piece, and the „changed“ stays).
+        self._withdrawn_now: set[int] = set()
 
     # -- database -------------------------------------------------------------------------------
 
@@ -1471,6 +1503,23 @@ class KnowledgeStore:
             return type(error).__name__
 
     @contextmanager
+    def pages_kept_until_commit(self):
+        """While this is open, every write transaction of this call keeps its pages in memory until ``COMMIT``
+        (``PRAGMA cache_spill = OFF``, set before ``BEGIN``: inside a transaction it has no effect) instead of
+        writing them out early once they outgrow the page cache. For a transaction that, while it holds the
+        database, has further connections of the same call read it (an export records its manifest, then runs its
+        last checks and the release): writing out early takes the exclusive lock (or the pending lock, if a reader
+        already reads), and from then on a new reading connection of the same call cannot begin to read; it waited
+        five seconds and failed with "database is locked" (#207, Paket 3 point 1; from a manifest of about
+        0.82 MB). Only for such transactions: a large migration
+        keeps spilling, so its memory stays bounded."""
+        token = _PAGES_KEPT.set(True)
+        try:
+            yield
+        finally:
+            _PAGES_KEPT.reset(token)
+
+    @contextmanager
     def _transaction(self):
         """One write transaction. Its boundaries are what they were; it also tells the running call
         (``data.sqlite_busy``) how it ended, so that a busy database later in the same call is never reported as
@@ -1481,6 +1530,8 @@ class KnowledgeStore:
         if self.read_only:
             raise KnowledgeError(f"{self.ctx.label} is only read here; nothing is stored in it")
         with self._db() as db:
+            if _PAGES_KEPT.get():
+                db.execute("PRAGMA cache_spill = OFF")      # before BEGIN, or it has no effect
             db.execute("BEGIN IMMEDIATE")
             before = db.total_changes
             committing = False
@@ -1543,12 +1594,7 @@ class KnowledgeStore:
                 self.ctx.permitted_copies(sha256, READ_OPERATIONS, authority=self.authority)
                 outcome = ("ok", "")
             except StoreError as error:
-                if error.code == "not_found":
-                    outcome = ("withdrawn", "the original is no longer stored here")
-                elif error.code == "store_unavailable":
-                    outcome = ("unavailable", "original store not readable (StoreError)")
-                else:
-                    outcome = ("withdrawn", f"not permitted any more ({error.code})")
+                outcome = self.ctx.refusal(sha256, error)
             except (OSError, sqlite3.Error) as error:
                 outcome = ("unavailable", f"original store not readable ({type(error).__name__})")
         if cache is not None:
@@ -1623,8 +1669,10 @@ class KnowledgeStore:
 
     def _sweep(self, claims: list[int], cache: dict | None = None) -> None:
         """Withdraw the evidence of these claims whose originals are gone or no longer permitted:
-        recorded once, and the claim gets a new evidence state. Runs before every read."""
+        recorded once, and the claim gets a new evidence state. Evidence already recorded as changed is asked as
+        well (``_ask_changed``). Runs before every read."""
         cache = {} if cache is None else cache
+        self._ask_changed(claims, cache)
         with self._db() as db:
             rows = [dict(r) for c in claims for r in db.execute(
                 "SELECT * FROM evidence WHERE claim = ? AND id NOT IN (SELECT evidence FROM invalidations)", (c,))]
@@ -1652,10 +1700,45 @@ class KnowledgeStore:
                 for row, detail in found:
                     db.execute("INSERT INTO invalidations (evidence, cause, detail, at, actor) SELECT ?, 'withdrawn', ?, ?, ? "
                                "WHERE NOT EXISTS (SELECT 1 FROM invalidations WHERE evidence = ?)",
-                               (row["id"], detail, _now(), self.authority.actor, row["id"]))
+                               (row["id"], detail, _now(), SYSTEM_FINDER, row["id"]))
                 for claim in {row["claim"] for row, _ in found}:
                     self._new_state(db, claim, "evidence withdrawn (original gone or no longer permitted)")
         self._sweep_blocks(claims)
+
+    def _ask_changed(self, claims: list[int], cache: dict | None = None) -> None:
+        """Ask the originals of these claims' evidence recorded as changed (#207, Paket 3 point 4, owner decision of
+        17.12.2026). Reads only and records nothing, so it also runs where nothing may be written (``HiddenWordings``
+        without recording): a withdrawn original hides the piece as withdrawn (``_withdrawn_now``), one that cannot
+        be checked hides it as not checkable (``_unverifiable``), both only while that holds; the „changed“ stays."""
+        cache = {} if cache is None else cache
+        with self._db() as db:
+            rows = [dict(r) for c in claims for r in db.execute(
+                "SELECT e.* FROM evidence e JOIN invalidations i ON i.evidence = e.id "
+                "WHERE e.claim = ? AND i.cause = 'changed'", (c,))]
+            sources = {row["id"]: self._sources(db, row) for row in rows}
+        for evidence, shas in sources.items():
+            outcomes = {self._permission(sha, cache)[0] for sha in shas}
+            withdrawn, unchecked = "withdrawn" in outcomes, bool(outcomes - {"ok", "withdrawn"})
+            (self._withdrawn_now.add if withdrawn else self._withdrawn_now.discard)(evidence)
+            (self._unverifiable.add if unchecked and not withdrawn else self._unverifiable.discard)(evidence)
+
+    def withdrawn_but_permitted(self) -> list[dict]:
+        """Evidence recorded as withdrawn although every original it rests on may be read here now (#207, Paket 3
+        point 7): a withdrawal recorded during a fault before Paket 3, or one whose cause was lifted later. Reads
+        only and restores nothing; whether such evidence is to count again is a person's decision. Each entry
+        names identifiers, the date and who recorded it, never a wording or a quote."""
+        found, cache = [], {}
+        with self._db() as db:
+            rows = [dict(r) for r in db.execute(
+                "SELECT e.*, i.at AS withdrawn_at, i.actor AS withdrawn_by FROM evidence e "
+                "JOIN invalidations i ON i.evidence = e.id WHERE i.cause = 'withdrawn' ORDER BY e.id")]
+            for row in rows:
+                sources = self._sources(db, row)
+                if sources and all(self._permission(sha, cache)[0] == "ok" for sha in sources):
+                    found.append({"evidence": row["id"], "claim": row["claim"], "kind": row["kind"],
+                                  "withdrawn_at": row["withdrawn_at"], "withdrawn_by": row["withdrawn_by"],
+                                  "originals": [sha[:12] for sha in sources]})
+        return found
 
     def _sweep_blocks(self, claims: list[int]) -> None:
         """Evidence that rests on a blocked original leaves the current evidence state of its claim: the
@@ -1989,11 +2072,13 @@ class KnowledgeStore:
             added = self._insert_history(db, claim, ref, record, True, "supports", None, actor)
         return {"claim": claim, **added}
 
-    def _verbatim(self, claim: dict, evidence: list[dict], quote: str, finding: str) -> bool:
+    def _verbatim(self, claim: dict, evidence: list[dict], quote: str, finding: str, refs: dict) -> bool:
         """Whether a claim's wording is technically checked: it is verbatim, made by the system, rests on
         exactly one active supporting piece of evidence that is verified now, no active evidence contradicts
         it, and its text is exactly the source reference and that evidence (a quote) or that finding.
-        Anything else needs a person: a contradiction is for people to weigh, never for the machine."""
+        Anything else needs a person: a contradiction is for people to weigh, never for the machine. ``refs``: the
+        history references of ``evidence`` as read with it (``_status_rows``), so that nothing is read or brought up
+        to date here (#207, Paket 3 point 5)."""
         if claim.get("rendering") != "woertlich" or claim["origin"] != "person" or not claim.get("attribution"):
             return False
         if any(e["direction"] == "contradicts" for e in evidence):
@@ -2006,8 +2091,8 @@ class KnowledgeStore:
             return quote == "verified" and item["quote"] is not None and \
                 claim["text"] == self.verbatim_text(claim["attribution"], item["quote"])
         if item["kind"] == "history" and finding == "verified":
-            ref = self.history_ref(item["history_ref"])
-            if ref["snapshot"] is None:
+            ref = refs.get(item["history_ref"])
+            if ref is None or ref["snapshot"] is None:
                 return False
             return claim["text"] == f"{claim['attribution']}: {history_refs.describe(ref)}."
         return False
@@ -2479,7 +2564,9 @@ class KnowledgeStore:
         return [self.share_record(share) for share in made]
 
     def _store_shares(self, ids, usable, workspace, level, stricter_here, purpose, actor) -> list[int]:
+        from open_intelligence.knowledge.articles import HiddenWordings
         made = []
+        hidden = HiddenWordings(self, False)     # read only, as everything else checked under the lock
         with self._transaction() as db:
             # Checked again in full under the write lock of this database, immediately before anything is
             # stored: no decision, successor, block or new evidence can be committed here until the shares are.
@@ -2503,6 +2590,10 @@ class KnowledgeStore:
                         or self._blocked_among(db, sources)
                         or any(self._permission(sha256)[0] != "ok" for sha256 in sources)):
                     raise KnowledgeError(f"claim {claim} is not usable now; only a usable claim is shared")
+                # nothing hidden goes with the claim into the other workspace (#207, Paket 2d; r3-wege-3)
+                handed = self.hands_on_hidden(claim, hidden)
+                if handed:
+                    raise KnowledgeError(f"claim {claim} hands on hidden wording ({handed}); it is not shared")
                 if db.execute("SELECT 1 FROM shares WHERE claim = ? AND state = ? AND target = ? AND revoked_at "
                               "IS NULL", (claim, state["id"], workspace.workspace_id)).fetchone():
                     raise KnowledgeError(f"claim {claim} is already shared with {workspace.label} in this "
@@ -2591,6 +2682,15 @@ class KnowledgeStore:
         if not usable:
             return {"status": "unavailable"}
         claim = usable[0]
+        # Nothing hidden of this workspace goes out with the claim (#207, Paket 2d; r3-wege-3): read only, nothing
+        # is written into this workspace for the reader. Marks not computed, or made another way, give nothing
+        # (``HiddenWordings.look_up`` refuses); a mark row missing as a whole is found by ``knowledge verify``.
+        from open_intelligence.knowledge.articles import HiddenWordings
+        try:
+            if self.hands_on_hidden(claim["id"], HiddenWordings(self, False)):
+                return {"status": "unavailable"}
+        except StoreError:
+            return {"status": "unavailable"}
         evidence = []
         for item in self.evidence_view(claim["id"], context_chars=0):
             if not item["active"] or item["hidden"]:
@@ -2703,10 +2803,9 @@ class KnowledgeStore:
         """The uid of a share among these whose claim text or quote ``text`` repeats (without regard to case
         and white space, from ``MIN_REUSE_CHARS`` on), or None. Only shares usable here now can be compared."""
         from open_intelligence.knowledge import shared
-        own = " ".join((text or "").split()).casefold()
+        own = text_norm(text)
         for uid, wording in shared.wording(self.ctx, self.authority, sorted(set(share_uids))):
-            wording = " ".join(wording.split()).casefold()
-            if len(wording) >= MIN_REUSE_CHARS and wording in own:
+            if repeats(wording_norm(wording), own):
                 return uid
         return None
 
@@ -3607,6 +3706,10 @@ class KnowledgeStore:
             raise KnowledgeError(f"direction must be one of {', '.join(DIRECTIONS)}")
         if self._block(db, "text_version", version["id"]):  # blocked or deleted since it was read (#163)
             raise KnowledgeError(f"text version {version['id']} of this original is blocked")
+        # A new quote is not taken at the place of a hidden one (#207, Paket 2d): it would show what the block hides.
+        hidden = self._at_hidden_place(db, version, check.get("start"), check.get("end"), check["quote"])
+        if hidden:
+            raise KnowledgeError(f"the quoted place is, lies within or holds {hidden}; it is not recorded")
         evidence = db.execute(
             "INSERT INTO evidence (claim, kind, direction, text_version, char_start, char_end, byte_start, byte_end, "
             "page, quote, quote_status, quote_method, replaces, added_at, added_by) "
@@ -3779,6 +3882,143 @@ class KnowledgeStore:
 
     # -- hiding ---------------------------------------------------------------------------------
 
+    def hidden_place(self, db, original_sha256: str, text_sha256: str | None, chars, quote: str | None, *,
+                     skip: int | None = None) -> str | None:
+        """``the quote of hidden evidence N`` if a place in an original is the place of a hidden quote of the same
+        original, lies within it or holds it whole (#207, Paket 2d; owner decision 2: a block keeps its scope, the
+        blocked passage goes out on no way): in the same text (the same SHA-256 of the text version) by the
+        character ranges; in another text of the same original by the wording (white space and case aside, one
+        contained in the other), and a hidden quote whose wording was deleted cannot be compared there, which is
+        named, never passed over. A place that only overlaps a hidden one is not this, and neither are the same
+        words in another original. ``skip``: the evidence of the place itself.
+
+        The hidden quotes asked about are those blocked themselves or through their claim: found from the blocks
+        by their index, so the effort follows the number of blocks, never the holdings. A block of a text version
+        or an original hides every quote of that original already (the place asked about rests on it as well); a
+        quote hidden only for a moment (its permission cannot be checked now) is no hidden place, and neither is
+        a quote only recorded as withdrawn (its original gone or not permitted: the place asked about rests on the
+        same original; ``scripts/withdrawn_but_permitted.py`` lists those whose original may be read again).
+        Reads only; names identifiers, never the wording."""
+        wording = wording_norm(quote or "")
+        for row in self._hidden_quotes(db, original_sha256):
+            if row["id"] == skip:
+                continue
+            if (text_sha256 is not None and row["text_sha256"] == text_sha256 and chars is not None
+                    and row["char_start"] is not None and row["char_end"] is not None):
+                if (row["char_start"] <= chars[0] and chars[1] <= row["char_end"]) or \
+                        (chars[0] <= row["char_start"] and row["char_end"] <= chars[1]):
+                    return f"the quote of hidden evidence {row['id']}"
+            else:
+                hidden = self._hidden_wording(row)
+                if hidden is False:
+                    return (f"the quote of hidden evidence {row['id']} (its wording cannot be read from its text "
+                            "now: the place cannot be compared)")
+                hidden = wording_norm(hidden or "")
+                if hidden and wording and ((len(wording) >= MIN_REUSE_CHARS and wording in hidden)
+                                           or hidden in wording):
+                    return f"the quote of hidden evidence {row['id']}"
+        return None
+
+    def _hidden_wording(self, row: dict) -> str | None | bool:
+        """The wording of a hidden quote, for comparing only (never shown): as stored, or, where it was deleted,
+        read from the place in its own text version; None for a deleted quote that has no place (it was not
+        found in its text, so no place of the original holds it); False where its text cannot be read now."""
+        if row["quote"]:
+            return row["quote"]
+        if row["char_start"] is None or row["char_end"] is None:
+            return None
+        try:
+            return self.read_text(row["text_version"])[row["char_start"]:row["char_end"]]
+        except (KnowledgeError, StoreError, OSError):
+            return False
+
+    def _hidden_quotes(self, db, original_sha256: str) -> list[dict]:
+        """The hidden quotes of an original (``hidden_place``): blocked themselves or through their claim, found
+        from the blocks by their index; with ``text_sha256``, the SHA-256 of their text version."""
+        rows = db.execute(
+            "SELECT e.*, t.sha256 AS text_sha256 FROM blocks b CROSS JOIN evidence e CROSS JOIN text_versions t "
+            "WHERE b.target_kind = 'evidence' AND e.id = b.target_id AND e.kind = 'quote' AND t.id = e.text_version "
+            "AND t.original_sha256 = ? UNION SELECT e.*, t.sha256 FROM blocks b CROSS JOIN evidence e CROSS JOIN "
+            "text_versions t WHERE b.target_kind = 'claim' AND e.claim = b.target_id AND e.kind = 'quote' AND "
+            "t.id = e.text_version AND t.original_sha256 = ? ORDER BY 1", (original_sha256, original_sha256))
+        return [row for row in map(dict, rows.fetchall())
+                if self._hidden_evidence(db, row) not in (None, "permission not checkable")]
+
+    def hidden_ranges(self, db, original_sha256: str, text_sha256: str, text: str) -> list[tuple[int, int]]:
+        """The character ranges of the hidden quotes of an original in ``text`` (a text of this SHA-256), for
+        whoever shows a passage of it beside a quote (#207, Paket 2d): the context of a shown quote does not show
+        a hidden one either. In the same text by their place; from another text of the original by their wording,
+        wherever it stands in this text. A hidden wording that cannot be read now refuses."""
+        found = []
+        for row in self._hidden_quotes(db, original_sha256):
+            if row["text_sha256"] == text_sha256 and row["char_start"] is not None and row["char_end"] is not None:
+                found.append((row["char_start"], row["char_end"]))
+                continue
+            hidden = self._hidden_wording(row)
+            if hidden is False:
+                raise KnowledgeError(f"the wording of hidden evidence {row['id']} cannot be read now, so the "
+                                     "passage around it is not shown")
+            if hidden:
+                found += [match.span() for match in source_text.quote_pattern(hidden, ignorecase=True).finditer(text)]
+        return sorted(found)
+
+    def places_hidden(self, claim: int) -> dict[int, str]:
+        """{evidence: reason} for the quotes of a claim, not hidden themselves, that are at the place of a hidden
+        quote of the same original (``hidden_place``), for every view that shows them (#207, Paket 2d)."""
+        found = {}
+        with self._db() as db:
+            for row in db.execute("SELECT e.*, t.original_sha256, t.sha256 AS text_sha256 FROM evidence e CROSS JOIN "
+                                  "text_versions t WHERE e.claim = ? AND e.kind = 'quote' AND t.id = e.text_version "
+                                  "ORDER BY e.id", (claim,)).fetchall():
+                row = dict(row)
+                if not row["quote"] or self._hidden_evidence(db, row):
+                    continue
+                place = self.hidden_place(db, row["original_sha256"], row["text_sha256"],
+                                          (row["char_start"], row["char_end"])
+                                          if row["char_start"] is not None and row["char_end"] is not None else None,
+                                          row["quote"], skip=row["id"])
+                if place:
+                    found[row["id"]] = f"its place is, lies within or holds {place}"
+        return found
+
+    def _at_hidden_place(self, db, version: dict, start, end, quote, *, skip: int | None = None) -> str | None:
+        """``hidden_place`` for a quote in a text version (a row of ``text_versions``)."""
+        return self.hidden_place(db, version["original_sha256"], version["sha256"],
+                                 (start, end) if start is not None and end is not None else None, quote, skip=skip)
+
+    def hands_on_hidden(self, claim_id: int, texts, *, text: str | None = None) -> str | None:
+        """What hidden wording a claim hands on wherever it goes with its text and its quotes (an article that
+        cites it, a share, its export), or None: its text repeats a hidden wording other than its own (#207,
+        Paket 2a; owner decision 1: also when the same sentence comes from another, permitted source), or a quote
+        of its evidence that is shown is the place of a hidden quote of the same original, lies within it or holds
+        it whole (``hidden_place``; Paket 2d: for quotes the place counts, not the same words elsewhere). ``texts``: the ``articles.HiddenWordings`` of the call; ``text``: the
+        claim's text as the caller read it (else read here). Raises ``StoreError`` where the marks of this
+        workspace cannot be relied on. Names identifiers, never the wording."""
+        own = f"the wording of hidden claim A{claim_id}"
+        with self._db() as db:
+            if text is None:
+                row = db.execute("SELECT text FROM claims WHERE id = ?", (claim_id,)).fetchone()
+                text = row["text"] if row else ""
+            quotes = []
+            for row in db.execute("SELECT e.*, t.original_sha256, t.sha256 AS text_sha256 FROM evidence e "
+                                  "CROSS JOIN text_versions t WHERE e.claim = ? AND e.kind = 'quote' AND "
+                                  "t.id = e.text_version ORDER BY e.id", (claim_id,)).fetchall():
+                row = dict(row)
+                if row["quote"] and not self._hidden_evidence(db, row) and not db.execute(
+                        "SELECT 1 FROM invalidations WHERE evidence = ?", (row["id"],)).fetchone():
+                    quotes.append(row)
+            places = {row["id"]: self.hidden_place(db, row["original_sha256"], row["text_sha256"],
+                                                   (row["char_start"], row["char_end"])
+                                                   if row["char_start"] is not None else None,
+                                                   row["quote"], skip=row["id"]) for row in quotes}
+        found = next((what for what, _ in texts.within(text_norm(text or "")) if what != own), None)
+        if found:
+            return f"its text repeats {found}"
+        for row in quotes:
+            if places[row["id"]]:
+                return f"its quote (evidence {row['id']}) is, lies within or holds {places[row['id']]}"
+        return None
+
     def _hidden_evidence(self, db, row: dict) -> str | None:
         """Why a piece of evidence must not be shown (its content), or None."""
         return (self._block(db, "claim", row["claim"]) and "claim " + self._block(db, "claim", row["claim"])
@@ -3790,6 +4030,7 @@ class KnowledgeStore:
                 or (self._rests_on_blocked(db, [row]) and "original blocked")
                 or (db.execute("SELECT 1 FROM invalidations WHERE evidence = ? AND cause = 'withdrawn'",
                                (row["id"],)).fetchone() and "withdrawn")
+                or (row["id"] in self._withdrawn_now and "withdrawn")
                 or (row["id"] in self._unverifiable and "permission not checkable")
                 or None)
 
@@ -4024,7 +4265,50 @@ class KnowledgeStore:
         found = self._statuses_for([claim_id], TEXT_CHECK)
         if claim_id not in found:
             raise KnowledgeError(f"no claim {claim_id} in {self.ctx.label}")
-        return found[claim_id]
+        status = found[claim_id]
+        # What the reading sweep would find now, asked without writing (#207, Paket 3 point 5): if it would record
+        # or hide something, the claim is not usable for this check, and ``fresh_check`` says why. With nothing
+        # found the answer is exactly ``status``'s.
+        found_now = self._fresh_check(claim_id)
+        if found_now:
+            status.update(fresh_check=found_now, usable=False, usable_on_its_own=False)
+        return status
+
+    def _fresh_check(self, claim_id: int) -> str | None:
+        """Why the reading sweep (``_sweep``, ``_sweep_blocks``) would change this claim now, or None; reads only,
+        asks every original afresh (no cache) and records nothing. It asks for the same evidence as the sweep: every
+        piece not yet recorded as withdrawn, also replaced, contradicting and changed ones. A withdrawal of any of
+        them hides the claim's text (or gives it a new evidence state), as a block that rests on the current state
+        gives it a new one; a changed piece withdrawn now is not recorded but hidden, so it counts only while the
+        claim's text is not released for it (``_ask_changed``); an original that cannot be checked now hides the claim's text on every reading, whatever
+        piece of evidence rests on it (owner decision 3: no release on an uncheckable source). Names identifiers
+        only."""
+        with self._db() as connection, blocks.reading(connection) as db:
+            rows = [dict(r) for r in db.execute(     # by key: the invalidation of each piece, if any
+                "SELECT e.*, i.cause AS invalidated FROM evidence e LEFT JOIN invalidations i ON i.evidence = e.id "
+                "WHERE e.claim = ? AND (i.cause IS NULL OR i.cause = 'changed')", (claim_id,))]
+            changed = {row["id"] for row in rows if row.pop("invalidated") == "changed"}
+            release = db.execute("SELECT evidence FROM text_releases WHERE claim = ? ORDER BY id DESC LIMIT 1",
+                                 (claim_id,)).fetchone()
+            released = set(json.loads(release["evidence"])) if release else set()
+            sources = {row["id"]: self._sources(db, row) for row in rows}
+            active = set(self._active(db, claim_id))
+            current = set(json.loads(self._current_state(db, claim_id)["evidence"]))
+            # as ``_sweep_blocks``: every piece of evidence of the claim, against its current evidence state
+            resting = self._rests_on_blocked(db, db.execute("SELECT * FROM evidence WHERE claim = ?",
+                                                            (claim_id,)).fetchall())
+        if resting and current != active:
+            return f"evidence {min(resting)} rests on a blocked original"
+        for evidence, shas in sorted(sources.items()):
+            for sha in shas:
+                outcome, _ = self._permission(sha)
+                if outcome == "withdrawn":
+                    if evidence in changed and evidence in released:
+                        continue    # hidden while withdrawn, its claim's text released (as for a recorded one)
+                    return f"the original {sha[:12]} of evidence {evidence} is no longer permitted here"
+                if outcome != "ok":
+                    return f"the original {sha[:12]} of evidence {evidence} cannot be checked now"
+        return None
 
     def _statuses_for(self, ids: list, purpose: str) -> dict:
         """The checks of these claims from what is recorded now, by id (none for an id no claim has);
@@ -4067,13 +4351,28 @@ class KnowledgeStore:
                     versions[item["text_version"]] = self._text_version_row(db, item["text_version"])
                 except Exception as error:  # noqa: BLE001 - raised again where the quote is checked
                     versions[item["text_version"]] = error
-        return {"claim": claim, "state": state, "evidence": evidence, "versions": versions,
+        # the history references of the evidence, as ``history_ref`` gives them but read here, in this state of the
+        # database and without bringing anything up to date (that is done before, or not at all for ``_status_now``)
+        refs = {}
+        for item in evidence:
+            if item["kind"] == "history" and item["history_ref"] not in refs:
+                row = db.execute("SELECT * FROM history_refs WHERE id = ?", (item["history_ref"],)).fetchone()
+                if row is None:
+                    continue
+                ref = dict(row)
+                hidden = self._block(db, "history_ref", ref["id"]) or self._hidden_evidence(db, item)
+                for key in ("inputs", "processing"):
+                    ref[key] = json.loads(ref[key])
+                ref["snapshot"] = None if hidden else json.loads(ref["snapshot"])
+                ref["hidden"] = hidden or None
+                refs[ref["id"]] = ref
+        return {"claim": claim, "state": state, "evidence": evidence, "versions": versions, "refs": refs,
                 "basis": self._basis_rows(db, claim_id), "assessments": self._assessment_rows(db, claim_id),
                 "superseded_by": [r["id"] for r in db.execute("SELECT id FROM claims WHERE supersedes = ?",
                                                               (claim_id,))]}
 
     def _status_of(self, claim_id: int, purpose: str, *, claim: dict, state: dict, evidence: list, versions: dict,
-                   basis: dict, assessments: list, superseded_by: list) -> dict:
+                   basis: dict, assessments: list, superseded_by: list, refs: dict) -> dict:
         """The status of a claim from its rows (``_status_rows``)."""
         supporting = [e for e in evidence if e["direction"] == "supports"]
         today = self._recheck([e for e in supporting if e["kind"] == "quote" and e["quote_status"] == "verified"
@@ -4122,7 +4421,7 @@ class KnowledgeStore:
         # every other claim (paraphrase, summary, interpretation, analysis, or unknown rendering) needs a
         # person's decision. A person's doubt always wins: rejected, uncertain, research, disputed, corrected.
         wording = "technisch_geprueft" if (evidenced and not claim["text_hidden"]
-                                           and self._verbatim(claim, evidence, quote, finding)) else "zu_pruefen"
+                                           and self._verbatim(claim, evidence, quote, finding, refs)) else "zu_pruefen"
         by_wording = wording == "technisch_geprueft" and support in ("open", "review_again")
         decided = support == "confirmed" or by_wording
         # What waits for a person (one rule for every list and count, C1.0e): not blocked or superseded, no
@@ -4973,9 +5272,13 @@ class KnowledgeStore:
         is shown that the evidence's own rules hide."""
         row = self.claim(claim)
         found = []
+        places = self.places_hidden(claim)
         for item in self.evidence(claim):
             entry = dict(item)
-            if item["kind"] == "quote" and item["quote"] is not None and not item["hidden"]:
+            if item["id"] in places:
+                # The quote of another claim at the place of a hidden one is not shown either (#207, Paket 2d).
+                entry.update(hidden=places[item["id"]], quote=None)
+            elif item["kind"] == "quote" and item["quote"] is not None and not item["hidden"]:
                 version = self.text_version(item["text_version"])
                 entry["version"] = version
                 try:
@@ -4989,6 +5292,9 @@ class KnowledgeStore:
                 if item["quote_status"] == "verified":
                     try:
                         text = self.read_text(item["text_version"])
+                        with self._db() as db:
+                            text = _masked(text, self.hidden_ranges(db, version["original_sha256"], version["sha256"],
+                                                                    text))
                         start, end = item["char_start"], item["char_end"]
                         lo, hi = max(0, start - context_chars), min(len(text), end + context_chars)
                         entry["excerpt"] = {"before": ("…" if lo else "") + text[lo:start], "quote": text[start:end],
@@ -5037,9 +5343,17 @@ class KnowledgeStore:
             rows = [dict(r) for r in db.execute(
                 "SELECT e.* FROM evidence e JOIN text_versions t ON t.id = e.text_version "
                 "WHERE e.kind = 'quote' AND t.original_sha256 = ? ORDER BY e.id", (sha256,))]
+            version_sha = {}
             for row in rows:
                 if self._hidden_evidence(db, row) or row["id"] not in self._active(db, row["claim"]):
                     continue
+                if row["text_version"] not in version_sha:
+                    version_sha[row["text_version"]] = db.execute("SELECT sha256 FROM text_versions WHERE id = ?",
+                                                                  (row["text_version"],)).fetchone()[0]
+                if self.hidden_place(db, sha256, version_sha[row["text_version"]],
+                                     (row["char_start"], row["char_end"]) if row["char_start"] is not None else None,
+                                     row["quote"], skip=row["id"]):
+                    continue        # at the place of a hidden quote (#207, Paket 2d)
                 claim = self._claim_row(db, row["claim"])
                 if claim["hidden"]:
                     continue

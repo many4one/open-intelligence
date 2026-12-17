@@ -271,7 +271,7 @@ class Exporter:
                                      "marks belong to the earlier case; approve again")
                 else:
                     resolved, found = marks_module.resolve(self.k, raw["body"], bound_case)
-                    obstacles += found
+                    obstacles += found + marks_module.hidden_places(self.k, resolved)
                     obstacles += [f"{d}; review the approval again"
                                   for d in marks_module.differences(bound.get("marks"), resolved)]
         for spec, entry in resolved.items():
@@ -622,7 +622,9 @@ class Exporter:
                 "known, no internal upload (excerpts only, no full texts)",
                 "every source mark resolved against the case and unchanged since approval",
                 "every cited share usable in this workspace now (not revoked, same evidence state, its claim "
-                "usable where it lies); no content of a shared claim in this export"],
+                "usable where it lies); the export adds no content of a cited share, and the text was compared "
+                "with the claim wording of the shares it cites, directly or through a cited claim's basis (a copy "
+                "of a share's wording in a text that cites no share is not recognized)"],
                 "bound_case": ((check["approval"] or {}).get("binding") or {}).get("case"),
                 # no obstacles, and recorded so that nobody reads the checks above as more than they are (B-21)
                 "notices": [{key: notice[key] for key in ("code", "claim_uid", "evidence_uid", "text_version_uid",
@@ -646,7 +648,7 @@ class Exporter:
             # The locks of the release first (target, then the shared deletion lock), then the transaction that
             # records the export: no lock of a lower rank is waited for while the database is held (#192, 5.3).
             # The record is written under the shared deletion lock, after the identity is compared (N5).
-            with stage.locked(out_dir), self.k._transaction() as db:
+            with stage.locked(out_dir), self.k.pages_kept_until_commit(), self.k._transaction() as db:
                 export_id = db.execute("INSERT INTO exports (article, version, purpose, out_dir, manifest_sha256, "
                                        "manifest, at, actor) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                                        (article["id"], raw["id"], purpose, str(out_dir), manifest_sha, text,
@@ -683,6 +685,20 @@ class Exporter:
                 ended += [f"that is the basis of claim A{claim['id']} (or its basis changed)"]
         if ended:
             raise ExportError([f"share {uid} may not be used here now" for uid in ended])
+        # The texts of the cited claims, as the page and the manifest carry them, against the hidden wordings read
+        # now (#207, Paket 2a): a block set while a long preflight ran stops the export here.
+        try:
+            texts = self.articles._hidden_texts(record=False)
+            repeats = [(claim["id"], what) for claim in check["claims"]
+                       for what in [self.articles.claim_repeats_hidden(claim["id"], claim["text"], texts)] if what]
+        except StoreError as error:
+            raise ExportError([error.detail or str(error)]) from None
+        if repeats:
+            raise ExportError([f"the cited claim A{claim} hands on hidden wording: {what}" for claim, what in repeats])
+        # And the quote marks, once more (#207, Paket 2d): a block set on their place while the preflight ran.
+        hidden_marks = marks_module.hidden_places(self.k, check["marks"])
+        if hidden_marks:
+            raise ExportError(hidden_marks)
         # The level the manifest states was read when the manifest was written. Read once more now: if it is
         # another one (made stricter meanwhile, here or where a cited share comes from), the manifest would
         # hand the version on under a level that does not hold. Nothing is exported; the person exports again.

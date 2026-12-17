@@ -11,12 +11,8 @@ what an AI interpreted and what is still an unverified hypothesis. A register en
 self-declaration; a quotation found in the original shows what the source says, not that it
 is true.
 
-**Status (25.11.2026):** the knowledge platform comes first. Cases, the knowledge layer (claims,
-evidence, reviews), articles with passage review, export and the local editorial workplace
-(*Redaktion*) are built and were accepted on a real case (B7). Phase C (document import, library,
-topics, cross-case search) is under way: [docs/c1-plan.md](docs/c1-plan.md). Monitoring follows after
-phase C. Goal, building blocks and order: [docs/plan.md](docs/plan.md) (German); terms:
-[CONTEXT.md](CONTEXT.md); which architecture decisions apply now:
+**Status:** the project's state, goal, building blocks and order stand in one place,
+[docs/plan.md](docs/plan.md) (German). Terms: [CONTEXT.md](CONTEXT.md); which architecture decisions apply now:
 [docs/architecture/decisions/README.md](docs/architecture/decisions/README.md#geltungsstatus-heute-stand-25112026).
 The frozen components (gold standard, report pipeline, `analyze-original`, review interface) were removed
 on 2026-12-11; their last complete state is the tag `archive/eingefroren-vollstaendig-2026-12-11`. Parts kept without an active user today
@@ -114,16 +110,16 @@ python scripts/lobby_pilot.py examples/pilot-lobby-registers.json STORE OUT
 - **Entity store** (SQLite) with FollowTheMoney export; equal names are never merged (kept, no active
   user today).
 - **Docker** setup with a mounted data directory: [docs/deployment.md](docs/deployment.md).
-- Safe XML processing, provenance records, cost ledger and replaceable model adapters.
+- Safe XML processing, provenance records and replaceable model adapters.
 
-Not yet built: document import and library in the Redaktion, topics, cross-case search (phase C);
-monitoring orders, incremental runs, digests and the Lobbyregister compliance layer (after phase C);
+Not yet built: monitoring orders, incremental runs, digests and the Lobbyregister compliance layer (after phase C);
 server operation, tenants and publication (steps D–F). See [docs/plan.md](docs/plan.md).
 
 
 ## Quick start
 
-Requires Linux, Python 3.12 and [uv](https://docs.astral.sh/uv/).
+Requires macOS or Linux, Python 3.12 and [uv](https://docs.astral.sh/uv/). PDF text versions need `pdftotext`
+(Poppler); on macOS it must lie under `/opt/homebrew`.
 
 ```sh
 git clone https://github.com/many4one/open-intelligence.git
@@ -174,7 +170,8 @@ uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
      - the document index (chunks, full-text index, embedding vectors);
      - the knowledge layer: text versions, quotes, history snapshots and review notes are deleted, and
        every repetition of a deleted quote of 20 characters or more in claims, articles, passages,
-       comments, notes and export records is replaced by `[gelöscht]`. A verbatim claim resting on it is
+       comments, notes and export records is replaced by `[gelöscht]`, also where it is written without the
+       quotation marks and sentence punctuation at its ends (see "No reuse of blocked content"). A verbatim claim resting on it is
        deleted with its source reference. A changed article version loses its approvals and passage
        reviews;
      - the entity store, analysis results, and stored reports that used this original (other reports
@@ -285,7 +282,7 @@ uv run open-intelligence graph import <ID> --workspace case-1 --actor "your-name
 - Without `--workspace` every command works in the **public area** (the store
   root). Only the official public sources above can be stored there.
 - `originals import` stores a file you chose in a workspace through the one import core
-  (`acquisition/imports.py`), which the Redaktion will use as well. Its content type is decided from
+  (`acquisition/imports.py`), which the Redaktion uses as well. Its content type is decided from
   its content, not its name, and only the file's own name is kept.
 - Every workspace has a **protection level** (ADR-071), set by you when it is created or later, and
   only ever made stricter: `standard` (external model processing only where you switch it on and
@@ -938,9 +935,9 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
       **This is no isolation of the file system or the network:** under Linux the child can still read and
       write what the user can and open connections. Something like Landlock is a prerequisite before
       Open Intelligence is used productively under Linux; it is not built. The `execve` rule is a hurdle, not a
-      wall (it recognises the one permitted call by the addresses of its arguments). **The Linux path was
-      written on macOS and has never been run by its author; it counts as unproven until its tests have
-      passed under Linux.**
+      wall (it recognises the one permitted call by the addresses of its arguments). Its tests pass under Linux (the
+      whole suite ran there on 11.12.2026); that proves the filter as written, **not** an isolation of files or
+      the network, which does not exist under Linux here.
   - The process group of the child is ended after every run, a good one included, before the text is
     returned, and always before the child is waited for: no signal goes to a process id or a process group that
     was given back to the system.
@@ -1229,7 +1226,41 @@ uv run open-intelligence knowledge article export altersvorsorge --out ENTWURF.m
   (title, version, status, `Zweck: interne Arbeitsfassung`, author, tools, reviewers); it is never a
   release and leaves out hidden passages; comments only with `--with-comments`.
 - **No reuse of blocked content**: a version may not cite a blocked, deleted or withdrawn claim, nor
-  repeat a hidden claim's wording or a hidden quote word for word. In stored versions a passage that
+  repeat a hidden claim's wording or a hidden quote word for word. Word for word means: white space and case
+  do not count, and a wording of 20 characters or more also counts as repeated without the quotation marks and
+  sentence punctuation at its two ends (`. , ; : ! ? …` and quotation marks; not `§`, `%` or brackets), if
+  16 characters or more remain; so a blocked sentence continued with a comma, put in quotation marks or written
+  as a list item is found (#207, Paket 2b). Markdown markup does not hide a wording either: emphasis,
+  strike-through, code marks and escapes are left out, a link counts by its text and a mark like `[[A7|…]]` by its
+  shown text, and a decomposed umlaut is the umlaut (Unicode NFC); a text is also compared as written, so a wording
+  in the address of a link, which goes out with an export, is still found (#207, Paket 2c, owner decision of
+  17.12.2026). Invisible characters (soft hyphen, zero width) and compatibility forms such as full-width digits
+  inside the wording still hide it. The deletion erases the wording also where a stored text shows it with such
+  markup: the place found in the text as the page shows it is traced back to the stored text and erased there,
+  what lies around it stays (an opening `**`, the address after a link's text); where a place cannot be traced
+  back, the whole value is erased. Letter case counts there as for the wording as written (`ß` is never `ss`)
+  (#207, Paket 2c, part 2). The
+  marks are made anew at the next opening for writing after the update; until then no question about hidden
+  wording is answered. Before the update, `uv run python scripts/approvals_lapsing_visible.py --store PATH` lists
+  (read only, identifiers only) the approved article and collection versions that lose their approval through
+  this. The same holds for the wording of a shared claim. The same question
+  is asked of every claim an article cites, by its text and its quotes (approval, export), of a claim that is
+  shared (when it is shared and at every reading of the share, which then gives nothing), of source marks
+  `[[S1 > "…"]]` and of comments and their resolution notes (not shown, not stored) (#207, Pakete 2a and 2d).
+  For a quote the **place** counts: a quote or source mark at the place of a hidden quote of the same original,
+  within it or holding it whole, is refused, not one that only overlaps it, nor the same words in another
+  original. The claim page, `knowledge show`, the research hits and the page of an original do not show such a
+  quote of another claim either, the context shown around a free quote shows a hidden one as `[gesperrt]`, and a
+  new quote at such a place is refused. In another text of the same original a hidden quote is compared by its
+  wording (a quote asked about counts within it from 20 characters on); the wording of a deleted hidden quote is
+  read from its place in its own text for that, never shown. A block of a claim, a quote or a history comparison
+  for one of the
+  reasons `legal_requirement`, `permission_revoked`, `terms_changed` or `source_withdrawn` also keeps the whole
+  document it rests on out of case packages, copies for third parties, pages made of originals for third
+  parties and requests to models outside this machine (also when the claim was deleted, also from the public
+  area); `privacy`, `other` and `editorial_withdrawal` keep their scope, the blocked place only (#207,
+  Paket 2d, owner decision of 17.12.2026); block data that cannot be read or contradicts itself refuses. In stored
+  versions a passage that
   cites such a claim (whatever its wording) or repeats it is hidden on every reading path – body
   (`[gesperrt]`), passages, comparison, internal export, comments, review notes, proposals, status
   notes and JSON output – and the version cannot be restored.
@@ -1324,19 +1355,45 @@ without a case (uploads and what the connectors fetched into it); the public are
   shows is derived from the bytes; the strictest copy decides).
 - Blocks hold everywhere, read in one place (`data/blocks.py`): an original whose text version is blocked in
   the knowledge layer is shown by no library page, text version, claim, evidence view, stored-original
-  view or search (`documents search` and every other caller, [docs/documents.md](docs/documents.md)), and
-  not by the review interface. A block set in the public area holds for every workspace that reads it; a
+  view or search (`documents search` and every other caller, [docs/documents.md](docs/documents.md)). Two
+  exceptions stand until package 8 of the simplification plan: a blocked, not deleted original is still
+  processed into the document index (nothing of it is shown), and `graph show` still prints values and quotes
+  derived from it; do not take a blocked original in with `graph import`. A block set in the public area holds for every workspace that reads it; a
   workspace's own block holds in that workspace. If block data cannot be read, nothing is shown. Every
   question about blocks is read twice, through the indexes and from the tables alone; if the two readings
   differ for what is asked, the block data counts as damaged and the question is refused instead of
   answered (the command fails with `store_unavailable`) until the database is repaired. A block that is
   missing from the table and from its index alike is not noticed ([docs/audits/k3a-zurueckgestellt.md](docs/audits/k3a-zurueckgestellt.md), Prüfauftrag 4).
 - The same bytes stored more than once: within a partition the strictest copy decides (ADR-036), in the
-  library, the knowledge layer (text versions, evidence, claims), the cases and for external AI; one
-  readable copy beside a forbidding one is not enough. A workspace's copies and the public area's are
-  decided separately. Evidence that is no longer permitted this way is withdrawn like any other (it and
-  the person's decisions stay stored); a permission that cannot be checked right now hides without
-  withdrawing.
+  library, the knowledge layer (text versions, evidence, claims) and the cases; one readable copy beside a
+  forbidding one is not enough, and a workspace's copies and the public area's are decided separately there.
+  For external AI and every output it is stricter: every stored copy in every partition the workspace reads must
+  permit (ADR-079). Evidence that is no longer permitted is withdrawn like any other (it and the person's
+  decisions stay stored); a permission that cannot be checked right now hides without withdrawing.
+- **A fault is no withdrawal** (#207, Paket 3). Only a proven withdrawal is recorded, and it stays for good: a
+  refusal by the source rules, or an original that no readable partition stores any more where the deletion
+  journal names its deletion or every partition proves it is gone (a readable register that names it nowhere,
+  and no file of it). A damaged entry, a missing register, a register created anew beside stored files or a
+  store that cannot be read prove nothing: the evidence is hidden and not usable until a check succeeds again,
+  and `knowledge prune` deletes nothing for it. A withdrawal found while reading names the system
+  (`system (Abgleich beim Lesen)`) as the one who recorded it, not the person who read.
+- **Changed, then withdrawn, is hidden** (#207, Paket 3 point 4). Evidence recorded as changed (a Verlauf finding
+  computed differently) is still asked at every read and by the last check. If its original is no longer
+  permitted, the evidence is hidden as withdrawn and the claim's text is hidden until a person releases it; if it
+  cannot be checked, it is hidden as not checkable. Nothing more is recorded for it (owner decision of 17.12.2026:
+  no new schema version): the „changed“ stays, and once the original is permitted again the evidence shows again.
+  Checks that only read (a package text, a share) ask it as well; once a person has released the claim's text, the
+  last check lets the claim through, as for a recorded withdrawal.
+- **The last check before an approval, a share or a release from ended bases reads afresh** (#207, Paket 3 point
+  5). Inside its write transaction it asks, without writing, for every piece of evidence of each cited claim
+  (also replaced, contradicting and changed ones) whether its originals may be read now and whether a block reaches the
+  current evidence state; a withdrawn or uncheckable original stops it at once. Before, such a check could wait
+  about five seconds for its own lock and fail with "database is locked".
+- **Large exports are not refused for a lock** (#207, Paket 3 point 1). An article or collection export whose
+  manifest grew beyond about 0.8 MB (some 200 cited claims with long quotes) failed with "database is locked",
+  because the transaction that records it had to write its pages out early while its own last checks read the
+  database. That transaction now keeps its pages in memory until it commits; other write transactions are
+  unchanged, so a large migration's memory stays bounded.
 - The page of a document shows its metadata and rules, the beginning of its stored text version (and the
   whole one), the stored original, the places it is cited from (claim, quote, place in the text version)
   and search hits inside it.
@@ -1447,7 +1504,10 @@ writes itself; the system stores a reference to the share, never a copy of the c
   is rebound to it.
 - The strictest protection level of the shares involved goes with the claim, the passage, the article and
   every share onward: an external model proposal for such an article is refused under `keine_externe_ki`.
-- An export names the share and its evidence state; it does not contain the shared claim or its quote. The
+- An export names the share and its evidence state; it adds nothing of the shared claim or its quote. A text is
+  compared with the claim wording of the shares it cites (directly or through the basis of a cited claim) only: a copy
+  of a shared wording in a text that cites no share is not recognized, and its manifest says so (#207,
+  Paket 2d; r3-wege-4). The
   author's own wording stays as a version after a share ends, no longer approved or usable; exported files
   that were handed on cannot be called back.
 
@@ -1485,8 +1545,9 @@ article versions of one workspace; it holds no text of its own and never has mor
 - The list of articles and the overview say „Freigabe gilt nicht mehr“ for an approved version whose approval
   no longer holds (a block, a deletion, an ended share or a withdrawn permission below it), and the overview
   counts it no longer as approved.
-- Still growing with the holdings: the overview and the page „Prüfungen“
-  ([docs/audits/k3a-zurueckgestellt.md](docs/audits/k3a-zurueckgestellt.md)).
+- Still growing with the holdings: the overview and the page „Prüfungen“, a topic page with many claims, the
+  source search, the claim search and `documents status` (measured at 10,000 and 100,000 documents:
+  [docs/audits/vereinfachungsaudit-nach-k3a.md](docs/audits/vereinfachungsaudit-nach-k3a.md), section 4).
 
 **Importing a document** (C1.1, „Dokument aufnehmen“ on the same page). The upload uses the same import core as
 `originals import` and the same rules:
@@ -1528,9 +1589,9 @@ article versions of one workspace; it holds no text of its own and never has mor
 be released on its page, as `knowledge claim release N --note …` does: with an explicit confirmation and a
 reason, which is stored.
 
-The Redaktion has three areas: on the left a permanent navigation (Übersicht, Fälle, Quellen,
-Wissensbibliothek, Organisationen, Offene Prüfungen, Artikel, Dossiers, Buchprojekte, Exporte; areas not
-built yet are marked *Phase C* and are no links), in the middle the active work, on the right the
+The Redaktion has three areas: on the left a permanent navigation (Übersicht, Fälle, Quellen, Themen,
+Recherche, Geteiltes Wissen, Wissensbibliothek, Organisationen, Offene Prüfungen, Artikel, Dossiers,
+Sammlungen, Buchprojekte, Exporte; the three areas not built yet are marked *Phase C* and are no links), in the middle the active work, on the right the
 context – evidence and original text, review decisions, later AI text proposals. On smaller screens the
 context moves below the work and the navigation becomes a row at the top.
 

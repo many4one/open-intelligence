@@ -31,7 +31,7 @@
 {% for e in evidence %}
 <div class="passage {{ 'ok' if e.active else 'offen' }}">
 <p><strong>Beleg {{ e.id }}</strong> ({{ {"supports": "stützt", "contradicts": "widerspricht", "context": "ordnet ein"}[e.direction] }}) –
-{% if e.active %}aktiv{% elif e.hidden %}gesperrt{% elif e.invalidated %}ungültig ({{ e.invalidated.cause }}){% else %}ersetzt{% endif %}</p>
+{% if e.hidden %}gesperrt{% elif e.active %}aktiv{% elif e.invalidated %}ungültig ({{ e.invalidated.cause }}){% else %}ersetzt{% endif %}</p>
 {% if e.title %}<p><strong>{{ e.title }}</strong>{% if e.page %}, Seite {{ e.page }}{% endif %}</p>{% endif %}
 {% if e.kind == "quote" %}
 {% if e.excerpt %}<div class="original" aria-label="Originalpassage mit Kontext">{{ e.excerpt.before }}<mark>{{ e.excerpt.quote }}</mark>{{ e.excerpt.after }}</div>
