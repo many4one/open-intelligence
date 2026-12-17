@@ -1347,6 +1347,11 @@ without a case (uploads and what the connectors fetched into it); the public are
   (also replaced and contradicting ones) whether its originals may be read now and whether a block reaches the
   current evidence state; a withdrawn or uncheckable original stops it at once. Before, such a check could wait
   about five seconds for its own lock and fail with "database is locked".
+- **Large exports are not refused for a lock** (#207, Paket 3 point 1). An article or collection export whose
+  manifest grew beyond about 0.8 MB (some 200 cited claims with long quotes) failed with "database is locked",
+  because the transaction that records it had to write its pages out early while its own last checks read the
+  database. That transaction now keeps its pages in memory until it commits; other write transactions are
+  unchanged, so a large migration's memory stays bounded.
 - The page of a document shows its metadata and rules, the beginning of its stored text version (and the
   whole one), the stored original, the places it is cited from (claim, quote, place in the text version)
   and search hits inside it.

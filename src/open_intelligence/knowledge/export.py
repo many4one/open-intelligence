@@ -646,7 +646,7 @@ class Exporter:
             # The locks of the release first (target, then the shared deletion lock), then the transaction that
             # records the export: no lock of a lower rank is waited for while the database is held (#192, 5.3).
             # The record is written under the shared deletion lock, after the identity is compared (N5).
-            with stage.locked(out_dir), self.k._transaction() as db:
+            with stage.locked(out_dir), self.k.pages_kept_until_commit(), self.k._transaction() as db:
                 export_id = db.execute("INSERT INTO exports (article, version, purpose, out_dir, manifest_sha256, "
                                        "manifest, at, actor) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                                        (article["id"], raw["id"], purpose, str(out_dir), manifest_sha, text,

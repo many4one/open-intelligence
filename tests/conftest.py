@@ -21,7 +21,8 @@ HEAVY = frozenset({
     "test_k3a_messages", "test_k3a_page_cost", "test_k3a_pattern_runtime", "test_k3a_pdf_diagnostics",
     "test_k3a_query_plans", "test_k3a_redaktion", "test_k3a_share_marks", "test_k3a_source_marks",
     "test_k3a_statuses", "test_k3a_text_failures", "test_k3a_text_reuse", "test_k3a_two_readings",
-    "test_k3a_verlauf_after_case_deletion", "test_protection_consolidated", "test_redaktion_writing",
+    "test_k3a_verlauf_after_case_deletion", "test_large_export_not_locked_heavy",
+    "test_protection_consolidated", "test_redaktion_writing",
     "test_research", "test_shared_use", "test_shared_use_real_document", "test_shares",
     "test_store_schema_concurrency", "test_topics_protection"})
 

@@ -33,6 +33,7 @@ Trust (review of #147):
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import hashlib
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -83,6 +84,8 @@ DELETED = "[gelöscht]"
 # who is named as the finder of a withdrawal that a read found (#207 Paket 3, Audit II B-25): not the person who
 # happened to read, since reading decided nothing
 SYSTEM_FINDER = "system (Abgleich beim Lesen)"
+# Set while an export records itself (``KnowledgeStore.pages_kept_until_commit``), per thread and task.
+_PAGES_KEPT = contextvars.ContextVar("open_intelligence_knowledge_pages_kept", default=False)
 # the note of a relationship that ended because its case was deleted
 CASE_DELETED = "case deleted"
 # A newly entered quote (evidence of a claim, a verbatim claim; command line, Redaktion and model proposals) has
@@ -1474,6 +1477,23 @@ class KnowledgeStore:
             return type(error).__name__
 
     @contextmanager
+    def pages_kept_until_commit(self):
+        """While this is open, every write transaction of this call keeps its pages in memory until ``COMMIT``
+        (``PRAGMA cache_spill = OFF``, set before ``BEGIN``: inside a transaction it has no effect) instead of
+        writing them out early once they outgrow the page cache. For a transaction that, while it holds the
+        database, has further connections of the same call read it (an export records its manifest, then runs its
+        last checks and the release): writing out early takes the exclusive lock (or the pending lock, if a reader
+        already reads), and from then on a new reading connection of the same call cannot begin to read; it waited
+        five seconds and failed with "database is locked" (#207, Paket 3 point 1; from a manifest of about
+        0.82 MB). Only for such transactions: a large migration
+        keeps spilling, so its memory stays bounded."""
+        token = _PAGES_KEPT.set(True)
+        try:
+            yield
+        finally:
+            _PAGES_KEPT.reset(token)
+
+    @contextmanager
     def _transaction(self):
         """One write transaction. Its boundaries are what they were; it also tells the running call
         (``data.sqlite_busy``) how it ended, so that a busy database later in the same call is never reported as
@@ -1484,6 +1504,8 @@ class KnowledgeStore:
         if self.read_only:
             raise KnowledgeError(f"{self.ctx.label} is only read here; nothing is stored in it")
         with self._db() as db:
+            if _PAGES_KEPT.get():
+                db.execute("PRAGMA cache_spill = OFF")      # before BEGIN, or it has no effect
             db.execute("BEGIN IMMEDIATE")
             before = db.total_changes
             committing = False
