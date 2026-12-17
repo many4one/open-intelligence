@@ -32,7 +32,7 @@ from pathlib import Path
 import re
 import uuid
 
-from open_intelligence.data.scope import ScopeError, WorkspaceRegistry, _locked, fsync_directory
+from open_intelligence.data.scope import ScopeError, WorkspaceRegistry, _locked, fsync_directory, new_folders
 
 DIRECTORY = "research_releases"
 FORMAT = "open-intelligence/research-release/v1"
@@ -232,7 +232,8 @@ class ResearchReleases:
                 raise ReleaseError(f"workspace {workspace.label} has no protection level; nothing leaves it")
         if self.root.is_symlink() or self.directory.is_symlink():
             raise ReleaseError("store paths must not be symbolic links")
-        self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        for folder in new_folders(self.directory):
+            folder.mkdir(mode=0o700, exist_ok=True)
         with _locked(self.directory / LOCK):
             if self._path(release.release_id).exists():
                 raise ReleaseError("this release exists already")

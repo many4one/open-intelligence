@@ -98,7 +98,7 @@ ABBREVIATIONS = [
 
 _TITLE = re.compile(r"(?:Weitere |Folge)?[Ää]nderung(?:en)? (?:des|der) (.+)$")
 # An instruction number; a page number can end up in front of it ("- 33 1.").
-_NUMBER = re.compile(r"(?m)^[ \t\f]*(?:[-–][ \t]*\d+[ \t]*[-–]?[ \t]+)?(\d+)([a-z]?)\.(?:[ \t]*$|[ \t]+(?=\S))")
+_NUMBER = re.compile(r"(?m)^[ \t\f]*(?:[-–][ \t]*\d+(?:[ \t]*[-–])?[ \t]+)?(\d+)([a-z]?)\.(?:[ \t]*$|[ \t]+(?=\S))")
 # At a page start the extraction can glue the page number to the instruction number without a
 # space ("\f-56." is page "- 5 -" and instruction 6.). Read only where it continues the counting.
 _GLUED = re.compile(r"(?m)^\f[ \t]*[-–](\d+)\.[ \t]*$")
@@ -112,7 +112,7 @@ _REFERENCE = re.compile(r"(§§?)[ \t]*(\d+[a-z]?(?:[ \t]*(?:,|und|bis)[ \t]*\d+
 _INSERTED = re.compile(r"(?:wird|werden)\s+(?:der|die)\s+folgenden?\s+(?:(§§?)|Artikel|Anlagen?)\s*"
                        r"(\d+[a-z]?(?:\s*(?:,|und)\s*\d+[a-z]?)*)\s+eingefügt")
 _ELSEWHERE = re.compile(r"(?:Die|In der) (?:Inhaltsübersicht|Überschrift)|Die Angabe zu|Die Gliederung")
-_HEADER = re.compile(r"[ \t]*(?:Drucksache \d+/\d+|Deutscher Bundestag[^\n]*|[-–][ \t]*\d+[ \t]*[-–]?|Seite \d+(?: von \d+)?"
+_HEADER = re.compile(r"[ \t]*(?:Drucksache \d+/\d+|Deutscher Bundestag[^\n]*|[-–][ \t]*\d+(?:[ \t]*[-–])?|Seite \d+(?: von \d+)?"
                      r"|Bearbeitungsstand:[^\n]*|Vorabfassung[^\n]*"
                      r"|Bundesgesetzblatt Jahrgang \d{4} Teil I{1,2} Nr\. \d+, ausgegeben zu Bonn am [^\n]*)[ \t]*")
 
@@ -340,7 +340,7 @@ _OWN_HEAD = re.compile(r"(?:§§?[ \t]*\d|Nach (?:§|der Angabe|Abschnitt|Artike
                        r"|Die (?:§§|Inhaltsübersicht|Anlage|Überschrift|Gliederung)|Der Anhang"
                        r"|(?:Anlage|Artikel|Abschnitt|Teil|Kapitel)[ \t]+\d)")
 # A sub-item letter alone on the last line before a number (a page number can be glued to it).
-_DANGLING = re.compile(r"(?m)^[ \t\f]*(?:[-–][ \t]*\d+[ \t]*[-–]?[ \t]*)?[a-z]{1,2}\)[ \t]*\n\s*\Z")
+_DANGLING = re.compile(r"(?m)^[ \t\f]*(?:[-–][ \t]*\d+(?:[ \t]*[-–])?[ \t]*)?[a-z]{1,2}\)[ \t]*\n\s*\Z")
 # A sub-item after the first ("b)", "c)", "bb)"): an instruction's own sub-items start with "a)".
 _LATER_SUB_ITEM = re.compile(r"(?:[b-z]|([b-z])\1)\)")
 # The first words of a sub-item's text, which names no § of its own.

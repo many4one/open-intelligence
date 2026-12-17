@@ -52,7 +52,7 @@ from urllib.parse import urlsplit
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data import blocks
 from open_intelligence.data.original_store import LOCAL_FILE, StoreError
-from open_intelligence.data.scope import PROTECTION_LEVELS, read_local_runtimes
+from open_intelligence.data.scope import PROTECTION_LEVELS, new_folders, read_local_runtimes
 
 
 def refused(message: str) -> StoreError:
@@ -1136,7 +1136,8 @@ def _record_run(ctx, authority, run: str, requests, reserved: dict, since: tuple
     certain_none = True              # nothing stands at the name of the proof because of this call
     texts_made = False               # the texts file is this call's own
     try:
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        for folder in new_folders(path.parent):
+            folder.mkdir(mode=0o700, exist_ok=True)
         # The texts first (E-1): created exclusively, written and synchronised before the core exists; their entry
         # is kept with the synchronisation of the directory that keeps the core's (the same directory). A texts
         # file without its core is no proof; a deletion removes it.

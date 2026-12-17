@@ -281,6 +281,9 @@ uv run open-intelligence graph import <ID> --workspace case-1 --actor "your-name
 
 - Without `--workspace` every command works in the **public area** (the store
   root). Only the official public sources above can be stored there.
+- Every folder the store creates is readable only by its operator (mode 0700), also the parent folders of a
+  store path that does not exist yet, whichever command comes first (also an export refused on a missing store); a folder that exists already keeps its
+  permissions. The Redaktion's default export folder `exporte/` is ignored by Git (#207, Paket 5).
 - `originals import` stores a file you chose in a workspace through the one import core
   (`acquisition/imports.py`), which the Redaktion uses as well. Its content type is decided from
   its content, not its name, and only the file's own name is kept.
@@ -539,7 +542,10 @@ it is certain or a proposal to confirm. Each step has a state: `neu`, `geändert
 one word differs; page headers, page numbers, hyphenation and spacing from the extraction do not
 count), `redaktionell geändert` (only a listed spelling differs, as above), `unverändert`
 or `gestrichen`, a word diff, and splits (`split_from`) and merges (`merged_into`) are
-named rather than assigned to one side (`comparison/history.py`, without a model).
+named rather than assigned to one side (`comparison/history.py`, without a model). A line with a
+long run of spaces or tabs (an extraction artefact) no longer stalls the Verlauf or the search for
+references: the patterns for page headers, page numbers, headings and citations take time linear in the
+line and find what they found before (#207, Paket 5).
 
 Each step of a Vorschrift's history also lists the statements that refer to it
 (`statements`, `comparison/references.py`, without a model):
@@ -670,7 +676,16 @@ pages that the case's register entries name for their draft bills (no request). 
 each site's robots.txt first, also that of a site a link redirects to (bmj.de now redirects to
 bmjv.de), fetches nothing it excludes (bmas.de excludes every address with a query, so its download
 links are not fetched) and waits 180 seconds between requests, as bundesfinanzministerium.de asks;
-nothing is read from a site asking for longer or whose robots.txt cannot be read. A statement whose
+nothing is read from a site asking for longer or whose robots.txt cannot be read. Rules and addresses are
+compared as octets after percent-decoding, as RFC 9309 asks (`Disallow: /geschützt/` also excludes
+`/gesch%C3%BCtzt/`); in doubt the site's exclusion wins: a `Disallow` also applies when it matches only once
+reserved escapes such as `%2F` are decoded, or only once an address encoded twice (`%25C3%25BC`) is decoded
+again, an `Allow` only opens what it names exactly (`Allow: /a%2Fb/` does not open `/a/b/`, and an escape that is
+not UTF-8, such as `%E4`, stays its own octet). The longest rule decides: an `Allow` counts with its decoded
+length, a `Disallow` with its length as written; `Allow` wins a tie. A `%2A` or `%24` in a rule is a character,
+not a wildcard. An answer that arrives
+compressed (`Content-Encoding` other than `identity`, also when the header is repeated) is refused and not
+stored, because its bytes are not the original (#207, Paket 5). A statement whose
 link redirects to such an address is not fetched and is listed as a problem ("redirected to
 www.bmjv.de: robots.txt of the site excludes this address"). Terms (checked 23.11.2026): the
 imprint of bundesfinanzministerium.de forbids reproducing or distributing its texts without consent;
@@ -1641,7 +1656,18 @@ Part two (B6), in the same Redaktion under **Artikel**:
 Protection for local use: requests for other host names than 127.0.0.1/localhost are refused; without
 the start token's session cookie (`HttpOnly`, `SameSite=Strict`) nothing is shown; every form carries
 a CSRF token and must come from the same origin; pages are escaped and sent with a strict
-Content-Security-Policy, no caching and no referrer to other sites. Every request builds its own store
+Content-Security-Policy, no caching and no referrer to other sites. These headers come with every answer,
+also with refusals, 404 pages, static files and the answer to an unexpected error; an answer that sets a
+stricter policy of its own (a PDF original) keeps it. A message in the address (`?ok=`) is shown only if the
+Redaktion made it; a text someone puts into a link is not shown as a message of the program. Two Redaktionen
+started in the same browser (for example on two ports) no longer lock each other out: the cookie keeps the
+sessions of up to eight of them, and each opens only with its own. Foreign characters in the start token, the
+cookie or the form key are refused, never a server error. A form may carry up to 100,000 fields (a joint review
+of a long article) and a text field up to 12 MB as sent (an article as long as an importable one, URL-encoded,
+in any script and with any line ends); the limit of the whole request stays. The page „Original“ shows a text
+original that is not UTF-8 (for example windows-1252) with its umlauts, in the charset its content type names
+or else as windows-1252 (a `charset=` written inside a plain text is not taken); the stored bytes are unchanged
+(#207, Paket 5). Every request builds its own store
 for the one workspace chosen at start. It is **not** a multi-user application and does not protect
 against other users of the same machine; users, roles and tenants are a later layer (docs/plan.md).
 The start address works once: it opens a session with a token of its own, and using the address

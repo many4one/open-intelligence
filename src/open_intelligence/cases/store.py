@@ -15,7 +15,7 @@ from open_intelligence.comparison import run as comparison
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data import sqlite_busy, sqlite_schema
 from open_intelligence.data.original_store import StoreError
-from open_intelligence.data.scope import deletion_lock
+from open_intelligence.data.scope import deletion_lock, new_folders
 from open_intelligence.documents import source_text
 
 ROLES = ("source", "target", "hint")
@@ -324,7 +324,8 @@ class CaseStore:
     def _db(self, *, create: bool = False):
         if not self.path.exists() and not create:
             raise CaseError(f"no cases in {self.ctx.label}")
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        for folder in new_folders(self.path.parent):
+            folder.mkdir(mode=0o700, exist_ok=True)
         db = sqlite3.connect(self.path, timeout=5, isolation_level=None)
         try:
             db.row_factory = sqlite3.Row

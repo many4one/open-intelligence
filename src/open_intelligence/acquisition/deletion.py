@@ -62,6 +62,7 @@ import sqlite3
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import (ScopeContext, ScopeError, WorkspaceRegistry, deletion_lock, fsync_directory,
+                                         new_folders,
                                          renew_deletion_identity, validate)
 
 KEPT = ("claims a person wrote in their own words on it: quoted wording erased, hidden until a person releases "
@@ -490,7 +491,8 @@ def _record(ctx: ScopeContext, retrieval, actor: str, identifier: str, backing: 
     ids only): the file and its directory entry are synced, so the entry survives a crash right after the
     deletion."""
     directory = _journal(ctx.root)
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for folder in new_folders(directory):
+        folder.mkdir(mode=0o700, exist_ok=True)
     entry = {"retrieval_id": retrieval.retrieval_id, "sha256": retrieval.sha256, "scope": ctx.scope,
              "at": datetime.now(timezone.utc).isoformat(), "actor": actor, "identifier": identifier, "steps": [],
              "format": JOURNAL_FORMAT, "backing": backing}

@@ -115,6 +115,11 @@ class _UrllibResponse:
     def __init__(self, raw, status):
         self._raw, self.status = raw, status
         self.headers = {k.lower(): v for k, v in raw.headers.items()}
+        # A repeated Content-Encoding keeps all its values, joined as RFC 9110 joins a list: a compression named in
+        # an earlier line is not hidden by a later ``identity``. Every other header keeps its last value.
+        codings = raw.headers.get_all("content-encoding")
+        if codings:
+            self.headers["content-encoding"] = ", ".join(codings)
 
     def read(self, size):
         return self._raw.read(size)
@@ -224,6 +229,12 @@ class Fetcher:
                 try:
                     status = response.status
                     if status == 200:
+                        encoding = (response.headers.get("content-encoding") or "").strip().lower()
+                        codings = {c.strip() for c in encoding.split(",")} - {"", "identity"}
+                        if codings:   # asked for identity: compressed bytes are not the original
+                            raise FetchError(FailureKind.HTTP_ERROR,
+                                             f"response has Content-Encoding {encoding!r}; only uncompressed "
+                                             "responses are stored", url=current, status=status, attempts=attempts)
                         try:
                             body = self._read(response, current)
                         except FetchError as error:

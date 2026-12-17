@@ -178,7 +178,8 @@ class DocumentIndex:
             raise scopes.ScopeError("the document index must not be a symbolic link")
         if not self.path.exists() and not create:
             raise FileNotFoundError("no document index in this scope yet")
-        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        for folder in scopes.new_folders(self.path.parent):
+            folder.mkdir(mode=0o700, exist_ok=True)
         db = sqlite3.connect(self.path, timeout=5, isolation_level=None)
         try:
             db.execute("PRAGMA foreign_keys=ON")

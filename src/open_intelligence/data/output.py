@@ -83,7 +83,8 @@ import uuid
 
 from open_intelligence.data import protection
 from open_intelligence.data.protection import Output, refused
-from open_intelligence.data.scope import ScopeError, deletion_identity as _scope_identity, deletion_lock, deletions_open
+from open_intelligence.data.scope import (ScopeError, deletion_identity as _scope_identity, deletion_lock,
+                                         deletions_open, new_folders)
 
 STAGING = "ausgaben"          # <store>/ausgaben/<uid>/: inside the store, never in the system's temporary directory
 EPOCH = "epoche"              # <store>/ausgaben/<uid>.epoche: the deletion identity the staging was made under (E-3)
@@ -108,7 +109,8 @@ def deletion_identity(root) -> tuple:
 
 def _root(ctx) -> Path:
     root = Path(ctx.root) / STAGING
-    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for folder in new_folders(root):        # the store root too, if this is the first command (#207, Paket 5)
+        folder.mkdir(mode=0o700, exist_ok=True)
     return root
 
 

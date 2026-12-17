@@ -49,7 +49,8 @@ class ClaimIndex:
         if self.path.is_symlink():
             raise scopes.ScopeError("the claim index must not be a symbolic link")
         if write:
-            self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            for folder in scopes.new_folders(self.path.parent):
+                folder.mkdir(mode=0o700, exist_ok=True)
             db = sqlite3.connect(self.path, timeout=5, isolation_level=None)
         else:
             if not self.path.is_file():

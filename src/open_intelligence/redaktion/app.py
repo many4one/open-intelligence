@@ -35,6 +35,7 @@ from urllib.parse import urlencode, urlsplit
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from starlette.applications import Starlette
 from starlette.convertors import IntegerConvertor, register_url_convertor
+from starlette.datastructures import MutableHeaders
 from starlette.formparsers import MultiPartParser
 from starlette.middleware import Middleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -65,6 +66,15 @@ PROTECTION_NAMES = {"standard": "Standard (externe KI nur, wo jede Quelle sie er
                     "keine_externe_ki": "keine externe KI (unabhängig von den Quellen)"}
 CSP = ("default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; "
        "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+# The browser protection every answer carries, error pages and static files too (``Headers``, B-26).
+# Referrer-Policy same-origin: no referrer to other sites, but the browser keeps sending the page's own Origin with
+# a form (with no-referrer it would send "Origin: null" and every form would be refused).
+SECURITY_HEADERS = {"Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff",
+                    "Referrer-Policy": "same-origin", "Cache-Control": "no-store", "X-Frame-Options": "DENY"}
+# Sessions of other Redaktionen on this host kept in the one cookie (abdeckung-1): a browser sends a cookie to every
+# port of 127.0.0.1, so a second Redaktion would otherwise overwrite the first one's session and lock it out.
+SESSIONS_KEPT = 8
+_SESSION = re.compile(r"[A-Za-z0-9_-]{43}")
 KIND_NAMES = {"registerangabe": "Registerangabe (Selbstangabe)", "quellenaussage": "Quellenaussage",
               "tatsache": "Tatsache", "uebereinstimmung": "Übereinstimmung", "einordnung": "Einordnung",
               "hypothese": "Hypothese"}
@@ -78,6 +88,13 @@ CONTEXT_CHARS = 600
 # body is refused before anything is read into memory beyond it.
 MAX_UPLOAD_BYTES = 64 * 1024 * 1024
 MAX_BODY_BYTES = MAX_UPLOAD_BYTES + 1024 * 1024
+# The most fields one form may carry: a joint review sends one per passage (r2-3).
+MAX_FORM_FIELDS = 100_000
+# The largest text field of a form, as sent: the edit form is sent URL-encoded, where one UTF-8 byte becomes up to
+# three and a line end (CR LF) six. Six times the largest article that can be imported (``writing.MAX_IMPORT_BYTES``),
+# so an article that can be imported can also be saved in the form, whatever its script and line ends (r2-3).
+# Files sent with a form are bounded by the body limit above, not by this.
+MAX_FIELD_BYTES = 12_000_000
 # The permanent navigation (target picture of the editorial workplace). Entries without an address are
 # planned for phase C and shown as such, never as working links.
 NAV = (("Übersicht", "/", ("/",)), ("Fälle", "/faelle", ("/faelle", "/fall/", "/aussage/", "/textfassung/")),
@@ -148,14 +165,62 @@ def _stores(config: Config, *, reference: bool = False):
 
 
 def _secure(response: Response) -> Response:
-    response.headers["Content-Security-Policy"] = CSP
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    # same-origin: no referrer to other sites, but the browser keeps sending the page's own Origin with a
-    # form (with no-referrer it would send "Origin: null" and every form would be refused).
-    response.headers["Referrer-Policy"] = "same-origin"
-    response.headers["Cache-Control"] = "no-store"
-    response.headers["X-Frame-Options"] = "DENY"
+    response.headers.update(SECURITY_HEADERS)
     return response
+
+
+class Headers:
+    """Sets ``SECURITY_HEADERS`` on every answer of the application (pure ASGI, around everything, ``_App``): also
+    on the refusals of the host check, on 404 and 405, on static files and on the answer to an unexpected error
+    (B-26)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        async def secured(message):
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                for name, value in SECURITY_HEADERS.items():
+                    headers.setdefault(name, value)     # a handler's own stricter value (a PDF original) stays
+            await send(message)
+        return await self.app(scope, receive, secured)
+
+
+class _App(Starlette):
+    """Starlette with ``Headers`` outside its own error handling, so that its answer to an unexpected error (500)
+    carries the protection headers too."""
+
+    def build_middleware_stack(self):
+        return Headers(super().build_middleware_stack())
+
+
+# The key that marks a message as the Redaktion's own (``_back``, ``_message``): a text given in the address
+# is not shown as a message of the program (B-26). New for every process, so nothing is stored.
+_MESSAGE_KEY = secrets.token_bytes(32)
+
+
+def _message_mark(message: str) -> str:
+    return hmac.new(_MESSAGE_KEY, message.encode("utf-8", "surrogatepass"), hashlib.sha256).hexdigest()[:32]
+
+
+def _message(request: Request) -> str:
+    """The message of the address (``?ok=``), only if the Redaktion made it (``_back``); else nothing."""
+    message, mark = request.query_params.get("ok", ""), request.query_params.get("z", "")
+    return message if message and _same(mark, _message_mark(message)) else ""
+
+
+def _same(given: str, expected: str) -> bool:
+    """Constant-time comparison of a value from a request with a secret; any character, never an error."""
+    return hmac.compare_digest(given.encode("utf-8", "surrogatepass"), expected.encode("utf-8", "surrogatepass"))
+
+
+def _sessions(cookie: str) -> list[str]:
+    """The well-formed sessions in the cookie; anything else in it is dropped."""
+    return [part for part in cookie.split(".") if _SESSION.fullmatch(part)]
 
 
 def _nav(path: str) -> list[dict]:
@@ -184,7 +249,7 @@ def _page(request: Request, name: str, code: int = 200, **values) -> Response:
     values.setdefault("protection_levels", PROTECTION_LEVELS)
     values.setdefault("reasons", REASONS)
     html = _ENV.get_template(name).render(csrf=config.csrf, actor=config.actor, workspace=config.workspace or "öffentlich",
-                                          style=pages.STYLE, message=request.query_params.get("ok", ""), **values)
+                                          style=pages.STYLE, message=_message(request), **values)
     return _secure(HTMLResponse(html, status_code=code))
 
 
@@ -275,15 +340,17 @@ class Guard:
         request = Request(scope, receive)
         token = request.query_params.get("token")
         if token is not None:
-            if self.config.started or not hmac.compare_digest(token, self.config.token):
+            if self.config.started or not _same(token, self.config.token):
                 return await _secure(PlainTextResponse(
                     "Zugang verweigert: die Startadresse gilt nur einmal; Redaktion neu starten", 403))(
                     scope, receive, send)
             self.config.started = True  # one session per start
             response = RedirectResponse(request.url.path, status_code=303)
-            response.set_cookie(COOKIE, self.config.session, httponly=True, samesite="strict", path="/")
+            others = [s for s in _sessions(request.cookies.get(COOKIE, "")) if s != self.config.session]
+            kept = ".".join([*others[-(SESSIONS_KEPT - 1):], self.config.session])
+            response.set_cookie(COOKIE, kept, httponly=True, samesite="strict", path="/")
             return await _secure(response)(scope, receive, send)
-        if not hmac.compare_digest(request.cookies.get(COOKIE, ""), self.config.session):
+        if not any(_same(s, self.config.session) for s in _sessions(request.cookies.get(COOKIE, ""))):
             return await _secure(PlainTextResponse(
                 "Zugang verweigert: die Redaktion mit der Adresse öffnen, die beim Start angezeigt wird", 403))(
                 scope, receive, send)
@@ -310,10 +377,10 @@ class Guard:
             async def replay():
                 return {"type": "http.request", "body": body.pop() if body else b"", "more_body": False}
             try:
-                form = await Request(scope, replay).form()
+                form = await Request(scope, replay).form(max_fields=MAX_FORM_FIELDS, max_part_size=MAX_FIELD_BYTES)
             except Exception:  # noqa: BLE001 - any malformed body is refused, never a server error
                 return await _secure(PlainTextResponse("Formular nicht lesbar", 400))(scope, receive, send)
-            if not hmac.compare_digest(str(form.get("csrf", "")), self.config.csrf):
+            if not _same(str(form.get("csrf", "")), self.config.csrf):
                 await form.close()
                 return await _secure(PlainTextResponse("Formular ungültig (CSRF)", 403))(scope, receive, send)
             # The handler gets this checked form (``_guarded``), not a second copy parsed from the body: an
@@ -489,7 +556,7 @@ async def text_page(request: Request):
 
 def _back(path: str, message: str) -> Response:
     from urllib.parse import quote
-    return _secure(RedirectResponse(f"{path}?ok={quote(message)}", status_code=303))
+    return _secure(RedirectResponse(f"{path}?ok={quote(message)}&z={_message_mark(message)}", status_code=303))
 
 
 @_guarded
@@ -604,8 +671,35 @@ async def original_page(request: Request):
         # The browser's own PDF viewer needs to run; the original still cannot load anything from elsewhere.
         response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
         return response
-    return _secure(Response(content, media_type="text/plain; charset=utf-8",
+    return _secure(Response(_shown_text(retrieval, content), media_type="text/plain; charset=utf-8",
                             headers={"Content-Disposition": "inline"}))
+
+
+def _shown_text(retrieval, content: bytes) -> bytes:
+    """The original as UTF-8 for the page „Original“: decoded in the encoding its text version is gained in
+    (HTML: the declared charset, ``detect_encoding``), JSON as UTF-8; other text as UTF-8, else in the charset
+    its content type names, else as windows-1252. A ``charset=`` written inside a plain text is text, not a
+    declaration. Only what the browser shows changes, never the stored bytes."""
+    from open_intelligence.ai.document import detect_encoding
+    from open_intelligence.documents.source_text import form_of
+    form, _ = form_of(retrieval, content)
+    if form == "json":
+        encoding = "utf-8"
+    elif form == "html":
+        encoding = detect_encoding(content, retrieval.content_type)
+    else:
+        encoding = "cp1252"
+        declared = re.search(r"charset=[\"']?([A-Za-z0-9._-]+)", retrieval.content_type or "", re.IGNORECASE)
+        for name in ("utf-8", *((declared.group(1),) if declared else ())):
+            try:
+                content.decode(name)
+            except (LookupError, UnicodeDecodeError):
+                continue
+            encoding = name.lower()
+            break
+    if encoding in ("utf-8", "utf8"):
+        return content
+    return content.decode(encoding, errors="replace").encode("utf-8", "surrogatepass")
 
 
 @_guarded
@@ -734,9 +828,9 @@ def create_app(config: Config) -> Starlette:
               Route("/aussage/{id:nr}/freigeben", release_text, methods=["POST"]), *source_routes(),
               Route("/textfassung/{id:nr}", text_page), *writing_routes(), *topic_routes(), *research_routes(), *sharing_routes(), *collection_routes(),
               Mount("/kern", app=StaticFiles(directory=pages.KERN_DIR), name="kern")]
-    app = Starlette(routes=routes, middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS),
-                                                          www_redirect=False),
-                                               Middleware(Guard, config=config)])
+    app = _App(routes=routes, middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS),
+                                                     www_redirect=False),
+                                          Middleware(Guard, config=config)])
     app.state.config = config
     app.state.jobs = Jobs()
     return app

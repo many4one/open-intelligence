@@ -143,7 +143,8 @@ class EntityStore:
 
     @contextmanager
     def _db(self):
-        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        for folder in scopes.new_folders(self.path.parent):
+            folder.mkdir(mode=0o700, exist_ok=True)
         db = sqlite3.connect(self.path, timeout=5, isolation_level=None)
         try:
             db.execute("PRAGMA foreign_keys=ON")

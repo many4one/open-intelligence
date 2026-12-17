@@ -31,15 +31,15 @@ VERSION = "structure-v1"
 
 _ARTICLE = re.compile(r"(?m)^[ \t]*Artikel[ \t]+(\d+[a-z]?)[ \t]*$")
 # A page number can end up in front of the heading ("- 16 § 15" in extracted text).
-_PROVISION = re.compile(r"(?m)^[ \t]*(?:[-–][ \t]*\d+[ \t]*[-–]?[ \t]*)?(?P<head>§[ \t]*(\d+[a-z]?))[ \t]*$")
+_PROVISION = re.compile(r"(?m)^[ \t]*(?:[-–][ \t]*\d+(?:[ \t]*[-–])?[ \t]*)?(?P<head>§[ \t]*(\d+[a-z]?))[ \t]*$")
 # Annexes (Anlagen) follow the last § of a law: "Anlage 3 (zu § 23 Absatz 1)", the reference
 # also on the next line, or "Anlage (zu § 5)" for a single one. A bare "Anlage" line is a
 # wrapped title or a table cell unless a "(zu …)" follows.
-_ANNEX = re.compile(r"(?m)^[ \t]*(?:[-–][ \t]*\d+[ \t]*[-–]?[ \t]*)?Anlage(?:[ \t]+(\d+[a-z]?))?"
+_ANNEX = re.compile(r"(?m)^[ \t]*(?:[-–][ \t]*\d+(?:[ \t]*[-–])?[ \t]*)?Anlage(?:[ \t]+(\d+[a-z]?))?"
                     r"(?:[ \t]+(\(zu [^)\n]*\)))?[ \t]*$")
 _ANNEX_REFERENCE = re.compile(r"[ \t]*\(zu [^)\n]*\)[ \t]*")
 # Headings of the law's divisions between two §§ belong to neither.
-_DIVISION = re.compile(r"(?m)^[ \t]*(?:[-–][ \t]*\d+[ \t]*[-–]?[ \t]*)?"
+_DIVISION = re.compile(r"(?m)^[ \t]*(?:[-–][ \t]*\d+(?:[ \t]*[-–])?[ \t]*)?"
                        r"(?:Teil|Kapitel|Abschnitt|Unterabschnitt|Titel)[ \t]+\d+[a-z]?[ \t]*$")
 _TOC = re.compile(r"(?m)^[ \t]*Inhaltsübersicht[ \t]*$")
 # Longest distance between two entries of a table of Artikel (heading and title only).

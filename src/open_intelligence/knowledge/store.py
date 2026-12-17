@@ -1346,7 +1346,8 @@ class KnowledgeStore:
                 raise KnowledgeError(f"no knowledge database in {self.ctx.label}")
             db = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, timeout=5, isolation_level=None)
         else:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
+            for folder in scopes.new_folders(self.path.parent):
+                folder.mkdir(mode=0o700, exist_ok=True)
             db = sqlite3.connect(self.path, timeout=5, isolation_level=None)
         try:
             db.row_factory = sqlite3.Row
@@ -3055,7 +3056,8 @@ class KnowledgeStore:
         standing there is replaced, not followed). Called by ``_write_text`` and by ``repair_text``, which each
         decided before that the file may be written."""
         path = self._text_path(sha)
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        for folder in scopes.new_folders(path.parent):
+            folder.mkdir(mode=0o700, exist_ok=True)
         temp = path.parent / f".tmp-{uuid.uuid4().hex}"
         fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         try:
