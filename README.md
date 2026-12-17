@@ -1342,6 +1342,11 @@ without a case (uploads and what the connectors fetched into it); the public are
   store that cannot be read prove nothing: the evidence is hidden and not usable until a check succeeds again,
   and `knowledge prune` deletes nothing for it. A withdrawal found while reading names the system
   (`system (Abgleich beim Lesen)`) as the one who recorded it, not the person who read.
+- **The last check before an approval, a share or a release from ended bases reads afresh** (#207, Paket 3 point
+  5). Inside its write transaction it asks, without writing, for every piece of evidence of each cited claim
+  (also replaced and contradicting ones) whether its originals may be read now and whether a block reaches the
+  current evidence state; a withdrawn or uncheckable original stops it at once. Before, such a check could wait
+  about five seconds for its own lock and fail with "database is locked".
 - The page of a document shows its metadata and rules, the beginning of its stored text version (and the
   whole one), the stored original, the places it is cited from (claim, quote, place in the text version)
   and search hits inside it.

@@ -2005,11 +2005,13 @@ class KnowledgeStore:
             added = self._insert_history(db, claim, ref, record, True, "supports", None, actor)
         return {"claim": claim, **added}
 
-    def _verbatim(self, claim: dict, evidence: list[dict], quote: str, finding: str) -> bool:
+    def _verbatim(self, claim: dict, evidence: list[dict], quote: str, finding: str, refs: dict) -> bool:
         """Whether a claim's wording is technically checked: it is verbatim, made by the system, rests on
         exactly one active supporting piece of evidence that is verified now, no active evidence contradicts
         it, and its text is exactly the source reference and that evidence (a quote) or that finding.
-        Anything else needs a person: a contradiction is for people to weigh, never for the machine."""
+        Anything else needs a person: a contradiction is for people to weigh, never for the machine. ``refs``: the
+        history references of ``evidence`` as read with it (``_status_rows``), so that nothing is read or brought up
+        to date here (#207, Paket 3 point 5)."""
         if claim.get("rendering") != "woertlich" or claim["origin"] != "person" or not claim.get("attribution"):
             return False
         if any(e["direction"] == "contradicts" for e in evidence):
@@ -2022,8 +2024,8 @@ class KnowledgeStore:
             return quote == "verified" and item["quote"] is not None and \
                 claim["text"] == self.verbatim_text(claim["attribution"], item["quote"])
         if item["kind"] == "history" and finding == "verified":
-            ref = self.history_ref(item["history_ref"])
-            if ref["snapshot"] is None:
+            ref = refs.get(item["history_ref"])
+            if ref is None or ref["snapshot"] is None:
                 return False
             return claim["text"] == f"{claim['attribution']}: {history_refs.describe(ref)}."
         return False
@@ -4040,7 +4042,43 @@ class KnowledgeStore:
         found = self._statuses_for([claim_id], TEXT_CHECK)
         if claim_id not in found:
             raise KnowledgeError(f"no claim {claim_id} in {self.ctx.label}")
-        return found[claim_id]
+        status = found[claim_id]
+        # What the reading sweep would find now, asked without writing (#207, Paket 3 point 5): if it would record
+        # or hide something, the claim is not usable for this check, and ``fresh_check`` says why. With nothing
+        # found the answer is exactly ``status``'s.
+        found_now = self._fresh_check(claim_id)
+        if found_now:
+            status.update(fresh_check=found_now, usable=False, usable_on_its_own=False)
+        return status
+
+    def _fresh_check(self, claim_id: int) -> str | None:
+        """Why the reading sweep (``_sweep``, ``_sweep_blocks``) would change this claim now, or None; reads only,
+        asks every original afresh (no cache) and records nothing. It asks for the same evidence as the sweep: every
+        piece not yet recorded as withdrawn, also replaced, contradicting and changed ones. A withdrawal of any of
+        them hides the claim's text (or gives it a new evidence state), as a block that rests on the current state
+        gives it a new one; an original that cannot be checked now hides the claim's text on every reading, whatever
+        piece of evidence rests on it (owner decision 3: no release on an uncheckable source). Names identifiers
+        only."""
+        with self._db() as connection, blocks.reading(connection) as db:
+            rows = [dict(r) for r in db.execute(
+                "SELECT * FROM evidence WHERE claim = ? AND id NOT IN (SELECT evidence FROM invalidations)",
+                (claim_id,))]
+            sources = {row["id"]: self._sources(db, row) for row in rows}
+            active = set(self._active(db, claim_id))
+            current = set(json.loads(self._current_state(db, claim_id)["evidence"]))
+            # as ``_sweep_blocks``: every piece of evidence of the claim, against its current evidence state
+            resting = self._rests_on_blocked(db, db.execute("SELECT * FROM evidence WHERE claim = ?",
+                                                            (claim_id,)).fetchall())
+        if resting and current != active:
+            return f"evidence {min(resting)} rests on a blocked original"
+        for evidence, shas in sorted(sources.items()):
+            for sha in shas:
+                outcome, _ = self._permission(sha)
+                if outcome == "withdrawn":
+                    return f"the original {sha[:12]} of evidence {evidence} is no longer permitted here"
+                if outcome != "ok":
+                    return f"the original {sha[:12]} of evidence {evidence} cannot be checked now"
+        return None
 
     def _statuses_for(self, ids: list, purpose: str) -> dict:
         """The checks of these claims from what is recorded now, by id (none for an id no claim has);
@@ -4083,13 +4121,28 @@ class KnowledgeStore:
                     versions[item["text_version"]] = self._text_version_row(db, item["text_version"])
                 except Exception as error:  # noqa: BLE001 - raised again where the quote is checked
                     versions[item["text_version"]] = error
-        return {"claim": claim, "state": state, "evidence": evidence, "versions": versions,
+        # the history references of the evidence, as ``history_ref`` gives them but read here, in this state of the
+        # database and without bringing anything up to date (that is done before, or not at all for ``_status_now``)
+        refs = {}
+        for item in evidence:
+            if item["kind"] == "history" and item["history_ref"] not in refs:
+                row = db.execute("SELECT * FROM history_refs WHERE id = ?", (item["history_ref"],)).fetchone()
+                if row is None:
+                    continue
+                ref = dict(row)
+                hidden = self._block(db, "history_ref", ref["id"]) or self._hidden_evidence(db, item)
+                for key in ("inputs", "processing"):
+                    ref[key] = json.loads(ref[key])
+                ref["snapshot"] = None if hidden else json.loads(ref["snapshot"])
+                ref["hidden"] = hidden or None
+                refs[ref["id"]] = ref
+        return {"claim": claim, "state": state, "evidence": evidence, "versions": versions, "refs": refs,
                 "basis": self._basis_rows(db, claim_id), "assessments": self._assessment_rows(db, claim_id),
                 "superseded_by": [r["id"] for r in db.execute("SELECT id FROM claims WHERE supersedes = ?",
                                                               (claim_id,))]}
 
     def _status_of(self, claim_id: int, purpose: str, *, claim: dict, state: dict, evidence: list, versions: dict,
-                   basis: dict, assessments: list, superseded_by: list) -> dict:
+                   basis: dict, assessments: list, superseded_by: list, refs: dict) -> dict:
         """The status of a claim from its rows (``_status_rows``)."""
         supporting = [e for e in evidence if e["direction"] == "supports"]
         today = self._recheck([e for e in supporting if e["kind"] == "quote" and e["quote_status"] == "verified"
@@ -4138,7 +4191,7 @@ class KnowledgeStore:
         # every other claim (paraphrase, summary, interpretation, analysis, or unknown rendering) needs a
         # person's decision. A person's doubt always wins: rejected, uncertain, research, disputed, corrected.
         wording = "technisch_geprueft" if (evidenced and not claim["text_hidden"]
-                                           and self._verbatim(claim, evidence, quote, finding)) else "zu_pruefen"
+                                           and self._verbatim(claim, evidence, quote, finding, refs)) else "zu_pruefen"
         by_wording = wording == "technisch_geprueft" and support in ("open", "review_again")
         decided = support == "confirmed" or by_wording
         # What waits for a person (one rule for every list and count, C1.0e): not blocked or superseded, no
