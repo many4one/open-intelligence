@@ -1156,6 +1156,16 @@ def _portions(ids: list) -> list[list]:
     return [ids[at:at + STATUS_PORTION] for at in range(0, len(ids), STATUS_PORTION)]
 
 
+def _masked(text: str, ranges) -> str:
+    """``text`` with every range in ``ranges`` replaced by ``[gesperrt]`` padded to the same length, so the
+    character positions of everything else stay as they are (#207, Paket 2d)."""
+    for start, end in ranges:
+        if 0 <= start < end <= len(text):
+            mark = "[gesperrt]"[: end - start]
+            text = text[:start] + mark + " " * (end - start - len(mark)) + text[end:]
+    return text
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -3672,6 +3682,10 @@ class KnowledgeStore:
             raise KnowledgeError(f"direction must be one of {', '.join(DIRECTIONS)}")
         if self._block(db, "text_version", version["id"]):  # blocked or deleted since it was read (#163)
             raise KnowledgeError(f"text version {version['id']} of this original is blocked")
+        # A new quote is not taken at the place of a hidden one (#207, Paket 2d): it would show what the block hides.
+        hidden = self._at_hidden_place(db, version, check.get("start"), check.get("end"), check["quote"])
+        if hidden:
+            raise KnowledgeError(f"the quoted place is, lies within or holds {hidden}; it is not recorded")
         evidence = db.execute(
             "INSERT INTO evidence (claim, kind, direction, text_version, char_start, char_end, byte_start, byte_end, "
             "page, quote, quote_status, quote_method, replaces, added_at, added_by) "
@@ -3862,27 +3876,91 @@ class KnowledgeStore:
         same original; ``scripts/withdrawn_but_permitted.py`` lists those whose original may be read again).
         Reads only; names identifiers, never the wording."""
         wording = wording_norm(quote or "")
-        rows = db.execute(
-            "SELECT e.*, t.sha256 AS text_sha256 FROM blocks b CROSS JOIN evidence e CROSS JOIN text_versions t "
-            "WHERE b.target_kind = 'evidence' AND e.id = b.target_id AND e.kind = 'quote' AND t.id = e.text_version "
-            "AND t.original_sha256 = ? UNION SELECT e.*, t.sha256 FROM blocks b CROSS JOIN evidence e CROSS JOIN "
-            "text_versions t WHERE b.target_kind = 'claim' AND e.claim = b.target_id AND e.kind = 'quote' AND "
-            "t.id = e.text_version AND t.original_sha256 = ? ORDER BY 1", (original_sha256, original_sha256))
-        for row in rows.fetchall():
-            row = dict(row)
-            if row["id"] == skip or self._hidden_evidence(db, row) in (None, "permission not checkable"):
+        for row in self._hidden_quotes(db, original_sha256):
+            if row["id"] == skip:
                 continue
             if (text_sha256 is not None and row["text_sha256"] == text_sha256 and chars is not None
                     and row["char_start"] is not None and row["char_end"] is not None):
                 if (row["char_start"] <= chars[0] and chars[1] <= row["char_end"]) or \
                         (chars[0] <= row["char_start"] and row["char_end"] <= chars[1]):
                     return f"the quote of hidden evidence {row['id']}"
-            elif not row["quote"]:
-                return (f"the quote of hidden evidence {row['id']} (its wording was deleted, and the place asked "
-                        "about is not in its text: it cannot be compared)")
-            elif wording and (wording in wording_norm(row["quote"]) or wording_norm(row["quote"]) in wording):
-                return f"the quote of hidden evidence {row['id']}"
+            else:
+                hidden = self._hidden_wording(row)
+                if hidden is False:
+                    return (f"the quote of hidden evidence {row['id']} (its wording cannot be read from its text "
+                            "now: the place cannot be compared)")
+                hidden = wording_norm(hidden or "")
+                if hidden and wording and ((len(wording) >= MIN_REUSE_CHARS and wording in hidden)
+                                           or hidden in wording):
+                    return f"the quote of hidden evidence {row['id']}"
         return None
+
+    def _hidden_wording(self, row: dict) -> str | None | bool:
+        """The wording of a hidden quote, for comparing only (never shown): as stored, or, where it was deleted,
+        read from the place in its own text version; None for a deleted quote that has no place (it was not
+        found in its text, so no place of the original holds it); False where its text cannot be read now."""
+        if row["quote"]:
+            return row["quote"]
+        if row["char_start"] is None or row["char_end"] is None:
+            return None
+        try:
+            return self.read_text(row["text_version"])[row["char_start"]:row["char_end"]]
+        except (KnowledgeError, StoreError, OSError):
+            return False
+
+    def _hidden_quotes(self, db, original_sha256: str) -> list[dict]:
+        """The hidden quotes of an original (``hidden_place``): blocked themselves or through their claim, found
+        from the blocks by their index; with ``text_sha256``, the SHA-256 of their text version."""
+        rows = db.execute(
+            "SELECT e.*, t.sha256 AS text_sha256 FROM blocks b CROSS JOIN evidence e CROSS JOIN text_versions t "
+            "WHERE b.target_kind = 'evidence' AND e.id = b.target_id AND e.kind = 'quote' AND t.id = e.text_version "
+            "AND t.original_sha256 = ? UNION SELECT e.*, t.sha256 FROM blocks b CROSS JOIN evidence e CROSS JOIN "
+            "text_versions t WHERE b.target_kind = 'claim' AND e.claim = b.target_id AND e.kind = 'quote' AND "
+            "t.id = e.text_version AND t.original_sha256 = ? ORDER BY 1", (original_sha256, original_sha256))
+        return [row for row in map(dict, rows.fetchall())
+                if self._hidden_evidence(db, row) not in (None, "permission not checkable")]
+
+    def hidden_ranges(self, db, original_sha256: str, text_sha256: str, text: str) -> list[tuple[int, int]]:
+        """The character ranges of the hidden quotes of an original in ``text`` (a text of this SHA-256), for
+        whoever shows a passage of it beside a quote (#207, Paket 2d): the context of a shown quote does not show
+        a hidden one either. In the same text by their place; from another text of the original by their wording,
+        wherever it stands in this text. A hidden wording that cannot be read now refuses."""
+        found = []
+        for row in self._hidden_quotes(db, original_sha256):
+            if row["text_sha256"] == text_sha256 and row["char_start"] is not None and row["char_end"] is not None:
+                found.append((row["char_start"], row["char_end"]))
+                continue
+            hidden = self._hidden_wording(row)
+            if hidden is False:
+                raise KnowledgeError(f"the wording of hidden evidence {row['id']} cannot be read now, so the "
+                                     "passage around it is not shown")
+            if hidden:
+                found += [match.span() for match in source_text.quote_pattern(hidden, ignorecase=True).finditer(text)]
+        return sorted(found)
+
+    def places_hidden(self, claim: int) -> dict[int, str]:
+        """{evidence: reason} for the quotes of a claim, not hidden themselves, that are at the place of a hidden
+        quote of the same original (``hidden_place``), for every view that shows them (#207, Paket 2d)."""
+        found = {}
+        with self._db() as db:
+            for row in db.execute("SELECT e.*, t.original_sha256, t.sha256 AS text_sha256 FROM evidence e CROSS JOIN "
+                                  "text_versions t WHERE e.claim = ? AND e.kind = 'quote' AND t.id = e.text_version "
+                                  "ORDER BY e.id", (claim,)).fetchall():
+                row = dict(row)
+                if not row["quote"] or self._hidden_evidence(db, row):
+                    continue
+                place = self.hidden_place(db, row["original_sha256"], row["text_sha256"],
+                                          (row["char_start"], row["char_end"])
+                                          if row["char_start"] is not None and row["char_end"] is not None else None,
+                                          row["quote"], skip=row["id"])
+                if place:
+                    found[row["id"]] = f"its place is, lies within or holds {place}"
+        return found
+
+    def _at_hidden_place(self, db, version: dict, start, end, quote, *, skip: int | None = None) -> str | None:
+        """``hidden_place`` for a quote in a text version (a row of ``text_versions``)."""
+        return self.hidden_place(db, version["original_sha256"], version["sha256"],
+                                 (start, end) if start is not None and end is not None else None, quote, skip=skip)
 
     def hands_on_hidden(self, claim_id: int, texts, *, text: str | None = None) -> str | None:
         """What hidden wording a claim hands on wherever it goes with its text and its quotes (an article that
@@ -5162,9 +5240,13 @@ class KnowledgeStore:
         is shown that the evidence's own rules hide."""
         row = self.claim(claim)
         found = []
+        places = self.places_hidden(claim)
         for item in self.evidence(claim):
             entry = dict(item)
-            if item["kind"] == "quote" and item["quote"] is not None and not item["hidden"]:
+            if item["id"] in places:
+                # The quote of another claim at the place of a hidden one is not shown either (#207, Paket 2d).
+                entry.update(hidden=places[item["id"]], quote=None)
+            elif item["kind"] == "quote" and item["quote"] is not None and not item["hidden"]:
                 version = self.text_version(item["text_version"])
                 entry["version"] = version
                 try:
@@ -5178,6 +5260,9 @@ class KnowledgeStore:
                 if item["quote_status"] == "verified":
                     try:
                         text = self.read_text(item["text_version"])
+                        with self._db() as db:
+                            text = _masked(text, self.hidden_ranges(db, version["original_sha256"], version["sha256"],
+                                                                    text))
                         start, end = item["char_start"], item["char_end"]
                         lo, hi = max(0, start - context_chars), min(len(text), end + context_chars)
                         entry["excerpt"] = {"before": ("…" if lo else "") + text[lo:start], "quote": text[start:end],
@@ -5226,9 +5311,17 @@ class KnowledgeStore:
             rows = [dict(r) for r in db.execute(
                 "SELECT e.* FROM evidence e JOIN text_versions t ON t.id = e.text_version "
                 "WHERE e.kind = 'quote' AND t.original_sha256 = ? ORDER BY e.id", (sha256,))]
+            version_sha = {}
             for row in rows:
                 if self._hidden_evidence(db, row) or row["id"] not in self._active(db, row["claim"]):
                     continue
+                if row["text_version"] not in version_sha:
+                    version_sha[row["text_version"]] = db.execute("SELECT sha256 FROM text_versions WHERE id = ?",
+                                                                  (row["text_version"],)).fetchone()[0]
+                if self.hidden_place(db, sha256, version_sha[row["text_version"]],
+                                     (row["char_start"], row["char_end"]) if row["char_start"] is not None else None,
+                                     row["quote"], skip=row["id"]):
+                    continue        # at the place of a hidden quote (#207, Paket 2d)
                 claim = self._claim_row(db, row["claim"])
                 if claim["hidden"]:
                     continue

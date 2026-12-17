@@ -186,7 +186,8 @@ def test_the_manifest_does_not_claim_more_about_shared_wording_than_was_checked(
     assert "a text that cites no share is not recognized" in manifest
 
 
-def test_a_deleted_hidden_quote_in_another_text_is_named_not_passed_over(setup):
+def test_a_deleted_hidden_quote_in_another_text_is_compared_by_the_wording_at_its_place(setup):
+    """The wording of a deleted hidden quote is read from its place in its own text, for comparing only."""
     s = setup
     k = s["knowledge"]
     other = k.add_claim("Eine andere Aussage über die Stellungnahme.", kind="quellenaussage",
@@ -195,7 +196,9 @@ def test_a_deleted_hidden_quote_in_another_text_is_named_not_passed_over(setup):
     k.block("evidence", evidence, reason="privacy", actor="jutta", delete=True)
     with k._db() as db:
         found = k.hidden_place(db, s["statement"].sha256, None, None, PART)
-    assert found and f"hidden evidence {evidence}" in found and "cannot be compared" in found
+    assert found == f"the quote of hidden evidence {evidence}"
+    with k._db() as db:
+        assert k.hidden_place(db, s["statement"].sha256, None, None, "Eine ganz andere Stelle des Dokuments") is None
 
 
 def test_a_block_set_while_the_preflight_ran_stops_the_export_of_a_source_mark(setup, tmp_path, monkeypatch):

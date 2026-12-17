@@ -1237,8 +1237,11 @@ uv run open-intelligence knowledge article export altersvorsorge --out ENTWURF.m
   `[[S1 > "…"]]` and of comments and their resolution notes (not shown, not stored) (#207, Pakete 2a and 2d).
   For a quote the **place** counts: a quote or source mark at the place of a hidden quote of the same original,
   within it or holding it whole, is refused, not one that only overlaps it, nor the same words in another
-  original. Not yet covered: the claim page and the research view still show the quote of another claim at a
-  hidden place, and a new quote at such a place is accepted. A block of a claim, a quote or a history comparison
+  original. The claim page, `knowledge show`, the research hits and the page of an original do not show such a
+  quote of another claim either, the context shown around a free quote shows a hidden one as `[gesperrt]`, and a
+  new quote at such a place is refused. In another text of the same original a hidden quote is compared by its
+  wording (a quote asked about counts within it from 20 characters on); the wording of a deleted hidden quote is
+  read from its place in its own text for that, never shown. A block of a claim, a quote or a history comparison
   for one of the
   reasons `legal_requirement`, `permission_revoked`, `terms_changed` or `source_withdrawn` also keeps the whole
   document it rests on out of case packages, copies for third parties, pages made of originals for third
