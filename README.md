@@ -1235,9 +1235,11 @@ uv run open-intelligence knowledge article export altersvorsorge --out ENTWURF.m
   shown text, and a decomposed umlaut is the umlaut (Unicode NFC); a text is also compared as written, so a wording
   in the address of a link, which goes out with an export, is still found (#207, Paket 2c, owner decision of
   17.12.2026). Invisible characters (soft hyphen, zero width) and compatibility forms such as full-width digits
-  inside the wording still hide it. The deletion still erases only the wording as stored: a passage that repeats
-  it with markup is hidden while the wording is blocked, but after its deletion it is neither erased nor hidden
-  any more (Paket 2c, part 2, open). The
+  inside the wording still hide it. The deletion erases the wording also where a stored text shows it with such
+  markup: the place found in the text as the page shows it is traced back to the stored text and erased there,
+  what lies around it stays (an opening `**`, the address after a link's text); where a place cannot be traced
+  back, the whole value is erased. Letter case counts there as for the wording as written (`ß` is never `ss`)
+  (#207, Paket 2c, part 2). The
   marks are made anew at the next opening for writing after the update; until then no question about hidden
   wording is answered. Before the update, `uv run python scripts/approvals_lapsing_visible.py --store PATH` lists
   (read only, identifiers only) the approved article and collection versions that lose their approval through
