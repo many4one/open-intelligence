@@ -97,8 +97,12 @@ Vier Schritte, in dieser Reihenfolge einzeln lieferbar:
   das Ergebnis nicht mehr (r2-1). Zwei Teile, einzeln lieferbar: zuerst das Erkennen beim Speichern, Freigeben und
   Exportieren, danach das Löschen. Beim Löschen muss die gefundene Stelle auf den gespeicherten Text zurückgeführt
   werden; das ist der schwierigere Teil. Bis dahin nennt das README die Grenze. Das Verfahren der gespeicherten
-  Marken ändert sich; `knowledge migrate` baut sie einmal neu auf. Ob daraus ein Schemaschritt wird, ist offen und
-  wird vor dem Bau geklärt.
+  Marken ändert sich; `knowledge migrate` baut sie einmal neu auf. **Geklärt am 17.12.2026:** kein Schemaschritt;
+  wie in 2b bekommt das Verfahren der Marken eine neue Nummer, sie werden beim nächsten schreibenden Öffnen neu
+  berechnet, bis dahin wird abgelehnt. Nicht mehr zählen sollen Markdown-Auszeichnung (Hervorhebung, Code-Striche,
+  Links mit ihrem sichtbaren Text) und zerlegte Umlaute (Unicode NFC); unsichtbare Zeichen und Ligaturen (NFKC)
+  bleiben, wie sie sind. Vor dem Umstellen nennt ein nur lesendes Kommando die Artikel, deren Freigabe verfallen
+  würde (ohne Wortlaut); die Eigentümerin lässt es selbst auf ihrem Bestand laufen.
 - **2d. Dieselbe Frage an den übrigen Stellen.** Beim Teilen und beim Lesen einer Teilung (r3-wege-3), bei
   Kommentaren (r3-wege-6) und, je nach Entscheidung 2, bei Zitaten und Quellenmarken, die eine gesperrte Stelle
   ganz oder teilweise wiederholen (r3-wege-2). Der falsche Satz im Manifest über geteilte Inhalte wird berichtigt

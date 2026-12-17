@@ -860,14 +860,62 @@ MARK_TABLES = ("wording_marks", "wording_marks_procedure")
 # Python that wrote them: ``str.casefold`` follows it) gets them anew at its next opening for writing, and answers
 # no question about hidden wording until then.
 # 2: the mark is made of the beginning of the wording's core, ``MARK_CHARS`` long (#207, Paket 2b).
-MARK_PROCEDURE = (f"2:sha256/8:whitespace-casefold:core:{erasure.MARK_CHARS}:{MIN_REUSE_CHARS}"
-                  f":unicode-{unicodedata.unidata_version}")
+# 3: wordings are compared as the page shows them: Markdown markup left out, Unicode NFC (#207, Paket 2c).
+MARK_PROCEDURE = (f"3:sha256/8:visible-markdown-nfc-whitespace-casefold:core:{erasure.MARK_CHARS}:"
+                  f"{MIN_REUSE_CHARS}:unicode-{unicodedata.unidata_version}")
 repeats = erasure.repeats
 
 
+# What a page does not show of Markdown (#207, Paket 2c; owner decision of 17.12.2026): the address of a link or
+# an image beside its text (an address without brackets or line breaks, so a text of many unclosed links is read in
+# one pass; a link whose address holds a bracket counts as written, address included), the mark of a claim,
+# share or source beside its shown text (``[[A7|shown text]]``), a backslash before a character it escapes,
+# emphasis, strike-through and code marks. An underscore counts as a mark only at the edge of a word, as Markdown
+# reads it ("snake_case" keeps its own).
+_LINK = re.compile(r"!?\[([^\[\]]*)\]\([^()\n]*\)")
+_REFERENCE_LINK = re.compile(r"\[([^\[\]]+)\]\[[^\[\]]*\]")
+_SHOWN_MARK = re.compile(r"\[\[[^\[\]|]*\|([^\[\]]*)\]\]")
+_ESCAPE = re.compile(r"\\([\\`*_{}\[\]()#+\-.!~|>])")
+_MARKUP = re.compile(r"\*+|~~|`+|(?<!\w)_+|(?<!_)_+(?!\w)")   # a run of underscores is tried once
+
+
+def visible_text(text: str, *, addresses: bool = False) -> str:
+    """``text`` as a page shows it, for comparing wordings: links and images by their text, marks with a shown
+    text by that text, escapes resolved, emphasis, strike-through and code marks left out, Unicode in its composed
+    form (NFC: a decomposed umlaut is the umlaut). Invisible characters and compatibility forms stay as they are
+    (owner decision of 17.12.2026). ``addresses``: links and marks are kept as written (the address of a link goes
+    out with an export, so a wording in it counts too: ``text_norm``)."""
+    text = text or ""
+    if not addresses:
+        text = _LINK.sub(r"\1", text)
+        text = _REFERENCE_LINK.sub(r"\1", text)
+        text = _SHOWN_MARK.sub(r"\1", text)
+    text = _ESCAPE.sub(r"\1", text)
+    return unicodedata.normalize("NFC", _MARKUP.sub("", text))
+
+
+# Between the two forms of a text (``text_norm``): a character no normalized wording holds, so no wording is found
+# across the two.
+_FORMS_APART = "\x00"
+
+
+def _collapsed(text: str) -> str:
+    return " ".join(text.replace(_FORMS_APART, " ").split()).casefold()
+
+
 def wording_norm(text: str) -> str:
-    """A text as wordings are compared: white space collapsed, case folded (``articles._norm``)."""
-    return " ".join((text or "").split()).casefold()
+    """A hidden or shared wording as it is compared and marked (``articles._norm``): as the page shows it
+    (``visible_text``), white space collapsed, case folded."""
+    return _collapsed(visible_text(text))
+
+
+def text_norm(text: str) -> str:
+    """A text that is asked whether it repeats a wording (an article, a passage, a claim that is cited, a comment):
+    as the page shows it and, where it differs, also with its links and marks as written, the two forms kept
+    apart (``_FORMS_APART``). A wording counts as repeated if either form holds it, so nothing that was found
+    before Paket 2c is overlooked now (a wording in the address of a link goes out with the export)."""
+    shown, written = wording_norm(text), _collapsed(visible_text(text, addresses=True))
+    return shown if shown == written else f"{shown} {_FORMS_APART} {written}"
 
 
 def _mark_of(beginning: str) -> int:
@@ -2779,9 +2827,9 @@ class KnowledgeStore:
         """The uid of a share among these whose claim text or quote ``text`` repeats (without regard to case
         and white space, from ``MIN_REUSE_CHARS`` on), or None. Only shares usable here now can be compared."""
         from open_intelligence.knowledge import shared
-        own = " ".join((text or "").split()).casefold()
+        own = text_norm(text)
         for uid, wording in shared.wording(self.ctx, self.authority, sorted(set(share_uids))):
-            if repeats(" ".join(wording.split()).casefold(), own):
+            if repeats(wording_norm(wording), own):
                 return uid
         return None
 
@@ -3987,7 +4035,7 @@ class KnowledgeStore:
                                                    (row["char_start"], row["char_end"])
                                                    if row["char_start"] is not None else None,
                                                    row["quote"], skip=row["id"]) for row in quotes}
-        found = next((what for what, _ in texts.within(wording_norm(text or "")) if what != own), None)
+        found = next((what for what, _ in texts.within(text_norm(text or "")) if what != own), None)
         if found:
             return f"its text repeats {found}"
         for row in quotes:

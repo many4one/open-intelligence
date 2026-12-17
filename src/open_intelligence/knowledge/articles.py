@@ -94,7 +94,13 @@ def _now() -> str:
 
 
 def _norm(text: str) -> str:
-    return " ".join(text.split()).casefold()
+    """A text as wordings are compared: as the page shows it (``knowledge_store.wording_norm``; #207, Paket 2c)."""
+    return knowledge_store.wording_norm(text)
+
+
+def _text(text: str) -> str:
+    """A text asked whether it repeats a wording, in both its forms (``knowledge_store.text_norm``)."""
+    return knowledge_store.text_norm(text)
 
 
 def front_matter(text: str) -> tuple[dict, str]:
@@ -390,7 +396,7 @@ def foreign_text_obstacles(ctx, authority, text: str) -> list[str]:
 
     Reads only. What a person writes in their own words about protected content cannot be recognized here."""
     found = []
-    normalized = _norm(text)
+    normalized = _text(text)
     if _norm(INTERNAL_EXPORT) in normalized:
         found.append("it is an internal working copy of an article (not released, not for passing on); release "
                      "the article instead")
@@ -599,16 +605,16 @@ class Articles:
             if record:
                 return self._hidden_claim(claim)
             return f"cites claim A{claim} ({now[claim]['hidden']})" if now[claim]["hidden"] else None
-        whole = _norm(body)
-        texts.look_up([whole, *(_norm(p["text"]) for p in passages)])    # one search for all of them (#204)
+        whole = _text(body)
+        texts.look_up([whole, *(_text(p["text"]) for p in passages)])    # one search for all of them (#204)
         for p in passages:
             reason = next((r for r in (hidden_claim(c) for c in p["claims"]) if r), None)
             if reason is None:
-                reason = next((f"repeats {what}" for what, _ in texts.within(_norm(p["text"]))), None)
+                reason = next((f"repeats {what}" for what, _ in texts.within(_text(p["text"]))), None)
             if reason:
                 hidden[p["position"]] = reason
         across = next((f"repeats {what}" for what, text in texts.within(whole)
-                       if not any(repeats(text, _norm(p["text"])) for p in passages)), None)
+                       if not any(repeats(text, _text(p["text"])) for p in passages)), None)
         return hidden, across
 
     def _protect(self, body: str, passages: list[dict]) -> None:
@@ -654,7 +660,7 @@ class Articles:
                 continue
         if not cited and not through:
             return
-        whole = _norm(body)
+        whole = _text(body)
         for uid, text in shared.wording(self.k.ctx, self.k.authority, sorted(set(cited) | through)):
             if repeats(_norm(text), whole):
                 raise KnowledgeError(f"the text repeats the wording of the shared claim of share {uid}; a passage "
@@ -1592,7 +1598,7 @@ class Articles:
     def _no_hidden_in_note(self, text: str, what: str) -> None:
         """Refuse a comment or a resolution note that repeats a hidden wording (#207, Paket 2d; r3-wege-6), as a
         proposal is refused. The message says why and names the identifier, never the wording."""
-        found = next((w for w, _ in self._hidden_texts().within(_norm(text or ""))), None)
+        found = next((w for w, _ in self._hidden_texts().within(_text(text or ""))), None)
         if found:
             raise KnowledgeError(f"{what} repeats {found}; write it without that wording (name the claim or "
                                  "the evidence by its number instead)")
@@ -1632,7 +1638,7 @@ class Articles:
             row["hidden"] = (row["position"] in hidden) or (row["position"] is None and bool(version["protected"]))
             # a comment that itself repeats a hidden wording, on a passage that is shown, is hidden as a proposal is
             # (#207, Paket 2d; r3-wege-6): its text and its resolution note
-            row["hidden"] = row["hidden"] or any(texts.within(_norm(row[key] or "")) for key in ("text", "resolution"))
+            row["hidden"] = row["hidden"] or any(texts.within(_text(row[key] or "")) for key in ("text", "resolution"))
             if row["hidden"]:
                 row["text"] = row["resolution"] = None
         return rows, {number: passages for number, (_, passages) in shown.items()}

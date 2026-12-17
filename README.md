@@ -1230,8 +1230,18 @@ uv run open-intelligence knowledge article export altersvorsorge --out ENTWURF.m
   do not count, and a wording of 20 characters or more also counts as repeated without the quotation marks and
   sentence punctuation at its two ends (`. , ; : ! ? …` and quotation marks; not `§`, `%` or brackets), if
   16 characters or more remain; so a blocked sentence continued with a comma, put in quotation marks or written
-  as a list item is found (#207, Paket 2b). The same holds for the wording of a shared claim. Emphasis, links,
-  invisible characters and decomposed umlauts inside the wording still hide it (Paket 2c). The same question
+  as a list item is found (#207, Paket 2b). Markdown markup does not hide a wording either: emphasis,
+  strike-through, code marks and escapes are left out, a link counts by its text and a mark like `[[A7|…]]` by its
+  shown text, and a decomposed umlaut is the umlaut (Unicode NFC); a text is also compared as written, so a wording
+  in the address of a link, which goes out with an export, is still found (#207, Paket 2c, owner decision of
+  17.12.2026). Invisible characters (soft hyphen, zero width) and compatibility forms such as full-width digits
+  inside the wording still hide it. The deletion still erases only the wording as stored: a passage that repeats
+  it with markup is hidden while the wording is blocked, but after its deletion it is neither erased nor hidden
+  any more (Paket 2c, part 2, open). The
+  marks are made anew at the next opening for writing after the update; until then no question about hidden
+  wording is answered. Before the update, `uv run python scripts/approvals_lapsing_visible.py --store PATH` lists
+  (read only, identifiers only) the approved article and collection versions that lose their approval through
+  this. The same holds for the wording of a shared claim. The same question
   is asked of every claim an article cites, by its text and its quotes (approval, export), of a claim that is
   shared (when it is shared and at every reading of the share, which then gives nothing), of source marks
   `[[S1 > "…"]]` and of comments and their resolution notes (not shown, not stored) (#207, Pakete 2a and 2d).
