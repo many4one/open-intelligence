@@ -3855,8 +3855,10 @@ class KnowledgeStore:
         The hidden quotes asked about are those blocked themselves or through their claim: found from the blocks
         by their index, so the effort follows the number of blocks, never the holdings. A block of a text version
         or an original hides every quote of that original already (the place asked about rests on it as well); a
-        quote hidden only for a moment (its permission cannot be checked now) is no hidden place. Reads only;
-        names identifiers, never the wording."""
+        quote hidden only for a moment (its permission cannot be checked now) is no hidden place, and neither is
+        a quote only recorded as withdrawn (its original gone or not permitted: the place asked about rests on the
+        same original; ``scripts/withdrawn_but_permitted.py`` lists those whose original may be read again).
+        Reads only; names identifiers, never the wording."""
         wording = wording_norm(quote or "")
         rows = db.execute(
             "SELECT e.*, t.sha256 AS text_sha256 FROM blocks b CROSS JOIN evidence e CROSS JOIN text_versions t "
@@ -3874,8 +3876,8 @@ class KnowledgeStore:
                         (chars[0] <= row["char_start"] and row["char_end"] <= chars[1]):
                     return f"the quote of hidden evidence {row['id']}"
             elif not row["quote"]:
-                return (f"the quote of hidden evidence {row['id']} (another text of the same original, its wording "
-                        "deleted: the place cannot be compared)")
+                return (f"the quote of hidden evidence {row['id']} (its wording was deleted, and the place asked "
+                        "about is not in its text: it cannot be compared)")
             elif wording and (wording in wording_norm(row["quote"]) or wording_norm(row["quote"]) in wording):
                 return f"the quote of hidden evidence {row['id']}"
         return None

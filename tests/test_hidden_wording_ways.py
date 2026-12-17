@@ -198,6 +198,26 @@ def test_a_deleted_hidden_quote_in_another_text_is_named_not_passed_over(setup):
     assert found and f"hidden evidence {evidence}" in found and "cannot be compared" in found
 
 
+def test_a_block_set_while_the_preflight_ran_stops_the_export_of_a_source_mark(setup, tmp_path, monkeypatch):
+    """The final check inside the recording transaction asks the marks again (#207, Paket 2d)."""
+    from open_intelligence.knowledge.export import Exporter
+    s = setup
+    s["articles"].create("m", title="M", actor="jutta")
+    s["articles"].save("m", f"# M\n\nIn der Stellungnahme [[S1]] steht es: [[S1 > \"{PART}\"]]. "
+                            "{: .quellenaussage}\n", actor="jutta")
+    review_and_approve(s, slug="m", case="f")
+    real = Exporter.preflight
+
+    def preflight_then_block(self, *args, **options):
+        check = real(self, *args, **options)
+        _hidden_quote(s)
+        return check
+    monkeypatch.setattr(Exporter, "preflight", preflight_then_block)
+    with pytest.raises(ExportError) as refused:
+        s["exporter"].export("m", tmp_path / "m", purpose=PURPOSE, actor="jutta", case="f")
+    assert "hidden evidence" in str(refused.value) and not (tmp_path / "m").exists()
+
+
 def test_a_block_set_after_approval_stops_the_export_of_a_source_mark_within_it(setup, tmp_path):
     s = setup
     s["articles"].create("m", title="M", actor="jutta")

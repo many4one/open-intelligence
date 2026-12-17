@@ -695,6 +695,10 @@ class Exporter:
             raise ExportError([error.detail or str(error)]) from None
         if repeats:
             raise ExportError([f"the cited claim A{claim} hands on hidden wording: {what}" for claim, what in repeats])
+        # And the quote marks, once more (#207, Paket 2d): a block set on their place while the preflight ran.
+        hidden_marks = marks_module.hidden_places(self.k, check["marks"])
+        if hidden_marks:
+            raise ExportError(hidden_marks)
         # The level the manifest states was read when the manifest was written. Read once more now: if it is
         # another one (made stricter meanwhile, here or where a cited share comes from), the manifest would
         # hand the version on under a level that does not hold. Nothing is exported; the person exports again.
