@@ -857,7 +857,10 @@ MARK_TABLES = ("wording_marks", "wording_marks_procedure")
 # How a mark is made. A database whose marks were made another way (another length, another Unicode table of the
 # Python that wrote them: ``str.casefold`` follows it) gets them anew at its next opening for writing, and answers
 # no question about hidden wording until then.
-MARK_PROCEDURE = f"1:sha256/8:whitespace-casefold:{MIN_REUSE_CHARS}:unicode-{unicodedata.unidata_version}"
+# 2: the mark is made of the beginning of the wording's core, ``MARK_CHARS`` long (#207, Paket 2b).
+MARK_PROCEDURE = (f"2:sha256/8:whitespace-casefold:core:{erasure.MARK_CHARS}:{MIN_REUSE_CHARS}"
+                  f":unicode-{unicodedata.unidata_version}")
+repeats = erasure.repeats
 
 
 def wording_norm(text: str) -> str:
@@ -870,16 +873,22 @@ def _mark_of(beginning: str) -> int:
 
 
 def wording_mark(text: str) -> int:
-    """The fingerprint of a claim text or quote: of the first ``MIN_REUSE_CHARS`` characters of its normalized
-    form; ``MARK_SHORT`` for a shorter text (it never counts as repeated wording)."""
+    """The fingerprint of a claim text or quote: of the first ``MARK_CHARS`` characters of the core of its
+    normalized form (``erasure.wording_core``), or of the wording itself where the core is shorter;
+    ``MARK_SHORT`` for a text shorter than ``MIN_REUSE_CHARS`` (it never counts as repeated wording). Every text
+    that repeats the wording (``repeats``) has a place that begins with these characters."""
     normalized = wording_norm(text)
-    return _mark_of(normalized[:MIN_REUSE_CHARS]) if len(normalized) >= MIN_REUSE_CHARS else MARK_SHORT
+    if len(normalized) < MIN_REUSE_CHARS:
+        return MARK_SHORT
+    core = erasure.wording_core(normalized)
+    return _mark_of((core if len(core) >= erasure.MARK_CHARS else normalized)[:erasure.MARK_CHARS])
 
 
 def marks_within(normalized: str) -> set[int]:
     """The fingerprints of every place of a normalized text at which a wording could begin. A wording occurs in
     the text only if the fingerprint of its beginning is among these."""
-    spans = {normalized[i:i + MIN_REUSE_CHARS] for i in range(len(normalized) - MIN_REUSE_CHARS + 1)}
+    size = erasure.MARK_CHARS
+    spans = {normalized[i:i + size] for i in range(len(normalized) - size + 1)}
     return {_mark_of(span) for span in spans}
 
 
@@ -2745,8 +2754,7 @@ class KnowledgeStore:
         from open_intelligence.knowledge import shared
         own = " ".join((text or "").split()).casefold()
         for uid, wording in shared.wording(self.ctx, self.authority, sorted(set(share_uids))):
-            wording = " ".join(wording.split()).casefold()
-            if len(wording) >= MIN_REUSE_CHARS and wording in own:
+            if repeats(" ".join(wording.split()).casefold(), own):
                 return uid
         return None
 

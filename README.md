@@ -170,7 +170,8 @@ uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
      - the document index (chunks, full-text index, embedding vectors);
      - the knowledge layer: text versions, quotes, history snapshots and review notes are deleted, and
        every repetition of a deleted quote of 20 characters or more in claims, articles, passages,
-       comments, notes and export records is replaced by `[gelöscht]`. A verbatim claim resting on it is
+       comments, notes and export records is replaced by `[gelöscht]`, also where it is written without the
+       quotation marks and sentence punctuation at its ends (see "No reuse of blocked content"). A verbatim claim resting on it is
        deleted with its source reference. A changed article version loses its approvals and passage
        reviews;
      - the entity store, analysis results, and stored reports that used this original (other reports
@@ -1225,7 +1226,12 @@ uv run open-intelligence knowledge article export altersvorsorge --out ENTWURF.m
   (title, version, status, `Zweck: interne Arbeitsfassung`, author, tools, reviewers); it is never a
   release and leaves out hidden passages; comments only with `--with-comments`.
 - **No reuse of blocked content**: a version may not cite a blocked, deleted or withdrawn claim, nor
-  repeat a hidden claim's wording or a hidden quote word for word. In stored versions a passage that
+  repeat a hidden claim's wording or a hidden quote word for word. Word for word means: white space and case
+  do not count, and a wording of 20 characters or more also counts as repeated without the quotation marks and
+  sentence punctuation at its two ends (`. , ; : ! ? …` and quotation marks; not `§`, `%` or brackets), if
+  16 characters or more remain; so a blocked sentence continued with a comma, put in quotation marks or written
+  as a list item is found (#207, Paket 2b). The same holds for the wording of a shared claim. Emphasis, links,
+  invisible characters and decomposed umlauts inside the wording still hide it (Paket 2c). In stored versions a passage that
   cites such a claim (whatever its wording) or repeats it is hidden on every reading path – body
   (`[gesperrt]`), passages, comparison, internal export, comments, review notes, proposals, status
   notes and JSON output – and the version cannot be restored.

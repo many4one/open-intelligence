@@ -56,6 +56,30 @@ from open_intelligence.knowledge import hash_rules
 
 DELETED = "[gelöscht]"
 MIN_REUSE_CHARS = 20
+# The marks of wordings and the core of a wording (#207, Paket 2b): a wording of at least ``MIN_REUSE_CHARS``
+# characters is also repeated where its core stands, the wording without the quotation marks and sentence
+# punctuation at its two ends (``Frau X schuldet … Euro.`` in ``…, Frau X schuldet … Euro, sagt er``), if that core
+# has at least ``MARK_CHARS`` characters. Only quotation marks and sentence punctuation are taken off, nothing
+# inside the wording and no other sign (§ and % stay). The length is measured on the whole wording, as before, so
+# no wording protected before drops out; the whole wording is compared as before as well.
+MARK_CHARS = 16
+EDGE = ".,;:!?…\"'„“”‚‘’»«›‹"
+
+
+def wording_core(wording: str) -> str:
+    """The wording without quotation marks, sentence punctuation and white space at its two ends."""
+    return wording.strip(EDGE + " \t\n\r\f\v")
+
+
+def repeats(wording: str, text: str) -> bool:
+    """Whether ``text`` repeats ``wording`` (both compared as they are given: callers pass both normalized the same
+    way): the whole wording, or its core (``wording_core``), from ``MIN_REUSE_CHARS`` on."""
+    if len(wording) < MIN_REUSE_CHARS:
+        return False
+    if wording in text:
+        return True
+    core = wording_core(wording)
+    return len(core) >= MARK_CHARS and core in text
 DATABASE = "wissen.sqlite3"
 # The columns the erasure erases: every column the content contract classifies as wording.
 ERASED = frozenset(contract.wording_columns(DATABASE))
@@ -312,6 +336,9 @@ def patterns(wordings) -> list[Matcher]:
     for wording in sorted({" ".join((w or "").split()) for w in wordings}):
         if len(wording) >= MIN_REUSE_CHARS:
             out.append(source_text.quote_pattern(wording, ignorecase=True))
+            core = wording_core(wording)
+            if core != wording and len(core) >= MARK_CHARS:     # its core as well (#207, Paket 2b)
+                out.append(source_text.quote_pattern(core, ignorecase=True))
     return out
 
 

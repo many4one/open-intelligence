@@ -53,7 +53,7 @@ from open_intelligence.data.protection import Output
 from open_intelligence.data.scope import PROTECTION_LEVELS
 from open_intelligence.knowledge.history_refs import canonical
 from open_intelligence.knowledge import store as knowledge_store
-from open_intelligence.knowledge.store import (ARTICLE_LABELS, ARTICLE_STATUSES, BASIS_HOLDS, MIN_REUSE_CHARS,
+from open_intelligence.knowledge.store import (repeats, ARTICLE_LABELS, ARTICLE_STATUSES, BASIS_HOLDS, MIN_REUSE_CHARS,
                                               KnowledgeError,
                                               KnowledgeStore, marks_open, marks_within, row_number)
 
@@ -404,7 +404,7 @@ def foreign_text_obstacles(ctx, authority, text: str) -> list[str]:
     try:
         uids = [item["share"] for item in shared.received(ctx, authority)] if ctx.is_private else []
         for uid, wording in shared.wording(ctx, authority, uids) if uids else ():
-            if len(_norm(wording)) >= MIN_REUSE_CHARS and _norm(wording) in normalized:
+            if repeats(_norm(wording), normalized):
                 found.append(f"it repeats the wording of the shared claim of share {uid}")
     except shared.UNREADABLE:
         found.append("the shares addressed to this workspace cannot be read now, so the text cannot be checked "
@@ -514,14 +514,14 @@ class HiddenWordings:
         if knowledge_store.SCHEMA_VERSION < 17:     # a store held at an earlier version (tests of earlier steps)
             if self._all is None:
                 self._all = list(self)
-            return [item for item in self._all if item[1] in normalized]
+            return [item for item in self._all if repeats(item[1], normalized)]
         if normalized in self._answers:
             return self._answers[normalized]
         # A candidate only begins like a place in the text. Many wordings can begin alike, so each is compared in
         # full first (its text is at hand), and only one the text really repeats is brought up to date and asked
         # whether it is hidden.
         repeated = [(kind, number, claim) for kind, number, claim, wording in self._candidates(normalized)
-                    if len(wording) >= MIN_REUSE_CHARS and wording in normalized]
+                    if repeats(wording, normalized)]
         new = [item for item in repeated if item[:2] not in self._decided]
         if new:
             if self.record:
@@ -544,7 +544,7 @@ class HiddenWordings:
                                                              _norm(row["quote"]))
         self._answers[normalized] = [self._decided[item[:2]] for item in repeated
                                      if self._decided[item[:2]] is not None
-                                     and self._decided[item[:2]][1] in normalized]
+                                     and repeats(self._decided[item[:2]][1], normalized)]
         return self._answers[normalized]
 
 
@@ -611,7 +611,7 @@ class Articles:
             if reason:
                 hidden[p["position"]] = reason
         across = next((f"repeats {what}" for what, text in texts.within(whole)
-                       if not any(text in _norm(p["text"]) for p in passages)), None)
+                       if not any(repeats(text, _norm(p["text"])) for p in passages)), None)
         return hidden, across
 
     def _protect(self, body: str, passages: list[dict]) -> None:
@@ -659,7 +659,7 @@ class Articles:
             return
         whole = _norm(body)
         for uid, text in shared.wording(self.k.ctx, self.k.authority, sorted(set(cited) | through)):
-            if len(_norm(text)) >= MIN_REUSE_CHARS and _norm(text) in whole:
+            if repeats(_norm(text), whole):
                 raise KnowledgeError(f"the text repeats the wording of the shared claim of share {uid}; a passage "
                                      "on a shared claim is written in your own words, nothing of it is copied")
 
