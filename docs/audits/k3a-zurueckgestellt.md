@@ -290,8 +290,9 @@ Menge nicht, sie antwortet dort weiter, und zwar richtig.
    eine Textsuche gibt es dort bewusst nicht, weil ein Treffer den Wortlaut einer gesperrten Aussage verriete
    (Entscheidung der Eigentümerin). Offen: (l) Prüfliste
    und Übersicht sind zurückgestellt (eigener Schritt nach K3a, Entscheidung der Eigentümerin vom 11.12.2026);
-   (m) die zwei als offen übersprungenen T6-Tests in `tests/test_k3a_redaktion.py` stehen unverändert, ihre
-   Nachweise liegen in `tests/test_k3a_paging.py`.
+   (m) von den zwei als offen übersprungenen T6-Tests in `tests/test_k3a_redaktion.py` ist der Filter `stand` seit
+   dem 17.12.2026 ein echter Test (mit Sperren im Arbeitsbereich und im öffentlichen Bereich, #207 Paket 4); der
+   Test für `/pruefungen` bleibt offen (Paket 16).
 
    **B-17 und B-18 (11.12.2026, #198 4.12, 4.13):** Artikelliste, Dossierliste und Übersicht zeigen „Freigabe
    gilt nicht mehr“, wenn `Articles.approval` das sagt (`articles()` liefert `latest.holds` für freigegebene

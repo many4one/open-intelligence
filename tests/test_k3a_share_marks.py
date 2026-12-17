@@ -92,6 +92,10 @@ MALFORMED = {   # ``True``: saved by the checks before the correction (``malform
 }
 
 
+# The variants stored before that could not be approved then either (each variant has one outcome).
+NO_APPROVAL_BEFORE = {"three brackets", "inside a source mark"}
+
+
 @pytest.mark.parametrize("name", MALFORMED)
 def test_a_malformed_share_mark_is_refused_and_one_stored_before_releases_nothing(root, made, tmp_path, monkeypatch,
                                                                                  name):
@@ -110,10 +114,12 @@ def test_a_malformed_share_mark_is_refused_and_one_stored_before_releases_nothin
     articles.save("notiz", text, actor="jutta")
     reviewed(articles)
     articles.set_status("notiz", "in_review", actor="jutta")
-    try:
+    if name in NO_APPROVAL_BEFORE:    # read as a source mark then, which a library article without a case may not hold
+        with pytest.raises(KnowledgeError, match="names no case"):
+            articles.set_status("notiz", "approved", actor="anna", purpose=RELEASE)
+    else:                             # approved then: the approval must not hold now (#207, Paket 4, owner 17.12.2026)
         articles.set_status("notiz", "approved", actor="anna", purpose=RELEASE)
-    except KnowledgeError as error:   # read as a source mark then, which a library article without a case may not hold
-        assert "names no case" in str(error)
+        assert articles.approval("notiz")["holds"]
     monkeypatch.undo()
     _, articles = library(root)
     assert "malformed_mark" in [p["code"] for p in articles.problems("notiz")]
