@@ -1238,9 +1238,14 @@ uv run open-intelligence knowledge article export altersvorsorge --out ENTWURF.m
   For a quote the **place** counts: a quote or source mark at the place of a hidden quote of the same original,
   within it or holding it whole, is refused, not one that only overlaps it, nor the same words in another
   original. Not yet covered: the claim page and the research view still show the quote of another claim at a
-  hidden place, and a new quote at such a place is accepted; a block of a claim or a quote does not reach case
-  packages, copies for third parties and model requests (only a block of the text version does; Paket 2d,
-  r3-wege-5, open). In stored versions a passage that
+  hidden place, and a new quote at such a place is accepted. A block of a claim, a quote or a history comparison
+  for one of the
+  reasons `legal_requirement`, `permission_revoked`, `terms_changed` or `source_withdrawn` also keeps the whole
+  document it rests on out of case packages, copies for third parties, pages made of originals for third
+  parties and requests to models outside this machine (also when the claim was deleted, also from the public
+  area); `privacy`, `other` and `editorial_withdrawal` keep their scope, the blocked place only (#207,
+  Paket 2d, owner decision of 17.12.2026); block data that cannot be read or contradicts itself refuses. In stored
+  versions a passage that
   cites such a claim (whatever its wording) or repeats it is hidden on every reading path – body
   (`[gesperrt]`), passages, comparison, internal export, comments, review notes, proposals, status
   notes and JSON output – and the version cannot be restored.

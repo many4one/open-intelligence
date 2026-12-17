@@ -43,6 +43,7 @@ not looked for. What neither reading can see: a block that is gone from the tabl
 from __future__ import annotations
 
 from contextlib import ExitStack, contextmanager
+import json
 import os
 from pathlib import Path
 import sqlite3
@@ -424,6 +425,92 @@ def blocked_among(ctx, sha256s) -> frozenset[str]:
     if ctx.is_private:
         found |= blocked_among_in(ctx.root, wanted)
     return frozenset(found)
+
+
+# The reasons of a block on a claim, a piece of evidence or a history reference that forbid passing on the whole
+# originals it rests on (#207, Paket 2d, r3-wege-5; owner decision of 17.12.2026, refining decision 2): a case
+# package, a copy for third parties, pages made of originals and a request to a model outside this machine take
+# whole documents, which cannot be cut (the stored original stays unchanged), so such a document does not go out
+# on these ways at all. Not among them: privacy, other and editorial withdrawal (their block keeps its scope for
+# the knowledge layer: the blocked place goes out on no way, the document as such does).
+PASSING_ON_BARRED_BY = frozenset({"legal_requirement", "permission_revoked", "terms_changed", "source_withdrawn"})
+RESTING = ("claim", "evidence", "history_ref")      # the targets that rest on originals without being one
+RESTING_BY_INDEX = ("SELECT target_kind, target_id, reason FROM blocks INDEXED BY blocks_target "
+                    "WHERE target_kind IN ('claim', 'evidence', 'history_ref')")
+
+
+def _rests_on(db, kind, target) -> set[str]:
+    """The originals a blocked claim, piece of evidence or history reference rests on, each row reached by its key;
+    a row the block names that is not there refuses (the block data contradicts itself)."""
+    def evidence_sources(row):
+        if row["kind"] == "quote":
+            version = db.execute("SELECT original_sha256 FROM text_versions WHERE id = ?",
+                                 (row["text_version"],)).fetchone()
+            if version is None:
+                raise _unreliable("blocked evidence names a text version that is not there")
+            return {version[0]}
+        return reference_sources(row["history_ref"])
+
+    def reference_sources(ref):
+        found = db.execute("SELECT inputs FROM history_refs WHERE id = ?", (ref,)).fetchone()
+        if found is None:
+            raise _unreliable("a block names a history reference that is not there")
+        try:
+            return {item["sha256"] for item in json.loads(found[0])}
+        except (TypeError, ValueError, KeyError):
+            raise _unreliable("the inputs of a blocked history reference cannot be read") from None
+
+    db.row_factory = sqlite3.Row
+    if kind == "history_ref":
+        return reference_sources(target)
+    if kind == "evidence":
+        row = db.execute("SELECT kind, text_version, history_ref FROM evidence WHERE id = ?", (target,)).fetchone()
+        if row is None:
+            raise _unreliable("a block names evidence that is not there")
+        return evidence_sources(row)
+    if db.execute("SELECT 1 FROM claims WHERE id = ?", (target,)).fetchone() is None:
+        raise _unreliable("a block names a claim that is not there")
+    found = set()
+    for row in db.execute("SELECT kind, text_version, history_ref FROM evidence WHERE claim = ?", (target,)):
+        found |= evidence_sources(row)
+    return found
+
+
+def _barred(db, wanted) -> dict[str, str]:
+    """{SHA-256: reason} among ``wanted`` in the knowledge database ``db`` is open on, read both ways: the blocks
+    of claims, evidence and history references by the index, and once more from the table alone
+    (``ROWS_BY_TABLE``, a counter-reading of the module); refused where the two name other targets."""
+    with _one_state(db):
+        by_index = [tuple(row) for row in db.execute(RESTING_BY_INDEX)]
+        by_table = sorted((row[0], row[1]) for row in db.execute(ROWS_BY_TABLE) if row[0] in RESTING)
+        if sorted((kind, target) for kind, target, _ in by_index) != by_table:
+            raise _unreliable("the index of the blocks and their table disagree")
+        found: dict[str, str] = {}
+        for kind, target, reason in by_index:
+            if reason in PASSING_ON_BARRED_BY:
+                for sha in _rests_on(db, kind, target) & wanted:
+                    found.setdefault(sha, reason)
+        return found
+
+
+def passing_on_barred(ctx, sha256s) -> dict[str, str]:
+    """{SHA-256: reason} of these originals that may not be passed on as a whole for the scope ``ctx``: a claim, a
+    piece of evidence or a history reference resting on them is blocked or deleted for a reason in
+    ``PASSING_ON_BARRED_BY``, in its own knowledge database or, for a workspace, the public area's. The effort
+    follows the number of blocks, not the holdings. Block data that cannot be read, or whose two readings differ,
+    refuses (fail closed). Names reason codes only."""
+    wanted = set(sha256s)
+    found: dict[str, str] = {}
+    for directory in [ctx.directory] + ([ctx.root] if ctx.is_private else []):
+        try:
+            with _opened(directory) as db:
+                if db is not None:
+                    for sha, reason in _barred(db, wanted).items():
+                        found.setdefault(sha, reason)
+        except sqlite3.Error as error:
+            raise StoreError("store_unavailable", f"{_unavailable(Path(directory) / KNOWLEDGE_DATABASE)} "
+                                                  f"({type(error).__name__})") from None
+    return found
 
 
 def blocked_originals(ctx) -> frozenset[str]:

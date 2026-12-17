@@ -81,6 +81,8 @@ REASONS = {"source_withdrawn": "Quelle zurückgezogen", "permission_revoked": "B
            "legal_requirement": "Rechtliche Anforderung", "editorial_withdrawal": "Redaktioneller Rückzug",
            "other": "Sonstiger Grund"}
 DELETED = "[gelöscht]"
+if not blocks.PASSING_ON_BARRED_BY <= set(REASONS):     # one list of reasons (#207, Paket 2d)
+    raise RuntimeError("a reason that forbids passing on is no reason of a block")
 # who is named as the finder of a withdrawal that a read found (#207 Paket 3, Audit II B-25): not the person who
 # happened to read, since reading decided nothing
 SYSTEM_FINDER = "system (Abgleich beim Lesen)"

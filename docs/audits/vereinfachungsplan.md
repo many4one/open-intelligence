@@ -475,6 +475,11 @@ Nötig sind zuerst 1 bis 4 und 8. Die übrigen fallen mit ihrem Paket an.
 **Angenommen am 17.12.2026:** 1, 2, 3, 4 und 8, jeweils mit der Empfehlung in dieser Tabelle. Nach Nummer 4 braucht jede
 Änderung an einem bestehenden Test weiter eine eigene Zustimmung.
 
+**Zu Nummer 2 ergänzt am 17.12.2026:** Die Weitergabe des ganzen Dokuments (Fallpakete, Kopien für Dritte,
+Anfragen an Modelle außerhalb dieses Rechners) verbieten Sperren einer Aussage oder eines Zitats aus den Gründen
+„Rechtliche Anforderung“, „Berechtigung entzogen“, „Quellbedingungen geändert“ und „Quelle zurückgezogen“.
+Datenschutz, Sonstiger Grund und Redaktioneller Rückzug behalten ihren Umfang: nur die gesperrte Stelle.
+
 | Nr. | Frage | Empfehlung | Für Paket |
 |---|---|---|---|
 | 1 | Dürfen Freigaben, Exporte und Teilungen abgelehnt werden, wenn eine zitierte Aussage gesperrten Wortlaut wiederholt, auch wenn derselbe Satz aus einer anderen, erlaubten Quelle stammt? Die Alternative wäre, nur zu warnen; dann bleibt das Leck bekannt offen. | ja, ablehnen, mit einer Liste der betroffenen Artikel vorab | 2 |
