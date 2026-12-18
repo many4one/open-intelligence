@@ -81,7 +81,7 @@ def test_a_blocked_document_in_the_middle_of_a_procedure_ends_nothing(root, dip_
     assert labels == ["Gesetzentwurf, BR-Drs. 293/26 (2026-05-15)",
                       "Beschlussempfehlung und Bericht, BT-Drs. 21/6998 (2026-07-08)"]
     assert middle.sha256 not in {m.sha256 for m in members(root, "g")}
-    assert f"problem: original {middle.sha256[:12]} may not be read here now (blocked)" in out.err
+    assert "problem: a document found here is blocked here" in out.err
     assert "added as proposed: 2 target" in out.out and "Review with" in out.out
     text = out.out + out.err
     assert "Unterrichtung" not in text and "21/6563" not in text and "Gegenäußerung" not in text
@@ -103,8 +103,8 @@ def test_a_blocked_register_entry_is_reported_once_and_the_later_entry_is_collec
     assert [m.label for m in found if m.found_by.method == Method.LOBBYREGISTER] == ["Lobbyregister R000002: Verband"]
     assert len([m for m in found if m.found_by.method == Method.DIP]) == 3
     problems = [line for line in out.err.splitlines() if "problem:" in line]
-    assert problems == [f"  problem: original {entry.sha256[:12]} may not be read here now (blocked); "
-                        "it is not added to a case"]
+    assert problems == ["  problem: a document found here is blocked here; "
+                        "it is not added to the case"]
     text = out.out + out.err
     assert "Netz GmbH" not in text and "SG1" not in text and "Stellungnahme" not in text
     # the draft bill this blocked entry names is neither named nor fetched
@@ -140,7 +140,7 @@ def test_a_blocked_hearing_statement_is_skipped_and_the_next_one_collected(root,
     assert cli(root, "hearing", "g", hearing_test.HEARING) == PARTIAL
     out = capsys.readouterr()
     assert [m.label.split(":")[0] for m in members(root, "g")] == ["Verbraucherzentrale Bundesverband e. V."]
-    assert f"problem: original {dgb.sha256[:12]} may not be read here now (blocked)" in out.err
+    assert "problem: a document found here is blocked here" in out.err
     assert "Gewerkschaftsbund" not in out.out + out.err and "DGB" not in out.out + out.err
 
 
@@ -186,7 +186,7 @@ def test_a_blocked_consultation_statement_is_skipped_and_the_next_one_collected(
     assert cli(root, "consultation", "g", consultation_test.PAGE_URL) == PARTIAL
     out = capsys.readouterr()
     assert [m.sha256 for m in members(root, "g")] == [later.sha256]
-    assert f"problem: original {first.sha256[:12]} may not be read here now (blocked)" in out.err
+    assert "problem: a document found here is blocked here" in out.err
     author = first.label.split(":")[0]
     assert author not in out.out + out.err
 
@@ -209,8 +209,8 @@ def test_a_copy_refused_after_the_check_is_refused_for_this_document_only(root, 
     answer = intake.propose({"sha256": sha256}, key="k", role="hint", label="secret label",
                             found_by=FoundBy.of(Method.MANUAL))
     assert isinstance(answer, Refused) and answer.state == "restricted"
-    assert intake.report.problems == [f"original {sha256[:12]} may not be read here now (restricted); "
-                                      "it is not added to a case"]
+    assert intake.report.problems == ["a document found here may not be read here now (restricted); "
+                                      "it is not added to the case"]
     assert CaseStore(context(root, "fall")).members("h") == []
 
 
@@ -247,8 +247,8 @@ def test_an_entry_already_a_member_and_then_blocked_gives_no_statement_and_no_dr
     assert not [m for m in found if m.found_by.method == Method.DRAFT_BILL]
     assert "lobbyregister-statement:SG1" not in {m.found_by.key for m in found}   # nothing comes from the entry
     problems = [line for line in out.err.splitlines() if "problem:" in line]
-    assert problems == [f"  problem: original {entry.sha256[:12]} may not be read here now (blocked); "
-                        "it is not added to a case"]
+    assert problems == ["  problem: a document found here is blocked here; "
+                        "it is not added to the case"]
     assert "Netz GmbH" not in out.out + out.err and "SG1" not in out.out + out.err
 
 
@@ -268,7 +268,7 @@ def test_an_open_answer_for_one_document_ends_the_run(root, dip_server, monkeypa
     code = cli(root, "collect", "g", "--dip-vorgang", "334922", "--no-lobbyregister")
     err = capsys.readouterr().err
     assert code not in (OK, PARTIAL)
-    assert f"original {middle.sha256[:12]} cannot be checked now" in err
+    assert "an original cannot be checked now" in err
     assert [m.label for m in members(root, "g")] == ["Gesetzentwurf, BR-Drs. 293/26 (2026-05-15)"]
 
 
@@ -307,7 +307,7 @@ def test_draft_bills_of_the_stored_entries_skip_a_blocked_entry_and_go_on(root, 
     out = capsys.readouterr()
     assert code == PARTIAL
     problems = [line for line in out.err.splitlines() if "problem:" in line]
-    assert problems == [f"  problem: original {entry.sha256[:12]} may not be read here now (blocked); "
+    assert problems == ["  problem: a register entry of the case is blocked here; "
                         "no draft bill is taken from it"]
     text = out.out + out.err
     assert "Netz GmbH" not in text and "R000001" not in text and "not valid JSON" not in text
@@ -318,13 +318,13 @@ def test_draft_bills_of_the_stored_entries_skip_a_blocked_entry_and_go_on(root, 
     assert "Review with" in out.out
 
 
-def test_without_url_the_consultation_pages_skip_a_blocked_entry_and_name_it_by_its_checksum(root, dip_server,
-                                                                                              second_draft, capsys):
+def test_without_url_the_consultation_pages_skip_a_blocked_entry_and_do_not_say_which(root, dip_server,
+                                                                                        second_draft, capsys):
     entry = collected_then_entry_blocked(root, capsys)
     code = cli(root, "consultation", "f")
     out = capsys.readouterr()
     assert code == PARTIAL
-    assert out.err.splitlines() == [f"  problem: original {entry.sha256[:12]} may not be read here now (blocked); "
+    assert out.err.splitlines() == ["  problem: a register entry of the case is blocked here; "
                                     "no draft bill is taken from it"]
     assert SECOND_DRAFT_PAGE in out.out and collect_test.MINISTRY + "/Artikel/entwurf.html" not in out.out
     text = out.out + out.err
@@ -359,7 +359,7 @@ def test_draft_bills_of_the_stored_entries_end_on_an_open_answer_and_say_what_fa
     capsys.readouterr()
     code = cli(root, "collect", "f", "--dip-vorgang", "334922", "--no-lobbyregister", "--draft-bill")
     err = capsys.readouterr().err
-    assert code not in (0, PARTIAL) and f"original {entry.sha256[:12]} cannot be checked now" in err
+    assert code not in (0, PARTIAL) and "an original cannot be checked now" in err
     assert "Netz GmbH" not in err
 
 
@@ -380,7 +380,7 @@ def test_a_blocked_target_drives_no_register_search(root, dip_server, capsys):
     assert not [url for url in sent if url.endswith("/registerentries/R000001")]
     assert [url for url in sent if "q=21%2F6998" in url or "q=21/6998" in url]   # a readable target still searches
     assert "lobbyregister:R000001" not in {m.found_by.key for m in members(root, "f")}
-    assert f"problem: original {target.sha256[:12]} may not be read here now (blocked)" in out.err
+    assert "problem: a document found here is blocked here" in out.err
     assert "293/26" not in out.out + out.err
 
 

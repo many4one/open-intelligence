@@ -55,6 +55,10 @@ from open_intelligence.data.original_store import LOCAL_FILE, StoreError
 from open_intelligence.data.scope import PROTECTION_LEVELS, new_folders, read_local_runtimes
 
 
+# The refusal for a subject resting on a blocked original names no identifier of it (decision 6, #207 Paket 8).
+BLOCKED_SOURCE = "an original it rests on is blocked here"
+
+
 def refused(message: str) -> StoreError:
     return StoreError("protection", message)
 
@@ -475,10 +479,13 @@ def _sources(ctx, authority, facts: Facts, operations, *, passing_on: bool, whol
         raise refused("the blocks of this workspace cannot be read now, so nothing may leave") from None
     for sha in facts.originals:
         if sha in blocked:
-            raise refused(f"original {sha[:12]} is blocked here")
+            # no identifier of a blocked original in the message (decision 6, #207 Paket 8): the operator finds it
+            # by the subject (its members, claims or parts), where it is marked as blocked
+            raise refused(BLOCKED_SOURCE)
         if sha in barred:
-            raise refused(f"original {sha[:12]}: a claim or quote resting on it is blocked ({barred[sha]}), so "
-                          "the document as a whole may not be passed on")
+            # named by what rests on it, never by an identifier of the original (decision 6, #207 Paket 8)
+            raise refused(f"{blocks.barring_subject(ctx, sha)} is blocked ({barred[sha]}), so the document it rests "
+                          "on as a whole may not be passed on")
         copies = []
         try:
             for holder in ctx.readable():

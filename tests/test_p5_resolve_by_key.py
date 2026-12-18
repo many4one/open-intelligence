@@ -74,9 +74,26 @@ def test_p5_resolve_of_an_id_this_store_does_not_hold_searches_the_key_twice(fil
     assert _passes(log) == [], f"resolve goes through every retrieval: {_passes(log)}"
 
 
+def _fixed_ids(monkeypatch):
+    """Retrieval ids (and temporary file names) from a counter instead of ``uuid4``: the same ids at every run. The
+    steps of a prefix lookup depend on whether a row follows the one found (SQLite reads it to see that it no longer
+    matches); with random ids the id looked up was sometimes the last of the first twenty and then no longer."""
+    import hashlib
+    import types
+    import uuid
+    from open_intelligence.data import original_store
+    counter = iter(range(10 ** 6))
+    fixed = types.SimpleNamespace(uuid4=lambda: uuid.UUID(hashlib.sha256(f"p5-{next(counter)}".encode())
+                                                          .hexdigest()[:32]))
+    monkeypatch.setattr(original_store, "uuid", fixed)
+
+
 def test_p5_the_effort_of_resolve_does_not_grow_with_the_retrievals(tmp_path, monkeypatch):
+    _fixed_ids(monkeypatch)
     store = _store(tmp_path / "store")
     ids = _fill(store, 0, 20)
+    # the id looked up has a row after it before and after the 300 more: the lookups compare like with like
+    assert sorted(ids).index(ids[5]) < len(ids) - 1
 
     def effort(retrieval_id):
         with counting(monkeypatch, store.directory, only="index.sqlite3") as steps:
@@ -95,12 +112,14 @@ def test_p5_the_answers_of_resolve_stay_those_of_today(filled):
     """Same rows as ``LIKE prefix%`` for full ids, prefixes of 6 to 31 characters, ambiguous, missing, upper case,
     invalid, and an unclassified row stored before scopes existed."""
     store, ids = filled
-    with sqlite3.connect(store.index) as db:  # a legacy row, as an upgrade from schema 1 leaves it
-        db.execute("INSERT INTO retrievals SELECT 'f' || substr(retrieval_id, 2), sha256, provider, record_kind, "
+    # A legacy row, as an upgrade from schema 1 leaves it: the id of ids[0] with another first character (with the
+    # same one it would be ids[0] itself and could not be stored a second time).
+    legacy = ("f" if ids[0][0] != "f" else "e") + ids[0][1:]
+    with sqlite3.connect(store.index) as db:
+        db.execute("INSERT INTO retrievals SELECT ?, sha256, provider, record_kind, "
                    "record_id, source_url, final_url, retrieved_at, stored_at, content_type, http_status, "
                    "restrictions, metadata, actor, purpose, 'unclassified' FROM retrievals WHERE retrieval_id = ?",
-                   (ids[0],))
-    legacy = "f" + ids[0][1:]
+                   (legacy, ids[0]))
 
     def like(prefix):
         with sqlite3.connect(store.index) as db:

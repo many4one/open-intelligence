@@ -32,8 +32,8 @@ import sys
 from open_intelligence import cli_common
 from open_intelligence.cases import coverage, package, projects, report, versions
 from open_intelligence.cases.intake import Intake, Report, describe
-from open_intelligence.cases.store import (ROLES, CaseError, CaseStore, FoundBy, Method, Unreadable, member_state,
-                                          version_kind)
+from open_intelligence.cases.store import (ROLES, CaseError, CaseStore, FoundBy, Method, Unreadable, left_out_note,
+                                           member_state, version_kind)
 from open_intelligence.comparison import cli as compare_cli, history, run as comparison
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
@@ -246,19 +246,28 @@ def _match(store: CaseStore, args) -> int:
 
 def _show(store: CaseStore, name: str, as_json: bool, authority) -> None:
     case, members, reviews = store.get(name), store.members(name), store.reviews(name)
-    newer = {n.member.id: n for n in versions.newer_versions(store, name, authority=authority, members=members)}
+    # a member whose original may not be shown here now names nothing of it (CaseStore.members_shown), nor a newer
+    # version of it
+    shown = store.members_shown(name, authority=authority, members=members)
+    newer = versions.newer_shown(store, shown, authority=authority)
     if as_json:
-        print(json.dumps({"case": case, "members": [{**m.as_dict(), "state": member_state(m, reviews.get(m.id))}
-                                                    for m in members],
+        print(json.dumps({"case": case, "members": [{**s.as_dict(), "state": member_state(s.member,
+                                                                                       reviews.get(s.member.id))}
+                                                    for s in shown],
                           "newer_versions": [n.as_dict() for n in newer.values()]}, indent=1, ensure_ascii=False))
         return
     print(f"{case['name']}: {case['title']}")
     for key in ("question", "anchor"):
         if case[key]:
             print(f"  {key}: {case[key]}")
-    for m in members:
+    for s in shown:
+        m = s.member
         flag = {"confirmed": "", "proposed": "  [proposed]", "rejected": "  [verworfen]"}[
             member_state(m, reviews.get(m.id))]
+        if s.hidden:
+            print(f"  {m.id:>3} {m.role:<6} {s.mark}" + flag)
+            print(f"      found by: {m.found_by.method} ({m.added_by}, {m.added_at[:10]})")
+            continue
         kind = version_kind(m.found_by) if m.role == "target" else None
         print(f"  {m.id:>3} {m.role:<6} {m.sha256[:12]}  {m.label}" + (f"  [{kind}]" if kind else "") + flag)
         print(f"      found by: {m.found_by.method}" + (f" – {m.found_by.detail}" if m.found_by.detail
@@ -380,7 +389,9 @@ def _hearing(store: CaseStore, args, authority) -> int:
                 _report(intake)   # what the run found before it ended is still named (#207, Paket 7)
             return cli_common.FAILED
         _report(intake)
-    rows = hearings.match(store, args.name, authority)
+    rows, left_out = hearings.shown_match(store, args.name, authority)
+    if left_out:
+        print(f"case hearing: note: {left_out_note(left_out, 'rows')}", file=sys.stderr)
     if args.json:
         print(json.dumps(rows, indent=1, ensure_ascii=False))
     else:
@@ -422,7 +433,9 @@ def _consultation(store: CaseStore, args, authority) -> int:
                 _report(intake)   # what the run found before it ended is still named (#207, Paket 7)
             return cli_common.FAILED
         _report(intake)
-    rows = consultations.match(store, args.name, authority)
+    rows, left_out = hearings.shown_match(store, args.name, authority, consultations.METHOD)
+    if left_out:
+        print(f"case consultation: note: {left_out_note(left_out, 'rows')}", file=sys.stderr)
     if args.json:
         print(json.dumps(rows, indent=1, ensure_ascii=False))
     else:
@@ -489,8 +502,11 @@ def main(argv=None) -> int:
         elif args.action == "consultation":
             return _consultation(store, args, authority)
         elif args.action == "projects":
-            items = projects.groups(store, args.name, authority)
+            items, left_out = projects.overview(store, args.name, authority)
             items = items if args.all else [g for g in items if g["state"] in ("open", "mixed")]
+            note = left_out_note(sum(1 for state in left_out if args.all or state in ("open", "mixed")), "projects")
+            if note:
+                print(f"case projects: note: {note}", file=sys.stderr)
             if args.json:
                 print(json.dumps(items, indent=1, ensure_ascii=False))
             else:
@@ -528,7 +544,8 @@ def main(argv=None) -> int:
                                       authority=_handing_on(args))
                 print(f"order written to {args.output}")
             else:
-                print(json.dumps(store.order(args.name, workspace=args.workspace), indent=1, ensure_ascii=False))
+                print(json.dumps(store.shown_order(args.name, workspace=args.workspace, authority=authority),
+                                 indent=1, ensure_ascii=False))
         elif args.action == "compare":
             def read_order():   # called once the staging exists (E-3)
                 subject = store.output_subject(args.name)   # made before the order: bound to the case as it is now
@@ -545,9 +562,10 @@ def main(argv=None) -> int:
                     raise CaseError("--full-text needs KEY=REASON")
                 full_text[key.strip()] = reason
             # said before the package is made (and recorded in its release note): a compared document whose source
-            # has a newer stored version goes out in the version the case uses
-            for item in versions.newer_versions(store, args.name, authority=authority,
-                                                members=store.compared(args.name)):
+            # has a newer stored version goes out in the version the case uses; a member whose original may not be
+            # shown here now is named by none (CaseStore.members_shown, versions.newer_shown; Paket 8)
+            shown = store.members_shown(args.name, authority=authority, members=store.compared(args.name))
+            for item in versions.newer_shown(store, shown, authority=authority).values():
                 print(f"case package: note: {versions.describe(item, args.name)}", file=sys.stderr)
             note = package.build(store, args.name, Path(args.out), recipient=args.recipient, purpose=args.purpose,
                                  actor=args.actor, store_root=args.store, workspace=args.workspace,

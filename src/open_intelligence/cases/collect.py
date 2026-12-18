@@ -293,11 +293,12 @@ class DraftBillConnector:
 
 class Drafts(list):
     """The draft bills ``stored_draft_bills`` found, and in ``problems`` one line per register entry of the case that
-    may not be read here now (by the first characters of its SHA-256 and its state, never by its label)."""
+    may not be read here now (by its state alone: no label, no SHA-256; Paket 8)."""
 
     def __init__(self):
         super().__init__()
         self.problems: list[str] = []
+        self.about: list = []   # what each problem is about (its original and state), for ``Intake.problem``
 
 
 def stored_draft_bills(cases: CaseStore, name: str, authority) -> Drafts:
@@ -313,8 +314,10 @@ def stored_draft_bills(cases: CaseStore, name: str, authority) -> Drafts:
         try:
             cases.check_readable(member.sha256, authority)
         except NotReadableHere as error:
-            drafts.problems.append(f"original {error.sha256[:12]} may not be read here now ({error.state}); no draft "
-                                   "bill is taken from it")
+            drafts.problems.append("a register entry of the case is blocked here; no draft bill is taken from it"
+                                   if error.state == "blocked" else f"a register entry of the case may not be read "
+                                   f"here now ({error.state}); no draft bill is taken from it")
+            drafts.about.append((error.sha256, error.state))
             continue
         content = cases.content(member, authority=authority)   # Unreadable stays what it is
         try:
@@ -329,8 +332,8 @@ def drafts_of_case(intake: Intake) -> Drafts:
     """``stored_draft_bills`` for a collection run: a register entry that may not be read here now is a problem of
     this one document in the run's report, and the run goes on."""
     drafts = stored_draft_bills(intake.cases, intake.name, intake.authority)
-    for problem in drafts.problems:
-        intake.problem(problem)
+    for problem, about in zip(drafts.problems, drafts.about):
+        intake.problem(problem, about=("draft bills", *about))
     return drafts
 
 

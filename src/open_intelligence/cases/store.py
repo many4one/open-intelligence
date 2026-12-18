@@ -289,11 +289,11 @@ class AlreadyMember(CaseError):
 class NotReadableHere(CaseError):
     """The original may not be read in this scope now (``state``: blocked in the knowledge layer, withdrawn, or a
     copy's rules refuse), so it is not added to a case. A refusal of this one original, not of the run: a collection
-    reports it as a problem of this document and goes on with the rest. The message names the original by the
-    first characters of its SHA-256, never by its title or label."""
+    reports it as a problem of this document and goes on with the rest. The message names nothing of the original:
+    no title or label, no SHA-256 or part of it (Paket 8); ``sha256`` stays on the error for the caller's count."""
 
     def __init__(self, sha256: str, state: str):
-        super().__init__(f"original {sha256[:12]} may not be read here now ({state}); it is not added to a case")
+        super().__init__(f"an original may not be read here now ({state}); it is not added to a case")
         self.sha256, self.state = sha256, state
 
 
@@ -316,6 +316,67 @@ class Member:
         return dict(self.__dict__) | {"found_by": self.found_by.as_json()}
 
 
+# What a member says about its original: free text a person or a source gave it (label, note, link, the details of
+# its Fundweg) and the identifiers of the original (SHA-256, retrieval id, text field). None of it is shown while the
+# original may not be shown here now; it stays stored (Paket 8).
+NAMING_FIELDS = ("label", "note", "link", "sha256", "retrieval_id", "pointer")
+# The marker shown in place of the label: blocked, withdrawn or deleted; or not checkable now (only for now).
+HIDDEN_MARK, UNCHECKABLE_MARK = "[gesperrt]", "[derzeit nicht prüfbar]"
+
+
+def mark_for(state: str) -> str:
+    """What stands in place of what names an original whose ``ScopeContext.show_state`` is ``state`` (not ``ok``):
+    the one rule for members (``ShownMember``, ``Unreadable``) and removal notes (``CaseStore.removals``)."""
+    return UNCHECKABLE_MARK if state == "unavailable" else HIDDEN_MARK
+
+
+# What a listing made of a case's members says about the rows it leaves out (coverage, hearing and consultation
+# matches, Regelungsvorhaben): their number and why, nothing of them. Per kind of row: its noun and how it names the
+# document.
+LEFT_OUT = {"rows": ("Zeile(n)", "sie nennen ein Dokument"),
+            "projects": ("Regelungsvorhaben", "es beruht auf einem Dokument")}
+
+
+def left_out_note(count: int, what: str) -> str:
+    """The note on ``count`` rows of kind ``what`` (``LEFT_OUT``) that a listing leaves out; empty when none."""
+    noun, names = LEFT_OUT[what]
+    return (f"{count} {noun} nicht gezeigt: {names}, das hier zurzeit nicht gezeigt werden darf (gesperrt, entzogen "
+            "oder derzeit nicht prüfbar)") if count else ""
+
+
+@dataclass(frozen=True)
+class ShownMember:
+    """A member as it may be shown here now (``CaseStore.members_shown``). ``member`` is the stored row, for
+    numbering and lookups by the caller (S1, T1 … stay where they are); what is printed comes from ``as_dict``
+    and the properties here. ``state`` is ``ScopeContext.show_state`` of its original."""
+    member: Member
+    state: str
+
+    @property
+    def hidden(self) -> bool:
+        return self.state != "ok"
+
+    @property
+    def uncheckable(self) -> bool:
+        return self.state == "unavailable"
+
+    @property
+    def mark(self) -> str:
+        """What stands in place of the label of a hidden member."""
+        return mark_for(self.state)
+
+    def as_dict(self) -> dict:
+        """The member's fields; for a hidden member its ``NAMING_FIELDS`` are None, its Fundweg is its method
+        only, and ``hidden`` and ``uncheckable`` are set (a shown member has neither key, so its output is as
+        it was)."""
+        shown = self.member.as_dict()
+        if self.hidden:
+            shown |= {name: None for name in NAMING_FIELDS}
+            shown |= {"found_by": {"method": self.member.found_by.method.value}, "hidden": True,
+                      "uncheckable": self.uncheckable}
+        return shown
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -324,8 +385,15 @@ class Unreadable(CaseError):
     """The original (or text field) of a member cannot be read: not found in a readable partition,
     refused by the operator or the source conditions, damaged, or without text."""
 
-    def __init__(self, member: "Member", reason: str):
-        super().__init__(f"member {member.id} ({member.label[:60]}): {reason}")
+    def __init__(self, member: "Member", reason: str, *, state: str = "ok"):
+        # ``state``: ``ScopeContext.show_state`` of the original. While it may not be shown here now, the message
+        # names the member by its number and the reason by that state alone: no label, no SHA-256, nothing a
+        # store said about it (Paket 8)
+        if state != "ok":
+            reason, label = f"may not be read here now ({state})", mark_for(state)
+        else:
+            label = member.label[:60]
+        super().__init__(f"member {member.id} ({label}): {reason}")
         self.member, self.reason = member, reason
 
 
@@ -420,6 +488,15 @@ class CaseStore:
                        FoundBy.from_json(json.loads(r["found_by"])), r["status"], r["added_at"], r["added_by"], r["pointer"])
                 for r in rows]
 
+    def not_shown(self, sha256s, *, authority) -> set[str]:
+        """Which of these originals may not be shown here now (``ScopeContext.show_states``: blocked in the
+        knowledge layer, withdrawn, or not checkable at the moment), asked once for all of them. The one rule for
+        the outputs made of a case's members (coverage, Regelungsvorhaben, hearing matches, the order): they
+        compute as before and leave out the finished rows that name such an original, or refuse; what is stored
+        stays (owner decision 6, #207 Paket 8)."""
+        states = self.show_states(sha256s, authority)
+        return {sha256 for sha256, state in states.items() if state != "ok"}
+
     def content(self, member: Member, *, authority) -> bytes:
         """The stored original of ``member`` (the whole file, also for a member that is a text field)."""
         return self._read(member, authority)[1]
@@ -438,9 +515,29 @@ class CaseStore:
             # through a partition in which every copy of the bytes permits reading (the knowledge layer's rule)
             return source_text.read_permitted(self.ctx, authority, member.sha256)
         except (source_text.OriginalError, StoreError) as error:
-            raise Unreadable(member, str(error)) from None
+            raise Unreadable(member, str(error), state=self._show_state(member.sha256, authority)) from None
         except OSError as error:
-            raise Unreadable(member, f"cannot be read ({error.__class__.__name__})") from None
+            raise Unreadable(member, f"cannot be read ({error.__class__.__name__})",
+                             state=self._show_state(member.sha256, authority)) from None
+
+    def _show_state(self, sha256: str, authority) -> str:
+        return self.ctx.show_state(sha256, (Operation.READ,), authority=authority)
+
+    def show_states(self, digests, authority) -> dict[str, str]:
+        """``ScopeContext.show_states`` of these originals for reading: the one rule by which the members and the
+        removal notes of a case are shown, asked once per SHA-256. Its cost grows with the members of the case, not
+        the holdings."""
+        return self.ctx.show_states(digests, (Operation.READ,), authority=authority)
+
+    def members_shown(self, name: str, *, authority, members: list[Member] | None = None) -> list[ShownMember]:
+        """The members of case ``name`` (or ``members``) as they may be shown here now, in their order: a member
+        whose original may not be shown here now (blocked in the knowledge layer, withdrawn or deleted, or not
+        checkable now) keeps its row, number, role and status, but names nothing of its original
+        (``ShownMember``). The one rule for the case page, the document pickers and ``case show``; ``members``
+        stays the stored rows, for the order of a case, collecting and deleting, which must see every member."""
+        listed = self.members(name) if members is None else members
+        states = self.show_states((m.sha256 for m in listed), authority)
+        return [ShownMember(m, states[m.sha256]) for m in listed]
 
     def has(self, name: str, key: str) -> bool:
         """Whether a member was already added under this ``found_by["key"]`` (e.g. a
@@ -457,7 +554,8 @@ class CaseStore:
         also for one that is a member already (``Intake.propose``)."""
         state = self.ctx.show_state(sha256, (Operation.READ,), authority=authority)
         if state == "unavailable":  # the answer is open: nothing is decided on it, the run stops
-            raise CaseError(f"original {sha256[:12]} cannot be checked now; try again later")
+            # names nothing of the original (Paket 8): the caller knows which one it asked for
+            raise CaseError("an original cannot be checked now; try again later")
         if state != "ok":
             raise NotReadableHere(sha256, state)
         try:
@@ -546,7 +644,7 @@ class CaseStore:
                 state = self.ctx.show_state(row["sha256"], (Operation.READ,), authority=authority)
                 if state == "unavailable":
                     # whether the reason may be kept is open: nothing is decided on it, nothing is discarded
-                    raise CaseError(f"original {row['sha256'][:12]} cannot be checked now; try again later")
+                    raise CaseError(f"member {member_id}: its original cannot be checked now; try again later")
                 if state != "ok":
                     reason = REASON_DELETED
                 db.execute("INSERT INTO member_removals (case_name, member_id, sha256, retrieval_id, pointer, role, "
@@ -562,21 +660,21 @@ class CaseStore:
     def removals(self, name: str, *, authority) -> list[dict]:
         """The notes of the members removed from a case, oldest first. The reason is free text about the
         original: it is shown only while the original may be shown here now (``ScopeContext.may_show``: not
-        blocked, still stored, every copy's source rules permit reading); otherwise ``reason`` is None and
-        ``hidden`` is set. What was removed, by whom and when stays."""
+        blocked, still stored, every copy's source rules permit reading); otherwise ``reason`` and ``sha256`` are
+        None (they stay stored; Paket 8), ``hidden`` is set and ``mark`` (``mark_for``) stands in place of the
+        reason. What was removed, by whom and when stays."""
         self.get(name)
         with self._db() as db:
             notes = [dict(r) for r in db.execute("SELECT * FROM member_removals WHERE case_name = ? ORDER BY id",
                                                  (name,))]
-        states: dict[str, str] = {}
+        states = self.show_states((note["sha256"] for note in notes), authority)
         for note in notes:
             sha256 = note["sha256"]
-            if sha256 not in states:
-                states[sha256] = self.ctx.show_state(sha256, (Operation.READ,), authority=authority)
             note["hidden"] = states[sha256] != "ok"
             note["uncheckable"] = states[sha256] == "unavailable"  # only for now; else until a person changes it
+            note["mark"] = mark_for(states[sha256]) if note["hidden"] else None   # shown in place of the reason
             if note["hidden"]:
-                note["reason"] = None
+                note["reason"] = note["sha256"] = None
         return notes
 
     def forget_removal_reasons(self, sha256: str) -> int:
@@ -821,6 +919,21 @@ class CaseStore:
         sources and targets, in the order they were added. ``order`` is built from it; whatever a package says
         about the compared documents (e.g. newer versions in its release note) is said about these only."""
         return [m for m in self.members(name) if m.status == "confirmed" and m.role in ("source", "target")]
+
+    def shown_order(self, name: str, *, workspace: str | None, authority) -> dict:
+        """The comparison order of the case (``order``) for an output that shows it (``case order``, with or without
+        a file): refused when it would name an original that may not be shown here now (``not_shown``). The
+        message names the members by number only. An order without such members is ``order`` unchanged."""
+        order = self.order(name, workspace=workspace)
+        named = [item["sha256"] for role in ("sources", "targets") for item in order[role]]
+        hidden = self.not_shown(named, authority=authority)
+        if hidden:
+            concerned = [str(m.id) for m in self.compared(name) if m.sha256 in hidden]
+            raise CaseError(f"the order of case {name} would name {len(hidden)} document(s) that may not be "
+                            f"shown here now (member {', '.join(concerned) or '?'}: blocked, withdrawn or not "
+                            "checkable at the moment); nothing is put out. Remove them from the case or confirm "
+                            "other documents")
+        return order
 
     def order(self, name: str, *, workspace: str | None, need: tuple[str, ...] = ("source", "target")) -> dict:
         """The comparison order of a case: confirmed sources against confirmed targets, in the

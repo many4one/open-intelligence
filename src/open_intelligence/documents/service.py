@@ -24,6 +24,7 @@ import json
 import time
 
 from open_intelligence.core.foundation import Operation
+from open_intelligence.data import blocks
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeContext, deletion_lock
 from open_intelligence.documents.chunking import CHUNKER_VERSION, ChunkConfig, chunk, digest
@@ -82,15 +83,48 @@ def _shown_warnings(warnings: list, withheld) -> list:
     says that the original may not be shown now. No warnings stay no warnings. A decision that cannot be made
     (blocks or store unreadable, ``StoreError``) withholds. ``withheld`` is an existing decision, never a rule of
     its own: the blocks of the knowledge layer (``ScopeContext.original_blocked``, ``data.blocks``, for every
-    module) for a run of ``process``, whose authority is one for processing; the decision of the search for an
-    index record (``_Authorizer.problems``: those blocks first, then the rules of every stored copy) for the
-    status report."""
+    module) for a run of ``process``, whose authority is one for processing; for the status report
+    ``_shown_document`` calls it only for a row already withheld by the search's decision (``_decision``)."""
     if not warnings:
         return warnings
     try:
         return [WARNINGS_WITHHELD] if withheld() else warnings
     except StoreError:
         return [WARNINGS_WITHHELD]
+
+
+def _shown_document(document: dict, hidden: bool, blocked: bool = False) -> dict:
+    """A row of the index as the status report shows it. Where ``hidden`` (the search's decision for the index
+    record, ``_decision``, which withholds a record it cannot decide) says that the original may not be shown now,
+    its warnings give way to one fixed note (``_shown_warnings``) and every capture is shown without its names
+    (``blocks.without_names``: the record id, for an imported file its file name, is None); nothing else of the row
+    changes, and nothing stored changes. A row that may be shown is returned as it is. ``blocked`` (the original is
+    blocked here, owner decision Q1): the row is marked so (``blocks.BLOCKED_FIELD``)."""
+    if not hidden:
+        return document
+    return {**document, "warnings": _shown_warnings(document["warnings"], lambda: True),
+            "captures": [blocks.without_names(capture) for capture in document["captures"]],
+            **({blocks.BLOCKED_FIELD: True} if blocked else {})}
+
+
+def _decision(authorizer, document: dict) -> list[str]:
+    """The search's decision for one index record (``_Authorizer.problems``) for the status report. A decision
+    that cannot be made (unreadable block data or store, ``StoreError``) is a problem of this record, named by
+    its code: the record is withheld and listed as not permitted (fail closed), and the report goes on."""
+    try:
+        return authorizer.problems(document["sha256"], document["captures"])
+    except StoreError as error:
+        return [error.code]
+
+
+STALE_BLOCKED = "(blocked original)"
+
+
+def stale_name(item: dict) -> str:
+    """How the text of ``documents status`` names an entry of ``stale_or_not_permitted``: by the first sixteen hex
+    digits of its SHA-256, a blocked original by ``STALE_BLOCKED`` (owner decision 6 of 18.12.2026, #207 Paket 8;
+    its document line, an inventory line, keeps its SHA-256 for the operator)."""
+    return STALE_BLOCKED if "blocked" in item["problems"] else f"{item['sha256'][:16]}..."
 
 
 def process(ctx: ScopeContext, retrieval_id: str, *, authority, extraction: ExtractionConfig,
@@ -472,12 +506,13 @@ def embed(ctx: ScopeContext, *, authority, encoder, replace: bool = False, batch
 def status(ctx: ScopeContext, *, authority) -> dict:
     index, authorizer = own_index(ctx), _Authorizer(ctx, authority)
     documents = index.documents()
-    stale = [{"sha256": d["sha256"], "problems": authorizer.problems(d["sha256"], d["captures"])}
-             for d in documents if authorizer.problems(d["sha256"], d["captures"])]
+    # One decision per record (the search's), for the STALE list and for what of the record is shown.
+    decided = [(d, _decision(authorizer, d)) for d in documents]
+    stale = [{"sha256": d["sha256"], "problems": problems} for d, problems in decided if problems]
     # The report is shown as it is (``documents status``, also as JSON): no warning of an original that may not
-    # be shown now (A10); the document stays listed, with its status and its counts.
-    documents = [{**d, "warnings": _shown_warnings(
-        d["warnings"], lambda d=d: bool(authorizer.problems(d["sha256"], d["captures"])))} for d in documents]
+    # be shown now (A10), and no record id of its captures, which for an imported file is its file name (Paket 8);
+    # the document stays listed, with its SHA-256, retrieval ids, status and counts.
+    documents = [_shown_document(d, bool(problems), "blocked" in problems) for d, problems in decided]
     by_status: dict = {}
     for d in documents:
         by_status[d["status"]] = by_status.get(d["status"], 0) + 1

@@ -26,6 +26,21 @@ sys.path.insert(0, str(Path(__file__).parent))
 import test_case_collect as dip_case  # noqa: E402
 import test_ministry_consultation as consultation  # noqa: E402
 
+
+# The one rule of what may be shown is ``ScopeContext.show_states`` (``show_state`` asks it for one original). A test
+# that decides the state of single originals replaces it by one question per original (``by_one``); ``REAL_STATE``
+# is the stored answer for one.
+REAL_STATES = getattr(ScopeContext, "show_states", None)   # None on a tree before Paket 8
+
+
+def REAL_STATE(self, sha256, operations, *, authority):
+    return REAL_STATES(self, [sha256], operations, authority=authority)[sha256]
+
+
+def by_one(monkeypatch, state):
+    monkeypatch.setattr(ScopeContext, "show_states", lambda self, sha256s, operations, *, authority: {
+        sha256: state(self, sha256, operations, authority=authority) for sha256 in dict.fromkeys(sha256s)})
+
 AUTHORITY = OperatorAuthority("tester", "open-source-research",
                               frozenset({Operation.READ, Operation.PERSIST, Operation.PROCESS}), "test")
 SHARED = ("in der Praxis ergeben sich einzelne Fragen im Zusammenhang mit der Abwicklung von Aktiengeschäften "
@@ -276,8 +291,8 @@ def test_a_member_that_may_not_be_read_for_another_reason_than_a_block_gets_no_n
     member_of(root, old)
     put(root, "Fassung zwei. " + SHARED, at=LATE)
     assert len(newer_ids(root)) == 1
-    shown = ScopeContext.show_state
-    monkeypatch.setattr(ScopeContext, "show_state", lambda self, sha256, *a, **k:
+    shown = REAL_STATE
+    by_one(monkeypatch, lambda self, sha256, *a, **k:
                         "withdrawn" if sha256 == old.sha256 else shown(self, sha256, *a, **k))
     assert newer_ids(root) == {}
 
@@ -430,8 +445,8 @@ def test_a_blocked_part_is_refused_and_a_blocked_member_is_not_named_when_found_
     answer = intake.propose(part, key="k", role="target", label="x", found_by=FoundBy.of("manual"))
     assert isinstance(answer, Refused) and intake.report.newer == [] and intake.report.skipped == 0
     assert not [n for n in intake.report.notes if "newer version" in n]
-    assert intake.report.problems == [f"original {newer.sha256[:12]} may not be read here now (blocked); "
-                                      "it is not added to a case"]
+    assert intake.report.problems == ["a document found here is blocked here; "
+                                      "it is not added to the case"]
     # the member itself is blocked, the part is readable: found again, nothing named about the blocked member
     third = put(root, "Fassung drei. " + SHARED, at="2026-12-05T10:00:00+00:00")
     block(root, old.sha256)
@@ -551,7 +566,7 @@ def test_a_collect_run_a_source_ends_half_way_prints_its_notes_and_problems(root
     out = capsys.readouterr()
     assert code == FAILED   # nothing was added: the run failed, as before
     assert "source not reachable or invalid" in out.err
-    assert f"problem: original {middle.sha256[:12]} may not be read here now (blocked)" in out.err
+    assert "problem: a document found here is blocked here" in out.err
     assert f"member {committee.id} (Beschlussempfehlung" in out.out and "the source has a newer version" in out.out
     assert "original(s) stored" in out.out
 

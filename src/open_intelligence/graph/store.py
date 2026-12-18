@@ -198,19 +198,37 @@ class EntityStore:
 
     def find(self, text: str) -> list[dict]:
         """Entities whose id or identifier equals ``text`` or whose name contains it."""
+        return [self.entity(i) for i in sorted(self.find_matched(text))]
+
+    def find_matched(self, text: str) -> dict[str, frozenset[str] | None]:
+        """What ``find`` matches, with what each match rests on: per entity id, the SHA-256 of the originals whose
+        assertions give the matched ``name``, ``alias`` or ``previousName`` statements; None for a match by entity
+        id or identifier (it rests on the entity's own assertions)."""
         wanted = normalize_name(text)
         with self._db() as db:
-            rows = db.execute("SELECT DISTINCT e.entity_id FROM entities e LEFT JOIN statements s "
-                              "ON s.entity_id = e.entity_id AND s.prop IN ('name', 'alias', 'previousName') "
-                              "WHERE e.entity_id = ? OR e.identity_value = ? OR s.value LIKE ? ORDER BY e.entity_id",
-                              (text, text, f"%{text}%")).fetchall()
-            ids = [r[0] for r in rows]
+            found: dict[str, set | None] = {r[0]: None for r in db.execute(
+                "SELECT entity_id FROM entities WHERE entity_id = ? OR identity_value = ?", (text, text))}
+            assertions: dict[str, set] = {}
+            for entity_id, assertion_id in db.execute(
+                    "SELECT s.entity_id, s.assertion_id FROM statements s JOIN entities e ON e.entity_id = s.entity_id "
+                    "WHERE s.prop IN ('name', 'alias', 'previousName') AND s.value LIKE ?", (f"%{text}%",)):
+                assertions.setdefault(entity_id, set()).add(assertion_id)
             if wanted:
-                for entity_id, value in db.execute("SELECT entity_id, value FROM statements WHERE prop IN "
-                                                   "('name', 'alias', 'previousName')"):
-                    if wanted in normalize_name(value) and entity_id not in ids:
-                        ids.append(entity_id)
-        return [self.entity(i) for i in sorted(ids)]
+                for entity_id, value, assertion_id in db.execute(
+                        "SELECT entity_id, value, assertion_id FROM statements WHERE prop IN "
+                        "('name', 'alias', 'previousName')"):
+                    if wanted in normalize_name(value):
+                        assertions.setdefault(entity_id, set()).add(assertion_id)
+            wanted_ids = sorted({a for ids in assertions.values() for a in ids})
+            sources = {}
+            for at in range(0, len(wanted_ids), 500):
+                part = wanted_ids[at:at + 500]
+                sources.update(db.execute("SELECT assertion_id, source_sha256 FROM assertions WHERE assertion_id IN "
+                                          f"({','.join('?' * len(part))})", part).fetchall())
+        for entity_id, ids in assertions.items():
+            if entity_id not in found:
+                found[entity_id] = frozenset(sources[a] for a in ids if a in sources)
+        return found
 
     def entity(self, entity_id: str) -> dict:
         with self._db() as db:
@@ -238,6 +256,20 @@ class EntityStore:
             return [{"rel_id": r[0], "schema": r[1], "source": r[2], "source_name": names.get(r[2]),
                      "target": r[3], "target_name": names.get(r[3]), "role_key": r[4],
                      "assertions": self._assertions(db, "relationship", r[0])} for r in rows]
+
+    def name_sources(self, entity_ids) -> set[str]:
+        """SHA-256 of every original that asserts a name of one of these entities (``relationships`` prints one
+        of these names beside each endpoint)."""
+        wanted = sorted(set(entity_ids))
+        found = set()
+        with self._db() as db:
+            for at in range(0, len(wanted), 500):
+                part = wanted[at:at + 500]
+                found.update(r[0] for r in db.execute(
+                    "SELECT DISTINCT a.source_sha256 FROM statements s JOIN assertions a "
+                    "ON a.assertion_id = s.assertion_id WHERE s.prop = 'name' AND s.entity_id IN "
+                    f"({','.join('?' * len(part))})", part))
+        return found
 
     @staticmethod
     def _assertions(db, kind, target_id) -> list[dict]:

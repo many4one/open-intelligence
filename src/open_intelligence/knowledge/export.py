@@ -202,9 +202,9 @@ class Exporter:
                 report(f"Belege von A{claim} prüfen", done, len(claims))
                 try:
                     for outcome in self.k.verify(claim, actor=self.k.authority.actor):
-                        if outcome["result"] != "ok":
-                            obstacles.append(f"claim A{claim}: evidence {outcome['evidence']} {outcome['result']} "
-                                             f"({outcome['detail']})")
+                        if outcome["result"] != "ok":   # no detail while the evidence is hidden (Paket 8)
+                            obstacles.append(f"claim A{claim}: evidence {outcome['evidence']} {outcome['result']}"
+                                             + (f" ({outcome['detail']})" if outcome["detail"] is not None else ""))
                 except KnowledgeError as error:
                     obstacles.append(f"claim A{claim}: {error}")
             report("Freigabe, Quellenmarken und Weitergaberechte prüfen", len(claims), len(claims))

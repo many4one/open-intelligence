@@ -32,6 +32,7 @@ from open_intelligence.cases.store import CANDIDATE_SUFFIX
 from open_intelligence.comparison import pages, run as comparison
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data import output
+from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.protection import Output
 from open_intelligence.documents import source_text
 
@@ -444,7 +445,17 @@ def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_ro
     # the context is the case store's, handed in by the adapter (B-16), not one made here from names
     ctx = store.ctx
     reader = cli_common.operator_authority(actor, {Operation.READ, Operation.PROCESS})
-    result = comparison.run(order, actor=actor, ctx=ctx, authority=reader)
+    try:
+        result = comparison.run(order, actor=actor, ctx=ctx, authority=reader)
+    except (source_text.OriginalError, StoreError, OSError) as error:
+        # what a message may say of it is ``comparison.refusal``'s rule, as for ``compare``: an original that may not
+        # be shown here now is named by its key (S1, T1) and its state alone (Paket 8); the kind of error stays
+        said = comparison.refusal(ctx, reader, error)
+        if said == str(error):
+            raise
+        if isinstance(error, StoreError):
+            raise StoreError(error.code, said) from None
+        raise (source_text.OriginalError if isinstance(error, source_text.OriginalError) else OSError)(said) from None
     record, documents = result.record, result.documents
     keys = {d["key"] for d in documents}
     unknown = sorted(set(full_text) - keys)
@@ -516,7 +527,9 @@ def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_ro
         encoding="utf-8")
     # A compared document whose source has a newer stored version is named in the release note (r4-faelle-1):
     # the package keeps the version the case uses, never silently.
-    newer = versions.newer_versions(store, name, authority=reader, members=store.compared(name))
+    # A member whose original may not be shown here now is named by none (versions.newer_shown; Paket 8).
+    shown = store.members_shown(name, authority=reader, members=store.compared(name))
+    newer = list(versions.newer_shown(store, shown, authority=reader).values())
     if newer:
         note["newer_versions"] = [{"label": n.member.label.removesuffix(CANDIDATE_SUFFIX), "kind": n.kind,
                                    "used_sha256": n.member.sha256, "retrieved_at": n.retrieved_at[:10]}
@@ -542,7 +555,7 @@ def put_out_order(store, name: str, out, *, workspace: str | None, authority) ->
     out = Path(out)
     with output.staging(store.ctx) as stage:     # before anything of the case is read (E-3)
         subject = store.output_subject(name)     # before the order is read: bound to the case as it is now
-        order = store.order(name, workspace=workspace)
+        order = store.shown_order(name, workspace=workspace, authority=authority)   # refuses a hidden original
         text = json.dumps(order, indent=1, ensure_ascii=False) + "\n"
         subject.made_from([item["sha256"] for role in ("sources", "targets") for item in order[role]])
         (stage.path / out.name).write_text(text, encoding="utf-8")

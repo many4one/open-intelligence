@@ -493,6 +493,30 @@ angegeben“, „Korrektur verworfen, die frühere Fassung gilt“, „Neue Auss
 freier Text. Ist die alte Aussage gesperrt, gelöscht oder ihr Text verborgen, lässt sich die Ersetzung nicht beenden;
 eine gesperrte oder gelöschte neue Fassung hindert es nicht. Gebaut in Paket 6 (Schemaversion 18).
 
+**Nummer 6 angenommen am 18.12.2026**, mit der Empfehlung: Titel, Beschriftungen, Notizen, Quellennamen und Kennungen
+gesperrter oder verborgener Dokumente und Aussagen, auch Anfänge ihrer Prüfsumme und Dateinamen, und die Einzelheiten
+ihrer Prüfungen verschwinden aus jeder Ansicht und Ausgabe; gespeichert bleiben sie, und aus dem Entitätsspeicher wird
+nichts gelöscht. Einzelheiten am selben Tag: Eine Ablehnung oder Problemmeldung nennt ein gesperrtes Original nie
+mit seiner Prüfsumme, sondern mit dem, womit man handeln kann (S1 oder T1, Nummer des Falldokuments, der Aussage oder
+der Textfassung), oder nur „ein Original“; ein Sammellauf sagt nur, dass ein gefundenes Dokument hier gesperrt ist.
+`case project` lehnt eine Entscheidung über eine Gruppe auf einem verborgenen Original ab, `graph import` ein
+gesperrtes Original, und `graph show` antwortet auf eine Suche, deren Treffer alle auf gesperrten Originalen
+beruhen, genau wie auf eine Suche ohne Treffer; ebenso auf einen Namen, den nur ein gesperrtes Original nennt. Das
+Löschen der Bezeichnungen von Verlaufsbezügen aus dem Speicher kommt in das Aufräumpaket. Die Bestandslisten
+`originals list`, `show` und `legacy-list` zeigen von einem gesperrten Original keine Namen (Dateiname, Titel,
+Adressen und die Metadaten, die es benennen oder beschreiben); von seinen Metadaten bleiben nur die Regeln, und ein
+Verbot der Weitergabe als Ganzes (`full_text_ban`) steht dort nur als „gilt“, ohne Quelle und Grund. Ebenfalls am
+18.12.2026 entschieden: Diese Bestandslisten für die Betreiberin (`originals list`, `show`,
+`legacy-list`, `verify` und die Dokumentzeilen von `documents status`, als Text und mit `--json`) nennen ein
+gesperrtes Original weiter mit Prüfsumme und Abrufnummer, weil sie damit handeln muss; seine Namen zeigen sie nicht
+(in den Textzeilen von `originals list` und `legacy-list` steht an ihrer Stelle „(name withheld: blocked)“, solange
+die Sperrdaten nicht lesbar sind nur „(name withheld)“); die STALE-Zeile von `documents status` nennt keine
+Prüfsumme eines gesperrten Originals, der Eintrag in `stale_or_not_permitted` von `documents status --json` behält sie.
+Die Zeile eines gesperrten Originals in diesen Bestandslisten ist als gesperrt gekennzeichnet (Text: „(blocked)“ am
+Zeilenende, JSON: `"blocked": true`). Bewusst so gelassen: Ein Exporthindernis zu einem gesperrten internen
+Upload kann es noch mit dem Anfang seiner Prüfsumme nennen; drei Messtests aus K3a bleiben dafür unverändert. Ablehnungen zu einem zurückgezogenen oder
+gelöschten, aber nicht gesperrten Original behalten ihren jetzigen Wortlaut.
+
 | Nr. | Frage | Empfehlung | Für Paket |
 |---|---|---|---|
 | 1 | Dürfen Freigaben, Exporte und Teilungen abgelehnt werden, wenn eine zitierte Aussage gesperrten Wortlaut wiederholt, auch wenn derselbe Satz aus einer anderen, erlaubten Quelle stammt? Die Alternative wäre, nur zu warnen; dann bleibt das Leck bekannt offen. | ja, ablehnen, mit einer Liste der betroffenen Artikel vorab | 2 |

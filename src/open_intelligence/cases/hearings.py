@@ -104,6 +104,21 @@ def match(store: CaseStore, name: str, authority, method: Method = METHOD) -> li
     return rows
 
 
+def shown_match(store: CaseStore, name: str, authority, method: Method = METHOD) -> tuple[list[dict], int]:
+    """(rows, number left out): ``match`` as computed, for an output that shows it (``case hearing``, ``case
+    consultation``). A row that names an original that may not be shown here now (``CaseStore.not_shown``), as
+    the statement or as its closest paper, is left out whole; the other rows stay as computed (owner decision 6).
+    ``match`` itself stays the computation over every member."""
+    rows = match(store, name, authority, method)
+    originals = {m.id: m.sha256 for m in store.members(name)}
+    named = {r["member"]: [originals.get(r["member"])] + ([originals.get(r["closest"]["member"])] if r["closest"]
+                                                          else []) for r in rows}
+    hidden = store.not_shown([sha256 for shas in named.values() for sha256 in shas if sha256], authority=authority)
+    # a member that left the case meanwhile cannot be checked: its row is left out too
+    kept = [r for r in rows if not any(sha256 is None or sha256 in hidden for sha256 in named[r["member"]])]
+    return kept, len(rows) - len(kept)
+
+
 def describe(rows: list[dict]) -> list[str]:
     lines = []
     for r in rows:

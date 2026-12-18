@@ -42,7 +42,32 @@ def _entries(store: CaseStore, authority, members: list[Member]) -> dict[str, di
 
 
 def groups(store: CaseStore, name: str, authority) -> list[dict]:
-    """Every project of the case with its register statements, open groups first."""
+    """Every project of the case with its register statements, open groups first; a group that names an original
+    that may not be shown here now is left out (``shown``)."""
+    return overview(store, name, authority)[0]
+
+
+def overview(store: CaseStore, name: str, authority) -> tuple[list[dict], list[str]]:
+    """(``groups``, the states of the groups left out): what ``case projects`` lists, and for each group it leaves
+    out only its state (open, mixed, confirmed, rejected), so the listing can say how many it does not show."""
+    kept, left_out = shown(store, _all_groups(store, name, authority), authority)
+    return kept, [g["state"] for g in left_out]
+
+
+def shown(store: CaseStore, found: list[dict], authority) -> tuple[list[dict], list[dict]]:
+    """(groups that may be shown, groups left out): a group whose statements rest on an original that may not be
+    shown here now (``CaseStore.not_shown``) is left out whole; the others stay as computed (owner decision 6)."""
+    hidden = store.not_shown([sha256 for g in found for sha256 in g["_originals"]], authority=authority)
+    kept, left_out = [], []
+    for group in found:
+        (left_out if set(group["_originals"]) & hidden else kept).append(
+            {k: v for k, v in group.items() if k != "_originals"})
+    return kept, left_out
+
+
+def _all_groups(store: CaseStore, name: str, authority) -> list[dict]:
+    """Every project of the case with its register statements, open groups first, hidden or not; each group names
+    the originals it rests on under ``_originals``."""
     members = [m for m in store.members(name)
                if m.found_by.method is Method.LOBBYREGISTER and m.found_by.get("statement")]
     reviews = store.reviews(name)
@@ -64,7 +89,9 @@ def groups(store: CaseStore, name: str, authority) -> list[dict]:
                 "description": " ".join(str(info.get("description") or "").split()),
                 "printed_matters": [x.get("printingNumber") for x in info.get("printedMatters") or []
                                     if isinstance(x, dict) and x.get("printingNumber")],
-                "match": m.found_by.get("match") or "", "statements": []}
+                "match": m.found_by.get("match") or "", "statements": [], "_originals": []}
+        if m.sha256 not in group["_originals"]:
+            group["_originals"].append(m.sha256)
         review = reviews.get(m.id)
         state = review["decision"] if review else ("confirmed" if m.status == "confirmed" else "open")
         group["statements"].append({
@@ -85,7 +112,11 @@ def groups(store: CaseStore, name: str, authority) -> list[dict]:
 
 def find(store: CaseStore, name: str, authority, project: str) -> dict:
     project = project.strip().upper()
-    group = next((g for g in groups(store, name, authority) if g["project"] == project), None)
+    kept, left_out = shown(store, _all_groups(store, name, authority), authority)
+    if any(g["project"] == project for g in left_out):
+        raise CaseError(f"{project} of case {name} rests on a document that may not be shown here now (blocked, "
+                        "withdrawn or not checkable at the moment); it is neither shown nor decided")
+    group = next((g for g in kept if g["project"] == project), None)
     if group is None:
         raise CaseError(f"case {name} has no register statements filed under {project} (see 'case projects')")
     return group

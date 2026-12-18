@@ -21,11 +21,13 @@ from open_intelligence.cli_common import (
     FAILED, INTEGRITY, NOTHING, OK, add_common, context, operator_authority,
 )
 from open_intelligence.core.foundation import Operation
-from open_intelligence.data import output, protection
+from open_intelligence.data import blocks, output, protection
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import PROTECTION_LEVELS, ScopeContext, WorkspaceRegistry
 
 OPERATIONS = (Operation.READ, Operation.PERSIST, Operation.DELETE)
+# ``originals list`` and ``legacy-list``: in place of the name of an original blocked here (``blocks``)
+NAME_WITHHELD = blocks.NAME_WITHHELD
 
 
 def add_parsers(sub):
@@ -140,17 +142,21 @@ def _legacy(args, ctx: ScopeContext, authority) -> int:
                     r.retrieval_id, authority=authority, trusted=TRUSTED_RESTRICTIONS[r.provider],
                     basis="operator classification of an original stored before scopes: trusted public "
                           "source, unchanged trusted restrictions, SHA-256 verified").retrieval_id)
+    # The rows as ``originals list`` gives them: one whose bytes are blocked here is shown without its names (Paket 8).
+    shown, withheld = blocks.described_listing(ctx, [r for r, _ in plan])
     if args.json:
-        print(json.dumps([{**r.describe(), "classifiable": p is None, "problem": p,
-                           "classified_now": r.retrieval_id in done} for r, p in plan], indent=2, ensure_ascii=False))
+        print(json.dumps([{**row, "classifiable": p is None, "problem": p,
+                           "classified_now": r.retrieval_id in done} for row, (r, p) in zip(shown, plan)],
+                         indent=2, ensure_ascii=False))
         return OK if plan else NOTHING
     if not plan:
         print("No unclassified originals: everything stored before scopes has been classified.")
         return NOTHING
-    for r, problem in plan:
+    for row, (r, problem) in zip(shown, plan):
         state = ("CLASSIFIED PUBLIC" if r.retrieval_id in done else "can become public") if problem is None \
             else f"stays unclassified: {problem}"
-        print(f"{r.retrieval_id[:12]}  {r.provider:<8} {r.record_kind[:30]:<30} {r.record_id[:30]:<30} {state}")
+        record = withheld if row["record_id"] is None else row["record_id"][:30]
+        print(f"{r.retrieval_id[:12]}  {r.provider:<8} {r.record_kind[:30]:<30} {record:<30} {state}")
     ready = sum(1 for _, p in plan if p is None)
     if apply:
         print(f"Classified {len(done)} original(s) as public (recorded with actor, time and basis); "
@@ -175,8 +181,9 @@ def originals(args) -> int:
     store = ctx.originals()
     if action == "list":
         rows = store.list(authority=authority, provider=args.provider) if store.exists() else []
+        shown, withheld = blocks.described_listing(ctx, rows)   # an original blocked here: without its names (Paket 8)
         if args.json:
-            print(json.dumps([r.describe() for r in rows], indent=2, ensure_ascii=False))
+            print(json.dumps(shown, indent=2, ensure_ascii=False))
             return OK
         if not rows:
             print(f"No stored originals in {ctx.label}.")
@@ -186,15 +193,17 @@ def originals(args) -> int:
                       "review them with 'originals legacy-list'.")
             return NOTHING
         print(f"{'id':<12}  {'provider':<8} {'kind':<34} {'record':<34} {'bytes':>11}  retrieved (UTC)")
-        for r in rows:
-            print(f"{r.retrieval_id[:12]}  {r.provider:<8} {r.record_kind:<34} {r.record_id[:34]:<34} "
-                  f"{r.byte_length:>11,}  {r.retrieved_at[:19]}")
+        for r in shown:
+            record = withheld if r["record_id"] is None else r["record_id"][:34]
+            print(f"{r['retrieval_id'][:12]}  {r['provider']:<8} {r['record_kind']:<34} {record:<34} "
+                  f"{r['byte_length']:>11,}  {r['retrieved_at'][:19]}")
         return OK
     if not args.id and action not in ("verify", "purge-derived"):
         raise SystemExit(f"originals {action} needs a retrieval id")
     if action == "show":
         _, retrieval = ctx.find_original(args.id, authority=authority)
-        print(json.dumps(retrieval.describe(), indent=2, ensure_ascii=False))
+        [shown] = blocks.described(ctx, [retrieval])   # blocked here: without its names (Paket 8)
+        print(json.dumps(shown, indent=2, ensure_ascii=False))
         return OK
     if action == "verify":
         if args.repair:
@@ -204,9 +213,13 @@ def originals(args) -> int:
             print("A new deletion identifier is written; outputs and model runs that began before have to be made again.")
         results = store.verify(authority=authority, retrieval_id=args.id)
         bad = [(r, code) for r, code in results if code != "ok"]
+        try:   # owner decision Q1: the line of an original blocked here is marked so; unreadable block data marks none
+            blocked = ctx.blocked_among([r.sha256 for r, _ in results]) if results else frozenset()
+        except StoreError:
+            blocked = frozenset()
         for r, code in results:
             print(f"{'OK  ' if code == 'ok' else 'FAIL'}  {r.retrieval_id[:12]}  sha256 {r.sha256}"
-                  + ("" if code == "ok" else f"  ({code})"))
+                  + ("" if code == "ok" else f"  ({code})") + (blocks.BLOCKED_SUFFIX if r.sha256 in blocked else ""))
         orphans = [] if args.id else store.orphans()
         for path in orphans:   # bytes no retrieval refers to (B-25): reported, never removed here
             print(f"ORPHAN  {path}  (no retrieval refers to it)")

@@ -162,6 +162,24 @@ uv run open-intelligence originals verify --actor "your-name"
 uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
 ```
 
+- **Names of a blocked original** (Paket 8): `originals list` (also `--json`) and `originals show ID` list an
+  original whose text is blocked here in the knowledge layer (its own block or the public area's) by retrieval id,
+  SHA-256, length, kind, times and restrictions only; its names (record id, for an imported file the file name, the
+  addresses, and the metadata that names or describes it: file name, title, author, date, stated public address,
+  who imported it, the site and the details of its checks) are withheld in the output and stay stored. Of its
+  metadata only the rules stay visible (an allow-list: the decision on external AI without its site and reason, the
+  ban on passing on in full (that it applies, without its source and reason), the workspace protection level, the
+  source's terms). If the block data cannot be read, every name is withheld and the text line says „(name withheld)“
+  without claiming a block. `documents status` uses the same rule for the captures of its records. These are
+  inventory listings for the operator, who needs to act on the original: `originals list`, `show`, `legacy-list`
+  and `verify`, and the document lines of `documents status` (text and `--json`), keep its SHA-256 and retrieval
+  id; a blocked original's `STALE` line of `documents status` names no SHA-256 („(blocked original)“, with the
+  same hint to run `documents rebuild-index`), while its entry in `stale_or_not_permitted` of `documents status
+  --json` keeps it. In these listings the row of a blocked original is marked as blocked: „(blocked)“ at the end of
+  its line of `originals verify` and of its document line of `documents status`, `"blocked": true` in `originals
+  list --json`, `show` and the `documents_detail` of `documents status --json` (absent for any other original, and
+  while the block data cannot be read). Known limit, kept by the owner's decision of 18.12.2026: an export obstacle
+  for a blocked internal upload may still name it by the first digits of its SHA-256.
 - **Deleting an original** (`originals delete ID --confirm`) works on three levels; keep them apart:
   1. *Logical deletion of the original*: its retrieval is removed from the store, and its bytes too once
      no other retrieval references them.
@@ -223,7 +241,9 @@ uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
   - in the knowledge layer: the SHA-256, size and page count of the text version, character positions,
     the retrieval id and the Vorschrift labels of history references;
   - in the journal, until the cleanup is complete: retrieval id, SHA-256, scope, time and actor;
-  - case members naming the original (label, note, address), which are reported, not removed.
+  - case members naming the original (label, note, address), which are reported, not removed; they stay stored,
+    but the case page, its document pickers and `case show` do not show them, and `case order` refuses while a
+    member names such an original (see „Fälle“ and „Documents that may not be shown“).
 
   This metadata is no content, but it can confirm that a known document was used. Quotes shorter than 20
   characters are deleted with their evidence but not searched for elsewhere.
@@ -778,6 +798,17 @@ stay unchecked. Cases
 collected before searches were recorded say so. Every package contains the page as
 `abdeckung.html`, linked from the start page; the release note records the counts.
 
+**Documents that may not be shown.** Coverage, `case projects`, `case project`, and the matches of
+`case hearing` and `case consultation` are computed over every member, as before; then a finished row that
+names a document that may not be shown here now (blocked in the knowledge layer, withdrawn, or not checkable at
+the moment) is left out whole: an organisation's row, a line of same or contained papers, a Regelungsvorhaben, a
+match whose statement or closest paper is such a document. No number changes; the output says how many rows it
+leaves out (on the error output for lists), and nothing more about them. `case project NAME RV…` for such a group
+refuses to show or decide it. `case order` (with or without `--output`) refuses when the order would name such a
+document and names the members by number only. The coverage page written with `case coverage --out` and case
+packages are not filtered: their release decision refuses them as before when the case holds such a document.
+Label, note, link and Fundweg stay stored.
+
 Each document also gets a page with its full stored text as compared (`text-S1.html` …),
 with page breaks and every shared range highlighted; document names in the overview and on
 the pair pages link there, the outside source is a separate link. A register "statement" can
@@ -862,8 +893,11 @@ Compares two stored originals (for example a lobby submission and a draft law) a
 every passage of the source that reappears exactly or nearly in the target, with retrieval
 id, SHA-256, character and byte ranges and PDF page on both sides, plus every changed,
 dropped or inserted word. No language model; deterministic (`documents/reuse.py`). Reads
-DIP full text, PDFs with a text layer and plain text; a PDF without one (an image only) needs OCR first. The store
-defaults to `$OI_STORE`. Shared wording shows that text is shared, not who wrote it first,
+DIP full text, PDFs with a text layer and plain text; a PDF without one (an image only) needs OCR first. PDFs are
+read by the same guarded `pdftotext` child as everywhere else (isolated, within limits; without isolation it is not
+started). Each id is read through the retrieval it names; an original blocked here in the knowledge layer, or one of
+whose copies in the same partition does not permit reading and processing, is refused and nothing of it is printed.
+An id that names no stored retrieval here is told so (not as a refusal). The store defaults to `$OI_STORE`. Shared wording shows that text is shared, not who wrote it first,
 why, or what effect it had. Worked example:
 [docs/fallbeispiel-jstg2007.md](docs/fallbeispiel-jstg2007.md).
 
@@ -1419,7 +1453,16 @@ opens it in the browser (`--no-browser` only prints it, `--port` fixes the port)
 
 - **Fälle**: every case of the workspace with its question, documents and claims; a case page lists the
   claims with their checks (quote, finding, support, usable) and the documents with key (S1, T1 …),
-  role, Fundweg, status and review; documents can be searched by label.
+  role, Fundweg, status and review; documents can be searched by label. A document whose original may not be
+  shown here now (blocked, withdrawn, deleted, or not checkable at the moment) keeps its row, key, role and
+  status, but its label, note, address, Fundweg details and SHA-256 are not shown („[gesperrt]“, or
+  „[derzeit nicht prüfbar]“); the label search does not find it, and the document pickers of the case and
+  claim pages leave it out without renumbering the others. `case show` (also `--json`, where the member
+  gains `hidden` and `uncheckable` and its naming fields are null) follows the same rule
+  (`CaseStore.members_shown`); neither names a newer version of such a member. The list of removed documents
+  shows neither the reason nor the SHA-256 of such an original, and a message that a member or a document of a
+  comparison cannot be read names it by its number and the state only. The values stay stored and come back when
+  the block ends.
 - **Aussagen prüfen**: a claim with its status and its evidence; next to each quote the stored text
   version of the original, opened at the quote and marked, with page, tool version and SHA-256 (the
   whole text version is one click away). Record an assessment for the current evidence state (confirm
@@ -1446,10 +1489,17 @@ without a case (uploads and what the connectors fetched into it); the public are
   shows is derived from the bytes; the strictest copy decides).
 - Blocks hold everywhere, read in one place (`data/blocks.py`): an original whose text version is blocked in
   the knowledge layer is shown by no library page, text version, claim, evidence view, stored-original
-  view or search (`documents search` and every other caller, [docs/documents.md](docs/documents.md)). Two
-  exceptions stand until package 8 of the simplification plan: a blocked, not deleted original is still
-  processed into the document index (nothing of it is shown), and `graph show` still prints values and quotes
-  derived from it; do not take a blocked original in with `graph import`. A block set in the public area holds for every workspace that reads it; a
+  view or search (`documents search` and every other caller, [docs/documents.md](docs/documents.md)), and by
+  no `graph` command: `graph show` and `graph export-ftm` refuse, `graph import` and `graph import-analysis`
+  do not take it in (see Entity store). No refusal or problem message names a blocked original by its SHA-256 or a
+  part of it: it names what you can act on (S1/T1, a member, claim, piece of evidence or text version by its number)
+  or just "an original". A relationship of the knowledge layer to an original that may not be shown now keeps its
+  number, kind and relation, but names the original by nothing (`knowledge show --json`, `entry show --json`, the
+  Redaktion); the topic's list of originals leaves it out. The inventory listings for the operator are the
+  exception (`originals list`, `show`, `legacy-list` and `verify`, and the document lines of `documents status`;
+  see „Names of a blocked original“ above): they keep its SHA-256 and retrieval id, never its names. One exception
+  stands until a later package of the simplification plan: a
+  blocked, not deleted original is still processed into the document index (nothing of it is shown). A block set in the public area holds for every workspace that reads it; a
   workspace's own block holds in that workspace. If block data cannot be read, nothing is shown. Every
   question about blocks is read twice, through the indexes and from the tables alone; if the two readings
   differ for what is asked, the block data counts as damaged and the question is refused instead of
@@ -1812,6 +1862,26 @@ uv run open-intelligence graph revoke-source <sha256> --actor "your-name"
   original in the original store (operations `read` and `reference`) and refuse
   the whole output if one is not permitted or no longer stored. `--actor` is
   not authentication.
+- Blocks of the knowledge layer hold here too (here and, for a workspace, in the
+  public area): `show` and `export-ftm` refuse the whole output if one
+  contributing original is blocked; a `show` whose matches all rest on blocked
+  originals answers exactly as one that matches nothing (`No entity matches`,
+  same exit code), and so does a name, alias or earlier name that only a blocked
+  original gives, even where other originals say other things about the entity.
+  The originals that name a relationship's two ends (the names printed beside
+  it) get the full disclosure check too, not only the block check: if one of
+  them does not permit `read` and `reference` here, `show` refuses. `import` and `import-analysis` refuse a
+  blocked original (asked before its bytes are read and again just before
+  anything is written). A refusal does not name a blocked original, not even by
+  its SHA-256; it says how many contributing originals are blocked. A relationship
+  counts the originals that name its two ends too. **A plain block deletes nothing
+  from `graph.sqlite3`:** values and quotes imported before the block stay stored.
+  `knowledge block ... --delete` erases there only the wording it removes from the
+  knowledge layer (see the K2 erasure paragraph above); everything else derived
+  from the original (entities, relationships, register values, locators) stays
+  until `graph revoke-source <sha256>` removes it, with the SHA-256 of the
+  original whose text version you blocked. `stats` and `revoke-source` keep
+  working. If block data cannot be read, the commands refuse.
 - Demo without network: `python scripts/tether_graph_demo.py DIR`.
 - Mapping, identity rules and what FtM cannot carry: [docs/ftm-mapping.md](docs/ftm-mapping.md).
 

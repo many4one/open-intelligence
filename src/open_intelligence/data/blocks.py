@@ -559,6 +559,32 @@ def passing_on_barred(ctx, sha256s) -> dict[str, str]:
     return found
 
 
+def barring_subject(ctx, sha256: str) -> str:
+    """What a refusal of ``passing_on_barred`` names in place of the original ``sha256`` (owner decision 6 of
+    18.12.2026, #207 Paket 8): the blocked claim by its number ("claim 3"; a blocked piece of evidence by the claim
+    it belongs to), a blocked history reference by its number, each "of the public area" when the block is the
+    public area's. Never an identifier of the original. Where the block data cannot be read now, or names nothing
+    that rests on it any more: "a claim or quote" (the refusal itself was decided before)."""
+    for directory in [ctx.directory] + ([ctx.root] if ctx.is_private else []):
+        where = " of the public area" if ctx.is_private and directory == ctx.root else ""
+        try:
+            with _opened(directory) as db:
+                if db is None:
+                    continue
+                for kind, target, reason in [tuple(row) for row in db.execute(RESTING_BY_INDEX)]:
+                    if reason not in PASSING_ON_BARRED_BY or sha256 not in _rests_on(db, kind, target):
+                        continue
+                    if kind == "history_ref":
+                        return f"history reference {target}{where}"
+                    if kind == "evidence":
+                        row = db.execute("SELECT claim FROM evidence WHERE id = ?", (target,)).fetchone()
+                        target = row[0]
+                    return f"claim {target}{where}"
+        except (sqlite3.Error, StoreError, OSError):
+            break
+    return "a claim or quote"
+
+
 def blocked_originals(ctx) -> frozenset[str]:
     """SHA-256 of every original that is blocked for the scope ``ctx``: in its own knowledge database, or in
     that of the public area it reads. Read anew at every call, so a block holds at once."""
@@ -566,3 +592,103 @@ def blocked_originals(ctx) -> frozenset[str]:
     if ctx.is_private:
         found |= blocked_in(ctx.root)
     return frozenset(found)
+
+
+# What of an original is withheld where it may not be shown now (Paket 8, owner decision 6 of 18.12.2026): its
+# names (the record id, for an imported file its file name; the addresses, for an imported file ``local-file:`` and
+# its name; the metadata that names or describes it: original file name, title, author, date, the stated public
+# address, who imported it, the site and the details of its checks) give way, in every view and output; they stay
+# stored. What is no name stays here: retrieval id, SHA-256, length, kind, times, restrictions, and the metadata
+# that states a rule for the original (``GOVERNANCE_METADATA``). Whether an identifier of a hidden original may be
+# shown elsewhere (in a refusal, an output that leaves the store) follows the rule in ``data/protection``, not this
+# list.
+NAMING_FIELDS = ("record_id", "source_url", "final_url")
+METADATA_WITHHELD = {"withheld": "names withheld: the original may not be shown now; of its metadata only its "
+                                 "rules are shown"}
+# The metadata that states a rule for the original, not a name of it: an allow-list, since connectors and imports
+# write free fields (a key added later is withheld until it is named here). Per key: None keeps a plain value (text,
+# yes/no, number) as it is; a tuple keeps those fields of a dict value whose values are plain; a dict is shown in
+# place of a dict value, fixed. ``external_ai`` keeps its decision, not its site(s), the check of the site, its reason
+# or what was not checked (they name the site). ``full_text_ban`` says only that it applies: its source and reason
+# name the site (``full_text_disclosure`` false stays beside it).
+BAN_APPLIES = {"applies": True}
+GOVERNANCE_METADATA = {
+    "external_ai": ("permitted", "opt_in", "rule", "website_permits"),
+    "full_text_disclosure": None,
+    "full_text_ban": BAN_APPLIES,
+    "workspace_protection": None,
+    "terms": None,
+}
+
+
+def _plain(value) -> bool:
+    return value is None or isinstance(value, (str, bool, int, float))
+
+
+def governance_metadata(metadata) -> dict:
+    """Of ``metadata`` (stored with a retrieval) what ``GOVERNANCE_METADATA`` keeps; anything else is left out,
+    also a kept key whose value is not of the kind named there."""
+    if not isinstance(metadata, dict):
+        return {}
+    kept = {}
+    for key, fields in GOVERNANCE_METADATA.items():
+        if key not in metadata:
+            continue
+        value = metadata[key]
+        if fields is None and _plain(value):
+            kept[key] = value
+        elif isinstance(fields, dict) and isinstance(value, dict):
+            kept[key] = dict(fields)
+        elif isinstance(fields, tuple) and isinstance(value, dict):
+            kept[key] = {name: value[name] for name in fields if name in value and _plain(value[name])}
+    return kept
+
+
+def without_names(row: dict) -> dict:
+    """``row`` (a description of a retrieval, ``StoredRetrieval.describe``, or a capture of an index record) as
+    it is shown where its original may not be shown now: each of ``NAMING_FIELDS`` it holds is None, its metadata
+    (if it holds any) is the fixed note ``METADATA_WITHHELD`` with the rules it states (``governance_metadata``);
+    nothing else changes, nothing stored changes. The one rule for every view: ``documents status`` and
+    ``originals list``/``show`` use it."""
+    shown = {**row, **{key: None for key in NAMING_FIELDS if key in row}}
+    if "metadata" in row:
+        shown["metadata"] = {**METADATA_WITHHELD, **governance_metadata(row["metadata"])}
+    return shown
+
+
+# What a line of ``originals list`` and ``legacy-list`` prints in place of a withheld record name: "blocked" only
+# where the block data said so; where it could not be read, every name is withheld and nothing is said about blocks.
+NAME_WITHHELD = "(name withheld: blocked)"
+# Owner decision Q1 (Paket 8): an inventory row (``originals list``/``show``/``verify``, ``documents status``) of an
+# original blocked here is marked as blocked: in JSON by this field (true; absent otherwise, so an output without
+# blocks stays as it was), in a text line by ``BLOCKED_SUFFIX`` at its end.
+BLOCKED_FIELD = "blocked"
+BLOCKED_SUFFIX = "  (blocked)"
+NAME_WITHHELD_OPEN = "(name withheld)"
+
+
+def described_listing(ctx, retrievals) -> tuple[list[dict], str]:
+    """The descriptions of ``retrievals`` (stored retrievals the scope ``ctx`` reads) as ``originals list`` and
+    ``originals show`` give them: a retrieval whose original is blocked for ``ctx`` (``ctx.blocked_among``: its own
+    blocks and the public area's) without its names (``without_names``). Unreadable block data withholds the names
+    of all of them (fail closed); a description without anything blocked is the stored one, unchanged. With the
+    label a text line prints in place of a withheld name (``NAME_WITHHELD``, or ``NAME_WITHHELD_OPEN`` while the
+    block data cannot be read)."""
+    retrievals = list(retrievals)
+    try:
+        blocked = ctx.blocked_among([r.sha256 for r in retrievals]) if retrievals else frozenset()
+    except StoreError:
+        blocked = None
+    rows = [r.describe() if blocked is not None and r.sha256 not in blocked else without_names(r.describe())
+            for r in retrievals]
+    # owner decision Q1 (Paket 8): the row of an original proven blocked is marked so (``"blocked": true``); a row
+    # of an original that is not blocked, or whose block data cannot be read, has no such field and stays as stored
+    for row, retrieval in zip(rows, retrievals):
+        if blocked is not None and retrieval.sha256 in blocked:
+            row[BLOCKED_FIELD] = True
+    return rows, NAME_WITHHELD if blocked is not None else NAME_WITHHELD_OPEN
+
+
+def described(ctx, retrievals) -> list[dict]:
+    """``described_listing`` without the label."""
+    return described_listing(ctx, retrievals)[0]

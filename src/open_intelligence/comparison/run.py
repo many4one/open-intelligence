@@ -11,6 +11,7 @@ from pathlib import Path
 
 from open_intelligence import cli_common
 from open_intelligence.comparison import history, references, structure
+from open_intelligence.data.original_store import StoreError
 from open_intelligence.documents import reuse
 from open_intelligence.documents.source_text import OriginalError, read_permitted, text_of
 
@@ -223,6 +224,30 @@ def run(order: dict, *, store: str | None = None, actor: str, workspace: str | N
     return Result(record, documents, verlauf, found)
 
 
+def refusal(ctx, authority, error) -> str:
+    """What a message may say of ``error`` of ``load``. An original of the order that may not be shown here now
+    (``ScopeContext.show_state``: blocked, withdrawn or deleted, not checkable now) is named by the order's key
+    and that state alone, not by its SHA-256 or what a store said of it (Paket 8). An original no readable
+    partition holds (deleted, or never stored here, e.g. a mistyped SHA-256 in a hand-written order) is "not stored
+    here": the two cannot be told apart, and neither is said to be withdrawn."""
+    from open_intelligence.core.foundation import Operation
+    from open_intelligence.documents.source_text import FULL_SHA256
+    digest = getattr(error, "digest", None)
+    if ctx is None or not isinstance(digest, str) or FULL_SHA256.fullmatch(digest) is None:
+        return str(error)
+    state = ctx.show_state(digest, (Operation.READ,), authority=authority)
+    if state == "ok":
+        return str(error)
+    if state == "withdrawn":
+        try:
+            held = any(store.list(authority=authority, sha256=digest) for store in ctx.readable() if store.exists())
+        except (StoreError, OSError):
+            held = True
+        if not held:
+            return f"document {error.document} is not stored here"
+    return f"document {error.document} may not be read here now ({state})"
+
+
 def versions_of(documents: list[dict]) -> list[history.Version]:
     """The versions (Fassungen) of the law in procedural order; a Beschlussempfehlung is a
     synopsis, not a version."""
@@ -261,7 +286,12 @@ def load(order: dict, *, store: str | None = None, actor: str, workspace: str | 
         if role not in roles:
             continue
         for number, item in enumerate(order[role + "s"], 1):
-            retrieval, content = read_permitted(ctx, authority, item["sha256"])
+            try:
+                retrieval, content = read_permitted(ctx, authority, item["sha256"])
+            except (OriginalError, StoreError, OSError) as error:   # it stays what it is; ``refusal`` decides
+                # what a message may name of it
+                error.document, error.digest = f"{prefix}{number}", item["sha256"]
+                raise
             held = text(retrieval, content, item.get("json_pointer")) if text is not None else None
             text_now, representation = held or text_of(retrieval, content, item.get("json_pointer"))
             documents.append({"key": f"{prefix}{number}", "role": role, "label": item["label"].strip(),

@@ -172,8 +172,8 @@ def test_other_reasons_of_todays_check_have_a_german_form():
                 "'research'") == "Grund: Die Quellregeln dieses Originals erlauben das nicht (persist-derived)."
     assert said("StoreError: store_unavailable: OperationalError") == \
         "Grund: Der Speicher der Originale ist derzeit nicht lesbar."
-    assert said("OriginalError: the text of original 0123456789ab is blocked here") == \
-        "Grund: Der Text von Original 0123456789ab ist hier gesperrt."
+    assert said("OriginalError: the text of this original is blocked here") == \
+        "Grund: Der Text dieses Originals ist hier gesperrt."
     assert said("KnowledgeError: text version 7 of this original is blocked") == \
         "Grund: Die Textfassung 7 dieses Originals ist gesperrt."
     assert said("OperationalError: disk I/O error") == "Grund: Fehler vom Typ OperationalError: disk I/O error"

@@ -80,6 +80,15 @@ def documents(ctx, case: str) -> dict[str, dict]:
     return docs
 
 
+def offered_documents(ctx, case: str, *, authority) -> dict[str, dict]:
+    """The case's documents a person may pick now (the pickers of the case and claim pages): those of
+    ``documents`` whose original may be shown here now (``CaseStore.show_states``, the rule of
+    ``members_shown``), under the same keys; a hidden one is left out and the numbers of the others do not move."""
+    docs = documents(ctx, case)
+    states = CaseStore(ctx).show_states((d["sha256"] for d in docs.values()), authority)
+    return {key: d for key, d in docs.items() if states[d["sha256"]] == "ok"}
+
+
 def _key(label: str) -> str:
     return " ".join(label.replace("§", " § ").lower().split())
 

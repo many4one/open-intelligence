@@ -7,7 +7,7 @@ adds nothing twice: the ``v=`` marker of each download link is its version.
 
 ``pages`` lists the ministry pages that the register entries stored for the case name for their
 draft bills (no request), so a person can see where a consultation may be published; an entry that may
-not be read here now names none and is reported by its SHA-256 prefix.
+not be read here now names none and is reported by its state alone (Paket 8).
 
 Matching with the case's other sources is the one of the hearing statements (``hearings.match``):
 the same paper, another version of a paper the case holds, or new to the case. It is a text
@@ -92,8 +92,8 @@ def collect_consultation(intake: Intake, connector, store, url: str) -> list[str
 
 def pages(cases: CaseStore, name: str, authority, problems: list | None = None) -> list[dict]:
     """Ministry pages of draft bills named by the register entries stored for the case (no request). A register
-    entry that may not be read here now names none; with ``problems``, it is named there by the first characters
-    of its SHA-256 and its state (``collect.stored_draft_bills``)."""
+    entry that may not be read here now names none; with ``problems``, it is reported there by its state alone
+    (``collect.stored_draft_bills``)."""
     seen, found = set(), []
     drafts = stored_draft_bills(cases, name, authority)
     if problems is not None:

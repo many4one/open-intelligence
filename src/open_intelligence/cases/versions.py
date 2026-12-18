@@ -186,6 +186,14 @@ def newer_versions(cases, name: str, *, authority, members=None) -> list[Newer]:
     return found
 
 
+def newer_shown(cases, shown, *, authority) -> dict[int, Newer]:
+    """``newer_versions`` of the members of ``shown`` (``CaseStore.members_shown``) that are shown, by member id. A
+    member hidden there is named by none, even if the state of its original changed since: the page or command
+    that lists ``shown`` says nothing of a newer version of a member it does not name (Paket 8)."""
+    visible = [s.member for s in shown if not s.hidden]
+    return {n.member.id: n for n in newer_versions(cases, None, authority=authority, members=visible)}
+
+
 def describe(item: Newer, case: str) -> str:
     """One line for the command line."""
     m, when = item.member, item.retrieved_at[:10]

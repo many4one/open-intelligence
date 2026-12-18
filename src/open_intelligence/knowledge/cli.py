@@ -716,8 +716,9 @@ def _text_orders(ctx, store, action: str, args) -> int:
         found = store.check_texts(None if args.all else args.sha256)
         lines = []
         for f in found:
-            name = (f"T{f['text_version']}" if f["text_version"] else "keine Textfassung") \
-                + f" (Original {f['original'][:12]}" + (f", Feld {f['pointer']}" if f["pointer"] else "") + ")"
+            name = (f"T{f['text_version']}" if f["text_version"] else "keine Textfassung") + (
+                f" (Original {f['original'][:12]}" + (f", Feld {f['pointer']}" if f["pointer"] else "") + ")"
+                if f["original"] else "")     # a blocked one by its text version alone (Paket 8)
             if f["state"] == "identical":
                 told = "heutige Gewinnung identisch"
             elif f["state"] == "differs":
@@ -850,12 +851,14 @@ def _show(store, args) -> None:
                          f"{state_name(item['quote_status'])}, {where}{checked}")
             today = data["status"]["quote_today"].get(item["id"]) if item["active"] else None
             if today:
-                lines.append(f"    {TODAY[today['state']]} ({today['detail']})")
+                lines.append(f"    {TODAY[today['state']]}" + ("" if today["detail"] is None   # hidden (Paket 8)
+                                                           else f" ({today['detail']})"))
         else:
             ref = store.history_ref(item["history_ref"])
             finding = HIDDEN if ref["snapshot"] is None else (f"{ref['snapshot']['step'].get('state', '?')} in "
                                                               f"{ref['snapshot']['version']['label']}")
-            lines.append(f"  Beleg {item['id']} ({item['direction']}, {state}): Verlauf {ref['label']}, {finding}, "
+            label = HIDDEN if ref["label"] is None else ref["label"]   # None while hidden (Paket 8)
+            lines.append(f"  Beleg {item['id']} ({item['direction']}, {state}): Verlauf {label}, {finding}, "
                          f"aus {'Neuberechnung' if ref['origin'] == 'recomputed' else 'Datei'}{checked}")
     for a in data["assessments"]:
         lines.append(f"  Prüfvermerk {a['id']}: {state_name(a['decision'])} ({a['stage']}, "
@@ -866,7 +869,8 @@ def _show(store, args) -> None:
         data["supersession_ends"] = ends
         lines += [f"  {supersession_end_line(end)}" for end in ends]
     for v in verified or []:
-        lines.append(f"  Prüfung Beleg {v['evidence']}: {v['result']} ({v['method']}) – {v['detail']}")
+        detail = HIDDEN if v["detail"] is None else v["detail"]   # None while the evidence is hidden (Paket 8)
+        lines.append(f"  Prüfung Beleg {v['evidence']}: {v['result']} ({v['method']}) – {detail}")
     _print(args, data, lines)
 
 

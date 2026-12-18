@@ -60,13 +60,13 @@
 <table>
 <tr><th>Nr.</th><th>Dokument</th><th>Rolle</th><th>Fundweg</th><th>Status</th></tr>
 {% for m in members %}
-<tr><td>{{ m.key or "–" }}</td><td>{{ m.label }}{% if m.link %}<br><a href="{{ m.link }}" rel="noreferrer">Quelle</a>{% endif %}<br><span class="muted">SHA-256 {{ m.sha256[:16] }}…</span>{% if m.newer %}<br><strong>Neuere Fassung:</strong> <span>{% if m.newer.kind == "gone" %}Die neueste gespeicherte Fassung der Quelle (abgerufen am {{ m.newer.retrieved_at[:10] }}) enthält diese Stellungnahme nicht mehr.{% elif m.newer.kind == "text-published" %}Das Register enthält inzwischen einen Text zu dieser Stellungnahme (abgerufen am {{ m.newer.retrieved_at[:10] }}); sie bleibt hier ein Hinweis ohne Text.{% else %}Die Quelle hat eine neuere Fassung (abgerufen am {{ m.newer.retrieved_at[:10] }}, SHA-256 {{ m.newer.newer_sha256[:12] }}…); der Fall verwendet weiter diese.{% endif %}</span>{% endif %}</td>
+<tr><td>{{ m.key or "–" }}</td><td>{% if m.hidden %}{{ m.mark }}{% else %}{{ m.label }}{% if m.link %}<br><a href="{{ m.link }}" rel="noreferrer">Quelle</a>{% endif %}<br><span class="muted">SHA-256 {{ m.sha256[:16] }}…</span>{% endif %}{% if m.newer %}<br><strong>Neuere Fassung:</strong> <span>{% if m.newer.kind == "gone" %}Die neueste gespeicherte Fassung der Quelle (abgerufen am {{ m.newer.retrieved_at[:10] }}) enthält diese Stellungnahme nicht mehr.{% elif m.newer.kind == "text-published" %}Das Register enthält inzwischen einen Text zu dieser Stellungnahme (abgerufen am {{ m.newer.retrieved_at[:10] }}); sie bleibt hier ein Hinweis ohne Text.{% else %}Die Quelle hat eine neuere Fassung (abgerufen am {{ m.newer.retrieved_at[:10] }}, SHA-256 {{ m.newer.newer_sha256[:12] }}…); der Fall verwendet weiter diese.{% endif %}</span>{% endif %}</td>
 <td>{{ {"source": "Stellungnahme", "target": "Fassung", "hint": "Hinweis"}[m.role] }}</td><td>{{ m.method }}</td>
 <td><span class="status {{ {'confirmed': 'status-ok', 'rejected': 'status-nein'}.get(m.state, 'status-offen') }}">{{ {"confirmed": "bestätigt", "rejected": "verworfen"}.get(m.state, "Vorschlag") }}</span>{% if m.review %}<br><span class="muted">{{ {"confirmed": "bestätigt", "rejected": "verworfen"}.get(m.review.decision, m.review.decision) }} von {{ m.review.decided_by }}</span>{% endif %}</td></tr>
 {% endfor %}
 </table>
 {% if removals %}
 <h2>Entfernte Dokumente</h2>
-<ul>{% for r in removals %}<li>{{ {"hint": "Hinweis", "source": "Stellungnahme", "target": "Fassung"}[r.role] }} (SHA-256 <code>{{ r.sha256[:12] }}…</code>) entfernt von {{ r.removed_by }} am {{ r.removed_at[:10] }}: {{ r.reason if r.reason is not none else ("[derzeit nicht prüfbar]" if r.uncheckable else "[gesperrt]") }}</li>{% endfor %}</ul>
+<ul>{% for r in removals %}<li>{{ {"hint": "Hinweis", "source": "Stellungnahme", "target": "Fassung"}[r.role] }}{% if r.sha256 %} (SHA-256 <code>{{ r.sha256[:12] }}…</code>){% endif %} entfernt von {{ r.removed_by }} am {{ r.removed_at[:10] }}: {{ r.reason if r.reason is not none else r.mark }}</li>{% endfor %}</ul>
 {% endif %}
 {% endblock %}

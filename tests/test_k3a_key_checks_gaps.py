@@ -169,6 +169,6 @@ def test_no_text_file_is_written_again_for_an_original_of_which_another_text_ver
     if file == "missing":
         path.unlink()
     with pytest.raises(KnowledgeError,
-                       match=f"original {sha256[:12]} is blocked here; no text file of it is written again"):
+                       match=f"text version {main['id']}: the text of its original is blocked here; no text file of it is written again"):
         knowledge.repair_text(main["id"], actor="tester")
     assert path.exists() is (file == "intact")

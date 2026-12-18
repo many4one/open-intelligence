@@ -483,6 +483,14 @@ def _documents(ctx, name: str) -> dict[str, dict]:
         return {}
 
 
+def _offered(ctx, name: str, authority) -> dict[str, dict]:
+    """The documents of the case a picker offers: none whose original may not be shown here now."""
+    try:
+        return marks.offered_documents(ctx, name, authority=authority)
+    except CaseError:
+        return {}
+
+
 @_guarded
 async def case_page(request: Request):
     ctx, cases, knowledge = _stores(request.app.state.config)
@@ -492,20 +500,22 @@ async def case_page(request: Request):
     keys = {(d["sha256"], d.get("json_pointer", "")): key for key, d in _documents(ctx, name).items()}
     listed_members = cases.members(name)
     # a member whose source has a newer stored version is named, never exchanged (cases.versions)
-    newer = {n.member.id: n for n in versions.newer_versions(cases, name, authority=knowledge.authority,
-                                                             members=listed_members)}
-    members = [{**m.as_dict(), "key": keys.get((m.sha256, m.pointer), ""), "method": m.found_by.method.value,
+    # a member whose original may not be shown here now names nothing of it (label, note, link, SHA-256), nor a
+    # newer version of it
+    shown = cases.members_shown(name, authority=knowledge.authority, members=listed_members)
+    newer = versions.newer_shown(cases, shown, authority=knowledge.authority)
+    members = [{**s.as_dict(), "key": keys.get((m.sha256, m.pointer), ""), "method": m.found_by.method.value,
                 "review": reviews.get(m.id), "state": member_state(m, reviews.get(m.id)),
-                "newer": newer[m.id].as_dict() if m.id in newer else None}
-               for m in listed_members]
+                "newer": newer[m.id].as_dict() if m.id in newer else None, "mark": s.mark}
+               for s in shown for m in (s.member,)]
     query = request.query_params.get("q", "").strip().lower()
-    if query:
-        members = [m for m in members if query in m["label"].lower()]
+    if query:   # a hidden member is not found by its label
+        members = [m for m in members if m["label"] is not None and query in m["label"].lower()]
     # The claims of the case, one page of them: status, blocks and permissions are read for these rows only.
     listed = knowledge.claims_page(case=name, page=page_number(request.query_params.get("seite")), size=PAGE_SIZE)
     statuses = knowledge.statuses([c["id"] for c in listed["rows"]])
     claims = [{**c, "status": statuses[c["id"]]} for c in listed["rows"]]
-    documents = _documents(ctx, name)
+    documents = _offered(ctx, name, knowledge.authority)
     return _page(request, "case.html.j2", case=case, members=members, claims=claims, kinds=CLAIM_KINDS, query=query,
                  claims_total=listed["total"], page=listed["page"], pages=listed["pages"],
                  address=f"/fall/{name}?" + (urlencode({"q": query}) + "&" if query else ""),
@@ -537,7 +547,7 @@ async def claim_page(request: Request):
     claim = knowledge.claim(claim_id)
     status = knowledge.status(claim_id)
     evidence = knowledge.evidence_view(claim_id, context_chars=CONTEXT_CHARS)
-    documents = _documents(ctx, claim["case_name"]) if claim["case_name"] else {}
+    documents = _offered(ctx, claim["case_name"], knowledge.authority) if claim["case_name"] else {}
     topics = knowledge.topics_of("claim", str(claim_id))
     assigned = {t["entry"]["id"] for t in topics}
     return _page(request, "claim.html.j2", claim=claim, status=status, evidence=evidence, kinds=CLAIM_KINDS,

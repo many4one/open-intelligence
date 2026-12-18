@@ -33,6 +33,7 @@ def execute(order, out: Path, *, store: str, actor: str, workspace: str | None, 
     internal working output, then moved). ``order`` is the order itself, or a function that reads it and
     returns ``(order, order_bytes, subject)`` (a case's order, its bytes and the case's subject); it is called
     only once the staging exists, so that nothing is read before (E-3)."""
+    ctx = authority = None
     try:
         # The context is the one of the command line (B-16). The pages are the operator's local view: an
         # internal working output, decided by ``data/protection`` for the level and the blocks.
@@ -47,7 +48,8 @@ def execute(order, out: Path, *, store: str, actor: str, workspace: str | None, 
                                     purpose=f"local compare view: {result.record['title']}",
                                     subject=subject, order=order_bytes, stage=stage)
     except (OriginalError, StoreError, ScopeError, OSError) as error:   # also an original that cannot be read
-        print(f"Comparison not possible: {error}", file=sys.stderr)
+        # an original that may not be shown here now is named by its key only (run.refusal)
+        print(f"Comparison not possible: {run.refusal(ctx, authority, error)}", file=sys.stderr)
         return cli_common.USAGE if isinstance(error, (run.OrderError, ScopeError)) else cli_common.FAILED
     record = result.record
     if as_json:

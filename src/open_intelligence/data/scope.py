@@ -700,17 +700,35 @@ class ScopeContext:
         public area); ``withdrawn`` (proven: not stored any more, or a copy's rules do not permit ``operations``;
         ``refusal`` says what counts as proof; this stays so until someone changes it); ``unavailable`` (block data or a store cannot be read now: the
         answer is open, nothing may be shown meanwhile, and nothing is to be decided or discarded on it)."""
+        return self.show_states([sha256], operations, authority=authority)[sha256]
+
+    def show_states(self, sha256s, operations, *, authority) -> dict[str, str]:
+        """``show_state`` of each of these originals, with one question to the block data for all of them
+        (``blocked_among``): the effort follows the number asked for, not the holdings. Block data that cannot be
+        read leaves every answer open (``unavailable``), as for one."""
         import sqlite3
         from open_intelligence.data.original_store import StoreError
+        wanted = list(dict.fromkeys(sha256s))
         try:
-            if self.original_blocked(sha256):
-                return "blocked"
-            self.permitted_copies(sha256, operations, authority=authority)
+            blocked = self.blocked_among(wanted)
         except StoreError as error:
-            return self.refusal(sha256, error)[0]
+            return {sha256: self.refusal(sha256, error)[0] for sha256 in wanted}
         except (OSError, sqlite3.Error):
-            return "unavailable"
-        return "ok"
+            return dict.fromkeys(wanted, "unavailable")
+        states = {}
+        for sha256 in wanted:
+            if sha256 in blocked:
+                states[sha256] = "blocked"
+                continue
+            try:
+                self.permitted_copies(sha256, operations, authority=authority)
+            except StoreError as error:
+                states[sha256] = self.refusal(sha256, error)[0]
+            except (OSError, sqlite3.Error):
+                states[sha256] = "unavailable"
+            else:
+                states[sha256] = "ok"
+        return states
 
     @staticmethod
     def copies_permit(store, copies, operations, *, authority, configured: bool = False) -> None:

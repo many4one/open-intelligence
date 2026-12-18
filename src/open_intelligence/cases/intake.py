@@ -18,8 +18,9 @@ other member of the case whose source now has a newer stored version, so also on
 
 An original that may not be read in this scope now (blocked, withdrawn, refused by its rules) is never added, and
 one that is a member already is not found again either (``CaseStore.check_readable``, before the key is looked
-up): ``propose`` answers ``Refused`` and records it as a problem of this one document, by the first characters of its
-SHA-256 and never by its title or label, and the run goes on with the rest (it ends as partial).
+up): ``propose`` answers ``Refused`` and records it as a problem of this one document, once per original and state
+and naming nothing of it (no title, label or SHA-256; Paket 8), and the run goes on with the rest (it ends as
+partial).
 
 Known limit: a member stores one Fundweg. A further way is only named in the run's report and is
 not kept; a member must later be able to keep several Fundwege (docs/plan.md, "Spätere
@@ -71,12 +72,21 @@ class Refused:
     state: str
 
 
+def found_here(state: str) -> str:
+    """The problem line of a run for a document it found that may not be read here now: by its state alone, never
+    which document (no title, label or SHA-256; owner decision 6 of 18.12.2026, #207 Paket 8)."""
+    if state == "blocked":
+        return "a document found here is blocked here; it is not added to the case"
+    return f"a document found here may not be read here now ({state}); it is not added to the case"
+
+
 class Intake:
     """The intake of one collection run into one case."""
 
     def __init__(self, cases: CaseStore, name: str, *, authority, actor: str):
         self.cases, self.name, self.authority, self.actor = cases, name, authority, actor
         self.report = Report()
+        self._problems: set = set()   # what the problems already reported are about (``problem``)
 
     def stored(self, outcomes, *, failures: bool = True) -> dict[str, dict]:
         """Count the parts these outcomes stored (and, with ``failures``, report every failed part
@@ -111,7 +121,7 @@ class Intake:
                                     found_by=found_by.with_(key=key), status="proposed")
         except NotReadableHere as error:
             # one problem line per original and reason, however many of its parts or text fields were proposed
-            self.problem(str(error))
+            self.problem(found_here(error.state), about=(error.sha256, error.state))
             return Refused(key, error.sha256, error.state)
         except AlreadyMember as error:
             self.report.skipped += 1
@@ -123,9 +133,12 @@ class Intake:
         self.report.count(role)
         return Added(member)
 
-    def problem(self, text: str) -> None:
-        """Report a problem of one document of this run, once however often it is met."""
-        if text not in self.report.problems:
+    def problem(self, text: str, *, about=None) -> None:
+        """Report a problem of one document of this run, once however often it is met: once per ``about`` (what it
+        is about, e.g. an original and its state, when the text does not name it), else once per text."""
+        about = ("text", text) if about is None else ("about", about)
+        if about not in self._problems:
+            self._problems.add(about)
             self.report.problems.append(text)
 
     def finish(self) -> None:

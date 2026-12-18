@@ -29,6 +29,7 @@ from open_intelligence.cli_common import (
     FAILED, NOTHING, OK, PARTIAL, USAGE, add_common, context, operator_authority,
 )
 from open_intelligence.core.foundation import Operation
+from open_intelligence.data import blocks
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeError
 from open_intelligence.documents import service
@@ -212,10 +213,12 @@ def main(argv) -> int:
             print(f"  Embeddings: {vectors.get('model') or 'none'}"
                   + (f", {vectors['vectors']} of {vectors['chunks']} chunk(s) embedded" if vectors.get("model") else ""))
             for item in report["stale_or_not_permitted"]:
-                print(f"  STALE {item['sha256'][:16]}...: {', '.join(item['problems'])} - run 'documents rebuild-index'")
+                print(f"  STALE {service.stale_name(item)}: {', '.join(item['problems'])} - run "
+                      "'documents rebuild-index'")
             for d in report["documents_detail"]:
                 if d["status"] not in ("ok",):
-                    print(f"  {d['status'].upper()} {d['sha256'][:16]}... {d['format']}: {'; '.join(d['warnings'])}")
+                    print(f"  {d['status'].upper()} {d['sha256'][:16]}... {d['format']}: {'; '.join(d['warnings'])}"
+                          + (blocks.BLOCKED_SUFFIX if d.get(blocks.BLOCKED_FIELD) else ""))
             return OK
         extraction, chunking = _configs(args)
         report = service.rebuild(ctx, authority=operator_authority(args.actor, service.PROCESS),

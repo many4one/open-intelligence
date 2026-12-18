@@ -330,7 +330,11 @@ uv run --group documents --group embeddings python scripts/measure_devices.py \
     is kept as before F6, in English and possibly with text of the document (open point O-3); the reasons of an
     abort are fixed codes with German sentences. Because a warning may repeat text, it is shown only where its
     original may be shown: `documents status` (also `--json`) prints one fixed note instead of the warnings of an
-    original that is blocked or no longer permitted (the decision of the search for an index record), and
+    original that is blocked or no longer permitted (the decision of the search for an index record), and for the
+    same original `documents status --json` gives no record id of any of its captures (for an imported file that is
+    its file name; the document stays listed with SHA-256, retrieval ids, status and counts; the index keeps the
+    record id; a record whose decision cannot be made, for example because block data cannot be read, is withheld
+    the same way and listed as not permitted, and the report goes on), and
     `documents process` prints that note for an original whose text version is blocked or deleted in the
     knowledge layer. The index keeps the warnings with the row, as it keeps the chunks; a block does not remove
     them, `originals delete` does. A blocked, not deleted original is still processed when asked; the owner's
