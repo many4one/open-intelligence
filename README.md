@@ -462,6 +462,25 @@ why (as `case project --confirm` does for a whole Regelungsvorhaben).
 A collection run (`case collect`, `case hearing`, `case consultation`) adds nothing twice; when it
 finds an original that is already a member in the same role but was found another way, its notes
 name that member and how it was found.
+When a run stores a **newer version** of a document that is already a member (a corrected Drucksache, a
+changed register statement, a new `v=` version of a ministry statement, or a register statement whose text
+was missing at first and is published later), the member keeps the version it has, so comparisons and
+packages stay reproducible, but never silently: the run's output names the member („member 5 (…): the
+source has a newer version …“ or „the register now has a text for this statement“), once per member, also a
+member the run did not find again (a register statement the newly stored entry no longer contains: „… no
+longer contains it“) and also when a source ended the run half way, and so do `case show`
+(a `note:` line under the member, `newer_versions` in `--json`), the case page of the Redaktion and
+`case package` (a note before the package is made, and the section „Neuere Fassungen der Quellen“ in the
+release note, `newer_versions` in `freigabe.json`, without the newer original's checksum). A register
+statement is compared field by field (found again by its number), so a change of another statement of the
+same entry is not named. To use the newer version, remove the member (`case remove … --reason`) and collect
+again: the newer version is proposed for confirmation. Nothing is said about a newer version that may not be
+shown here (blocked, withdrawn, or not readable now), nor about a member that may not be shown; hand imports
+are never compared. Every source that holds the member's bytes is looked at (the same Drucksache reached
+through DIP and through a hearing page, or also imported by hand), and in a run also the source of the
+document it just stored if it is of the same kind (DIP's full text beside a member's PDF is another part of the
+same document, not a newer version of it), but of each source only its newest stored version. Only the confirmed sources and
+targets a package compares are named in the package and its release note.
 `case compare` compares confirmed sources against confirmed targets (targets with a date in
 date order, so the earliest version comes first) and writes the generated order
 (`auftrag.json`) next to the pages. Membership in a case only says that a document was
@@ -735,6 +754,15 @@ something else (they are not compared, and a later collection does not propose t
 `--except` (statement number or member id, repeatable) leaves a paper as it is. Excepted papers
 and groups nobody decided stay open. Every decision is recorded per paper with the project,
 the person, the time and the note.
+
+A rejection stays until a person names the paper again. `case confirm NAME --role source`
+confirms only papers nobody has decided yet; papers whose latest decision is a rejection are left
+out, and the output says how many (`2 member(s) confirmed; 2 rejected left out …`). If only
+rejected papers remain, it records nothing and ends with an error that names their number. To
+confirm a rejected paper, name its member id (`case confirm NAME 9`) or confirm its group with
+`case project NAME RV… --confirm --yes`. `case show` marks such a paper `[verworfen]` (`state:
+rejected` with `--json`), and the case page of the Redaktion shows it as „verworfen“ and counts it
+separately; the decision under each status is named in German too („verworfen von …“, „bestätigt von …“).
 
 `case coverage NAME [--out abdeckung.html] [--json]` shows the source coverage of a case,
 computed only from what is stored: which organisations from the register the case knows,
@@ -1087,7 +1115,13 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   case now; `--result ergebnis.json` takes the finding from a file and leaves it *ungeprüft* until
   `show --verify` computes the case and finds the same finding. A different finding invalidates the
   reference for good. `show` reports quotes (*Zitat*) and computed findings (*Verlaufsbefund*)
-  separately.
+  separately. The finding is compared by what it says, not by how the result numbers its documents: a
+  document key in it (the Fassung a Zuordnung, split or merge names, `T1`) counts as that Fassung's SHA-256,
+  the Fassung it is compared against counts too, and who confirmed a Zuordnung and when does not count
+  (whether it is certain does). Adding an earlier Fassung to the case, or confirming with `case match --same`
+  a Zuordnung the finding rests on that was already certain, leaves an unchanged finding usable. Confirming a
+  proposed, uncertain Zuordnung makes it certain, and that is a change: the claim must be reviewed again.
+  Another previous Fassung, Zustand, similarity, certainty or wording is a change too (#207, Paket 7). The stored snapshot is not changed.
 - Each change of a claim's evidence makes a new **evidence state**; an assessment names the state
   it judged (`--state`, shown by `show`), and is only accepted for the current one. **A confirmation
   is accepted only once the evidence is technically verified** (quote found, finding recomputed);
@@ -1480,6 +1514,15 @@ without a case (uploads and what the connectors fetched into it); the public are
   deleted case's assignments. If `case delete` stops half way, `case list` names the unfinished deletion and
   repeating `case delete NAME` finishes it.
 - `case add` (and every other way into a case) takes only a document that may be read now and is not blocked.
+  In a collection run (`case collect`, `case hearing`, `case consultation`) such a document ends nothing: it is
+  not added and is reported as a problem of this one document ("original 1a2b3c4d5e6f may not be read here now
+  (blocked) …", once per original, never with its title or label); the run goes on with the rest, prints its
+  report and ends as partial (exit code 3). This holds also for a document that is already a member and was
+  blocked since: it is refused, not found again. A register entry refused so contributes none of its statements
+  and no draft bill it names, also where the draft bills are taken from the entries already stored
+  (`case collect … --no-lobbyregister --draft-bill`, and `case consultation NAME` without URL, which then also
+  ends as partial); a refused DIP target's printed-matter number starts no register search. `case add` by hand still ends with the error. When it cannot be checked now
+  whether a document may be read (the answer is open), the run ends with an error: nothing is decided on it.
 - A topic's page lists and counts only documents that may be read now and are not blocked (the library's
   gate); a claim whose text is hidden is listed without text, and the note of a relationship is hidden with
   either of its ends. The same holds for the reason of a removal (of an assignment, a contradiction or a

@@ -4,7 +4,7 @@
 <p><a href="/faelle">Alle Fälle</a></p>
 <h1>{{ case.title }}</h1>
 {% if case.question %}<p>{{ case.question }}</p>{% endif %}
-<p class="muted">Fall {{ case.name }}{% if case.anchor %} · Anker {{ case.anchor }}{% endif %} · {{ counts.confirmed }} bestätigte, {{ counts.proposed }} vorgeschlagene Mitglieder</p>
+<p class="muted">Fall {{ case.name }}{% if case.anchor %} · Anker {{ case.anchor }}{% endif %} · {{ counts.confirmed }} bestätigte, {{ counts.proposed }} vorgeschlagene Mitglieder{% if counts.rejected %}, {{ counts.rejected }} verworfene{% endif %}</p>
 
 {% if topics %}<p>Themen: {% for t in topics %}<a href="/eintrag/{{ t.entry.id }}">{{ t.entry.title }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
 
@@ -56,12 +56,13 @@
 
 <h2 id="dokumente">Dokumente</h2>
 <form method="get" action="/fall/{{ case.name }}#dokumente"><label for="q">Dokumente durchsuchen (Beschriftung)</label><input id="q" type="text" name="q" value="{{ query }}"><button type="submit">Suchen</button></form>
+{% if newer_count %}<p class="meldung">{{ newer_count }} Dokument(e) dieses Falls: die Quelle hat eine neuere gespeicherte Fassung. Der Fall verwendet weiter die bisherige; nichts wurde ausgetauscht. Für die neuere Fassung: Dokument entfernen und erneut sammeln, sie wird dann vorgeschlagen.</p>{% endif %}
 <table>
 <tr><th>Nr.</th><th>Dokument</th><th>Rolle</th><th>Fundweg</th><th>Status</th></tr>
 {% for m in members %}
-<tr><td>{{ m.key or "–" }}</td><td>{{ m.label }}{% if m.link %}<br><a href="{{ m.link }}" rel="noreferrer">Quelle</a>{% endif %}<br><span class="muted">SHA-256 {{ m.sha256[:16] }}…</span></td>
+<tr><td>{{ m.key or "–" }}</td><td>{{ m.label }}{% if m.link %}<br><a href="{{ m.link }}" rel="noreferrer">Quelle</a>{% endif %}<br><span class="muted">SHA-256 {{ m.sha256[:16] }}…</span>{% if m.newer %}<br><strong>Neuere Fassung:</strong> <span>{% if m.newer.kind == "gone" %}Die neueste gespeicherte Fassung der Quelle (abgerufen am {{ m.newer.retrieved_at[:10] }}) enthält diese Stellungnahme nicht mehr.{% elif m.newer.kind == "text-published" %}Das Register enthält inzwischen einen Text zu dieser Stellungnahme (abgerufen am {{ m.newer.retrieved_at[:10] }}); sie bleibt hier ein Hinweis ohne Text.{% else %}Die Quelle hat eine neuere Fassung (abgerufen am {{ m.newer.retrieved_at[:10] }}, SHA-256 {{ m.newer.newer_sha256[:12] }}…); der Fall verwendet weiter diese.{% endif %}</span>{% endif %}</td>
 <td>{{ {"source": "Stellungnahme", "target": "Fassung", "hint": "Hinweis"}[m.role] }}</td><td>{{ m.method }}</td>
-<td><span class="status {{ 'status-ok' if m.status == 'confirmed' else 'status-offen' }}">{{ "bestätigt" if m.status == "confirmed" else "Vorschlag" }}</span>{% if m.review %}<br><span class="muted">{{ m.review.decision }} von {{ m.review.decided_by }}</span>{% endif %}</td></tr>
+<td><span class="status {{ {'confirmed': 'status-ok', 'rejected': 'status-nein'}.get(m.state, 'status-offen') }}">{{ {"confirmed": "bestätigt", "rejected": "verworfen"}.get(m.state, "Vorschlag") }}</span>{% if m.review %}<br><span class="muted">{{ {"confirmed": "bestätigt", "rejected": "verworfen"}.get(m.review.decision, m.review.decision) }} von {{ m.review.decided_by }}</span>{% endif %}</td></tr>
 {% endfor %}
 </table>
 {% if removals %}

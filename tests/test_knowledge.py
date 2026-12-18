@@ -503,6 +503,9 @@ def test_find_again_follows_the_stable_key_when_ids_and_keys_move(store, root):
     moved["history"]["versions"] = [keys[v] for v in moved["history"]["versions"]]
     for chain in moved["history"]["chains"]:
         chain["id"] = "X" + chain["id"]
+        for step in chain["steps"]:   # the key inside a step's Zuordnung moves too (approved 18.12.2026, #207 Paket 7)
+            if step and "link" in step:
+                step["link"]["from"]["version"] = keys[step["link"]["from"]["version"]]
     assert history_refs.find_again(moved, ref) == ("ok", "unverändert")
     with pytest.raises(history_refs.HistoryRefError, match="no Vorschrift"):
         history_refs.locate(record, "§ 99", "T2")

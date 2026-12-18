@@ -45,7 +45,8 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from open_intelligence import cli_common
-from open_intelligence.cases.store import CaseError, CaseStore
+from open_intelligence.cases import versions
+from open_intelligence.cases.store import CaseError, CaseStore, member_state
 from open_intelligence.comparison import pages
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data import blocks, sqlite_busy
@@ -489,8 +490,14 @@ async def case_page(request: Request):
     case = cases.get(name)
     reviews = cases.reviews(name)
     keys = {(d["sha256"], d.get("json_pointer", "")): key for key, d in _documents(ctx, name).items()}
+    listed_members = cases.members(name)
+    # a member whose source has a newer stored version is named, never exchanged (cases.versions)
+    newer = {n.member.id: n for n in versions.newer_versions(cases, name, authority=knowledge.authority,
+                                                             members=listed_members)}
     members = [{**m.as_dict(), "key": keys.get((m.sha256, m.pointer), ""), "method": m.found_by.method.value,
-                "review": reviews.get(m.id)} for m in cases.members(name)]
+                "review": reviews.get(m.id), "state": member_state(m, reviews.get(m.id)),
+                "newer": newer[m.id].as_dict() if m.id in newer else None}
+               for m in listed_members]
     query = request.query_params.get("q", "").strip().lower()
     if query:
         members = [m for m in members if query in m["label"].lower()]
@@ -505,8 +512,9 @@ async def case_page(request: Request):
                  removals=cases.removals(name, authority=knowledge.authority), topics=knowledge.topics_of("case", name),
                  renderings=PERSON_RENDERINGS, rendering_names=RENDERING_NAMES, documents=documents,
                  fassungen=[(key, d) for key, d in documents.items() if key.startswith("T")],
-                 counts={"confirmed": sum(1 for m in members if m["status"] == "confirmed"),
-                         "proposed": sum(1 for m in members if m["status"] == "proposed")})
+                 newer_count=len(newer),
+                 counts={state: sum(1 for m in members if m["state"] == state)
+                        for state in ("confirmed", "proposed", "rejected")})
 
 
 def _excerpt(text: str, start: int, end: int) -> dict:

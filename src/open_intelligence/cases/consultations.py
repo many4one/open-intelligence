@@ -6,7 +6,8 @@ proposed source of the case, with ministry, bill and date of the draft. A repeat
 adds nothing twice: the ``v=`` marker of each download link is its version.
 
 ``pages`` lists the ministry pages that the register entries stored for the case name for their
-draft bills (no request), so a person can see where a consultation may be published.
+draft bills (no request), so a person can see where a consultation may be published; an entry that may
+not be read here now names none and is reported by its SHA-256 prefix.
 
 Matching with the case's other sources is the one of the hearing statements (``hearings.match``):
 the same paper, another version of a paper the case holds, or new to the case. It is a text
@@ -19,7 +20,7 @@ from open_intelligence.acquisition import ministry_consultation as consultation
 from open_intelligence.acquisition.collect import collect
 from open_intelligence.cases import hearings
 from open_intelligence.cases.collect import stored_draft_bills
-from open_intelligence.cases.intake import Intake
+from open_intelligence.cases.intake import Intake, Refused
 from open_intelligence.cases.store import CaseStore, FoundBy, Method
 
 METHOD = Method.CONSULTATION
@@ -27,7 +28,7 @@ METHOD = Method.CONSULTATION
 
 def collect_consultation(intake: Intake, connector, store, url: str) -> list[str]:
     """Store the statements listed on the ministry page ``url`` and add them to the case as
-    proposed sources. Returns the member keys of the statements."""
+    proposed sources. Returns the member keys of the statements (not of an original refused here, see ``Intake``)."""
     report = intake.report
     found, page = connector.page(url)
     # Both addresses of the page decide (it may redirect, e.g. bmj.de to bmjv.de), and for each statement
@@ -73,8 +74,7 @@ def collect_consultation(intake: Intake, connector, store, url: str) -> list[str
             continue
         meta = item.metadata
         key = f"{METHOD}:{item.record_id}"
-        keys.append(key)
-        intake.propose(stored, key=key, role="source",
+        proposed = intake.propose(stored, key=key, role="source",
              label=f"{meta['author']}: Stellungnahme zum Referentenentwurf {meta['ministry_short']}"
                    + (f" vom {meta['draft_date']}" if meta["draft_date"] else "")
                    + (f", eingereicht {meta['statement_date']}" if meta["statement_date"] else "") + f" ({found.title})",
@@ -85,13 +85,21 @@ def collect_consultation(intake: Intake, connector, store, url: str) -> list[str
                                  else "date of the draft",
                                  draft_date=meta["draft_date"], author=meta["author"], section=meta["section"],
                                  detail=f"{meta['ministry_short']}, Verbändebeteiligung: {meta['author']}"))
+        if not isinstance(proposed, Refused):  # a refused original is not a member: reported, not kept
+            keys.append(key)
     return keys
 
 
-def pages(cases: CaseStore, name: str, authority) -> list[dict]:
-    """Ministry pages of draft bills named by the register entries stored for the case (no request)."""
+def pages(cases: CaseStore, name: str, authority, problems: list | None = None) -> list[dict]:
+    """Ministry pages of draft bills named by the register entries stored for the case (no request). A register
+    entry that may not be read here now names none; with ``problems``, it is named there by the first characters
+    of its SHA-256 and its state (``collect.stored_draft_bills``)."""
     seen, found = set(), []
-    for draft in stored_draft_bills(cases, name, authority):
+    drafts = stored_draft_bills(cases, name, authority)
+    if problems is not None:
+        # a plain list (a replaced ``stored_draft_bills``) names no problem
+        problems += getattr(drafts, "problems", [])
+    for draft in drafts:
         page = draft.get("project_page") or ""
         if page and page not in seen:
             seen.add(page)

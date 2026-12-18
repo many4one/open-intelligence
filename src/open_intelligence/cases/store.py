@@ -184,6 +184,17 @@ REVIEWS_TABLE = """CREATE TABLE IF NOT EXISTS reviews (
     decided_by TEXT NOT NULL
 )"""
 REVIEW_DECISIONS = ("confirmed", "rejected")
+
+
+def member_state(member, review: dict | None) -> str:
+    """A member as a person sees it: ``confirmed`` (compared), ``rejected`` (its latest review is a
+    rejection; not compared) or ``proposed`` (no decision yet). The one rule for ``case show``, the
+    Redaktion and the bulk confirmation (``CaseStore.confirm``)."""
+    if review and review.get("decision") == "rejected":
+        return "rejected"
+    return "confirmed" if member.status == "confirmed" else "proposed"
+
+
 # Collections before reviews by project marked topic candidates in their label; a compared
 # document is named without it.
 CANDIDATE_SUFFIX = " – Kandidat (Themenbegriff), zu bestätigen"
@@ -273,6 +284,17 @@ class AlreadyMember(CaseError):
     def __init__(self, message: str, member: "Member"):
         super().__init__(message)
         self.member = member
+
+
+class NotReadableHere(CaseError):
+    """The original may not be read in this scope now (``state``: blocked in the knowledge layer, withdrawn, or a
+    copy's rules refuse), so it is not added to a case. A refusal of this one original, not of the run: a collection
+    reports it as a problem of this document and goes on with the rest. The message names the original by the
+    first characters of its SHA-256, never by its title or label."""
+
+    def __init__(self, sha256: str, state: str):
+        super().__init__(f"original {sha256[:12]} may not be read here now ({state}); it is not added to a case")
+        self.sha256, self.state = sha256, state
 
 
 @dataclass(frozen=True)
@@ -425,6 +447,24 @@ class CaseStore:
         register statement number), so a repeated collection does not add it again."""
         return any(m.found_by.key == key for m in self.members(name))
 
+    def check_readable(self, sha256: str, authority) -> list:
+        """The one rule whether an original may become (or be found again as) a member here now: it may be shown
+        in this scope (``ScopeContext.show_state``: not blocked in the knowledge layer, not withdrawn, still
+        stored) and a partition holds it in which every copy permits reading. Returns those copies
+        (``permitted_copies``). Raises ``NotReadableHere`` (blocked, withdrawn, a copy's rules refuse) and
+        ``CaseError`` when the answer is open (``unavailable``): nothing is decided on it, the run stops.
+        ``add`` calls it under the deletion lock; a collection calls it for every stored part it proposes,
+        also for one that is a member already (``Intake.propose``)."""
+        state = self.ctx.show_state(sha256, (Operation.READ,), authority=authority)
+        if state == "unavailable":  # the answer is open: nothing is decided on it, the run stops
+            raise CaseError(f"original {sha256[:12]} cannot be checked now; try again later")
+        if state != "ok":
+            raise NotReadableHere(sha256, state)
+        try:
+            return self.ctx.permitted_copies(sha256, (Operation.READ,), authority=authority)
+        except StoreError as error:
+            raise NotReadableHere(sha256, error.code) from None
+
     def add(self, name: str, digest: str, *, role: str, label: str, authority, actor: str,
             found_by: FoundBy, status: str = "confirmed", note: str = "", link: str = "", pointer: str = "") -> Member:
         """Add a stored original; ``digest`` may be a prefix of its SHA-256 (at least 12 characters).
@@ -459,16 +499,7 @@ class CaseStore:
             # copy permits reading (``permitted_copies``), the newest of them; never a copy of a partition that
             # does not permit, because another partition does.
             sha256 = source_text.find_by_sha(self.ctx, authority, digest.lower())[1].sha256
-            state = self.ctx.show_state(sha256, (Operation.READ,), authority=authority)
-            if state != "ok":
-                raise CaseError(f"original {sha256[:12]} " + (
-                    "cannot be checked now; try again later" if state == "unavailable"
-                    else f"may not be read here now ({state}); it is not added to a case"))
-            try:
-                copies = self.ctx.permitted_copies(sha256, (Operation.READ,), authority=authority)
-            except StoreError as error:
-                raise CaseError(f"original {sha256[:12]} may not be read here now ({error.code}); it is not "
-                                "added to a case") from None
+            copies = self.check_readable(sha256, authority)
             retrieval = max((copy for _, copy in copies), key=lambda copy: copy.retrieved_at)
             return self._insert_member(name, retrieval, role=role, label=label, actor=actor, found_by=found_by,
                                        status=status, note=note, link=link, pointer=pointer)
@@ -626,27 +657,80 @@ class CaseStore:
     def review(self, name: str, member_ids: list[int], decision: str, *, actor: str, project: str = "",
                note: str = "") -> None:
         """Record a person's decision on these members in one transaction: ``confirmed`` also
-        marks them confirmed (compared), ``rejected`` marks them proposed again (not compared)."""
+        marks them confirmed (compared), ``rejected`` marks them proposed again (not compared).
+        Naming a member here decides it whatever its earlier decision was (also a rejected one)."""
         if decision not in REVIEW_DECISIONS:
             raise CaseError(f"decision must be one of {', '.join(REVIEW_DECISIONS)}")
         known = {m.id for m in self.members(name)}
         unknown = sorted(set(member_ids) - known)
         if unknown:
             raise CaseError(f"case {name} has no member {', '.join(map(str, unknown))}")
-        status = "confirmed" if decision == "confirmed" else "proposed"
-        at = _now()
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
             try:
-                for member in member_ids:
-                    db.execute("INSERT INTO reviews (case_name, member_id, decision, project, note, decided_at, "
-                               "decided_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                               (name, member, decision, project, note.strip(), at, actor))
-                    db.execute("UPDATE members SET status = ? WHERE case_name = ? AND id = ?", (status, name, member))
+                self._record_reviews(db, name, member_ids, decision, actor=actor, project=project, note=note)
                 db.execute("COMMIT")
             except BaseException:
                 db.execute("ROLLBACK")
                 raise
+
+    @staticmethod
+    def _record_reviews(db, name: str, member_ids: list[int], decision: str, *, actor: str, project: str,
+                        note: str) -> None:
+        status = "confirmed" if decision == "confirmed" else "proposed"
+        at = _now()
+        for member in member_ids:
+            db.execute("INSERT INTO reviews (case_name, member_id, decision, project, note, decided_at, "
+                       "decided_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                       (name, member, decision, project, note.strip(), at, actor))
+            db.execute("UPDATE members SET status = ? WHERE case_name = ? AND id = ?", (status, name, member))
+
+    def confirm(self, name: str, member_ids: list[int] = (), *, role: str = "", match: str = "", actor: str,
+                note: str = "") -> dict:
+        """Confirm the named members and, with ``role``, every member of that role (and Fundweg ``match``)
+        that still waits for a first decision, in one transaction with a Prüfvermerk each.
+
+        The bulk form never takes a member whose latest decision is a rejection: a person decided it is about
+        something else, and only naming it again (its member id here, or ``case project --confirm``) undoes
+        that. Returns ``{"confirmed": [ids], "rejected_left_out": n}``; raises when nothing is named."""
+        if match and not role:
+            raise CaseError("--match needs --role")
+        ids = list(member_ids)
+        self.get(name)
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                known = {r["id"] for r in db.execute("SELECT id FROM members WHERE case_name = ?", (name,))}
+                unknown = sorted(set(ids) - known)
+                if unknown:
+                    raise CaseError(f"case {name} has no member {', '.join(map(str, unknown))}")
+                left_out = 0
+                if role:
+                    latest = self._latest_decisions(db, name)
+                    for row in db.execute("SELECT id, found_by FROM members WHERE case_name = ? AND role = ? "
+                                          "AND status = 'proposed' ORDER BY id", (name, role)).fetchall():
+                        if match and FoundBy.from_json(json.loads(row["found_by"])).get("match") != match:
+                            continue
+                        if latest.get(row["id"]) == "rejected":
+                            left_out += 1 if row["id"] not in ids else 0
+                            continue
+                        ids.append(row["id"])
+                ids = list(dict.fromkeys(ids))
+                if not ids:
+                    raise CaseError(f"no member of role {role} waits for a decision; {left_out} rejected left out "
+                                    "(confirm one by its member id or with case project --confirm)"
+                                    if left_out else "name member ids or --role")
+                self._record_reviews(db, name, ids, "confirmed", actor=actor, project="", note=note)
+                db.execute("COMMIT")
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+        return {"confirmed": ids, "rejected_left_out": left_out}
+
+    @staticmethod
+    def _latest_decisions(db, name: str) -> dict[int, str]:
+        return {r["member_id"]: r["decision"] for r in db.execute(
+            "SELECT member_id, decision FROM reviews WHERE case_name = ? ORDER BY id", (name,))}
 
     def reviews(self, name: str) -> dict[int, dict]:
         """The latest review per member id (decision, project, note, decided_at, decided_by)."""
@@ -732,12 +816,18 @@ class CaseStore:
                  "later": {"sha256": r["later_sha256"], "unit": r["later_unit"]}, "decision": r["decision"],
                  "by": r["decided_by"], "at": r["decided_at"]} for r in rows]
 
+    def compared(self, name: str) -> list[Member]:
+        """The one definition of what a comparison (and so a package) of the case compares: its confirmed
+        sources and targets, in the order they were added. ``order`` is built from it; whatever a package says
+        about the compared documents (e.g. newer versions in its release note) is said about these only."""
+        return [m for m in self.members(name) if m.status == "confirmed" and m.role in ("source", "target")]
+
     def order(self, name: str, *, workspace: str | None, need: tuple[str, ...] = ("source", "target")) -> dict:
         """The comparison order of a case: confirmed sources against confirmed targets, in the
         order they were added (so S1, T1 … stay stable when members are added later).
         ``need`` names the roles that must have a confirmed member."""
         case = self.get(name)
-        confirmed = [m for m in self.members(name) if m.status == "confirmed"]
+        confirmed = self.compared(name)
         entries = {role: [{k: v for k, v in (("label", m.label.removesuffix(CANDIDATE_SUFFIX)), ("sha256", m.sha256),
                                               ("json_pointer", m.pointer),
                                               ("date", m.found_by.date), ("note", m.note), ("link", m.link),

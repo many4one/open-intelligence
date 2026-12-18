@@ -13,7 +13,12 @@ when a case gains members or the parser changes, so a reference is kept by what 
   computed the same way.
 
 ``find_again`` looks the key up in a newer result; a different step means the finding changed and
-the claim must be reviewed again; the snapshot is never replaced.
+the claim must be reviewed again; the snapshot is never replaced. Steps are compared by what they
+say, not by how the result numbers its documents: every document key in a step (the Fassung a
+Zuordnung, split or merge names) counts as that Fassung's SHA-256, the Fassung the step is compared
+against counts too, and who confirmed a Zuordnung and when does not count (whether it is certain
+does). Adding an earlier Fassung, or confirming the Zuordnung a finding rests on, therefore leaves an
+unchanged finding unchanged.
 """
 
 from __future__ import annotations
@@ -111,6 +116,33 @@ def locate(record: dict, designation: str, version: str) -> dict:
     raise HistoryRefError(f"no Vorschrift or geänderte Vorschrift „{designation}“ in Fassung {version}")
 
 
+_KEYED = ("split_from", "merged_into")  # parts of a step that name a Vorschrift in a Fassung by key
+
+
+def comparable(step: dict, fassung) -> dict:
+    """``step`` as compared: each document key replaced by ``fassung(part, key)``, the SHA-256 of the
+    Fassung it names; who decided a Zuordnung and when left out. The stored step is not changed."""
+    found = dict(step)
+    link = found.get("link")
+    if isinstance(link, dict):
+        link = {k: v for k, v in link.items() if k != "decided"}
+        source = link.get("from")
+        if isinstance(source, dict) and "version" in source:
+            link["from"] = {**source, "version": fassung("link", source["version"])}
+        found["link"] = link
+    for part in _KEYED:
+        named = found.get(part)
+        if isinstance(named, dict) and "version" in named:
+            found[part] = {**named, "version": fassung(part, named["version"])}
+    if isinstance(found.get("since"), str):
+        found["since"] = fassung("since", found["since"])
+    return found
+
+
+def _sha(version: dict | None) -> str | None:
+    return version.get("sha256") if isinstance(version, dict) else None
+
+
 def find_again(record: dict, ref: dict) -> tuple[str, str]:
     """("ok" | "changed" | "missing", detail): the same finding in a newer result ``record``."""
     snapshot = ref["snapshot"]
@@ -132,8 +164,27 @@ def find_again(record: dict, ref: dict) -> tuple[str, str]:
     history = record.get("history") or {}
     if history.get("method") != ref["processing"].get("history"):
         notes.append(f"Verfahren {ref['processing'].get('history')} → {history.get('method')}")
-    if canonical(step) != canonical(snapshot["step"]):
-        changed = sorted(k for k in set(step) | set(snapshot["step"]) if step.get(k) != snapshot["step"].get(k))
+    documents = _documents(record)
+
+    def now(part: str, key: str) -> str:
+        # A key the newer result does not describe names no Fassung: it never equals a SHA-256.
+        return _sha(documents.get(key)) or f"unbekannt:{key}"
+
+    # The snapshot keeps no key list; history.py names the previous Fassung in a Zuordnung or split
+    # (and in ``since``, the last one that amended the unit, which ``as_dict`` does not write) and the
+    # step's own Fassung in a merge.
+    own, before = _sha(snapshot.get("version")), _sha(snapshot.get("previous"))
+
+    def then(part: str, key: str) -> str | None:
+        return own if part == "merged_into" else before
+
+    current, stored = comparable(step, now), comparable(snapshot["step"], then)
+    missing = object()
+    changed = sorted(k for k in set(current) | set(stored) if current.get(k, missing) != stored.get(k, missing))
+    previous = _sha(documents.get(versions[index - 1])) if index else None
+    if previous != before:
+        changed.append("vorherige Fassung")
+    if changed:
         return "changed", "; ".join(notes + [f"geändert: {', '.join(changed)}"])
     return "ok", "; ".join(notes) or "unverändert"
 

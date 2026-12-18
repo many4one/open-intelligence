@@ -27,7 +27,8 @@ from pathlib import Path
 import re
 
 from open_intelligence import cli_common
-from open_intelligence.cases import coverage, report as report_mod
+from open_intelligence.cases import coverage, report as report_mod, versions
+from open_intelligence.cases.store import CANDIDATE_SUFFIX
 from open_intelligence.comparison import pages, run as comparison
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data import output
@@ -114,7 +115,14 @@ def _release_page(note: dict) -> str:
                 + (f' · <a href="{e(r["pdf"])}">PDF</a>' if r["pdf"] else "") + "</li>"
                 for r in note["reports"]) + "</ul>" if note.get("reports") else "")
             + f"<h2>Enthaltene Dokumente</h2><ul>{docs}</ul>"
-            "<p>Die vollständige Liste aller Dateien mit Prüfsummen steht in <a href=\"freigabe.json\">freigabe.json</a>.</p>"
+            + ("<h2>Neuere Fassungen der Quellen</h2><ul>" + "".join(
+                f"<li>{e(n['label'])}: " + (
+                    f"Die neueste gespeicherte Fassung der Quelle (abgerufen am {e(n['retrieved_at'])}) enthält "
+                    "dieses Dokument nicht mehr." if n["kind"] == versions.GONE else
+                    f"Die Quelle hat eine neuere Fassung (abgerufen am {e(n['retrieved_at'])}).")
+                + f" Dieses Paket verwendet die Fassung SHA-256 <code>{e(n['used_sha256'][:12])}</code>….</li>"
+                for n in note["newer_versions"]) + "</ul>" if note.get("newer_versions") else "")
+            + "<p>Die vollständige Liste aller Dateien mit Prüfsummen steht in <a href=\"freigabe.json\">freigabe.json</a>.</p>"
             "<h2>Grenzen</h2><p>Die Seiten zeigen gemeinsamen Wortlaut und die Reihenfolge der Dokumente, nicht "
             "die Ursache einer Änderung. Angaben aus dem Lobbyregister sind Selbstangaben der Eintragenden. "
             "Ob eine Passage eine Aussage inhaltlich trägt, hat ein Mensch zu beurteilen.</p>")
@@ -506,6 +514,13 @@ def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_ro
                   '<a href="quellen.html">Quellen und Originale</a> · <a href="abdeckung.html">Quellenabdeckung</a> · '
                   '<a href="freigabe.html">Freigabevermerk</a></p>', 1),
         encoding="utf-8")
+    # A compared document whose source has a newer stored version is named in the release note (r4-faelle-1):
+    # the package keeps the version the case uses, never silently.
+    newer = versions.newer_versions(store, name, authority=reader, members=store.compared(name))
+    if newer:
+        note["newer_versions"] = [{"label": n.member.label.removesuffix(CANDIDATE_SUFFIX), "kind": n.kind,
+                                   "used_sha256": n.member.sha256, "retrieved_at": n.retrieved_at[:10]}
+                                  for n in newer]
     if reports:
         note["reports_confirmation"] = confirmation   # the operator's statement on origin and passing on
         note["reports"] = _write_reports(out, reports, marks, record, entries, note, pdf)
