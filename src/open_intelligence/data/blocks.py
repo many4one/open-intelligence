@@ -476,6 +476,52 @@ def _rests_on(db, kind, target) -> set[str]:
     return found
 
 
+def rests_on(db, kind, target) -> set[str]:
+    """The originals a claim, a piece of evidence or a history reference rests on (``_rests_on``), for a caller
+    that holds the knowledge database open: what a block of it reaches as a whole document (``ways``)."""
+    return _rests_on(db, kind, target)
+
+
+# What a block reaches, said when it is made (#207, Paket 6, r3-wege-5): one answer for the command line and the
+# Redaktion, from the same rules the outputs ask (``protection._sources``). The codes name ways, never content:
+#   place            the blocked claim, quote or history comparison itself: shown, cited in articles, exported,
+#                    shared (the knowledge layer's rule for blocked content)
+#   document_text    the text of the document (a blocked text version) and every quote from it
+#   case_package, third_party_copy, external_model
+#                    the whole document in a case package, in a copy or pages for third parties, in a request to a
+#                    model outside this machine (``whole``)
+#   own_use          the whole document in an output for one's own use and in a request to a model on this machine
+#   rest_of_document the other places of the same document, in other claims and in articles
+# ``hint`` names the step that also closes the open ways of the document: blocking its text version.
+# ``unread`` names the ways that cannot be told now, because the block data cannot be read (the outputs refuse
+# them meanwhile, ADR-079).
+WHOLE_WAYS = ("case_package", "third_party_copy", "external_model")
+
+
+def ways(kind: str, reason: str, *, on_documents: bool, barred: bool = False, text_blocked: bool = False,
+         unread: bool = False) -> dict:
+    """{"blocked": [codes], "open": [codes], "unread": [codes], "hint": code or None} for a block of ``kind`` for
+    ``reason``; ``on_documents``: the target rests on at least one original (``rests_on``; not asked for a text
+    version, whose block is one of its document). The state of those originals after the block, as the outputs
+    ask it (``KnowledgeStore._ways``): ``barred``, each of them may not be passed on as a whole
+    (``passing_on_barred``) or has a blocked text version; ``text_blocked``, each has a blocked text version
+    (``blocked_among``; given only with ``barred``); ``unread``, the block data could not be read. A way of a
+    document is said closed only when it is closed for each document the target rests on."""
+    if kind == "text_version":
+        return {"blocked": ["document_text", *WHOLE_WAYS, "own_use"], "open": [], "unread": [], "hint": None}
+    if kind not in RESTING or not on_documents:
+        return {"blocked": ["place"], "open": [], "unread": [], "hint": None}
+    if unread:
+        closed = [*WHOLE_WAYS] if reason in PASSING_ON_BARRED_BY else []
+        rest = [way for way in (*WHOLE_WAYS, "rest_of_document", "own_use") if way not in closed]
+        return {"blocked": ["place", *closed], "open": [], "unread": rest, "hint": None}
+    whole = reason in PASSING_ON_BARRED_BY or barred
+    found = {"blocked": ["place"] + (["document_text"] if text_blocked else []), "open": [], "unread": []}
+    found["blocked" if whole else "open"].extend(WHOLE_WAYS)
+    found["blocked" if text_blocked else "open"].extend(["rest_of_document", "own_use"])
+    return {**found, "hint": None if whole else "block_text_version"}
+
+
 def _barred(db, wanted) -> dict[str, str]:
     """{SHA-256: reason} among ``wanted`` in the knowledge database ``db`` is open on, read both ways: the blocks
     of claims, evidence and history references by the index, and once more from the table alone

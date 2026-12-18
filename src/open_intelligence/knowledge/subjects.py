@@ -29,6 +29,7 @@ from __future__ import annotations
 from open_intelligence.data import protection
 from open_intelligence.data.protection import Facts
 from open_intelligence.knowledge import marks as marks_module
+from open_intelligence.knowledge.articles import HIDDEN
 from open_intelligence.knowledge.store import BASIS_HOLDS, KnowledgeError
 
 _TOKEN = protection.resolver_token(__name__)
@@ -58,6 +59,7 @@ class ArticleVersionSubject:
         self._articles, self._slug, self._number, self._purpose = articles, slug, raw["number"], purpose
         self._sha256 = raw["sha256"]
         self._shown_hidden: frozenset | None = None      # positions hidden when the content was made
+        self._shown_title_hidden = False                 # whether the title was hidden then
         self._shown_claims: dict = {}                    # claim -> (evidence state, originals) at that moment
         self._shown_approval: str | None = None          # uid of the approval for the purpose at that moment
         self.reference = f"{articles.article(slug)['uid']}/{raw['number']}" + ("" if purpose else "/working")
@@ -68,6 +70,7 @@ class ArticleVersionSubject:
         raw = self._articles._raw_version(self._slug, self._number)
         shown, passages = self._articles._shown(raw)
         self._shown_hidden = frozenset(shown["hidden_passages"]) if shown["body"] is not None else None
+        self._shown_title_hidden = shown["title"] == HIDDEN
         # what the content is made from is bound now: the evidence state of every claim a shown passage cites,
         # the originals behind it, and the approval the output relies on
         cited = {c for p in passages if p["position"] not in shown["hidden_passages"] for c in p["claims"]}
@@ -84,7 +87,12 @@ class ArticleVersionSubject:
         if raw is None or raw["sha256"] != self._sha256:
             return Facts(k.ctx.scope, self.reference, (), False)
         passages = articles._raw_passages(raw)
-        hidden, across = articles._hidden(raw["body"], passages, record=False)
+        texts = articles._hidden_texts(record=False)
+        hidden, across = articles._hidden(raw["body"], passages, record=False, texts=texts)
+        title_hidden = articles.title_hidden(raw["title"], texts)
+        if title_hidden and self._shown_hidden is not None and not self._shown_title_hidden:
+            obstacles.append(f"the title of version {raw['number']} of {self._slug} was hidden while the output "
+                             "was made; make it again")
         if across or self._shown_hidden is None:
             obstacles.append(f"version {raw['number']} of {self._slug} is hidden or was not prepared for this "
                              "output")
@@ -125,6 +133,9 @@ class ArticleVersionSubject:
             if hidden:
                 obstacles.append(f"passage {min(hidden)} of {self._slug} is hidden; a released export shows "
                                  "every passage")
+            if title_hidden:
+                obstacles.append(f"the title of version {raw['number']} of {self._slug} is hidden; a released "
+                                 "export shows the title")
             for p in visible:      # the bases of the cited claims must hold, as the preflight demands
                 for claim in p["claims"]:
                     try:

@@ -121,6 +121,10 @@ class Collections:
         for event in events:
             event["binding"] = json.loads(event["binding"] or "{}")
         version["parts"] = json.loads(version["parts"])
+        if version["parts"]:   # the title stored with a part as it may be shown now (read only, no record)
+            texts = self.articles._hidden_texts(record=False)
+            for part in version["parts"]:
+                part["title"] = self.articles.shown_title(part.get("title"), texts)
         version["kind"], version["slug"] = collection["kind"], slug
         version["status"] = events[-1]["status"] if events else "draft"
         version["events"] = events

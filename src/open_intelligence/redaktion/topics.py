@@ -15,6 +15,8 @@ from starlette.requests import Request
 from starlette.routing import Route
 
 from open_intelligence.cases.store import ROLES, CaseError, FoundBy
+from open_intelligence.data import protection
+from open_intelligence.data.original_store import StoreError
 from open_intelligence.knowledge import library
 from open_intelligence.redaktion.app import Config, InputError, _back, _guarded, _number, _page, _stores
 from open_intelligence.redaktion.sources import _described, _document
@@ -24,12 +26,20 @@ KIND_OF_FORM = {"aussage": "claim", "fall": "case"}
 
 
 def _documents(ctx, config: Config, knowledge, shas: list[str]) -> list[dict]:
-    """The originals among ``shas`` that pass the library's gate now, as the library describes them."""
+    """The originals among ``shas`` that pass the library's gate now, as the library describes them. Which of them
+    has an internal copy („Weitergabe“) is asked once per partition for all of them (``protection.internal_uploads``),
+    as the library list knows it from its rows, not once per document; if that cannot be read, each row asks on its
+    own and says „unbekannt“ where it cannot."""
     blocked, found = knowledge.ctx.blocked_among(shas), []   # the blocks of these originals, by key
+    try:
+        internal = protection.internal_uploads(ctx, authority=knowledge.authority) if shas else set()
+    except (StoreError, OSError):
+        internal = None
     for sha256 in shas:
         hit = library.of_sha(knowledge, sha256, blocked)
         if hit is not None:
-            found.append({"retrieval": hit[1], **_described(ctx, config, *hit)})
+            found.append({"retrieval": hit[1], **_described(ctx, config, *hit, internal=None if internal is None
+                                                            else sha256 in internal)})
     return found
 
 

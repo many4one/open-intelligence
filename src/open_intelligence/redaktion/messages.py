@@ -86,8 +86,10 @@ def problem_text(problem: dict) -> str:
             basis = "; ihre Grundlage, die Teilung " + ", ".join(problem.get("shares") or []) + \
                 ", ist hier nicht mehr verwendbar"
         missing = f": {german(problem['text_missing'])}" if problem.get("text_missing") else ""
+        successors = problem.get("superseded_by") or []
+        replaced = f", ersetzt durch {', '.join(f'A{c}' for c in successors)}" if successors else ""
         return (f"A{problem['claim']} nicht verwendbar (Stützung {_state(problem['support'])}, Zitat "
-                f"{_state(problem['quote'])}, Verlaufsbefund {_state(problem['finding'])}{basis}){missing}")
+                f"{_state(problem['quote'])}, Verlaufsbefund {_state(problem['finding'])}{replaced}{basis}){missing}")
     if code == "change_requested":
         finding = problem.get("finding")
         return "Änderung verlangt" + (f": {FINDINGS.get(finding, finding)}" if finding else "")
@@ -220,11 +222,21 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^history_ref (\d+) is already deleted$", "Verlaufsreferenz \\1 ist schon gelöscht."),
     (r"^entry (\d+) is already deleted$", "Eintrag \\1 ist schon gelöscht."),
     (r"^an article needs a title$", "Ein Artikel braucht einen Titel."),
+    (r"^the title repeats hidden wording; choose another title$",
+     "Der Titel wiederholt gesperrten Wortlaut. Bitte einen anderen Titel wählen."),
     (r"^an article version needs text$", "Eine Version braucht Text."),
+    (r"^the article's title is hidden or repeats hidden wording with the text; begin the text with a new title "
+     r"line '# …'$", "Der Titel des Artikels ist gesperrt oder ergibt mit dem Text gesperrten Wortlaut. Bitte den "
+                     "Text mit einer neuen Titelzeile „# …“ beginnen."),
     (r"^article name: .*$", "Kurzname: Kleinbuchstaben, Ziffern und Bindestriche, höchstens 64 Zeichen."),
     (r"^the change was made on version (\S+), the article is now at version (\S+); look at the current version "
      r"first$", "Die Seite zeigt Version \\1, aktuell ist Version \\2; nichts wurde gespeichert. Text sichern, "
                 "Seite neu laden und Änderungen übertragen."),
+    (r"^the file is a working copy of version (\d+), the article is now at version (\S+); nothing was imported\. "
+     r"Look at the newer version first; to import the file anyway, remove its line 'Version:'$",
+     "Die Datei ist die Arbeitsfassung von Version \\1, aktuell ist Version \\2; nichts wurde importiert. Erst die "
+     "neuere Version ansehen und Änderungen übertragen; wer die Datei trotzdem als neue Version will, entfernt im "
+     "Kopf der Datei die Zeile „Version:“."),
     (r"^the status of version (\d+) changed meanwhile; look at it again$",
      "Der Status von Version \\1 hat sich inzwischen geändert; nichts wurde gespeichert. Seite neu laden."),
     (r"^kind of a claim must be one of .*$", "Bitte die Art der Aussage wählen."),
@@ -235,6 +247,11 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^(.+): not UTF-8 text$", "\\1 ist kein UTF-8-Text."),
     (r"^this version is already withdrawn$", "Diese Version ist schon zurückgezogen."),
     (r"^a withdrawal needs a note$", "Ein Rückzug braucht eine Begründung."),
+    (r"^a version that is (\w+) cannot become (\w+); first (\w+)$",
+     "Eine Version im Status „{status:1}“ kann nicht „{status:2}“ werden; zuerst „{status:3}“."),
+    (r"^a version that is (\w+) cannot become (\w+); only a new version starts again as draft$",
+     "Eine Version im Status „{status:1}“ kann nicht „{status:2}“ werden; weiter geht es nur mit einer neuen "
+     "Version (Text oder Hilfsmittel ändern und speichern), sie beginnt als Entwurf."),
     (r"^a version that is (\w+) cannot become (\w+)$",
      "Eine Version im Status „{status:1}“ kann nicht „{status:2}“ werden."),
     (r"^an approval states its purpose.*$", "Eine Freigabe nennt ihren Zweck, z. B. „Weitergabe an …“."),
@@ -242,6 +259,7 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^cannot approve: (\d+) problems, e\.g\. passage (\S+): (.+)$",
      "Freigabe nicht möglich: \\1 Hindernisse, z. B. Passage \\2: {problem:3}."),
     (r"^only an approval states a purpose or a case$", "Nur eine Freigabe nennt einen Zweck oder einen Fall."),
+    (r"^status must be one of .*$", "Bitte den neuen Status wählen."),
     (r"^no comment (\d+)$", "Es gibt keinen Kommentar \\1."),
     (r"^comment (\d+) is already resolved$", "Kommentar \\1 ist schon erledigt."),
     (r"^the operator did not allow passing sources on \(REFERENCE\) for this run$",
@@ -255,6 +273,9 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^claim A(\d+) is no longer usable$", "A\\1 ist nicht mehr verwendbar."),
     (r"^claim A(\d+): evidence state (\d+) at export, now (\d+)$",
      "A\\1: Belegstand \\2 beim Export, jetzt \\3."),
+    # a superseded claim: the obstacle names its successor (#207, Paket 6, r3-alltag-2)
+    (r"^claim A(\d+) not usable \(support (\w+), quote (\w+), finding (\w+), superseded by (A\d+(?:, A\d+)*)\)$",
+     "A\\1 nicht verwendbar (Stützung {state:2}, Zitat {state:3}, Verlaufsbefund {state:4}, ersetzt durch \\5)."),
     (r"^claim A(\d+) is not usable \(support (\w+), quote (\w+), finding (\w+)\)$",
      "A\\1 nicht verwendbar (Stützung {state:2}, Zitat {state:3}, Verlaufsbefund {state:4})."),
     (r"^claim A(\d+) not usable \(support (\w+), quote (\w+), finding (\w+)\)$",
@@ -449,6 +470,10 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
      "Original \\1 ist derzeit nicht lesbar; nichts davon geht hinaus."),
     (r"^passage (\d+) of (\S+) was hidden while the output was made \((.+)\); make it again$",
      "Passage \\1 von \\2 wurde gesperrt, während die Ausgabe entstand ({any:3}). Bitte erneut erstellen."),
+    (r"^the title of version (\d+) of (\S+) was hidden while the output was made; make it again$",
+     "Der Titel von Version \\1 von \\2 wurde gesperrt, während die Ausgabe entstand. Bitte erneut erstellen."),
+    (r"^the title of version (\d+) of (\S+) is hidden; a released export shows the title$",
+     "Der Titel von Version \\1 von \\2 ist gesperrt; ein freigegebener Export zeigt den Titel."),
     (r"^nothing of version (\d+) of (\S+) may leave now \(no protection level, or a share it rests on may not be "
      r"used\)$",
      "Von Version \\1 von \\2 darf jetzt nichts hinaus (keine Schutzstufe, oder eine zugrunde liegende Teilung "
@@ -486,10 +511,22 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^repeats the quote of hidden evidence (\d+)$", "wiederholt das Zitat des gesperrten Belegs \\1"),
     (r"^(\d+) passages hidden$", "\\1 Passagen gesperrt"),
     (r"^the whole version is hidden$", "die ganze Version ist gesperrt"),
+    (r"^the title is hidden$", "der Titel ist gesperrt"),
     (r"^claim (\d+) is protected \((.+)\); it cannot be changed or judged until its text is released$",
      "A\\1 ist geschützt ({any:2}); sie kann weder geändert noch geprüft werden, bis ihr Text freigegeben ist."),
     (r"^claim (\d+) is blocked \((.+)\); it cannot be changed or judged$",
      "A\\1 ist gesperrt ({any:2}); sie kann weder geändert noch geprüft werden."),
+    # ending the replacement of a claim by its corrected version (owner decision 5, ``end_supersession``)
+    (r"^claim (\d+) is no corrected version of claim (\d+); only the replacement of a claim by its corrected "
+     r"version can be ended$",
+     "A\\1 ist keine korrigierte Fassung von A\\2; beenden lässt sich nur die Ersetzung durch eine korrigierte "
+     "Fassung."),
+    (r"^the replacement of claim (\d+) by claim (\d+) was ended already$",
+     "Die Ersetzung von A\\1 durch A\\2 ist schon beendet."),
+    (r"^the reason of ending a replacement must be one of .*$", "Bitte einen Grund aus der Liste wählen."),
+    (r"^the replacement of claim (\d+) by claim (\d+) was ended; a correction names a claim that replaces this "
+     r"one now \(replacement\)$",
+     "Die Ersetzung von A\\1 durch A\\2 ist beendet; „korrigiert“ nennt eine Aussage, die A\\1 jetzt ersetzt."),
     (r"^original (\w{12}) is no confirmed document of case (\S+)$",
      "Dieses Dokument ist nicht (mehr) bestätigtes Mitglied des Falls \\2."),
     (r"^a computed history reference needs a claim that belongs to a case$",

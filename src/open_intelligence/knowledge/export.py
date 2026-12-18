@@ -55,7 +55,7 @@ from open_intelligence.knowledge.store import BASIS_HOLDS, KnowledgeError, row_n
 DISCLOSE = (Operation.READ, Operation.REFERENCE)  # what passing excerpts on needs (documents/service.py)
 
 FORMAT = "open-intelligence/article-export/v2"  # v2: durable uids (ADR-070); v1 exports stay valid
-NO_TOOLS = frozenset({"keine", "kein", "ohne", "nichts", "none", "-", "–"})  # "Hilfsmittel: keine" means none
+NO_TOOLS = frozenset({"keine", "kein", "ohne", "nichts", "none", "-", "–", "keine angegeben"})  # "Hilfsmittel: keine" means none
 LABEL_NAMES = {"tatsache": "Tatsache", "quellenaussage": "Quellenaussage", "hypothese": "Hypothese",
                "meinung": "Meinung", "einordnung": "Einordnung", "ueberleitung": "Überleitung"}
 KIND_NAMES = {"registerangabe": "Registerangabe (Selbstangabe)", "quellenaussage": "Quellenaussage",
@@ -90,6 +90,17 @@ def _e(value) -> str:
 
 def _date(iso: str) -> str:
     return f"{iso[8:10]}.{iso[5:7]}.{iso[:4]}" if iso and len(iso) >= 10 else iso or ""
+
+
+def _origin(source: dict) -> str:
+    """How a cited source came into the store, for readers of the released page. A file the person uploaded was
+    not retrieved by the program: its date is the day it was taken in, and the address beside it was stated at
+    import and never checked (``acquisition.imports``). The internal provider code is not shown for it. („nicht
+    überprüft“, not „nicht geprüft“: that note marks a source mark the preflight did not verify, #201.)"""
+    when = _e(_date(source.get("retrieved_at", "")))
+    if source.get("provider") == LOCAL_FILE:
+        return f"als Datei aufgenommen am {when}; Adresse wie angegeben, nicht überprüft"
+    return f"{_e(source.get('provider', ''))}, abgerufen {when}"
 
 
 def _link(url: str | None, label: str, page: int | None = None) -> str:
@@ -141,7 +152,7 @@ class Exporter:
             for holder, retrieval in copies:
                 for operation in DISCLOSE:
                     holder.check(retrieval, operation, authority=self.k.authority, configured=True)
-                if retrieval.provider == LOCAL_FILE and not retrieval.metadata.get("public_url"):
+                if protection.internal_upload(retrieval):
                     return (f"original {sha[:12]} is an internal upload without a public origin; passing it on "
                             "is not settled"), None
             disclosure = self.k.ctx.disclosure(sha, authority=self.k.authority)
@@ -318,8 +329,7 @@ class Exporter:
             source = sources.get(sha, {})
             label = (doc or {}).get("label") or source.get("label") or source.get("record_kind") or "Dokument"
             return (f"{_link(source.get('source_url') or (doc or {}).get('link'), label)} "
-                    f'<span class="muted">({_e(source.get("provider", ""))}, abgerufen '
-                    f"{_e(_date(source.get('retrieved_at', '')))}, SHA-256 {_e(sha[:16])}…)</span>")
+                    f'<span class="muted">({_origin(source)}, SHA-256 {_e(sha[:16])}…)</span>')
 
         def note_for(key: str, make) -> int:
             if key not in numbers:
@@ -607,7 +617,9 @@ class Exporter:
         approval = check["approval"]
         return {
             "format": FORMAT, "kind": "released export (not a publication)",
-            "article": {"slug": slug, "uid": article["uid"], "title": raw["title"], "kind": article["kind"]},
+            # the title as it may be shown now: never a hidden wording (the decision refuses such a version anyway)
+            "article": {"slug": slug, "uid": article["uid"], "title": self.articles.shown_title(raw["title"]),
+                        "kind": article["kind"]},
             "version": {"number": raw["number"], "uid": raw["uid"], "sha256": raw["sha256"], "created_at": raw["created_at"],
                         "author": raw["created_by"], "tools": raw["tools"], "parser": raw["parser"]},
             "approval": {"purpose": purpose, "uid": approval["uid"], "at": approval["at"],

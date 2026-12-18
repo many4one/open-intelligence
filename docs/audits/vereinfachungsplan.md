@@ -487,6 +487,12 @@ Anfragen an Modelle außerhalb dieses Rechners) verbieten Sperren einer Aussage 
 „Rechtliche Anforderung“, „Berechtigung entzogen“, „Quellbedingungen geändert“ und „Quelle zurückgezogen“.
 Datenschutz, Sonstiger Grund und Redaktioneller Rückzug behalten ihren Umfang: nur die gesperrte Stelle.
 
+**Nummer 5 angenommen am 17.12.2026**, mit der Empfehlung. Einzelheiten am 18.12.2026: Der Grund für das Beenden
+einer Ersetzung kommt aus einer festen Liste („Korrektur irrtümlich angelegt“, „Falsche Aussage als ersetzt
+angegeben“, „Korrektur verworfen, die frühere Fassung gilt“, „Neue Aussage ist eigenständig, keine Korrektur“), kein
+freier Text. Ist die alte Aussage gesperrt, gelöscht oder ihr Text verborgen, lässt sich die Ersetzung nicht beenden;
+eine gesperrte oder gelöschte neue Fassung hindert es nicht. Gebaut in Paket 6 (Schemaversion 18).
+
 | Nr. | Frage | Empfehlung | Für Paket |
 |---|---|---|---|
 | 1 | Dürfen Freigaben, Exporte und Teilungen abgelehnt werden, wenn eine zitierte Aussage gesperrten Wortlaut wiederholt, auch wenn derselbe Satz aus einer anderen, erlaubten Quelle stammt? Die Alternative wäre, nur zu warnen; dann bleibt das Leck bekannt offen. | ja, ablehnen, mit einer Liste der betroffenen Artikel vorab | 2 |

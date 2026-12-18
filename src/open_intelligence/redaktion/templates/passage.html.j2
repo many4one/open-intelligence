@@ -54,7 +54,11 @@
 <h2>Zitierte Aussagen</h2>
 {% for c in claims %}
 <p><a href="/aussage/{{ c.id }}">A{{ c.id }}</a>: {{ c.text if c.text is not none else "[gesperrt]" }}{% if c.status %} – {{ "verwendbar" if c.status.usable else "nicht verwendbar" }}{% endif %}</p>
-{% else %}<p>Keine. Für „belegt“ muss die Passage verwendbare Aussagen zitieren (<code>[[A…]]</code>).</p>{% endfor %}
+{% endfor %}
+{% for s in shares %}
+<p>Geteilt aus {{ s.source or "einem anderen Bereich" }} (<code>G:{{ s.share }}</code>){% if s.purpose %} · Zweck: {{ s.purpose }}{% endif %} – {% if s.status == "active" %}<span class="status status-ok">Teilung gilt</span><br>{{ s.claim.text }}{% for e in s.evidence %}<br><span class="muted">Beleg{% if e.direction != "supports" %} ({{ e.direction|label }}){% endif %}: {{ e.title }}{% if e.page %}, S. {{ e.page }}{% endif %}{% if e.quote %}: „{{ e.quote }}“{% endif %}</span>{% endfor %}{% elif s.status == "revoked" %}<span class="status status-nein">Teilung widerrufen</span>; kein Inhalt{% elif s.status == "changed" %}<span class="status status-offen">im Quellbereich geändert, erneut zu teilen</span>; kein Inhalt{% else %}<span class="status status-nein">derzeit nicht verwendbar</span>; kein Inhalt{% endif %}</p>
+{% endfor %}
+{% if not claims and not shares %}<p>Keine. Für „belegt“ muss die Passage verwendbare Aussagen zitieren (<code>[[A…]]</code>) oder geteilte Aussagen (<code>[[G:…]]</code>).</p>{% endif %}
 <h2>Prüfung</h2>
 {% if review %}<p>Gültig: {% if review.result == "ok" %}in Ordnung ({{ basis_names[review.basis] }}){% else %}Änderung verlangt{% endif %} von {{ review.actor }} am {{ review.at[:16]|replace("T", " ") }}{% if review.note %}: {{ review.note }}{% endif %}</p>{% else %}<p>Keine gültige Prüfung (ungeprüft, oder Text, Kontext oder Belege haben sich geändert).</p>{% endif %}
 {% for problem in problems %}<p class="muted">Hindernis: {{ problem|hindernis }}</p>{% endfor %}

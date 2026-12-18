@@ -48,12 +48,15 @@ from open_intelligence import cli_common
 from open_intelligence.cases.store import CaseError, CaseStore
 from open_intelligence.comparison import pages
 from open_intelligence.core.foundation import Operation
-from open_intelligence.data import sqlite_busy
+from open_intelligence.data import blocks, sqlite_busy
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import PROTECTION_LEVELS, ScopeError, WorkspaceRegistry
 from open_intelligence.documents import source_text
 from open_intelligence.knowledge import library, marks, texts
-from open_intelligence.knowledge.labels import state_name
+from open_intelligence.knowledge.labels import (SUPERSESSION_END_REASONS as END_REASON_NAMES, supersession_end_line,
+                                                supersession_ended)
+from open_intelligence.knowledge.labels import (passing_on_note, state_name, supersede_warning, superseded_now,
+                                               ways_text)
 from open_intelligence.knowledge.store import (CLAIM_KINDS, PERSON_RENDERINGS, READ_OPERATIONS, REASONS, FassungChanged,
                                               KnowledgeError, KnowledgeStore)
 from open_intelligence.redaktion.jobs import Jobs
@@ -113,6 +116,7 @@ _ENV.filters["heute"] = today_text
 _ENV.filters["kind"] = lambda value: KIND_NAMES.get(value, value)
 _ENV.filters["de"] = german
 _ENV.filters["aussagen"] = lambda ids: [f"A{i}" for i in ids]
+_ENV.filters["teilungen"] = lambda uids: [f"G:{u}" for u in uids or ()]
 _ENV.filters["hindernis"] = problem_text
 # What the parser reported while a text version was made (B-21): the sentence only where the text may be
 # incomplete (``lesefehler``), or for each of the three states in its own words (``lesestand``).
@@ -536,7 +540,13 @@ async def claim_page(request: Request):
                  assessments=knowledge.assessments(claim_id), decisions=DECISIONS, documents=documents,
                  shares=_shares(request.app.state.config, knowledge, claim_id), private=ctx.is_private,
                  bases=knowledge.bases(claim_id) if ctx.is_private else [],
-                 successors=knowledge.claims(case=claim["case_name"], supersedes=claim_id))
+                 # the corrected versions that replace it now (a „korrigiert“ names one of these)
+                 successors=[s for s in knowledge.claims(case=claim["case_name"], supersedes=claim_id)
+                             if s["id"] in status["superseded_by"]],
+                 ends=[{**end, "line": supersession_end_line(end)} for end in knowledge.supersession_ends(claim_id)],
+                 end_reasons=END_REASON_NAMES,
+                 passing_on_note=passing_on_note(REASONS, blocks.PASSING_ON_BARRED_BY),
+                 supersede_warning=supersede_warning(claim_id))
 
 
 @_guarded
@@ -579,10 +589,11 @@ async def add_claim(request: Request):
     name = request.path_params["name"]
     form = await request.form()
     # The knowledge store refuses a claim without a rendering, as it does on the command line.
+    supersedes = _number(form, "supersedes", required=False)
     claim = knowledge.add_claim(str(form.get("text", "")), kind=str(form.get("kind", "")), actor=config.actor,
-                                rendering=str(form.get("rendering", "")), case=name,
-                                supersedes=_number(form, "supersedes", required=False))
-    return _back(f"/aussage/{claim}", "Aussage angelegt; jetzt einen Beleg hinzufügen")
+                                rendering=str(form.get("rendering", "")), case=name, supersedes=supersedes)
+    return _back(f"/aussage/{claim}", "Aussage angelegt; jetzt einen Beleg hinzufügen"
+                 + (f". {superseded_now(supersedes, claim)}" if supersedes is not None else ""))
 
 
 def _chosen_document(ctx, knowledge, case: str, form) -> tuple[str, str]:
@@ -738,6 +749,23 @@ async def add_history(request: Request):
 
 
 @_guarded
+async def end_supersession(request: Request):
+    """A person's decision that a corrected version no longer replaces the claim it corrects
+    (``KnowledgeStore.end_supersession``, as ``knowledge claim end-supersession``): explicit, with a reason of the
+    fixed list. The rules (a pair of claim and corrected version, ended once, the claim not protected) are the
+    store's."""
+    config: Config = request.app.state.config
+    _, _, knowledge = _stores(config)
+    claim_id = int(request.path_params["id"])
+    form = await request.form()
+    if form.get("bestaetigt") != "ja":
+        raise InputError("bitte ausdrücklich bestätigen, dass die Ersetzung beendet werden soll")
+    successor = _number(form, "nachfolger")
+    ended = knowledge.end_supersession(claim_id, successor, reason=str(form.get("grund", "")), actor=config.actor)
+    return _back(f"/aussage/{claim_id}", supersession_ended(claim_id, successor, ended["state"]))
+
+
+@_guarded
 async def release_text(request: Request):
     """A person's decision that a hidden claim's own text repeats nothing of its withdrawn or blocked evidence
     (``KnowledgeStore.release_text``, as ``knowledge claim release``): explicit, with a reason."""
@@ -792,7 +820,8 @@ async def block_item(request: Request):
     names = {"claim": f"Aussage A{target}", "evidence": f"Beleg {target}", "text_version": f"Textfassung {target}",
              "history_ref": f"Verlaufsreferenz {target}"}
     return _back(f"/aussage/{claim}", f"{names[kind]} {'gesperrt und gelöscht' if delete else 'gesperrt'} "
-                 f"({REASONS[reason]})" + (f"; erneut zu prüfen: {', '.join(f'A{c}' for c in again)}" if again else ""))
+                 f"({REASONS[reason]})" + (f"; erneut zu prüfen: {', '.join(f'A{c}' for c in again)}" if again else "")
+                 + f". {ways_text(result['ways'])}")
 
 
 @_guarded
@@ -825,7 +854,8 @@ def create_app(config: Config) -> Starlette:
               Route("/fall/{name}/verlaufsaussage", add_verbatim_finding, methods=["POST"]),
               Route("/original/{rid}", original_page), Route("/schutzstufe", set_protection, methods=["POST"]),
               Route("/aussage/{id:nr}/verlauf", add_history, methods=["POST"]),
-              Route("/aussage/{id:nr}/freigeben", release_text, methods=["POST"]), *source_routes(),
+              Route("/aussage/{id:nr}/freigeben", release_text, methods=["POST"]),
+              Route("/aussage/{id:nr}/ersetzung-beenden", end_supersession, methods=["POST"]), *source_routes(),
               Route("/textfassung/{id:nr}", text_page), *writing_routes(), *topic_routes(), *research_routes(), *sharing_routes(), *collection_routes(),
               Mount("/kern", app=StaticFiles(directory=pages.KERN_DIR), name="kern")]
     app = _App(routes=routes, middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS),

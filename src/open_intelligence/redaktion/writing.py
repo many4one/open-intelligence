@@ -17,7 +17,7 @@ from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 from starlette.routing import Route
 
-from open_intelligence.knowledge.articles import BASES, KINDS, Articles, front_matter
+from open_intelligence.knowledge.articles import BASES, KINDS, Articles, front_matter, moves, tools_given
 from open_intelligence.knowledge.export import ExportError, Exporter
 from open_intelligence.knowledge.store import ARTICLE_LABELS, KnowledgeError
 from open_intelligence.redaktion.app import (PAGE_SIZE, Config, InputError, _back, _busy, _guarded, _number, _page,
@@ -94,6 +94,8 @@ def _article(articles: Articles, slug: str, version: dict | None = None) -> dict
     version = version if version is not None else articles.version(slug)
     if version and version.get("title"):
         article = {**article, "title": version["title"]}
+    elif version is None:   # no version yet: the article's own title, as the list shows it
+        article = {**article, "title": articles.shown_title(article["title"])}
     return article
 
 
@@ -160,6 +162,8 @@ async def article_page(request: Request):
                  exported=exported, hit=hit, offered=offered, batch=batch,
                  comments=comments, earlier=earlier, problems=problems, by_position=by_position,
                  notices=shown["notices"], approval=shown["approval"],
+                 passing_on=articles.passing_on_notices(slug, passages=passages) if version else [],
+                 moves=moves(version["status"]) if version else [],   # only the possible steps (#207, Paket 6)
                  proposals=[p for p in shown["proposals"] if not p["decision"]], **_names())
 
 
@@ -167,10 +171,8 @@ async def article_page(request: Request):
 async def edit_page(request: Request):
     _, articles = _articles(request)
     slug = request.path_params["slug"]
-    version, passages = articles.shown(slug)
+    version, passages, body = articles.editable(slug)   # after a block: the text as shown (r3-alltag-3)
     article = _article(articles, slug, version)
-    if version and version["protected"]:
-        raise KnowledgeError(f"the latest version {version['protected']}; restore an earlier version or write anew")
     cited = []
     numbers = sorted({c for p in passages for c in p["claims"]})
     try:   # one question for the cited claims (#198 4.6); a number without a claim has no status
@@ -183,8 +185,11 @@ async def edit_page(request: Request):
                           "usable": statuses[claim_id]["usable"]})
         except (KnowledgeError, KeyError):
             cited.append({"id": claim_id, "text": None, "usable": False})
-    return _page(request, "edit.html.j2", article=article, version=version, cited=cited,
-                 body=version["body"] if version else f"# {article['title']}\n\n", **_names())
+    # The shared claims the text cites, read last and anew (r3-alltag-5): content only while the share holds.
+    shares = _articles_of(request.app.state.config, reference=True).shared_claims(
+        sorted({uid for p in passages for uid in p["shares"]}))
+    return _page(request, "edit.html.j2", article=article, version=version, cited=cited, shares=shares, body=body,
+                 **_names())
 
 
 @_guarded
@@ -193,11 +198,12 @@ async def save_article(request: Request):
     slug = request.path_params["slug"]
     form = await request.form()
     seen = _seen(form, required=False)
-    latest = articles.version(slug)
     body = str(form.get("body", "")).replace("\r\n", "\n")
     meta, body = front_matter(body)
-    version = articles.save(slug, body, actor=config.actor, tools=str(form.get("tools", "")) or meta.get("tools", "")
-                            or (latest["tools"] if latest else ""), basis=seen)
+    # The entry as typed, empty included; only a form without the field keeps the latest version's (#207, Paket 6).
+    typed = form.get("tools")
+    tools = tools_given(None if typed is None else str(typed), meta)
+    version = articles.save(slug, body, actor=config.actor, tools=tools, basis=seen)
     if version.get("unchanged"):
         return _back(f"/artikel/{slug}", "keine Änderung, keine neue Version")
     unknown = version.get("unknown_labels") or []
@@ -223,9 +229,12 @@ async def passage_page(request: Request):
             claims.append({**articles.k.claim(claim_id), "status": articles.k.status(claim_id)})
         except KnowledgeError:
             claims.append({"id": claim_id, "text": None, "status": None})
+    # The shared claims it cites, read last and anew through the shared view (r3-alltag-5): the reviewer sees
+    # what the support says, and nothing of it once the share no longer holds.
+    shares = _articles_of(request.app.state.config, reference=True).shared_claims(passage["shares"])
     return _page(request, "passage.html.j2", slug=slug, version=version, passage=passage, neighbours=neighbours,
                  last=len(passages),
-                 claims=claims, review=shown["reviews"].get(position),
+                 claims=claims, shares=shares, review=shown["reviews"].get(position),
                  comments=[c for c in shown["comments"]
                            if c["number"] == version["number"] and c["position"] == position],
                  earlier=[c for c in _earlier_open(version, passages, shown["comments"], shown["commented"])
@@ -314,8 +323,8 @@ async def batch_page(request: Request):
     _, articles = _articles(request)
     slug = request.path_params["slug"]
     version = articles.version(slug)
-    return _page(request, "batch.html.j2", article=articles.article(slug) if version is None else
-                 {**articles.article(slug), "title": version["title"]}, version=version,
+    # the title as the article page shows it (without a version: the stored one as it may be shown)
+    return _page(request, "batch.html.j2", article=_article(articles, slug, version), version=version,
                  candidates=articles.batch_candidates(slug), **_names())
 
 
@@ -361,7 +370,11 @@ async def restore(request: Request):
     config, articles = _articles(request)
     slug = request.path_params["slug"]
     form = await request.form()
-    version = articles.restore(slug, _number(form, "number"), actor=config.actor, basis=_seen(form))
+    number = _number(form, "number")
+    version = articles.restore(slug, number, actor=config.actor, basis=_seen(form))
+    if version.get("unchanged"):
+        return _back(f"/artikel/{slug}", f"unverändert: Version {version['number']} hat schon den Text von "
+                                         f"Version {number}, keine neue Version")
     return _back(f"/artikel/{slug}", f"als Version {version['number']} wiederhergestellt")
 
 
@@ -373,9 +386,11 @@ async def set_status(request: Request):
     to = str(form.get("to", ""))
     if to == "approved" and not str(form.get("purpose", "")).strip():
         raise InputError("eine Freigabe nennt ihren Zweck")
+    # purpose and case are passed for every move: the shared rule refuses them on a move that is no approval,
+    # so a purpose typed for an approval is never dropped while another move is made
     version = articles.set_status(slug, to, actor=config.actor, note=str(form.get("note", "")),
-                                  purpose=str(form.get("purpose", "")) if to == "approved" else "",
-                                  case=str(form.get("case", "")).strip() or None if to == "approved" else None,
+                                  purpose=str(form.get("purpose", "")),
+                                  case=str(form.get("case", "")).strip() or None,
                                   basis=_seen(form))
     return _back(f"/artikel/{slug}", f"Version {version['number']}: {STATUS_NAMES[version['status']]}")
 
@@ -515,13 +530,7 @@ async def open_reviews(request: Request):
             note = next((a["note"] for a in reversed(knowledge.assessments(claim["id"]))
                          if a["decision"] == "research"), None) if status["support"] == "research" else None
             claims.append({**claim, "status": status, "research_note": note})
-    pending = []
-    for article in articles.articles():
-        if article["latest"] and article["latest"]["status"] in ("draft", "in_review"):
-            problems = articles.problems(article["slug"])
-            if problems:
-                pending.append({**article, "problems": len(problems)})
-    return _page(request, "reviews.html.j2", claims=claims, articles=pending, **_names())
+    return _page(request, "reviews.html.j2", claims=claims, articles=articles.waiting(), **_names())
 
 
 @_guarded

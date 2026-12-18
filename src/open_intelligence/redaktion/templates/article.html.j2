@@ -14,7 +14,7 @@
 <a href="/artikel/{{ article.slug }}/arbeitsfassung.md">Arbeitsfassung (Markdown, intern)</a>
 <a href="/artikel/{{ article.slug }}/export">Freigabe und Export</a>
 </div>
-{% if version.protected %}<p class="fehler">{{ version.protected|de }}: gesperrte Passagen sind ausgeblendet; eine neue Version ohne sie schreiben.</p>{% endif %}
+{% if version.protected %}<p class="fehler">{{ version.protected|de }}: gesperrte Passagen sind ausgeblendet; eine neue Version ohne sie schreiben (<a href="/artikel/{{ article.slug }}/bearbeiten">Text bearbeiten</a> öffnet den Text ohne sie).</p>{% endif %}
 
 <h2>Passagen</h2>
 {% for p in passages %}
@@ -33,13 +33,21 @@
 <form class="karte" method="post" action="/artikel/{{ article.slug }}/status">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}">
 <strong>Status ändern</strong> (jetzt: {{ status_names[version.status] }})
-<label for="to">Neuer Status</label><select id="to" name="to">
-<option value="in_review">in fachliche Prüfung geben</option><option value="draft">zurück zum Entwurf</option>
-<option value="approved">freigeben (Zweck nötig)</option><option value="withdrawn">zurückziehen (Begründung nötig)</option></select>
-<label for="purpose">Zweck der Freigabe</label><input id="purpose" type="text" name="purpose" placeholder="z. B. Weitergabe an …">
-<label for="case">Fall der Quellenmarken (sonst der Fall der zitierten Aussagen)</label><input id="case" type="text" name="case">
+{% if moves %}
+{% set move_names = {"draft": "zurück zum Entwurf", "in_review": "in fachliche Prüfung geben",
+                     "approved": "für einen weiteren Zweck freigeben (Zweck nötig)" if version.status == "approved" else "freigeben (Zweck nötig)",
+                     "withdrawn": "zurückziehen (Begründung nötig; danach geht es nur mit einer neuen Version weiter)"} %}
+<label for="to">Neuer Status</label><select id="to" name="to" required>
+<option value="" selected disabled>bitte wählen</option>
+{% for to in moves %}<option value="{{ to }}">{{ move_names[to] }}</option>{% endfor %}</select>
+{% if version.status == "draft" %}<p class="muted">Freigeben geht erst aus der fachlichen Prüfung.</p>{% endif %}
+{% if "approved" in moves %}<label for="purpose">Zweck der Freigabe</label><input id="purpose" type="text" name="purpose" placeholder="z. B. Weitergabe an …">
+<label for="case">Fall der Quellenmarken (sonst der Fall der zitierten Aussagen)</label><input id="case" type="text" name="case">{% endif %}
 <label for="note">Begründung oder Notiz</label><input id="note" type="text" name="note">
 <button type="submit">Status setzen</button>
+{% else %}
+<p>Diese Version ist zurückgezogen und bleibt es. Weiter geht es nur mit einer neuen Version: <a href="/artikel/{{ article.slug }}/bearbeiten">Text oder Hilfsmittel ändern und speichern</a>; sie beginnt als Entwurf.</p>
+{% endif %}
 </form>
 <form class="karte" method="post" action="/artikel/{{ article.slug }}/kommentar">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}">
@@ -78,7 +86,7 @@
 {% if version %}
 {% if exported %}
 <h2>Betroffene Exporte</h2>
-{% for e in exported %}<p><span class="status status-nein">betroffen</span> Export {{ e.id }} (Version {{ e.number }}, „{{ e.purpose }}“){% if e.passages %}: Passagen {% for p in e.passages %}{{ p.position }} ({{ (p.claims|aussagen + p.marks)|join(", ") }}){% if not loop.last %}, {% endif %}{% endfor %}{% endif %} · <a href="/artikel/{{ article.slug }}/export">Details</a></p>{% endfor %}
+{% for e in exported %}<p><span class="status status-nein">betroffen</span> Export {{ e.id }} (Version {{ e.number }}, „{{ e.purpose }}“){% if e.passages %}: Passagen {% for p in e.passages %}{{ p.position }} ({{ (p.claims|aussagen + p.shares|teilungen + p.marks)|join(", ") }}){% if not loop.last %}, {% endif %}{% endfor %}{% endif %} · <a href="/artikel/{{ article.slug }}/export">Details</a></p>{% endfor %}
 {% endif %}
 <h2>Prüfstand</h2>
 {% set valid = reviews.values()|select|selectattr("result", "equalto", "ok")|list %}
@@ -86,6 +94,8 @@
 {% for problem in by_position.get(none, []) %}<p class="fehler">Hindernis (ganzer Artikel): {{ problem|hindernis }}</p>{% endfor %}
 {% if notices %}<p class="fehler">Hinweis vor der Freigabe (kein Hindernis): Diese Version stützt sich auf Text, der unvollständig sein kann. Eine Freigabe gilt den geprüften Passagen und Zitaten; die Quelle ist damit nicht als vollständig geprüft bestätigt.</p>
 <ul>{% for n in notices %}<li>Passage {{ n.position }}: <a href="/aussage/{{ n.claim }}">A{{ n.claim }}</a> stützt sich auf <a href="/textfassung/{{ n.text_version }}">Textfassung T{{ n.text_version }}</a>: {{ n.note.split(": ", 1)[1] }}</li>{% endfor %}</ul>{% endif %}
+{% if passing_on %}<p class="fehler">Hinweis vor der Freigabe: Diese Version stützt sich auf Quellen, aus denen nichts weitergegeben werden darf, solange ihre Weitergabe nicht geklärt ist (intern, keine öffentliche Adresse). Die Freigabe bleibt möglich; ein Export wird abgelehnt, bis die Aussage auf einer anderen Quelle beruht oder die Quelle mit öffentlicher Adresse aufgenommen und die interne Kopie gelöscht ist. Quellenmarken einer Vorschrift ([[§ …]]) prüft erst der Export.</p>
+<ul>{% for n in passing_on %}<li>Passage {{ n.position }}: {% if n.claim is not none %}<a href="/aussage/{{ n.claim }}">A{{ n.claim }}</a> stützt sich{% if n.via == "history" %} mit einem Verlaufsbefund{% endif %}{% else %}die Quellenmarke {{ n.mark }} verweist{% endif %} auf <a href="/quelle/{{ n.retrieval_id }}">{{ n.title }}</a></li>{% endfor %}</ul>{% endif %}
 
 <h2>Kommentare</h2>
 {% for c in comments %}

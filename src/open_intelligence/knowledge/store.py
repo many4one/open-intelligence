@@ -3,7 +3,8 @@
 What is stored, in the words of CONTEXT.md:
 
 - **Wissenseintrag** (``entries``): a lasting subject, named by an identifier from an existing source.
-- **Aussage** (``claims``): immutable; a correction is a new claim that ``supersedes`` the old one.
+- **Aussage** (``claims``): immutable; a correction is a new claim that ``supersedes`` the old one. It replaces
+  the old one at once; only a person's recorded decision ends that (``supersession_ends``, ``end_supersession``).
   A claim from a model names its **Modelllauf** (``model_runs``); an Einordnung is always a person's.
 - **Beleg** (``evidence``): a quote in a stored **Textfassung** (``text_versions``, the text itself
   kept as a file) or a **Verlaufsreferenz** (``history_refs``). Evidence is replaced by new
@@ -81,6 +82,12 @@ REASONS = {"source_withdrawn": "Quelle zurückgezogen", "permission_revoked": "B
            "legal_requirement": "Rechtliche Anforderung", "editorial_withdrawal": "Redaktioneller Rückzug",
            "other": "Sonstiger Grund"}
 DELETED = "[gelöscht]"
+
+
+def superseded_note(successors) -> str:
+    """The part of an obstacle that names the claims superseding a claim (``status()["superseded_by"]``): the
+    reason a person can act on, also when every other value of the claim is good (#207, Paket 6, r3-alltag-2)."""
+    return f", superseded by {', '.join(f'A{c}' for c in successors)}" if successors else ""
 if not blocks.PASSING_ON_BARRED_BY <= set(REASONS):     # one list of reasons (#207, Paket 2d)
     raise RuntimeError("a reason that forbids passing on is no reason of a block")
 # who is named as the finder of a withdrawal that a read found (#207 Paket 3, Audit II B-25): not the person who
@@ -963,11 +970,64 @@ def _lacks_marks(db) -> bool:
     return marks_open(db)
 
 
+# Version 18 (#207, owner decision 5, accepted 17.12.2026, details of 18.12.2026): the way back from a corrected
+# version. A corrected version (``claims.supersedes``) still replaces the claim it corrects at once, and nothing
+# ends that by itself: rejecting, blocking or deleting the successor leaves it as it is. A person may end one such
+# replacement explicitly; the decision is a row of its own (who, when, a reason of the fixed set
+# ``SUPERSESSION_END_REASONS``, never free text, so nothing of it is wording but the person's name), and it stays:
+# never changed, never deleted, given once per pair. The successor keeps everything it has; the claim it corrected
+# is not superseded by it any more and gets a new evidence state, so no earlier decision and no approval of an
+# article comes back by itself (``KnowledgeStore.end_supersession``). The database itself refuses a row for a
+# pair in which the successor does not correct the claim.
+SUPERSESSION_END_REASONS = ("korrektur_irrtuemlich", "falsche_aussage_ersetzt", "korrektur_verworfen",
+                            "eigenstaendige_aussage")
+UNIQUE_KEYS["supersession_ends"] = [("id",), ("uid",), ("claim", "successor")]
+SUPERSESSION_ENDS = f"""
+CREATE TABLE supersession_ends (
+    id INTEGER PRIMARY KEY, uid TEXT,
+    claim INTEGER NOT NULL REFERENCES claims(id), successor INTEGER NOT NULL REFERENCES claims(id),
+    reason TEXT NOT NULL CHECK (reason IN {_IN(SUPERSESSION_END_REASONS)}),
+    at TEXT NOT NULL, actor TEXT NOT NULL CHECK (length(trim(actor)) > 0),
+    UNIQUE (claim, successor), CHECK (claim != successor));
+CREATE UNIQUE INDEX supersession_ends_uid ON supersession_ends(uid);
+{_uid_triggers("supersession_ends")}
+CREATE TRIGGER supersession_ends_of_a_correction BEFORE INSERT ON supersession_ends
+WHEN NOT EXISTS (SELECT 1 FROM claims WHERE id = NEW.successor AND supersedes = NEW.claim)
+BEGIN SELECT RAISE(ABORT, 'only the replacement of a claim by its corrected version is ended'); END;
+CREATE TRIGGER supersession_ends_fixed BEFORE UPDATE OF id, claim, successor, reason, at ON supersession_ends
+WHEN NEW.id IS NOT OLD.id OR NEW.claim IS NOT OLD.claim OR NEW.successor IS NOT OLD.successor
+  OR NEW.reason IS NOT OLD.reason OR NEW.at IS NOT OLD.at
+BEGIN SELECT RAISE(ABORT, 'the end of a replacement is never changed'); END;
+CREATE TRIGGER supersession_ends_kept BEFORE DELETE ON supersession_ends
+BEGIN SELECT RAISE(ABORT, 'the end of a replacement is never deleted'); END;
+""".replace("CREATE TABLE supersession_ends", "CREATE TABLE IF NOT EXISTS supersession_ends").replace(
+    "CREATE UNIQUE INDEX ", "CREATE UNIQUE INDEX IF NOT EXISTS ").replace(
+    "CREATE TRIGGER ", "CREATE TRIGGER IF NOT EXISTS ")
+# Every lookup goes by the key of the pair (claim, successor), which SQLite keeps as a unique index of its own: the
+# replacements of a claim by its claim, the one a claim was the successor in by its ``supersedes`` and its id.
+# ``actor`` is the person's name, wording by the content contract (E-4): the erasure may replace it, so the trigger
+# that keeps the row leaves that one column to the erasure (as for the actor of ``text_releases``).
+
+
+def _schema_18(db) -> None:
+    """Version 17 to 18: the table of ended replacements, its index and triggers, created only where missing (the
+    step can run again: ``erasure.install`` sets the version back to 14). No row of another table changes."""
+    for statement in sqlite_schema.statements(SUPERSESSION_ENDS):
+        db.execute(statement)
+    db.execute("PRAGMA user_version = 18")
+
+
+def _ends_kept() -> bool:
+    """Whether this store keeps ended replacements: not while it is held at an earlier version (tests of the
+    earlier steps), where the table does not exist and no replacement can be ended."""
+    return SCHEMA_VERSION >= 18
+
+
 # What ``status()["basis"]`` may be for a usable claim: no basis ever, every basis holds, or every basis ended
 # and a person released the claim from it. ``affected`` (a basis may not be used) and ``ended`` (a basis was
 # ended and no person decided yet) are not.
 BASIS_HOLDS = ("none", "ok", "released")
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 
 
 # The record of a failed model run during which an original was deleted (#192 6.10, A2): values of the code only,
@@ -1390,7 +1450,8 @@ class KnowledgeStore:
                  13: erasure.install,                                     # 13 -> 14: erasure records (K2)
                  14: _lookup_indexes,                                     # 14 -> 15: indexes of lookups (K3a)
                  15: _schema_16,                                          # 15 -> 16: identity of text versions
-                 16: _schema_17}                                          # 16 -> 17: marks of wordings (#204)
+                 16: _schema_17,                                          # 16 -> 17: marks of wordings (#204)
+                 17: _schema_18}                                          # 17 -> 18: ended replacements (#207)
         sqlite_schema.upgrade(db, SCHEMA_VERSION, steps, unknown=lambda version: KnowledgeError(
             f"{self.path} has an unknown schema version {version}"))
         # The step to 16 got a second part (``text_failures``) after databases had reached 16 with the first,
@@ -1434,7 +1495,8 @@ class KnowledgeStore:
                 problems.append(f"table {name}: rows or values changed ({old['rows']} → {new['rows']} rows)")
             if old["uids"] is not None and old["missing_uid"] == 0 and old["uids"] != new["uids"]:
                 problems.append(f"table {name}: uids given before have changed")
-        for name in (*UID_TABLES, "shares", "claim_bases", "basis_releases", *COLLECTION_TABLES):
+        for name in (*UID_TABLES, "shares", "claim_bases", "basis_releases", *COLLECTION_TABLES,
+                     *(("supersession_ends",) if _ends_kept() else ())):
             new = after["tables"].get(name)
             if new is None or new["uids"] is None:
                 problems.append(f"table {name} has no uid")
@@ -2408,6 +2470,58 @@ class KnowledgeStore:
                        (claim_id, json.dumps(hidden), _now(), actor, note))
         return {"claim": claim_id, "evidence": hidden}
 
+    def end_supersession(self, claim: int, successor: int, *, reason: str, actor: str) -> dict:
+        """A person's decision that the corrected version ``successor`` no longer replaces ``claim`` (owner
+        decision 5 of 17.12.2026): the one way back from a replacement, never taken by itself. ``reason``: a code of
+        ``SUPERSESSION_END_REASONS`` (no free text). Refused unless ``successor`` names ``claim`` in ``supersedes``,
+        the pair was not ended before, and ``claim`` may be changed (not blocked, its text not hidden). One
+        transaction records the decision and gives ``claim`` a new evidence state: its earlier review decisions,
+        the reviews of passages citing it and the shares of it were made for an earlier state and do not come
+        back by themselves; a person reviews the claim anew. The successor keeps everything it has. Other
+        corrected versions of ``claim`` still replace it. The claim index is built again."""
+        if reason not in SUPERSESSION_END_REASONS:
+            raise KnowledgeError(f"the reason of ending a replacement must be one of "
+                                 f"{', '.join(SUPERSESSION_END_REASONS)}")
+        actor = _text(actor, "who ends the replacement")
+        if not _ends_kept():
+            raise KnowledgeError(f"the knowledge database of {self.ctx.label} keeps no ended replacements")
+        self._sweep([claim])
+        with self._transaction() as db:
+            for number in (claim, successor):
+                if db.execute("SELECT 1 FROM claims WHERE id = ?", (number,)).fetchone() is None:
+                    raise KnowledgeError(f"no claim {number} in {self.ctx.label}")
+            row = db.execute("SELECT supersedes FROM claims WHERE id = ?", (successor,)).fetchone()
+            if row["supersedes"] != claim:
+                raise KnowledgeError(f"claim {successor} is no corrected version of claim {claim}; only the "
+                                     "replacement of a claim by its corrected version can be ended")
+            if db.execute("SELECT 1 FROM supersession_ends WHERE claim = ? AND successor = ?",
+                          (claim, successor)).fetchone():
+                raise KnowledgeError(f"the replacement of claim {claim} by claim {successor} was ended already")
+            self._changeable(db, claim)
+            at = _now()
+            number = db.execute("INSERT INTO supersession_ends (claim, successor, reason, at, actor) "
+                                "VALUES (?, ?, ?, ?, ?)", (claim, successor, reason, at, actor)).lastrowid
+            uid = db.execute("SELECT uid FROM supersession_ends WHERE id = ?", (number,)).fetchone()["uid"]
+            self._new_state(db, claim, f"replacement by claim {successor} ended")
+            state = self._current_state(db, claim)["number"]
+        # the claim index holds the usable claims: built again from what is usable now
+        self.ctx.claim_index().clear()
+        return {"claim": claim, "successor": successor, "reason": reason, "at": at, "actor": actor, "uid": uid,
+                "state": state}
+
+    def supersession_ends(self, claim: int) -> list[dict]:
+        """Every ended replacement of ``claim`` by a corrected version, and every one in which ``claim`` was the
+        corrected version: who ended it, when, and the reason code, in their order."""
+        if not _ends_kept():
+            return []
+        with self._db() as db:
+            # a claim is the successor of at most one claim, the one it names in ``supersedes``: by the key of the pair
+            return [dict(r) for r in db.execute(
+                "SELECT id, uid, claim, successor, reason, at, actor FROM supersession_ends WHERE claim = ? "
+                "UNION SELECT id, uid, claim, successor, reason, at, actor FROM supersession_ends "
+                "WHERE claim = (SELECT supersedes FROM claims WHERE id = ?) AND successor = ? ORDER BY id",
+                (claim, claim, claim))]
+
     def claim(self, claim_id: int) -> dict:
         self._sweep([claim_id])
         with self._db() as db:
@@ -2975,6 +3089,10 @@ class KnowledgeStore:
         with self._db() as db:
             db.execute("BEGIN")  # one snapshot of all tables
             try:
+                # The ended replacements count only once one is recorded (read in the same snapshot), as in
+                # ``_state_digest``: a claim index built before schema 18 stays current while nothing was ended.
+                if _ends_kept() and db.execute("SELECT 1 FROM supersession_ends LIMIT 1").fetchone():
+                    tables += ("supersession_ends",)
                 for table in tables:
                     state.update(f"\x00{table}\x00".encode())
                     for row in db.execute(f"SELECT rowid, * FROM {table} ORDER BY rowid"):
@@ -3846,7 +3964,11 @@ class KnowledgeStore:
                 and not (r["history_ref"] and self._block(db, "history_ref", r["history_ref"]))
                 and r["id"] not in resting]
 
-    def _state_digest(self, db, evidence_ids: list[int]) -> str:
+    def _state_digest(self, db, evidence_ids: list[int], ended: list[str] = ()) -> str:
+        """The digest of an evidence state: its active evidence and, only where a person ended a replacement of
+        the claim by a corrected version (``end_supersession``), the uids of those decisions. A claim without
+        such a decision has the digest it always had; each decision gives a new state, so a decision of a
+        person or an approval made before it does not hold for the claim after it."""
         items = []
         for evidence_id in evidence_ids:
             r = db.execute("SELECT e.*, t.sha256 AS text_sha256, h.snapshot_sha256 FROM evidence e "
@@ -3854,13 +3976,22 @@ class KnowledgeStore:
                            "LEFT JOIN history_refs h ON h.id = e.history_ref WHERE e.id = ?", (evidence_id,)).fetchone()
             items.append([r["id"], r["kind"], r["direction"], r["text_sha256"], r["char_start"], r["char_end"],
                           r["quote_status"], r["snapshot_sha256"]])
-        return digest(history_refs.canonical(items).encode())
+        value = {"evidence": items, "ended_replacements": list(ended)} if ended else items
+        return digest(history_refs.canonical(value).encode())
+
+    def _ended_of(self, db, claim: int) -> list[str]:
+        """The uids of the decisions that ended a replacement of ``claim`` by a corrected version, in their
+        order (by the key of the pair: claim, successor)."""
+        if not _ends_kept():
+            return []
+        return [r["uid"] for r in db.execute("SELECT uid FROM supersession_ends WHERE claim = ? ORDER BY id",
+                                             (claim,))]
 
     def _new_state(self, db, claim: int, reason: str) -> None:
         """Append a new evidence state if the claim's active evidence differs from its latest state.
         ``reason`` names what happened, never content (it stays after a deletion)."""
         active = self._active(db, claim)
-        state_digest = self._state_digest(db, active)
+        state_digest = self._state_digest(db, active, self._ended_of(db, claim))
         latest = db.execute("SELECT number, digest FROM evidence_states WHERE claim = ? ORDER BY number DESC LIMIT 1",
                             (claim,)).fetchone()
         if latest and latest["digest"] == state_digest:
@@ -4071,6 +4202,9 @@ class KnowledgeStore:
                 row = db.execute("SELECT supersedes FROM claims WHERE id = ?", (replacement,)).fetchone()
                 if row is None or row["supersedes"] != claim:
                     raise KnowledgeError("a correction names the new claim that supersedes this one (replacement)")
+                if replacement not in self._successors(db, claim):
+                    raise KnowledgeError(f"the replacement of claim {claim} by claim {replacement} was ended; a "
+                                         "correction names a claim that replaces this one now (replacement)")
             elif replacement is not None:
                 raise KnowledgeError("only a correction names a replacement claim")
             return db.execute("INSERT INTO assessments (claim, state, stage, decision, note, replacement, at, actor) "
@@ -4370,8 +4504,19 @@ class KnowledgeStore:
                 refs[ref["id"]] = ref
         return {"claim": claim, "state": state, "evidence": evidence, "versions": versions, "refs": refs,
                 "basis": self._basis_rows(db, claim_id), "assessments": self._assessment_rows(db, claim_id),
-                "superseded_by": [r["id"] for r in db.execute("SELECT id FROM claims WHERE supersedes = ?",
-                                                              (claim_id,))]}
+                "superseded_by": self._successors(db, claim_id)}
+
+    @staticmethod
+    def _successors(db, claim_id: int) -> list[int]:
+        """The corrected versions that replace ``claim`` now: every claim that names it in ``supersedes``, except
+        those whose replacement a person ended (``end_supersession``). Nothing else ends a replacement: not a
+        decision about the successor, not its block, not its deletion. By the index of ``supersedes`` and the
+        key of the ended pairs."""
+        if not _ends_kept():
+            return [r["id"] for r in db.execute("SELECT id FROM claims WHERE supersedes = ?", (claim_id,))]
+        return [r["id"] for r in db.execute(
+            "SELECT c.id FROM claims c WHERE c.supersedes = ? AND NOT EXISTS (SELECT 1 FROM supersession_ends e "
+            "WHERE e.claim = c.supersedes AND e.successor = c.id) ORDER BY c.id", (claim_id,))]
 
     def _status_of(self, claim_id: int, purpose: str, *, claim: dict, state: dict, evidence: list, versions: dict,
                    basis: dict, assessments: list, superseded_by: list, refs: dict) -> dict:
@@ -5072,6 +5217,9 @@ class KnowledgeStore:
                 raise KnowledgeError(f"no {kind} {target}")
             if self._block(db, kind, target) == "deleted":
                 raise KnowledgeError(f"{kind} {target} is already deleted")
+            # the originals the block reaches as whole documents, read before anything is deleted (#207, Paket 6,
+            # r3-wege-5); what the block says of them is read after the commit (``_ways``)
+            originals = blocks.rests_on(db, kind, target) if kind in blocks.RESTING else set()
             column = {"evidence": "id", "text_version": "text_version", "history_ref": "history_ref",
                       "claim": "claim"}.get(kind)
             evidence = [r["id"] for r in db.execute(f"SELECT id FROM evidence WHERE {column} = ?", (target,))] \
@@ -5115,7 +5263,25 @@ class KnowledgeStore:
                 path.unlink()
                 sqlite_busy.changed(erasure=True)    # the text file is gone: a step of the deletion (4.11)
                 _fsync_directory(path.parent)
-        return {"kind": kind, "id": target, "mode": "deleted" if delete else "blocked", "claims": affected}
+        return {"kind": kind, "id": target, "mode": "deleted" if delete else "blocked", "claims": affected,
+                "ways": self._ways(kind, reason, originals)}
+
+    def _ways(self, kind: str, reason: str, originals: set[str]) -> dict:
+        """What a block of ``kind`` for ``reason`` resting on ``originals`` reaches, said from the gates the outputs
+        ask, read after the block is committed (#207, Paket 6, r3-wege-5): the whole document is barred
+        (``blocks.passing_on_barred``: this block, an earlier one, or one of the public area a workspace reads) or a
+        text version of it is blocked (``ScopeContext.blocked_among``), here or in the public area. Block data
+        that cannot be read now refuses the outputs (fail closed); the block stands, and its answer says that
+        these ways cannot be told (``unread``) instead of failing after the commit."""
+        if kind not in blocks.RESTING or not originals:
+            return blocks.ways(kind, reason, on_documents=False)
+        try:
+            barred = set(blocks.passing_on_barred(self.ctx, originals))
+            text_blocked = set(self.ctx.blocked_among(originals))
+        except StoreError:
+            return blocks.ways(kind, reason, on_documents=True, unread=True)
+        return blocks.ways(kind, reason, on_documents=True, barred=originals <= barred | text_blocked,
+                           text_blocked=originals <= text_blocked)
 
     def _remove_unneeded_texts(self, *, temporaries: bool = False) -> list[str]:
         """Remove every text file that no **non-deleted** text version names (B-02, ADR-080 section 1): left by a

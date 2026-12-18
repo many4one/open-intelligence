@@ -45,7 +45,8 @@ from pathlib import Path
 import re
 
 from open_intelligence.cases.report import markdown_blocks, token_kind, token_spans
-from open_intelligence.core.foundation import digest
+from open_intelligence.cases.store import CaseError
+from open_intelligence.core.foundation import Operation, digest
 from open_intelligence.knowledge import erasure, hash_rules, marks, shared
 from open_intelligence.data import output, protection
 from open_intelligence.data.original_store import StoreError
@@ -54,7 +55,7 @@ from open_intelligence.data.scope import PROTECTION_LEVELS
 from open_intelligence.knowledge.history_refs import canonical
 from open_intelligence.knowledge import store as knowledge_store
 from open_intelligence.knowledge.store import (repeats, ARTICLE_LABELS, ARTICLE_STATUSES, BASIS_HOLDS, MIN_REUSE_CHARS,
-                                              KnowledgeError,
+                                              UID_PATTERN, KnowledgeError, superseded_note,
                                               KnowledgeStore, marks_open, marks_within, row_number)
 
 PARSER = "article-passages-v2"
@@ -83,10 +84,47 @@ _CLAIM_NUMBER = re.compile(r"\d+")
 _SHARE_UID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 _SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 _FRONT_KEYS = {"titel": "title", "title": "title", "hilfsmittel": "tools", "autorin": "author", "autor": "author",
-               "erstellt von": "author", "stand": "date", "geprüft durch": "reviewed_by", "kurzname": "slug"}
+               "erstellt von": "author", "stand": "date", "geprüft durch": "reviewed_by", "kurzname": "slug",
+               "version": "version"}
 # Moves a person may make; ``withdrawn`` is possible from every status but itself. An approved version
 # may be approved again for a further purpose.
 TRANSITIONS = {"draft": {"in_review"}, "in_review": {"draft", "approved"}, "approved": {"draft", "approved"}}
+# What the internal working copy writes for a version without tools (``_working_copy``); read back as empty.
+NO_TOOLS_GIVEN = "keine angegeben"
+
+
+def moves(status: str) -> list[str]:
+    """The statuses a version in ``status`` may move to, in the order of ``ARTICLE_STATUSES`` (``TRANSITIONS``, and
+    ``withdrawn`` from every status but itself). A withdrawn version moves nowhere: a new version starts as draft."""
+    return [s for s in ARTICLE_STATUSES
+            if s in TRANSITIONS.get(status, set()) or (s == "withdrawn" and status != "withdrawn")]
+
+
+def _way(current: str, status: str) -> list[str]:
+    """The shortest series of moves from ``current`` to ``status`` (``status`` last), or [] if there is none."""
+    paths, seen = [[current]], {current}
+    while paths:
+        path = paths.pop(0)
+        for step in moves(path[-1]):
+            if step == status:
+                return path[1:] + [step]
+            if step not in seen:
+                seen.add(step)
+                paths.append(path + [step])
+    return []
+
+
+def tools_given(field: str | None, meta: dict) -> str | None:
+    """The tools a save names (#207, Paket 6): the entry as typed (``field``; empty clears it), else the
+    ``Hilfsmittel`` line of the text's facts block, else ``None`` – not given, so the latest version's entry stays
+    (``Articles.save``). An empty ``field`` with a facts block that names tools takes the facts block. The working
+    copy's „keine angegeben“ reads as empty."""
+    named = meta.get("tools")
+    if named is not None and named.strip().lower() == NO_TOOLS_GIVEN:
+        named = ""
+    if field is None:
+        return named
+    return field.strip() or named or ""
 
 
 def _now() -> str:
@@ -104,7 +142,7 @@ def _text(text: str) -> str:
 
 
 def front_matter(text: str) -> tuple[dict, str]:
-    """({title, tools, author, date, reviewed_by, slug}, body) of a Markdown text with an optional
+    """({title, tools, author, date, reviewed_by, slug, version}, body) of a Markdown text with an optional
     facts block between two ``---`` lines at the top (as reports have)."""
     lines = text.replace("\r\n", "\n").split("\n")
     if not lines or lines[0].strip() != "---":
@@ -264,6 +302,9 @@ def malformed_marks(text: str) -> list[str]:
     return found
 
 
+TITLE_HIDDEN = ("the article's title is hidden or repeats hidden wording with the text; begin the text with a new "
+                "title line '# …'")
+TITLE_REPEATS_HIDDEN = "the title repeats hidden wording; choose another title"
 TITLE_MARK = "a source mark in the title (a title is shown as plain text and carries no note: cite the source in the text)"
 
 
@@ -558,6 +599,19 @@ class HiddenWordings:
         return self._answers[normalized]
 
 
+
+def case_of_claims(knowledge, claims) -> str | None:
+    """The one case of these claims in ``knowledge``, or None (none, several, or none readable). A function, not a
+    method, so ``Articles.case_of`` asks nothing else of its object than ``k`` (as before Paket 6)."""
+    cases = set()
+    for claim in claims:
+        try:
+            cases.add(knowledge.claim(claim)["case_name"])
+        except KnowledgeError:
+            pass
+    cases.discard("")
+    return cases.pop() if len(cases) == 1 else None
+
 class Articles:
     """The articles of one scope, kept in its knowledge database and read with the same authority.
 
@@ -634,6 +688,31 @@ class Articles:
             if p.get("malformed_marks"):
                 raise KnowledgeError(f"passage {p['position']}: {p['malformed_marks'][0]}; {MARK_FORMS}")
 
+    def title_hidden(self, title: str | None, texts: "HiddenWordings | None" = None) -> bool:
+        """Whether a title (of a version, of an article without one, of a collection part) repeats hidden
+        wording now: asked as a passage is (``_shown``), whether or not a passage carries it. ``texts``: see
+        ``_hidden``; without, read only (no sweep, no record), so it may be asked anywhere, also inside the
+        transaction of a release."""
+        if not (title or "").strip():
+            return False
+        if texts is None:
+            texts = self._hidden_texts(record=False)
+        return bool(texts.within(_text(title)))
+
+    def shown_title(self, title: str | None, texts: "HiddenWordings | None" = None) -> str | None:
+        """A stored title as it may be shown and written out: ``[gesperrt]`` while it repeats hidden wording."""
+        return HIDDEN if self.title_hidden(title, texts) else title
+
+    def _protect_title(self, title: str, body: str) -> None:
+        """A title that is not the body's own heading (given beside it, or the article's; r3-alltag-3): stored
+        apart from the body, it is never one of the passages ``_shown`` hides, so it is checked here as the body is.
+        It is read as the first heading of the body it will stand above; hidden wording in it, or running from it
+        into the body, refuses the save. The message names no wording."""
+        composed = f"# {title}\n\n{body}"
+        hidden, across = self._hidden(composed, read(composed)[1])
+        if hidden or across:
+            raise KnowledgeError(TITLE_HIDDEN)
+
     def _standing(self, uids) -> dict[str, dict]:
         """Whether each of these shares may be used here now: ``knowledge.shared.standing``, the one answer."""
         uids = sorted(set(uids))
@@ -694,6 +773,8 @@ class Articles:
             raise KnowledgeError("an article needs a title")
         if title_marks(title):
             raise KnowledgeError(title_marks(title)[0])
+        if self.title_hidden(title, self._hidden_texts()):   # the message names no wording
+            raise KnowledgeError(TITLE_REPEATS_HIDDEN)
         with self.k._transaction() as db:
             if db.execute("SELECT 1 FROM articles WHERE slug = ?", (slug,)).fetchone():
                 raise KnowledgeError(f"an article {slug} already exists")
@@ -732,13 +813,57 @@ class Articles:
             latest = self._raw_version(row["slug"])
             latest = self._shown(latest, texts)[0] if latest else None
             row["latest"] = {"number": latest["number"], "status": latest["status"]} if latest else None
-            if latest:  # the title the latest version gives itself (its first "# " heading)
-                row["title"] = HIDDEN if latest["protected"] else (latest["title"] or row["title"])
+            # The title as the article page shows it (r3-alltag-10, owner decision of 18.12.2026): the latest
+            # version's title as ``_shown`` gives it, hidden only when the title itself repeats hidden wording, its
+            # title passage is hidden or hidden wording runs across passages; a hidden body passage alone leaves it.
+            # Without a version (or a title), the article's own title, asked the same way.
+            row["title"] = latest["title"] if latest and latest["title"] else self.shown_title(row["title"], texts)
+            # Whether something of the latest version is hidden now (no reason and no text: only that it is)
+            row["protected"] = bool(latest and latest["protected"])
             if latest and latest["status"] == "approved":
                 # The recorded status is not the answer to „is it approved now“ (B-17, #198 4.12): whether the
                 # approvals of an approved version hold is asked from ``approval``, as for a collection.
                 row["latest"]["holds"] = self.approval(row["slug"], latest["number"], texts=texts)["holds"]
         return rows
+
+    def waiting(self) -> list[dict]:
+        """The work list of articles (r3-alltag-10): each article as ``articles`` lists it whose latest version
+        waits for a person, with ``problems`` (the number of obstacles, ``problems``) and ``lapsed``: a draft or
+        a version in review with obstacles, and an approved version whose approval no longer holds (its
+        exports are affected as well; whether an approval holds is asked from ``approval``)."""
+        found = []
+        for article in self.articles():
+            latest = article["latest"]
+            if not latest:
+                continue
+            lapsed = latest["status"] == "approved" and not latest.get("holds", True)
+            if latest["status"] in ("draft", "in_review") or lapsed:
+                problems = self.problems(article["slug"])
+                if problems or lapsed:
+                    found.append({**article, "problems": len(problems), "lapsed": lapsed})
+        return found
+
+    def shared_claims(self, uids) -> list[dict]:
+        """The shared claims these share uids stand for, one item per uid in the order given, as a page shows
+        them beside a passage or a text that cites them (r3-alltag-5). Read now through ``knowledge.shared``
+        with all its checks, nothing kept: an ``active`` share with its ``claim``, ``evidence``, ``purpose``,
+        ``source`` and ``protection``; any other (revoked, changed, unavailable, not addressed to this
+        workspace, unreadable) with its state and **no content**. Showing another workspace's claim and
+        quotes needs ``Operation.REFERENCE`` (``shared.received``). For showing only; what may be used is
+        still asked from ``_standing`` at every use."""
+        uids = list(dict.fromkeys(uids))
+        if not uids:
+            return []
+        self.k.authority.require(Operation.REFERENCE)
+        wanted = {uid for uid in uids if isinstance(uid, str) and UID_PATTERN.fullmatch(uid)}
+        try:
+            items = {item["share"]: item for item in shared.received(self.k.ctx, self.k.authority, only=wanted)} \
+                if wanted else {}
+        except shared.UNREADABLE:   # the share records cannot be read: nothing is shown (fail closed)
+            items = {}
+        nothing = {"status": shared.UNAVAILABLE, "claim": None, "evidence": [], "source": None, "purpose": None,
+                   "protection": None}
+        return [items.get(uid) or {"share": uid, **nothing} for uid in uids]
 
     def _raw_version(self, slug: str, number: int | None = None) -> dict | None:
         """A version as stored (body unredacted) with its status; for internal use only."""
@@ -785,13 +910,18 @@ class Articles:
     def _shown(self, version: dict, texts: "HiddenWordings | None" = None) -> tuple[dict, list[dict]]:
         """A version and its passages as they may be shown: hidden passages without text, the body with
         ``[gesperrt]`` in their place (no body at all if hidden wording runs across passages), the title
-        only if the title passage is shown, status and approval notes only while nothing is hidden.
-        ``texts``: see ``_hidden``."""
+        only if the title passage is shown and the title repeats no hidden wording (a title without heading is
+        no passage), status and approval notes only while nothing is hidden. ``texts``: see ``_hidden``."""
+        if texts is None:
+            texts = self._hidden_texts()
         passages = self._raw_passages(version)
         hidden, across = self._hidden(version["body"], passages, texts=texts)
+        # The title is asked as a passage is, also when no passage carries it (r3-alltag-10).
+        title_hidden = bool(texts.within(_text(version["title"] or "")))
         shown = dict(version)
         shown["hidden_passages"] = hidden
-        shown["protected"] = across or (f"{len(hidden)} passages hidden" if hidden else None)
+        shown["protected"] = across or (f"{len(hidden)} passages hidden" if hidden else None) \
+            or ("the title is hidden" if title_hidden else None)
         if across:
             shown["body"] = None
         elif hidden:
@@ -800,7 +930,7 @@ class Articles:
                 body = body[:p["start"]] + f"{HIDDEN} (Passage {p['position']})" + body[p["end"]:]
             shown["body"] = body
         hidden_heads = [p["text"] for p in passages if p["position"] in hidden and p["kind"] in STRUCTURE]
-        if across or any(p["kind"] == "title" and p["position"] in hidden for p in passages):
+        if across or title_hidden or any(p["kind"] == "title" and p["position"] in hidden for p in passages):
             shown["title"] = HIDDEN
         if shown["protected"]:
             if shown["status_event"]:
@@ -830,6 +960,17 @@ class Articles:
         version = self._raw_version(slug, number)
         return self._shown(version) if version else (None, [])
 
+    def editable(self, slug: str) -> tuple[dict | None, list[dict], str]:
+        """The latest version and its passages (as ``shown`` gives them) and the text a person goes on writing
+        from (r3-alltag-3): its body as shown, hidden passages as ``[gesperrt] (Passage n)``, so a block never
+        takes the rest of the text away. Nothing at all when hidden wording runs across passages (the shown body
+        is None): then the text starts empty. Without a version: the article's title as a first heading. This is
+        exactly what the article page and the working copy already show; saving checks the new text as always."""
+        version, passages = self.shown(slug)
+        if version is None:
+            return None, [], f"# {self.shown_title(self.article(slug)['title'])}\n\n"
+        return version, passages, version["body"] if version["body"] is not None else ""
+
     def versions(self, slug: str) -> list[dict]:
         article = self.article(slug)
         with self.k._db() as db:
@@ -843,10 +984,13 @@ class Articles:
         return self.shown(slug, number)[1]
 
     def save(self, slug: str, body: str, *, actor: str, title: str | None = None, origin: str = "written",
-             tools: str = "", source_name: str = "", source_sha256: str = "", basis: int | None = None) -> dict:
+             tools: str | None = None, source_name: str = "", source_sha256: str = "",
+             basis: int | None = None) -> dict:
         """Save ``body`` as the next version (nothing new if it equals the latest). The title is the
-        body's first ``# `` heading, else ``title``, else the article's. A version saved by someone else
-        in the meantime is never built upon unnoticed: ``basis`` (see the class) is checked, and so is the
+        body's first ``# `` heading, else ``title``, else the article's. ``tools`` (the „Hilfsmittel“ the released
+        page names) as given, ``""`` included; ``None`` keeps the latest version's. A version differs from the latest
+        by its text, its title or its tools; a new one starts as draft (#207, Paket 6). A version saved by someone
+        else in the meantime is never built upon unnoticed: ``basis`` (see the class) is checked, and so is the
         latest version this method read."""
         article = self.article(slug)
         if not isinstance(body, str) or not body.strip():
@@ -855,6 +999,8 @@ class Articles:
         heading, passages = read(body)
         self._protect(body, passages)
         title = (heading or title or article["title"]).strip()
+        if heading is None:
+            self._protect_title(title, body)
         if title_marks(title):   # the title as it will be stored and shown, also when it is not the body's
             raise KnowledgeError(title_marks(title)[0])
         sha = hash_rules.article_version(body)
@@ -862,7 +1008,8 @@ class Articles:
         latest_number = latest["number"] if latest else 0
         if basis is not None and latest_number != basis:
             raise _conflict(basis, latest_number)
-        if latest and latest["sha256"] == sha and latest["title"] == title:
+        tools = (latest["tools"] if latest else "") if tools is None else tools.strip()
+        if latest and latest["sha256"] == sha and latest["title"] == title and latest["tools"] == tools:
             return {**self.version(slug), "unchanged": True}
         with self.k._transaction() as db:
             now = self._hold(db, article["id"], basis)
@@ -872,7 +1019,7 @@ class Articles:
             version = db.execute(
                 "INSERT INTO article_versions (article, number, parent, title, body, sha256, origin, tools, source_name, "
                 "source_sha256, parser, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (article["id"], number, latest["id"] if latest else None, title, body, sha, origin, tools.strip(),
+                (article["id"], number, latest["id"] if latest else None, title, body, sha, origin, tools,
                  source_name, source_sha256, PARSER, _now(), actor)).lastrowid
             for p in passages:
                 db.execute("INSERT INTO passages (version, position, kind, text, label, section, table_head, claims, "
@@ -889,8 +1036,15 @@ class Articles:
                         kind: str = "artikel") -> dict:
         """A Markdown file (e.g. written with ChatGPT or Claude) as a new version, created as an article
         if needed. The file itself is not changed; its name and SHA-256 are recorded, and the tools
-        from ``tools`` or its ``Hilfsmittel`` line. Its passages start unreviewed unless an identical
-        passage in the same context was reviewed in this article before."""
+        from ``tools`` or its ``Hilfsmittel`` line; with neither, the latest version's stay (``tools_given``). Its
+        passages start unreviewed unless an identical
+        passage in the same context was reviewed in this article before.
+
+        A working copy of this article (its facts block names this ``Kurzname`` and a ``Version`` the article
+        has) is a change made on that version: it is refused like a change in the editor if a newer version was
+        saved since (``basis``, ``VersionConflict``), never stored over it unnoticed (#207, Paket 6). A file
+        without these lines, or naming another article or a version this article does not have, is checked
+        against nothing."""
         try:
             text = raw.decode("utf-8")
         except UnicodeDecodeError:
@@ -901,9 +1055,33 @@ class Articles:
         try:
             self.article(slug)
         except KnowledgeError:
-            self.create(slug, title=heading or meta.get("title") or slug, actor=actor, kind=kind)
-        return self.save(slug, body, actor=actor, title=meta.get("title"), origin="imported",
-                         tools=tools or meta.get("tools", ""), source_name=name, source_sha256=digest(raw))
+            title = heading or meta.get("title") or slug
+            if heading is None:     # checked before anything is written: a refused file leaves no article behind
+                self._protect_title(title, body)
+            self.create(slug, title=title, actor=actor, kind=kind)
+            basis = None
+        else:
+            basis = self._basis_of_working_copy(slug, meta)
+        try:
+            return self.save(slug, body, actor=actor, title=meta.get("title"), origin="imported",
+                             tools=tools_given(tools if tools and tools.strip() else None, meta), source_name=name,
+                             source_sha256=digest(raw),
+                             basis=basis)
+        except VersionConflict:
+            if basis is None:
+                raise
+            latest = self._raw_version(slug)
+            raise VersionConflict(f"the file is a working copy of version {basis}, the article is now at version "
+                                  f"{latest['number'] if latest else '–'}; nothing was imported. Look at the newer "
+                                  "version first; to import the file anyway, remove its line 'Version:'") from None
+
+    def _basis_of_working_copy(self, slug: str, meta: dict) -> int | None:
+        """The version a working copy of article ``slug`` was made from (``import_markdown``), or None."""
+        named = meta.get("version", "")
+        if meta.get("slug") != slug or not re.fullmatch(r"[0-9]{1,9}", named):
+            return None
+        latest = self._raw_version(slug)
+        return int(named) if latest and 1 <= int(named) <= latest["number"] else None
 
     def export_markdown(self, slug: str, number: int | None = None, *, with_comments: bool = False) -> str:
         """The **internal** editable Markdown copy of a version: a facts block that says so, and the body
@@ -952,7 +1130,7 @@ class Articles:
         reviewers = sorted({r["actor"] for r in self._valid_reviews(raw).values() if r and r["result"] == "ok"})
         facts = ["---", f"Titel: {version['title']}", f"Kurzname: {slug}", f"Version: {version['number']}",
                  f"Status: {version['status']}", f"Zweck: {INTERNAL_EXPORT}", f"Stand: {version['created_at'][:10]}",
-                 f"Autorin: {version['created_by']}", f"Hilfsmittel: {version['tools'] or 'keine angegeben'}",
+                 f"Autorin: {version['created_by']}", f"Hilfsmittel: {version['tools'] or NO_TOOLS_GIVEN}",
                  f"Geprüft durch: {', '.join(reviewers) or 'noch nicht geprüft'}"]
         if version["hidden_passages"]:
             facts.append(f"Gesperrt: Passagen {', '.join(map(str, version['hidden_passages']))} ausgelassen")
@@ -1131,13 +1309,15 @@ class Articles:
         "position", "status"}``. For showing what depends on a share; whether the share may be used is asked
         from ``_standing``, never read from here."""
         found: dict[str, list[dict]] = {}
+        texts = self._hidden_texts(record=False)
         for article in self.articles():
             version = self._raw_version(article["slug"])
             if version is None:
                 continue
             for p in self._raw_passages(version):
                 for uid in p["shares"]:
-                    found.setdefault(uid, []).append({"slug": article["slug"], "title": version["title"],
+                    found.setdefault(uid, []).append({"slug": article["slug"],
+                                                      "title": self.shown_title(version["title"], texts),
                                                       "version": version["number"], "position": p["position"],
                                                       "status": version["status"], "via": None})
         return found
@@ -1155,14 +1335,16 @@ class Articles:
             for claim in claims:
                 through.setdefault(claim, []).append(uid)
         if through:
+            texts = self._hidden_texts(record=False)
             for article in self.articles():
                 version = self._raw_version(article["slug"])
                 for p in self._raw_passages(version) if version is not None else []:
                     for claim in p["claims"]:
                         for uid in through.get(claim, []):
                             found[uid]["passages"].append({
-                                "slug": article["slug"], "title": version["title"], "version": version["number"],
-                                "position": p["position"], "status": version["status"], "via": claim})
+                                "slug": article["slug"], "title": self.shown_title(version["title"], texts),
+                                "version": version["number"], "position": p["position"], "status": version["status"],
+                                "via": claim})
         return found
 
     def _version_standing(self, passages: list[dict]) -> dict[str, dict]:
@@ -1411,6 +1593,13 @@ class Articles:
         malformed = {p["position"]: p["malformed_marks"] for p in read(version["body"])[1]}
         # The title as stored and shown, when the body's own heading did not already say so (a title from the
         # article or given beside the body; a version stored before the rule).
+        # A title that repeats hidden wording and is no hidden passage (no heading: the article's, or given beside
+        # the body): ``_shown`` hides it, and it may not be approved, an earlier approval no longer holds and no
+        # export is made of it.
+        if self.title_hidden(version["title"], texts) \
+                and not any(p["kind"] == "title" and p["hidden"] for p in passages):
+            found.append({"position": None, "code": "protected", "detail": "the title is hidden",
+                          "problem": "the title is hidden"})
         if title_marks(version["title"]) and not any(TITLE_MARK in found_in for found_in in malformed.values()):
             found.append({"position": None, "code": "malformed_mark",
                           "problem": f"malformed mark: {TITLE_MARK} ({MARK_FORMS})"})
@@ -1437,8 +1626,11 @@ class Articles:
                                   "finding": status["finding"], "basis": status["basis"],
                                   "shares": [b["share"] for b in status["bases"] if not b["holds"]
                                              and not b["released"]],
+                                  # the reason a person can act on, also when every other value is good (r3-alltag-2)
+                                  "superseded_by": list(status["superseded_by"]),
                                   "problem": f"claim A{claim} not usable (support "
                                   f"{status['support']}, quote {status['quote']}, finding {status['finding']}"
+                                  + superseded_note(status["superseded_by"])
                                   + (", the share it rests on may not be used" if status["basis"] == "affected"
                                      else ", a basis was ended and no person decided that the claim stands "
                                      "without it" if status["basis"] == "ended" else "") + ")"})
@@ -1488,18 +1680,101 @@ class Articles:
                     continue      # a claim that cannot be read is an obstacle already (``problems``)
         return found
 
+    def passing_on_notices(self, slug: str, number: int | None = None, *, texts=None, passages=None) -> list[dict]:
+        """What a version rests on that may not be passed on, because a stored copy of the original is an internal
+        upload (``protection.internal_upload``, ``protection.internal_copy``: the rule the export applies, over every
+        copy), with the original's stated title and its retrieval, so a person learns it **before** the approval.
+        The originals are collected as the export collects them (``Exporter.preflight``):
+
+        - the active supporting quotes of every cited claim (``via`` ``quote``);
+        - the inputs of its active supporting Verlauf findings (``history``: the Fassungen the finding was computed
+          from, ``history_ref.inputs``);
+        - the document and quote marks (``[[S1]]``, ``[[T2 > …]]``, ``via`` ``mark``) of every shown passage,
+          resolved by key as the approval and the export resolve them (``marks.documents``) in the case of the
+          cited claims (``case_of``); ``mark`` is the key alone, never the quoted wording.
+
+        One notice per passage, claim or mark and original. A notice, not an obstacle: the approval stays possible
+        and the export decides again and refuses. A hidden passage, a claim that is not usable and hidden evidence
+        give none (no title behind a hidden place); they are obstacles already (``problems``). Nothing is listed for
+        a version that is not shown.
+
+        Limits: a Vorschrift mark (``[[§ 1]]``) is not looked at here, because its Fassungen are known only from the
+        Verlauf computed again (the export computes it and refuses); a version whose marks name another case than
+        that of its cited claims (an approval given ``--case``) is looked at in the case of its claims, and one
+        without cited claims has no case here. ``texts``: see ``_hidden``. ``passages``: the passages of the latest
+        version as ``page`` has shown them already, so the page reads the hidden wordings once (#198 4.5)."""
+        if passages is None:
+            version = self._raw_version(slug, number)
+            if version is None:
+                return []
+            shown, passages = self._shown(version, texts)
+            if shown["body"] is None:
+                return []
+        found, internal, seen = [], {}, set()
+
+        def note(p: dict, sha: str, via: str, claim: int | None = None, mark: str | None = None) -> None:
+            if sha not in internal:
+                try:
+                    # a blocked original is shown nowhere (``KnowledgeStore.blocked_originals``): no notice names it
+                    internal[sha] = None if self.k.ctx.original_blocked(sha) else \
+                        protection.internal_copy(self.k.ctx, sha, authority=self.k.authority)
+                except (StoreError, OSError):
+                    internal[sha] = None    # unreadable now (block data or copies): the export refuses on its own
+            copy, key = internal[sha], (p["position"], claim, mark, sha)
+            if copy is None or key in seen:
+                return
+            seen.add(key)
+            meta = copy.metadata or {}
+            what = f"claim A{claim}" if claim is not None else f"source mark {mark}"
+            found.append({"code": "passing_on_not_settled", "position": p["position"], "claim": claim, "mark": mark,
+                          "via": via, "original_sha256": sha, "retrieval_id": copy.retrieval_id,
+                          "title": meta.get("title") or meta.get("original_filename") or copy.record_id,
+                          "problem": f"{what} rests on original {sha[:12]}, an internal upload without a public "
+                                     "origin; passing it on is not settled"})
+
+        shown_passages = [p for p in passages if not p["hidden"]]
+        for p in shown_passages:
+            for claim in p["claims"]:
+                try:
+                    if not self.k.status(claim)["usable"]:
+                        continue
+                    evidence = self.k.evidence(claim)
+                except KnowledgeError:
+                    continue      # a claim that cannot be read is an obstacle already (``problems``)
+                for item in evidence:
+                    if not item["active"] or item["hidden"] or item["direction"] != "supports":
+                        continue
+                    if item["kind"] == "quote":
+                        note(p, self.k.text_version(item["text_version"])["original_sha256"], "quote", claim=claim)
+                    elif item["kind"] == "history":
+                        try:
+                            ref = self.k.history_ref(item["history_ref"])
+                        except KnowledgeError:
+                            continue
+                        if ref["hidden"]:
+                            continue
+                        for entry in ref["inputs"]:
+                            note(p, entry["sha256"], "history", claim=claim)
+        wanted = {p["position"]: marks.specs(p["text"] or "") for p in shown_passages}
+        if any(wanted.values()):
+            case = case_of_claims(self.k, {c for p in passages for c in p["claims"]})
+            try:
+                docs = marks.documents(self.k.ctx, case) if case else {}
+            except (CaseError, StoreError, OSError):
+                docs = {}         # the approval and the export name this case as an obstacle
+            for p in shown_passages:
+                for spec in wanted[p["position"]]:
+                    quote = marks.QUOTE.match(spec)
+                    key = quote.group(1) if quote else spec if marks.DOC.match(spec) else None
+                    if key is not None and key in docs:
+                        note(p, docs[key]["sha256"], "mark", mark=key)
+        return found
+
     def case_of(self, body: str, case: str | None = None) -> str | None:
         """The case source marks refer to: ``case`` if given, else the one case of the cited claims."""
         if case:
             return case
-        cases = set()
-        for claim in {row_number(c) for c in claim_marks(body)}:
-            try:
-                cases.add(self.k.claim(claim)["case_name"])
-            except KnowledgeError:
-                pass
-        cases.discard("")
-        return cases.pop() if len(cases) == 1 else None
+        return case_of_claims(self.k, {row_number(c) for c in claim_marks(body)})
 
     def set_status(self, slug: str, status: str, *, actor: str, note: str = "", purpose: str = "",
                    case: str | None = None, basis: int | None = None) -> dict:
@@ -1520,8 +1795,10 @@ class Articles:
                 raise KnowledgeError("this version is already withdrawn")
             if not note.strip():
                 raise KnowledgeError("a withdrawal needs a note")
-        elif status not in TRANSITIONS.get(current, set()):
-            raise KnowledgeError(f"a version that is {current} cannot become {status}")
+        elif status not in moves(current):
+            way = _way(current, status)
+            raise KnowledgeError(f"a version that is {current} cannot become {status}; "
+                                 + (f"first {way[0]}" if way else "only a new version starts again as draft"))
         if status == "approved":
             if not purpose.strip():
                 raise KnowledgeError("an approval states its purpose, e.g. 'Weitergabe an …' or 'Veröffentlichung'")

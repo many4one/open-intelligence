@@ -110,6 +110,15 @@ def _import_file(args, ctx: ScopeContext, authority) -> int:
     else:
         print("    external model processing not permitted (internal file). Give the public address with "
               "--public-url URL; to permit external processing, use --allow-external-processing")
+    for copy in done.earlier:   # the same bytes where this workspace reads, never another workspace (Paket 6)
+        print(f"    same file already stored: id {copy.retrieval.retrieval_id[:12]} in "
+              f"{'the public area' if copy.scope == 'public' else ctx.label}, stored {copy.retrieval.stored_at[:10]}")
+    if done.passing_on_change == "now_barred":
+        print("    note: this copy states no public origin, so no copy of these bytes may be passed on while it is "
+              "stored (outputs citing it become affected); to undo, delete it: "
+              f"originals delete {r.retrieval_id[:12]} --workspace {args.workspace} --confirm")
+    elif done.passing_on_change == "still_barred":
+        print("    note: an earlier copy without a public origin stays stored and still bars passing these bytes on")
     return OK
 
 

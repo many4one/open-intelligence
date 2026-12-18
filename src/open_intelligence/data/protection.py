@@ -420,6 +420,39 @@ _NAMES = {Endpoint.EXTERNAL: "external model processing",
           Endpoint.TRUSTED: "model processing at an administratively trusted (remote) endpoint"}
 
 
+def internal_upload(retrieval) -> bool:
+    """Whether a stored retrieval is a file the operator uploaded without stating a public address
+    (``acquisition.imports``): passing anything of it on to others is not settled, whatever else permits it. The one
+    rule for every way out (``_sources``, ``Exporter``) and for every place that says so beforehand (the
+    Redaktion's „Weitergabe“, the notice before an approval)."""
+    return retrieval.provider == LOCAL_FILE and not (retrieval.metadata or {}).get("public_url")
+
+
+def internal_copy(ctx, sha256: str, *, authority):
+    """The first stored copy of these bytes, in a partition ``ctx`` reads, that is an internal upload
+    (``internal_upload``), or None. Every copy counts, as for the ways out: the same bytes uploaded again with an
+    address stay unsettled while the internal copy is stored. Raises what reading the stores raises."""
+    for holder in ctx.readable():
+        if holder.exists():
+            for retrieval in holder.list(authority=authority, sha256=sha256):
+                if internal_upload(retrieval):
+                    return retrieval
+    return None
+
+
+def internal_uploads(ctx, *, authority) -> set[str]:
+    """SHA-256 of every original with a stored copy, in a partition ``ctx`` reads, that is an internal upload
+    (``internal_upload``): what ``internal_copy`` says of each, for a list of many originals at once. One question
+    per partition, for the uploads alone (by provider, on the index ``retrievals_record``), so it grows with the
+    uploads and not with the holdings. Raises what reading the stores raises."""
+    found = set()
+    for holder in ctx.readable():
+        if holder.exists():
+            found.update(r.sha256 for r in holder.list(authority=authority, provider=LOCAL_FILE)
+                         if internal_upload(r))
+    return found
+
+
 # The kinds of subject whose output to third parties takes whole documents (``_sources``, ``whole``): a case
 # package and output made of stored originals (a copy, pages of their text). An article or a collection passes on
 # excerpts, which are checked by their place (``KnowledgeStore.hidden_place``).
@@ -456,7 +489,7 @@ def _sources(ctx, authority, facts: Facts, operations, *, passing_on: bool, whol
             for holder, retrieval in copies:
                 for operation in operations:
                     holder.check(retrieval, operation, authority=authority, configured=True)
-                if passing_on and retrieval.provider == LOCAL_FILE and not retrieval.metadata.get("public_url"):
+                if passing_on and internal_upload(retrieval):
                     raise refused(f"original {sha[:12]} is an internal upload without a public origin; passing "
                                   "it on is not settled")
             if passing_on and sha in facts.full_text:

@@ -489,7 +489,18 @@ GAINS, WITH, WITHOUT = "the job „Text gewinnen“", "a text version is stored"
 # (``before_k3a``). The requests below reach the status of that claim on every kind of way: the store of the
 # request, the store of a job, and the stores the research view and a research release build for themselves.
 OLDER = "a claim on an older HTML text version, today's text version not stored"
+
+
+def end_of_a_replacement(w):
+    """The request „Ersetzung beenden“ (#207, owner decision 5): a corrected version of ``first`` is made first."""
+    successor = knowledge_of(w.root).add_claim("Korrigierte Fassung.", kind="quellenaussage", rendering="sinngemaess",
+                                               actor="jutta", case=CASE, supersedes=w.first)
+    return f"/aussage/{w.first}/ersetzung-beenden", {"nachfolger": str(successor), "grund": "korrektur_irrtuemlich",
+                                                       "bestaetigt": "ja"}
+
+
 ASKS = [
+    ("POST /aussage/{id:nr}/ersetzung-beenden", "", end_of_a_replacement, []),
     ("GET /", OLDER, lambda w: before_k3a(w, ("/", None)), []),
     ("GET /aussage/{id:nr}", OLDER, lambda w: before_k3a(w, (f"/aussage/{w.html}", None)), []),
     ("GET /pruefungen", OLDER, lambda w: before_k3a(w, ("/pruefungen", None)), []),

@@ -6724,6 +6724,90 @@
        "type": null
       }
      },
+     "end-supersession": {
+      "--actor": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "actor",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      },
+      "--claim": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "claim",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": "int"
+      },
+      "--json": {
+       "action": "_StoreTrueAction",
+       "choices": null,
+       "const": true,
+       "default": false,
+       "dest": "json",
+       "metavar": null,
+       "nargs": 0,
+       "required": false,
+       "type": null
+      },
+      "--reason": {
+       "action": "_StoreAction",
+       "choices": [
+        "korrektur_irrtuemlich",
+        "falsche_aussage_ersetzt",
+        "korrektur_verworfen",
+        "eigenstaendige_aussage"
+       ],
+       "const": null,
+       "default": null,
+       "dest": "reason",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      },
+      "--store": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": "open-intelligence-store",
+       "dest": "store",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      },
+      "--successor": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "successor",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": "int"
+      },
+      "--workspace": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "workspace",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      }
+     },
      "list": {
       "--actor": {
        "action": "_StoreAction",

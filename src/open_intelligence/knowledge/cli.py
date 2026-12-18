@@ -14,6 +14,7 @@
     open-intelligence knowledge unlink LINK --reason TEXT
     open-intelligence knowledge show CLAIM [--verify]
     open-intelligence knowledge claim release CLAIM
+    open-intelligence knowledge claim end-supersession --claim OLD --successor NEW --reason CODE
     open-intelligence knowledge block claim|evidence|text_version|history_ref|entry ID --reason CODE [--delete]
     open-intelligence knowledge prune [--apply]
     open-intelligence knowledge migrate | verify
@@ -72,14 +73,16 @@ from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeError
 from open_intelligence.documents import source_text
 from open_intelligence.documents.index import QueryError
-from open_intelligence.knowledge.articles import BASES, KINDS, Articles, front_matter
+from open_intelligence.knowledge.articles import BASES, KINDS, Articles, front_matter, tools_given
 from open_intelligence.knowledge.collections import Collections
 from open_intelligence.knowledge.export import ExportError, Exporter
 from open_intelligence.knowledge import texts
-from open_intelligence.knowledge.labels import TODAY, state_name
+from open_intelligence.knowledge.labels import (SUPERSESSION_END_REASONS as END_REASON_NAMES, TODAY, state_name,
+                                                supersession_end_line, supersession_ended, superseded_now, ways_text)
 from open_intelligence.knowledge.store import (BLOCK_TARGETS, CLAIM_KINDS, COLLECTION_KINDS, DIRECTIONS, ENTRY_KINDS,
                                                READ_OPERATIONS,
-                                               PERSON_RENDERINGS, REASONS, RELATIONS, STAGES, KnowledgeError,
+                                               PERSON_RENDERINGS, REASONS, RELATIONS, STAGES,
+                                               SUPERSESSION_END_REASONS, KnowledgeError,
                                                KnowledgeStore, TextNotRestorable, row_number)
 
 HIDDEN = "[gesperrt]"
@@ -127,6 +130,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("claim", type=int)
     p.add_argument("--note", required=True, help="why the text repeats nothing protected (recorded)")
     _common(p)
+    p = claim.add_parser("end-supersession", help="end the replacement of a claim by its corrected version: the "
+                                                  "old claim is not replaced by it any more and must be reviewed "
+                                                  "anew (your decision, recorded with its reason)")
+    p.add_argument("--claim", type=int, required=True, help="the claim that was corrected")
+    p.add_argument("--successor", type=int, required=True, help="its corrected version")
+    p.add_argument("--reason", required=True, choices=SUPERSESSION_END_REASONS,
+                   help="reason code: " + ", ".join(f"{k} ({END_REASON_NAMES[k]})" for k in SUPERSESSION_END_REASONS))
+    _common(p)
     p = claim.add_parser("list", help="list claims with their status")
     p.add_argument("--case")
     _common(p)
@@ -170,7 +181,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = article.add_parser("save", help="save a Markdown file as the next version")
     p.add_argument("slug")
     p.add_argument("file")
-    p.add_argument("--tools", default="")
+    p.add_argument("--tools", default="",
+                   help="tools used (default: the file's Hilfsmittel line, else the latest version's; "
+                        "'Hilfsmittel: keine angegeben' in the file clears them)")
     _seen(p)
     _common(p)
     _common(article.add_parser("list", help="list articles"))
@@ -848,6 +861,10 @@ def _show(store, args) -> None:
         lines.append(f"  Prüfvermerk {a['id']}: {state_name(a['decision'])} ({a['stage']}, "
                      f"Belegstand {a['state_number']}) von {a['actor']} am {a['at']}: "
                      f"{a['note'] if a['note'] is not None else HIDDEN}")
+    ends = store.supersession_ends(args.claim)
+    if ends:    # who ended a replacement of this claim (or by it), when and why
+        data["supersession_ends"] = ends
+        lines += [f"  {supersession_end_line(end)}" for end in ends]
     for v in verified or []:
         lines.append(f"  Prüfung Beleg {v['evidence']}: {v['result']} ({v['method']}) – {v['detail']}")
     _print(args, data, lines)
@@ -876,7 +893,7 @@ def _article(articles: Articles, what: str, args) -> int:
             except UnicodeDecodeError:
                 raise KnowledgeError(f"{args.file}: not UTF-8 text") from None
             meta, text = front_matter(text)
-            version = articles.save(args.slug, text, actor=actor, tools=args.tools or meta.get("tools", ""),
+            version = articles.save(args.slug, text, actor=actor, tools=tools_given(args.tools or None, meta),
                                     source_name=Path(args.file).name, basis=args.basis_version)
         lines = [f"Version {version['number']} von {args.slug}" + (" (unverändert)" if version.get("unchanged") else "")]
         if version.get("unknown_labels"):
@@ -910,7 +927,11 @@ def _article(articles: Articles, what: str, args) -> int:
         notices = articles.notices(args.slug, args.version)
         _print(args, problems, ([f"Passage {p['position'] or '–'}: {p['problem']}" for p in problems]
                                 or ["keine Hindernisse für die Freigabe"])
-               + [f"Hinweis: Passage {n['position'] or '–'}: {n['note']}" for n in notices])
+               + [f"Hinweis: Passage {n['position'] or '–'}: {n['note']}" for n in notices]
+               + [f"Hinweis: Passage {n['position'] or '–'}: "
+                  + (f"A{n['claim']} stützt sich" if n["claim"] is not None else f"die Quellenmarke {n['mark']} verweist")
+                  + f" auf „{n['title']}“ (intern, keine öffentliche Adresse); die Weitergabe ist nicht geklärt, ein "
+                  "Export wird abgelehnt" for n in articles.passing_on_notices(args.slug, args.version)])
     elif what == "comments":
         rows = articles.comments(args.slug, args.version)
         _print(args, rows, [f"{c['id']}: Version {c['number']}, Passage {c['position'] or '–'}, {c['actor']}: {c['text']}"
@@ -1068,7 +1089,11 @@ def _main(argv) -> int:
         elif action == "claim add":
             claim = store.add_claim(args.text, kind=args.kind, actor=args.actor, rendering=args.rendering,
                                     case=args.case, supersedes=args.supersedes)
-            _print(args, {"claim": claim}, [f"Aussage {claim} angelegt (Belegstand 1, noch ohne Beleg)"])
+            _print(args, {"claim": claim}, [f"Aussage {claim} angelegt (Belegstand 1, noch ohne Beleg)"]
+                   + ([superseded_now(args.supersedes, claim)] if args.supersedes is not None else []))
+        elif action == "claim end-supersession":
+            ended = store.end_supersession(args.claim, args.successor, reason=args.reason, actor=args.actor)
+            _print(args, ended, [supersession_ended(args.claim, args.successor, ended["state"])])
         elif action == "claim release":
             released = store.release_text(args.claim, actor=args.actor, note=args.note)
             _print(args, released, [f"Text von Aussage {args.claim} wieder sichtbar (Belege "
@@ -1145,7 +1170,8 @@ def _main(argv) -> int:
             result = store.block(args.kind, args.id, reason=args.reason, actor=args.actor, delete=args.delete)
             _print(args, result, [f"{args.kind} {args.id} {'gelöscht' if args.delete else 'gesperrt'} "
                                   f"({REASONS[args.reason]}); "
-                                  f"erneut zu prüfen: Aussagen {', '.join(map(str, result['claims'])) or '–'}"])
+                                  f"erneut zu prüfen: Aussagen {', '.join(map(str, result['claims'])) or '–'}",
+                                  ways_text(result["ways"])])
         elif action == "prune":
             found = store.prune(actor=args.actor, apply=args.apply)
             _print(args, found, [f"{f['kind']} {f['id']}: {f['reason']}" for f in found]

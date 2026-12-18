@@ -96,14 +96,15 @@ def _read_content(ctx: ScopeContext, authority, workspace, row: dict) -> dict:
             "_sources": set(found["sources"]), "_inherited": inherited}
 
 
-def received(ctx: ScopeContext, authority) -> list[dict]:
+def received(ctx: ScopeContext, authority, only=None) -> list[dict]:
     """Every share addressed to this workspace, oldest first per sharing workspace: ``share`` (its uid),
     ``status``, ``source`` (label of the sharing workspace), ``purpose``, who shared and when; and for an
     ``active`` one the ``claim`` (uid, uid of its evidence state, text, kind, rendering, checks), its
     ``evidence`` (quote, page, document name) and the ``protection`` level that goes with it. Showing quotes
-    of another workspace's sources needs ``Operation.REFERENCE``."""
+    of another workspace's sources needs ``Operation.REFERENCE``. ``only``: just the shares with these uids
+    (asked by their key, with the same checks)."""
     authority.require(Operation.REFERENCE)
-    return _view(ctx, authority)
+    return _view(ctx, authority, None if only is None else set(only))
 
 
 def _view(ctx: ScopeContext, authority, only=None) -> list[dict]:

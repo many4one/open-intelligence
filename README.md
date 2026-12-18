@@ -866,6 +866,21 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   takes no assessment, evidence, link or successor from anywhere until its text is released
   (`claim release N`); blocking, deleting, releasing and `show --verify` stay possible. Evidence for a
   claim of a case comes only from a confirmed document of that case.
+- **A corrected version replaces at once.** `claim add --supersedes N` (in the Redaktion „Korrigierte Fassung
+  anlegen“) makes claim N unusable from that moment, before the new claim has evidence or a decision: approvals
+  of articles citing N no longer hold and their exports are affected. Rejecting, blocking or deleting the new
+  claim does not bring N back. The form warns before, both entry points say it after, and an article obstacle
+  names the successor („superseded by A6“, „ersetzt durch A6“).
+- **The way back is a recorded decision, never automatic** (owner decision 5). `claim end-supersession --claim N
+  --successor M --reason CODE` (in the Redaktion „Ersetzung beenden“ next to „Ersetzt durch“, with an explicit
+  confirmation) records who ended the replacement of N by M, when, and why: a code of a fixed list
+  (`korrektur_irrtuemlich`, `falsche_aussage_ersetzt`, `korrektur_verworfen`, `eigenstaendige_aussage`), no free
+  text. It is refused unless M is a corrected version of N, the pair was not ended before and N is neither blocked
+  nor protected. N is then no longer replaced by M (other corrected versions of N still replace it) and gets a new
+  evidence state: its earlier review decisions, the reviews of passages citing it and its shares were made for the
+  earlier state, so N needs a person's decision again and no article approval comes back by itself. M keeps
+  everything it has. The decision is kept (schema 18, table `supersession_ends`: never changed or deleted; only the person's name is replaced when personal data are erased) and
+  shown in `show N`, `show M` and on both pages.
 - **Evidence** is a quote looked up in the document's stored **text version** (`--doc S58` names
   the document as the case pages do), or a **history reference** to a finding of a Verlauf. The
   text version is stored as a file (`wissen/texte/`) with tool and tool version, so a quote check
@@ -1096,6 +1111,10 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   is shown nowhere (text, quotes, snapshots and the review notes that judged it read as
   `[gesperrt]`). The reason is a fixed code (`source_withdrawn`, `permission_revoked`,
   `terms_changed`, `privacy`, `legal_requirement`, `editorial_withdrawal`, `other`), never free text.
+  The answer names which ways the block closed and which stay open (the blocked place; case packages, copies
+  for third parties and requests to models outside this machine with the whole document; the document for one's
+  own use; the other places of the document), on the command line and in the Redaktion, whose block form says
+  the same per reason before; `--json` gives the codes under `ways`.
   `--delete` also removes that content from the database (with SQLite `secure_delete`) and the text
   files; the block row stays as a tombstone with the code. **Limit:** this does not reach copies outside
   the database file (backups, Time Machine, file-system or SSD remnants); complete physical deletion
@@ -1117,6 +1136,11 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   `knowledge migrate` applies it on request and shows that no row or value was lost (row counts and
   checksums before and after, every row with a valid uid, no uid changed). A uid opens nothing: every
   read is checked as before.
+- **Schema version 18** (#207, owner decision 5) adds the table `supersession_ends`: one row per ended
+  replacement of a claim by its corrected version (claim, successor, reason code, time, person), never changed
+  or deleted (only the person's name is replaced when personal data are erased). The step adds the empty table with its index and triggers and changes no other row; it runs when
+  a workspace is next opened for writing or with `knowledge migrate`. Until then a store that is only read
+  refuses the database, as at every schema step.
 - **Schema version 17** (#204, ADR-081) adds a mark for every claim text and every quote: a short fingerprint of
   the beginning of its wording, in a table of its own that the database keeps in step with the texts. With it,
   the check „does this text repeat a hidden wording“ looks up the few claims and quotes whose beginning occurs
@@ -1226,9 +1250,15 @@ uv run open-intelligence knowledge article export altersvorsorge --out ENTWURF.m
   Unchanged passages keep their review in a new version. Nothing is inferred automatically.
 - **Status**: draft → in_review → approved (only without `problems`), back to draft, or withdrawn
   (with a note). An approval is for one version (by SHA-256) and a stated purpose (`--purpose`); an
-  approved version can be approved for a further purpose. A new version starts as draft. `approval`
-  checks again whenever it is read: a claim blocked after approval makes it no longer hold. Approval
+  approved version can be approved for a further purpose. A new version starts as draft. A withdrawn version
+  stays withdrawn; a new version (a changed text or changed tools) starts again as draft. The Redaktion offers
+  only the steps possible from the present status, and a refused step names the way (#207, Paket 6).
+  `approval` checks again whenever it is read: a claim blocked after approval makes it no longer hold. Approval
   is neither export nor publication (B4).
+- **Tools** („Hilfsmittel“, named on the released page): an entry given replaces the latest version's, an empty
+  entry in the Redaktion clears it, and an entry not given keeps it (command line without `--tools` and without a
+  `Hilfsmittel` line; a `Hilfsmittel: keine angegeben` line, as the working copy writes it, clears it). Changed
+  tools alone make a new version: unchanged passages keep their review, the version needs a new approval.
 - **No change over a newer version.** Every change of an article (save, review, joint review, comment,
   proposal and its decision, status, restore) can name the version it was made on (`--basis-version N`;
   the Redaktion always sends the version its page showed). It is compared with the latest version in the
@@ -1278,7 +1308,19 @@ uv run open-intelligence knowledge article export altersvorsorge --out ENTWURF.m
   versions a passage that
   cites such a claim (whatever its wording) or repeats it is hidden on every reading path – body
   (`[gesperrt]`), passages, comparison, internal export, comments, review notes, proposals, status
-  notes and JSON output – and the version cannot be restored.
+  notes and JSON output – and the version cannot be restored. The same holds for a version title that repeats
+  such wording, also one taken from the article because the text has no `# ` heading: it is shown as
+  `[gesperrt]` (article page, versions, command line, the parts of a collection, the uses of a share). The
+  list of articles (`/artikel`, `article list`) shows the title as the article page does: the real title, and
+  `[gesperrt]` only when the title itself repeats hidden wording, its heading passage is hidden or hidden wording
+  runs across passages; a hidden passage of the body alone leaves the title shown (r3-alltag-10). Such a
+  version cannot be approved („der Titel ist gesperrt“), an earlier approval no longer holds, the export
+  preflight refuses it, and the protection decision refuses an output whose title was hidden while it was
+  made; a manifest names a title only as it may be shown. The stored title of an article without a version is
+  asked the same way (list, article page, the editor's first line).
+  A new title that repeats such wording is refused – when an article is created, as a title given beside a text
+  without heading, and as the `Titel` line of an imported file (for a new article before anything is stored);
+  the message names no wording. The title of a collection itself is not checked this way.
 
 ## Preview and released export
 
@@ -1570,10 +1612,24 @@ article versions of one workspace; it holds no text of its own and never has mor
   name; Word, PowerPoint, Excel, JSON and binary files are refused, because a quote from them could not be
   verified yet.
 - Title, author and date are stored as you state them; so is an optional public address. Without an
-  address the document is internal and confidential. The date is a year, a month or a day that exists
-  (`2026`, `2026-11`, `2026-11-20`; no month 13, no 30 February), the same in `originals import --date`.
+  address the document is internal and confidential: its page and the lists say „Weitergabe: nicht geklärt“ while
+  any stored copy of the same bytes is such an internal upload, and no export passes anything of it on. Before an
+  approval, the article page and `knowledge article problems` name each passage that rests on one, as the export
+  collects the originals: a supporting quote of a cited claim, the Fassungen of a cited Verlauf finding, and a
+  document or quote mark (`[[S1]]`, named by its key, never with the quoted words). Nothing is named for a hidden
+  passage or hidden evidence. Limit: a Vorschrift mark (`[[§ 1]]`) is checked only by the export, because its
+  Fassungen are known only from the Verlauf computed again; marks are read in the case of the cited claims. The
+  date is a year, a month or a day that exists (`2026`, `2026-11`, `2026-11-20`; no month 13, no 30 February), the
+  same in `originals import --date`.
 - External AI processing is allowed only if you choose it explicitly. A stated address never allows it by
   itself (ADR-072); a website that forbids it, or the workspace level `keine_externe_ki`, refuses it.
+- If the same file is already stored where this workspace reads (its own documents or the public area, never
+  another workspace), the message after the upload names the earlier copies the library shows, by upload date
+  and page, and warns when the new copy changes what may be passed on: a copy without a public address bars
+  passing on every copy of these bytes, so it names the command that deletes the new copy again
+  (`originals delete ID --workspace NAME --confirm`). `originals import` prints the earlier copies and the
+  same warning; like `originals list`, it also names copies the library hides. The file is stored
+  either way; if the earlier copies cannot be looked up, only the hint is left out (#207, Paket 6).
 - Optionally the document becomes a confirmed member of a case, so a quote from it can be added to the
   case's claims at once.
 - Its text version (for verified quotes) and its search index are made as a background job with a
