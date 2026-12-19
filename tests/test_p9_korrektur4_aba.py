@@ -156,7 +156,7 @@ def test_the_reading_is_read_only(root, searched):
     with pytest.raises(StoreError):
         subject.store.record_search("f", source="lobbyregister", query="q", found=1, taken=0, actor="t")
     assert cases(root).get("f")["title"] != "Über die Lesung" and len(cases(root).searches("f")) == 1
-    for write in ("correct", "add", "remove", "confirm", "record_search", "record_release", "delete", "decide"):
+    for write in ("correct", "add", "remove", "confirm", "record_search", "recording_release", "delete", "decide"):
         with pytest.raises(StoreError):
             getattr(subject.store, write)("f")
 

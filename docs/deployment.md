@@ -78,7 +78,10 @@ few records about places outside the store: the folder of a recorded export
 (`exports.out_dir`, `collection_exports.out_dir`) and the target of an
 interrupted copy of an output (`ausgaben/<uid>.ziel`). After a move they name
 the old host's folders; nothing inside the store depends on them. A recorded
-export whose folder moved is shown as affected (Audit II, B-12).
+export whose folder moved is shown as „Ordner nicht gefunden oder nicht erreichbar
+(verschoben?) – Dateien nicht geprüft“: neither valid nor affected, its files are not
+checked (Audit II, B-12; owner decision 8 of 19.12.2026). The recorded folder cannot be
+pointed at the new place.
 
 The image installs neither Poppler (`pdftotext`) nor Docling: inside the container
 no PDF text version can be made.

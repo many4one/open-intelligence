@@ -38,6 +38,7 @@ working copy, never a release; releases and publication are B4.
 
 from __future__ import annotations
 
+import contextlib
 from difflib import SequenceMatcher
 from datetime import datetime, timezone
 import json
@@ -811,6 +812,17 @@ class Articles:
         found = field_obstacles({"it": text}, texts if texts is not None else self._hidden_texts(record=False),
                                 own=False)
         return HIDDEN if found else text
+
+    def shown_fields(self, values: list, texts: "HiddenWordings | None" = None) -> list:
+        """``shown_field`` of each of many stored fields (a listing over the whole store), their candidates found in
+        one search (``HiddenWordings.look_up``) instead of one per field. Where that search fails, each field is
+        asked on its own and so says it cannot be checked now (``[gesperrt]``), as ``shown_field`` does."""
+        texts = texts if texts is not None else self._hidden_texts(record=False)
+        given = [_text(value) for value in values if isinstance(value, str) and value.strip()]
+        if given:
+            with contextlib.suppress(StoreError):
+                texts.look_up(given)
+        return [self.shown_field(value, texts) for value in values]
 
     def _shares_of(self, passages: list[dict]) -> list[str]:
         """The shares a version cites (``[[G:…]]``) or rests on through the claims it cites (their bases, now or

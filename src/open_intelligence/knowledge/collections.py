@@ -32,8 +32,8 @@ from open_intelligence.data import output
 from open_intelligence.data.scope import PROTECTION_LEVELS
 from open_intelligence.knowledge import erasure, hash_rules, texts
 from open_intelligence.knowledge.articles import HIDDEN, _SLUG, Articles, VersionConflict, field_obstacles
-from open_intelligence.knowledge.export import (ExportError, Exporter, _e, affected_by_deletion, not_recorded,
-                                               release, verify_files)
+from open_intelligence.knowledge.export import (ExportError, Exporter, _e, affected_by_deletion, folder_found,
+                                               not_recorded, release, verify_files)
 from open_intelligence.knowledge.store import COLLECTION_KINDS, KnowledgeError
 
 FORMAT = "open-intelligence/collection-export/v1"
@@ -629,8 +629,13 @@ class Collections:
                 parts.append({"position": part["position"], "article": slug_, "version": number,
                               "affected": reasons, "passages": passages})
                 affected += [f"part {part['position']} ({slug_}, version {number}): {r}" for r in reasons]
-            affected += verify_files(Path(row["out_dir"]), manifest, row["manifest_sha256"])
-            row["affected"], row["parts"], row["holds"] = affected, parts, not affected
+            # a folder not found is not checked: neither "gilt" nor, for its files alone, "betroffen" (B-12)
+            found = folder_found(row["out_dir"])
+            if found:
+                affected += verify_files(Path(row["out_dir"]), manifest, row["manifest_sha256"])
+            else:
+                row["folder_not_found"] = True
+            row["affected"], row["parts"], row["holds"] = affected, parts, not affected and found
             # the purpose as it may be shown now (Paket 9): a purpose that repeats hidden wording ends the approval
             # of every part for it, so only an affected export is asked
             if affected:

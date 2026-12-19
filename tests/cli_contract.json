@@ -7066,6 +7066,52 @@
        "required": true,
        "type": "int"
       }
+     },
+     "typed-sources": {
+      "--actor": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "actor",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      },
+      "--json": {
+       "action": "_StoreTrueAction",
+       "choices": null,
+       "const": true,
+       "default": false,
+       "dest": "json",
+       "metavar": null,
+       "nargs": 0,
+       "required": false,
+       "type": null
+      },
+      "--store": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": "open-intelligence-store",
+       "dest": "store",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      },
+      "--workspace": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "workspace",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      }
      }
     }
    },

@@ -70,13 +70,20 @@ class CaseSubject:
         """The members and texts of the case as stored now (``_state``)."""
         return self._state(*self._read())
 
+    def originals(self) -> tuple[str, ...]:
+        """The SHA-256 of every member of the case as it was when the subject was made: what the decision checks for
+        this output (``facts``; the coverage page of a package names every member). Recorded with a release, so that
+        ``CaseStore.released`` asks them all again later (Paket 10)."""
+        return tuple(sorted({sha for _, sha, _, _, _ in self._members}))
+
     def made_from(self, originals=None, *, full_text=(), permissions=None, fields: dict | None = None) -> None:
         """What the content that is about to leave was made from: the SHA-256 of its originals (default: every
         member), those that go out in full, and for those of them that are not official the permission the
         operator recorded (SHA-256 -> text). Only members of the case as it was when the subject was made.
         ``fields`` (a package): what it carries beside the documents and was given for it (``{name: text}``:
-        recipient, purpose, hosting, the reason of each full text); with them, the decision asks the one rule of
-        typed fields again for these and for what was typed into the case (``CaseStore.field_obstacles``)."""
+        recipient, purpose, hosting, the reason of each full text; ``{}`` for the order file and the coverage page,
+        which carry nothing beside the case, Paket 10); with them, the decision asks the one rule of typed fields
+        again for these and for what was typed into the case (``CaseStore.field_obstacles``)."""
         members = {sha for _, sha, _, _, _ in self._members}
         used = members if originals is None else set(originals)
         full, permitted = tuple(dict.fromkeys(full_text)), dict(permissions or {})
@@ -104,7 +111,7 @@ class CaseSubject:
                              "member, or a search) changed while the output was made; make it again")
         if self._fields is not None:
             # read now, inside the transaction that records the release (ADR-079): a wording hidden, or a field of
-            # the case corrected, while the package was made counts (Paket 9, owner decision 7)
+            # the case corrected, while the output was made counts (Paket 9, owner decision 7; Paket 10, decision 3)
             # asked for the case as stored now and for the reading the content was made from (``store``): a text
             # hidden since then counts in either
             for found in (store.field_obstacles(self._name, authority, self._fields),
@@ -116,8 +123,8 @@ class CaseSubject:
                      full_text_permitted=permitted, obstacles=tuple(obstacles))
 
 
-_WRITES = ("create", "add", "remove", "correct", "delete", "review", "confirm", "record_search", "record_release",
-           "recording_release", "decide", "forget_removal_reasons")
+_WRITES = ("create", "add", "remove", "correct", "delete", "review", "confirm", "record_search", "recording_release",
+           "decide", "forget_removal_reasons")
 
 
 def _as_read(store, name: str, case: dict, members: list, searches: list):

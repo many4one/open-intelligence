@@ -40,7 +40,9 @@ HEAVY = frozenset({
     # new on this branch (#207, Paket 9), 5 seconds or more
     "test_p9_hostile_article", "test_p9_fields", "test_p9_passage_marks", "test_p9_korrektur_artikel",
     "test_p9_korrektur_teilung", "test_p9_korrektur2_artikel", "test_p9_korrektur4",
-    "test_p9_korrektur5_blockzitat"})
+    "test_p9_korrektur5_blockzitat",
+    # new on this branch (#207, Paket 10), 5 seconds or more
+    "test_p10_exportordner"})
 
 
 def pytest_collection_modifyitems(items):

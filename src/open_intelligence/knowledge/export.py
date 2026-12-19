@@ -30,6 +30,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 import html
 import json
+import os
 from pathlib import Path
 import re
 
@@ -844,9 +845,16 @@ class Exporter:
             affected, row["passages"] = self._affected(manifest, row["slug"], row["number"], row["purpose"])
             if row["erased_by"]:
                 affected.insert(0, affected_by_deletion(row["erased_by"]))
-            affected += verify_files(Path(row["out_dir"]), manifest, row["manifest_sha256"])
+            # a folder that is not found (moved, or not reachable now) is not checked: neither "gilt" nor, for its files
+            # alone, "betroffen" (Paket 10, owner decision 8 of 19.12.2026, B-12); only then the row says so, so a
+            # row with its folder in place stays as it was
+            found = folder_found(row["out_dir"])
+            if found:
+                affected += verify_files(Path(row["out_dir"]), manifest, row["manifest_sha256"])
+            else:
+                row["folder_not_found"] = True
             row["affected"] = affected
-            row["holds"] = not affected
+            row["holds"] = not affected and found
             # the purpose as it may be shown now (Paket 9): ``[gesperrt]`` while it repeats hidden wording or this
             # cannot be checked. Its approval no longer holds then, so only such an export is asked (and read anew).
             if APPROVAL_LAPSED in affected:
@@ -985,11 +993,38 @@ def _passages_hit(passages: list[dict], claims: set[int], marks: set[str], share
     return found
 
 
+# What a list of exports says of one whose folder is not found where it was written (Paket 10, owner decision 8 of
+# 19.12.2026, B-12): its files are not checked, so it neither holds nor is it affected by them.
+FOLDER_NOT_FOUND = "Ordner nicht gefunden oder nicht erreichbar (verschoben?) – Dateien nicht geprüft"
+
+
+def folder_found(out_dir) -> bool:
+    """Whether the folder an export was written to is there and can be read now, so its files can be checked."""
+    try:
+        path = Path(out_dir)
+        return path.is_dir() and os.access(path, os.R_OK | os.X_OK)
+    except (OSError, ValueError):
+        return False
+
+
+def export_state(row: dict) -> str:
+    """The one line of a list of exports (articles and collections) on whether a recorded export still holds:
+    ``gilt``; ``betroffen – <reasons>``; and, where the folder is not found, ``FOLDER_NOT_FOUND`` (alone, or after
+    the reasons the content gives; ``folder_not_found`` is set only on such a row)."""
+    if row["holds"]:
+        return "gilt"
+    said = ["betroffen – " + "; ".join(row["affected"])] if row["affected"] else []
+    if row.get("folder_not_found"):
+        said.append(FOLDER_NOT_FOUND)
+    return "; ".join(said)
+
+
 def verify_files(out_dir: Path, manifest: dict, manifest_sha256: str | None = None) -> list[str]:
     """Differences between an export folder and its manifest: the manifest file itself against the
-    SHA-256 recorded with the export, and every file it lists (missing, changed or extra files)."""
+    SHA-256 recorded with the export, and every file it lists (missing, changed or extra files). Asked only for a
+    folder that is found (``folder_found``); one gone meanwhile is named without its path."""
     if not out_dir.is_dir():
-        return [f"the export folder {out_dir} is gone"]
+        return ["the export folder is gone"]
     problems, listed = [], {f["path"] for f in manifest["files"]}
     written = out_dir / "manifest.json"
     if manifest_sha256 is not None:

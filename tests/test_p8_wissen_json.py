@@ -58,12 +58,13 @@ def cli(root, *args) -> tuple[int, str]:
 
 
 def _verbatim(root):
-    """A verbatim claim from a private original whose title is the marker, linked to an entry, checked once."""
+    """A verbatim claim from a private original whose file name is the marker (its attribution since Paket 10),
+    linked to an entry, checked once."""
     rules = FixedRules()
     store = KnowledgeStore(ScopeContext.workspace(root, "fall", rules=rules), AUTHORITY)
     record = OriginalRecord(f"Vorne. {WORDING}. Hinten.".encode(), LOCAL_FILE, "document", "q.txt",
                             "https://example.test/q.txt", "https://example.test/q.txt", "2026-11-24T10:00:00+00:00",
-                            "text/plain", 200, {"title": TITLE})
+                            "text/plain", 200, {"original_filename": TITLE})
     original = context(root, "fall").originals().put(record, restrictions=private_file_restrictions(),
                                                      authority=AUTHORITY).retrieval
     made = store.add_verbatim_claim(sha256=original.sha256, quote=WORDING, actor="tester")

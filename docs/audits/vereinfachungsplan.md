@@ -270,8 +270,10 @@ Empfänger und Stand und werden als betroffen gemeldet (veroeffentlichen-4; eine
 weiter nicht erkannt). Ein verschobener Ordner ist ein eigener Zustand, nicht „betroffen“, auch bei Artikeln (B-12).
 **Maße:** Wege zu Dritten, die ihre freien Felder prüfen: 0 auf 5 von 5, zusammen mit Paket 9. **Nachweis:**
 wie Paket 9. Nach einer Korrektur bleiben frühere Nummern und Nachweise nachvollziehbar. Eine geänderte
-Ausgabe braucht ihre eigene Prüfung und Freigabe. (Zusagen: ADR-045, ADR-079, Abnahmen.) **Tests (T12):** eine Erwartung in
-`tests/test_redaktion_writing.py`; die vollständige Liste braucht einen Lauf.
+Ausgabe braucht ihre eigene Prüfung und Freigabe. (Zusagen: ADR-045, ADR-079, Abnahmen.) **Tests (T12):** zwei
+Erwartungen, je eine in `tests/test_redaktion_writing.py` und `tests/test_redaktion_library.py` (der Quellenhinweis
+nennt den Dateinamen statt der getippten Bezeichnung oder des getippten Titels), und ein neuer Eintrag in
+`tests/cli_contract.json` (`knowledge claim typed-sources`); alle drei am 19.12.2026 freigegeben.
 
 ### Paket 11: Löschen erreicht den Dokumentindex
 
@@ -570,6 +572,29 @@ Passage geprüft worden.
   Vergleichsseiten entstehen (Titel, Frage, Bezeichnung, Notiz oder Link eines Dokuments, eine Suche), wird die
   Ausgabe abgelehnt und muss neu erstellt werden. Die Ausgabe entsteht nur aus dem Stand des Falls, der zu Beginn
   gelesen wurde. Ein Text, der zwischendurch geändert und wieder zurückgeändert wird, kommt deshalb nie hinein.
+
+**Zu Paket 10 angenommen am 19.12.2026**, alles mit der Empfehlung:
+
+- **Nummer 15:** Neue wörtliche Aussagen nennen im Quellenhinweis („Laut …“) nur, was eine Quelle geliefert hat: die
+  Bezeichnung eines Abrufwegs (DIP, Lobbyregister, Anhörung, Konsultation), wenn niemand sie getippt oder berichtigt
+  hat; bei hochgeladenen Dateien den Dateinamen; sonst den Titel aus dem Abruf, dann den Dateinamen. Was getippt
+  ist, bestimmt die eine Regel aus Paket 9. Deine Bezeichnung bleibt neben dem Zitat als Name des Dokuments. Autor
+  und Datum, die du beim Hochladen tippst, bleiben draußen. Bestehende Aussagen bleiben unverändert; der lesende
+  Befehl `knowledge claim typed-sources` listet die, deren Hinweis heute anders lautete (Nummer, Fall, alter und
+  neuer Hinweis; verborgene nur mit Nummer und „verborgen“). Aussagen aus einem Verlauf bleiben, wie sie sind.
+  Freigegeben sind dazu genau zwei Änderungen bestehender Tests (Redaktion: Aussage im Fall, Aussage ohne Fall) und
+  ein Eintrag in der Befehlsliste der Tests.
+- **Nummer 16:** Der Nachweis freigegebener Pakete verschwindet vorerst mit dem Fall; das README sagt es. Die Datei
+  `freigabe.json` im Paketordner bleibt. Die unbenutzte Methode `record_release()` ist entfernt.
+- Vergleichsauftrag als Datei und Abdeckungsseite prüfen den ganzen Fall wie ein Paket; die Ablehnung nennt das
+  Feld, nie den Wortlaut. Der Link eines Dokuments im Fall wird nur auf verborgenen Wortlaut geprüft, nicht auf `[[`.
+- Freigegebene Pakete erscheinen in `case show` und auf der Fallseite der Redaktion mit Empfänger, Zweck, Datum und
+  „gilt“ oder „betroffen – Grund“, immer mit dem Satz, dass Dateien im Paketordner nicht geprüft werden. Eine neuere
+  Fassung eines Dokuments ist nur ein Hinweis. Wiederholen Empfänger oder Zweck inzwischen verborgenen Wortlaut, heißt
+  das Paket „betroffen“, und das Feld steht als [gesperrt] da.
+- Ein verschobener oder nicht erreichbarer Exportordner eines Artikels oder einer Sammlung heißt „Ordner nicht
+  gefunden oder nicht erreichbar (verschoben?) – Dateien nicht geprüft“, weder „gilt“ noch „betroffen“.
+- Auftragsdatei und Abdeckungsseite werden nicht aufgezeichnet; das steht als Grenze im README.
 
 | Nr. | Frage | Empfehlung | Für Paket |
 |---|---|---|---|

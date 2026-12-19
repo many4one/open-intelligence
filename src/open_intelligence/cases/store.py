@@ -287,6 +287,18 @@ def _typed_obstacles(ctx, authority, fields: dict, *, own=True) -> list[str]:
     return plain_field_obstacles(ctx, reader, fields, own=own)
 
 
+def link_forms(link: str) -> str:
+    """A member's link as the one rule of typed fields reads it (Paket 10, finding B1 of stage A): as written, then
+    percent- and plus-decoded (``%20``, ``+``), then with ``-`` and ``_`` read as spaces (the words of an address such
+    as ``/die-aufsicht-hat-…``), one form per line. A form only adds what wording may be found; nothing is stored."""
+    from urllib.parse import unquote_plus
+    if not (link or "").strip():
+        return link
+    decoded = unquote_plus(link)
+    forms = [link, decoded, decoded.replace("-", " ").replace("_", " ")]
+    return "\n".join(dict.fromkeys(forms))
+
+
 CORRECTABLE = {"case": ("title", "question"), "member": ("label", "note"), "search": ("query", "note")}
 CORRECTED_LENGTH, QUESTION_LENGTH = 500, 2000
 
@@ -361,6 +373,21 @@ def mark_for(state: str) -> str:
     """What stands in place of what names an original whose ``ScopeContext.show_state`` is ``state`` (not ``ok``):
     the one rule for members (``ShownMember``, ``Unreadable``) and removal notes (``CaseStore.removals``)."""
     return UNCHECKABLE_MARK if state == "unavailable" else HIDDEN_MARK
+
+
+# How a released package (``CaseStore.released``) names a document that may not be shown here now: by its key and
+# this state word, nothing else (Paket 8). A newer stored version of a shown document is only a notice.
+RELEASE_STATES = {"blocked": "gesperrt", "withdrawn": "entzogen", "unavailable": "derzeit nicht prüfbar"}
+NEWER_NOTICE = "die Quelle hat eine neuere gespeicherte Fassung; das Paket enthält die bisherige"
+# Said with every list of released packages: their folder is not recorded, so its files are not checked.
+FILES_NOT_CHECKED = "Dateien im Paketordner werden nicht geprüft"
+# A package names every member of its case on its coverage page (a hint from a register by its name and link), not
+# only the compared documents S…/T…: how ``released`` names those of them that may not be shown here now, or that the
+# decision would refuse now – by their number, never by a label or SHA-256 – and what it says of a release recorded
+# before these members were recorded with it (Paket 10, review of Teil C).
+OTHER_MEMBERS = "weitere Dokumente des Falls im Paket (Abdeckungsseite)"
+OTHER_MEMBERS_UNRECORDED = ("die weiteren Dokumente des Falls im Paket (Abdeckungsseite) sind mit diesem Nachweis "
+                            "nicht aufgezeichnet und werden nicht geprüft")
 
 
 # What a listing made of a case's members says about the rows it leaves out (coverage, hearing and consultation
@@ -809,7 +836,7 @@ class CaseStore:
     def field_obstacles(self, name: str, authority, fields: dict | None = None) -> list[str]:
         """Why what a package of the case carries beside its documents may not leave as it is (Paket 9, owner
         decision 7): the one rule of typed fields (``articles.plain_field_obstacles``), read now, for the case's
-        title and question, the label and note of every member, the query and note of every recorded search, and
+        title and question, the label, note and link of every member, the query and note of every recorded search, and
         ``fields`` (``{name: text}``: what the package itself was given, its recipient, purpose, hosting and the
         reason of each full text). None of them may repeat hidden wording or the wording of a claim shared with
         this workspace; the fields a person typed (``fields``, the title, the question, the queries and the labels
@@ -823,12 +850,26 @@ class CaseStore:
         for member in self.members(name):
             label = f"the label of member {member.id}"
             given[label], given[f"the note of member {member.id}"] = member.label, member.note
+            # the link is free text after http(s):// (Paket 10, owner decision 4 of 19.12.2026): checked for hidden
+            # wording only, never for ``[[`` (a URL may hold brackets); as written and as a reader decodes it
+            # (``link_forms``), so wording in a link copied from the address bar is found too
+            given[f"the link of member {member.id}"] = link_forms(member.link)
             if self.typed_label(member):
                 typed[label] = member.label
         for number, search in enumerate(self.searches(name), 1):
             given[f"the query of search {number}"] = typed[f"the query of search {number}"] = search["query"]
             given[f"the note of search {number}"] = search["note"]
         return _typed_obstacles(self.ctx, authority, given, own=set(typed))
+
+    def fields_refusal(self, name: str, authority, fields: dict, what: str) -> str | None:
+        """Why the output ``what`` of the case (``package``, ``order file``, ``coverage page``) may not be made now
+        under the one rule of typed fields (``field_obstacles``), or None: the first obstacle and how many more. The
+        one wording of the refusal for every output of a case to third parties (Paket 10, owner decision 3 of
+        19.12.2026); it names the field, never the wording."""
+        found = self.field_obstacles(name, authority, fields)
+        if not found:
+            return None
+        return f"no {what}: {found[0]}" + (f" (and {len(found) - 1} more)" if len(found) > 1 else "")
 
     @staticmethod
     def _incarnation(db, name: str) -> int:
@@ -1034,17 +1075,12 @@ class CaseStore:
             return [dict(r) for r in db.execute("SELECT at, source, query, found, taken, note, actor FROM searches "
                                                  "WHERE case_name = ? ORDER BY id", (name,))]
 
-    def record_release(self, name: str, note: dict, *, actor: str) -> int:
-        """Record that a package was given to a recipient (ADR-046). ``note`` is the release
-        note of the package; it names recipient, purpose and the SHA-256 of what it contains."""
-        with self.recording_release(name, note, actor=actor) as release_id:
-            return release_id
-
     @contextmanager
     def recording_release(self, name: str, note: dict, *, actor: str):
         """The transaction that records a release: the row is written, then the block runs (the protection
         decision and the move of the package into its target), then the commit. If the block raises, nothing
-        is recorded."""
+        is recorded. A package's ``note`` carries ``checked_originals`` here, beyond ``freigabe.json``: the SHA-256 of
+        every member the decision checks (``CaseSubject.originals``), so that ``released`` asks them again."""
         self.get(name)
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -1073,6 +1109,86 @@ class CaseStore:
             rows = db.execute("SELECT id, created_at, actor, recipient, purpose, manifest_sha256 FROM releases "
                               "WHERE case_name = ? ORDER BY id", (name,)).fetchall()
         return [dict(row) for row in rows]
+
+    def released(self, name: str, authority) -> list[dict]:
+        """The packages of case ``name`` given to a recipient, oldest first, each read from its stored release note
+        and asked now whether it still holds (Paket 10, owner decisions 5 to 7 of 19.12.2026). Reads only.
+
+        A package is affected (``affected``: the reasons) when the workspace's level no longer lets anything out
+        to third parties (``protection.require_level``); when one of its documents may not be shown here now
+        (``show_states``: named by its key and state only, ``S1: gesperrt``, never by its label or SHA-256; Paket 8);
+        when the decision would refuse a shown document now (``protection.standing``, the one rule of sources); the
+        same for every other member of the case the decision checked when the package was made (its coverage page
+        names them; recorded with the release as ``checked_originals``), counted by state and never named; or
+        when its recipient, purpose, hosting or the reason for a full text now repeats hidden wording or the wording
+        of a shared claim (``articles.plain_field_obstacles``, the one rule of typed fields): such a field is shown
+        as ``[gesperrt]``, as both are when they cannot be checked now. ``[[`` in them is no reason (``own=False``):
+        it was refused when the package was made, it shows nothing hidden, and a record from before that rule stays
+        as it was. A newer stored version of a shown document is a notice (``notices``), not a reason. The
+        files in the package folder are not checked: the folder is not recorded. ``holds`` is True when nothing
+        is affected. A release recorded without ``checked_originals`` gets the notice that its other members are not
+        checked. Its cost grows with the packages of the case and their documents, not with the holdings."""
+        from open_intelligence import cli_common
+        from open_intelligence.cases import versions
+        from open_intelligence.cases.package import package_fields
+        from open_intelligence.data import protection
+        from open_intelligence.knowledge.articles import SHARES_UNREADABLE, plain_field_obstacles   # imports this
+        from open_intelligence.knowledge.store import READ_OPERATIONS
+        self.get(name)
+        with self._db() as db:
+            rows = [dict(r) for r in db.execute("SELECT id, created_at, recipient, purpose, note FROM releases "
+                                                "WHERE case_name = ? ORDER BY id", (name,))]
+        # what the decision asks of a package, read with a reading made for this check only (as ``_typed_obstacles``)
+        reader = cli_common.operator_authority(authority.actor, set(READ_OPERATIONS) | {Operation.REFERENCE})
+        compared = self.compared(name)
+        found = []
+        for row in rows:
+            note = json.loads(row.pop("note"))
+            documents = [d for d in note.get("documents") or [] if isinstance(d, dict)]
+            affected, notices = [], []
+            try:
+                protection.require_level(self.ctx, protection.Output.THIRD_PARTY)
+            except StoreError as error:
+                affected.append(error.detail or error.code)
+            shown = {d.get("sha256") for d in documents}
+            others = [sha for sha in note.get("checked_originals") or () if sha not in shown]
+            states = self.show_states([*(d.get("sha256") for d in documents), *others], authority)
+            for d in documents:
+                key, sha256 = d.get("key") or "?", d.get("sha256")
+                if states[sha256] != "ok":
+                    affected.append(f"{key}: {RELEASE_STATES.get(states[sha256], RELEASE_STATES['unavailable'])}")
+                    continue
+                said = protection.standing(self.ctx, reader, sha256, full_text=d.get("included") == "vollständig",
+                                           permission=d.get("permission") or "")
+                if said:
+                    affected.append(f"{key}: {said}")
+                    continue
+                for member in (m for m in compared if m.sha256 == sha256):
+                    newer = versions.newer(self, member, authority=authority)
+                    if newer is not None:
+                        notices.append(f"{key}: {NEWER_NOTICE} ({newer.retrieved_at[:10]})")
+                        break
+            if "checked_originals" not in note:
+                notices.append(OTHER_MEMBERS_UNRECORDED)
+            counted: dict[str, int] = {}
+            for sha256 in others:
+                if states[sha256] != "ok":
+                    said = RELEASE_STATES.get(states[sha256], RELEASE_STATES["unavailable"])
+                else:
+                    said = protection.standing(self.ctx, reader, sha256)
+                if said:
+                    counted[said] = counted.get(said, 0) + 1
+            affected += [f"{OTHER_MEMBERS}: {count} {said}" for said, count in counted.items()]
+            fields = package_fields(row["recipient"], row["purpose"], note.get("hosting") or "",
+                                    {d.get("key") or "?": d["permission"] for d in documents if d.get("permission")})
+            obstacles = plain_field_obstacles(self.ctx, reader, fields, own=False)
+            affected += obstacles
+            for key, field in (("recipient", "the recipient"), ("purpose", "the purpose")):
+                if any(field in obstacle or obstacle == SHARES_UNREADABLE for obstacle in obstacles):
+                    row[key] = HIDDEN_MARK
+            found.append(row | {"affected": affected, "notices": notices, "holds": not affected,
+                                "files_checked": False, "files": FILES_NOT_CHECKED})
+        return found
 
     def decide(self, name: str, *, earlier: tuple[str, str], later: tuple[str, str], decision: str,
                actor: str) -> None:

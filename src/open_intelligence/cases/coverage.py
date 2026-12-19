@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 
-from open_intelligence.cases.store import CaseStore, Method, Unreadable, left_out_note
+from open_intelligence.cases.store import CaseError, CaseStore, Method, Unreadable, left_out_note
 from open_intelligence.documents import reuse
 
 SHINGLE = 5        # words per shingle
@@ -265,8 +265,14 @@ def put_out(store: CaseStore, name: str, out, *, authority) -> tuple[dict, dict]
     out = Path(out)
     with output.staging(store.ctx) as stage:
         subject = store.output_subject(name)
+        # what was typed into the case follows the one rule of typed fields, for the whole case as for a package
+        # (Paket 10, owner decision 3 of 19.12.2026): asked here, on the reading, and once more by the decision
+        # (``made_from(fields={})``)
+        refusal = subject.store.fields_refusal(name, authority, {}, "coverage page")
+        if refusal:
+            raise CaseError(refusal)
         cov = build(subject.store, name, authority)   # from the subject's reading of the case (Paket 9, decision 3)
-        subject.made_from()                     # the coverage reads every member, confirmed or proposed
+        subject.made_from(fields={})            # the coverage reads every member, confirmed or proposed
         (stage.path / out.name).write_text(page(cov), encoding="utf-8")
         record = stage.release(authority, subject, Output.THIRD_PARTY, f"coverage page of case {name}", out,
                                single=out.name)

@@ -36,6 +36,6 @@
 {% endif %}
 <h2>Bisherige Exporte</h2>
 {% for e in exports %}
-<p>{{ e.id }}: Version {{ e.number }}, „{{ e.purpose }}“, {{ e.at[:16]|replace("T", " ") }} – {% if e.holds %}<span class="status status-ok">gilt</span>{% else %}<span class="status status-nein">betroffen</span>: {{ e.affected|map("de")|join(" ") }}{% if e.passages %}<br><strong>Betroffene Passagen:</strong> {% for p in e.passages %}<a href="/artikel/{{ article.slug }}/passage/{{ p.position }}">{{ p.position }}</a> ({{ (p.claims|aussagen + p.shares|teilungen + p.marks)|join(", ") }}){% if not loop.last %}, {% endif %}{% endfor %}{% endif %}{% endif %}<br><span class="muted">{{ e.out_dir }}</span></p>
+<p>{{ e.id }}: Version {{ e.number }}, „{{ e.purpose }}“, {{ e.at[:16]|replace("T", " ") }} – {% if e.holds %}<span class="status status-ok">gilt</span>{% else %}{% if e.affected %}<span class="status status-nein">betroffen</span>: {{ e.affected|map("de")|join(" ") }}{% if e.passages %}<br><strong>Betroffene Passagen:</strong> {% for p in e.passages %}<a href="/artikel/{{ article.slug }}/passage/{{ p.position }}">{{ p.position }}</a> ({{ (p.claims|aussagen + p.shares|teilungen + p.marks)|join(", ") }}){% if not loop.last %}, {% endif %}{% endfor %}{% endif %}{% endif %}{% if e.folder_not_found %}<br><span class="status status-offen">{{ folder_not_found }}</span>{% endif %}{% endif %}<br><span class="muted">{{ e.out_dir }}</span></p>
 {% else %}<p>Noch keine.</p>{% endfor %}
 {% endblock %}

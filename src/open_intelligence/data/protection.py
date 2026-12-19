@@ -519,6 +519,22 @@ def _sources(ctx, authority, facts: Facts, operations, *, passing_on: bool, whol
             raise refused(f"original {sha[:12]} cannot be read now, so nothing of it may leave") from None
 
 
+def standing(ctx, authority, sha256: str, *, full_text: bool = False, permission: str = "") -> str | None:
+    """What the decision would refuse now for one original that already went out to third parties as a whole
+    document (a case package; ``full_text``: in full, under the operator's recorded ``permission``), or None: the
+    rules of ``_sources`` with ``passing_on`` and ``whole``, the one rule, asked again and only read (Paket 10, owner
+    decision 5 of 19.12.2026). Issues no permit, records nothing. The refusal names the original as "the document"
+    (the caller names it by its key); ask it only for an original that may be shown here now
+    (``ScopeContext.show_states``), so a hidden one is named by its key and state alone."""
+    facts = Facts(ctx.scope, "-", (sha256,), True, full_text=(sha256,) if full_text else (),
+                  full_text_permitted=((sha256, permission),) if full_text and permission else ())
+    try:
+        _sources(ctx, authority, facts, (Operation.READ, Operation.REFERENCE), passing_on=True, whole=True)
+    except StoreError as error:
+        return (error.detail or error.code).replace(f"original {sha256[:12]}", "the document")
+    return None
+
+
 def require_level(ctx, what) -> str:
     """The workspace's own level, if it is known and allows ``what`` (an ``Output`` or an ``Endpoint``); a
     refusal otherwise. For a check before costly work begins: it sees the workspace's own level only, never

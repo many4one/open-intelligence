@@ -156,7 +156,7 @@ async def article_page(request: Request):
                        for c in offered["rows"]]
     batch = len(shown["batch"])
     exported = [e for e in Exporter(_articles_of(request.app.state.config, reference=True)).exports(slug)
-                if not e["holds"]] if version else []
+                if e["affected"]] if version else []   # a folder not found alone is not "betroffen" (B-12)
     hit = {p["position"]: e["id"] for e in exported if e["number"] == version["number"] for p in e["passages"]}
     return _page(request, "article.html.j2", article=article, version=version, passages=passages, reviews=reviews,
                  exported=exported, hit=hit, offered=offered, batch=batch,

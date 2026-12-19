@@ -45,9 +45,9 @@
 <tr><th>Nr.</th><th>Fassung</th><th>Zweck</th><th>Zeit</th><th>Zustand jetzt</th></tr>
 {% for e in exports %}
 <tr><td>{{ e.id }}</td><td>{{ e.number }}</td><td>{{ e.purpose }}</td><td>{{ e.at[:16]|replace("T", " ") }}</td>
-<td>{% if e.holds %}<span class="status status-ok">gilt</span>{% else %}<span class="status status-nein">betroffen</span>
+<td>{% if e.holds %}<span class="status status-ok">gilt</span>{% else %}{% if e.affected %}<span class="status status-nein">betroffen</span>
 {% for p in e.parts %}{% if p.affected %}<br>Teil {{ p.position }} ({{ p.article }}, Fassung {{ p.version }}): <span class="muted">{{ p.affected|map("de")|join(" ") }}</span>{% if p.passages %} Betroffene Passagen: {% for q in p.passages %}{{ q.position }}{{ ", " if not loop.last }}{% endfor %}{% endif %}{% endif %}{% endfor %}
-{% for a in e.affected %}{% if not a.startswith("part ") %}<br><span class="muted">{{ a|de }}</span>{% endif %}{% endfor %}{% endif %}<br><span class="muted">{{ e.out_dir }}</span></td></tr>
+{% for a in e.affected %}{% if not a.startswith("part ") %}<br><span class="muted">{{ a|de }}</span>{% endif %}{% endfor %}{% endif %}{% if e.folder_not_found %}<br><span class="status status-offen">{{ folder_not_found }}</span>{% endif %}{% endif %}<br><span class="muted">{{ e.out_dir }}</span></td></tr>
 {% endfor %}
 </table>
 {% endif %}

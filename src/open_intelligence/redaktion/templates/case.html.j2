@@ -65,6 +65,11 @@
 <td><span class="status {{ {'confirmed': 'status-ok', 'rejected': 'status-nein'}.get(m.state, 'status-offen') }}">{{ {"confirmed": "bestätigt", "rejected": "verworfen"}.get(m.state, "Vorschlag") }}</span>{% if m.review %}<br><span class="muted">{{ {"confirmed": "bestätigt", "rejected": "verworfen"}.get(m.review.decision, m.review.decision) }} von {{ m.review.decided_by }}</span>{% endif %}</td></tr>
 {% endfor %}
 </table>
+{% if releases %}
+<h2 id="pakete">Freigegebene Pakete</h2>
+<p class="muted">{{ files_not_checked }}.</p>
+<ul>{% for r in releases %}<li>Paket {{ r.id }}, {{ r.created_at[:10] }}, für {{ r.recipient }}, Zweck {{ r.purpose }}: {% if r.holds %}<span class="status status-ok">gilt</span>{% else %}<span class="status status-nein">betroffen</span> – <span class="muted">{{ r.affected|map("de")|join("; ") }}</span>{% endif %}{% for n in r.notices %}<br>Hinweis: {{ n }}{% endfor %}</li>{% endfor %}</ul>
+{% endif -%}
 {% if removals %}
 <h2>Entfernte Dokumente</h2>
 <ul>{% for r in removals %}<li>{{ {"hint": "Hinweis", "source": "Stellungnahme", "target": "Fassung"}[r.role] }}{% if r.sha256 %} (SHA-256 <code>{{ r.sha256[:12] }}…</code>){% endif %} entfernt von {{ r.removed_by }} am {{ r.removed_at[:10] }}: {{ r.reason if r.reason is not none else r.mark }}</li>{% endfor %}</ul>

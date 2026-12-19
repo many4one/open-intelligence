@@ -505,7 +505,9 @@ targets a package compares are named in the package and its release note.
 date order, so the earliest version comes first) and writes the generated order
 (`auftrag.json`) next to the pages. Membership in a case only says that a document was
 collected for the question; it does not say the author took part in the law. `case delete`
-removes a case and its member list; the stored originals stay.
+removes a case and its member list; the stored originals stay. It also removes the record of the packages
+released from the case (owner decision 16 of 19.12.2026): they are no longer listed or checked anywhere. The
+release note `freigabe.json` in each package folder stays as it was.
 `case correct NAME` corrects what was typed into a case in place: `--title` and `--question` of the case,
 `--label` and `--note` of a member (`--member ID`), `--query` and `--note` of a recorded search (`--search N`,
 counted from 1). Member ids, S1, T1 … and every decision on a member stay; earlier packages and their release
@@ -863,6 +865,26 @@ is a quotation; whether passing it on is covered by § 51 UrhG depends on the pu
 it. Every page carries `noindex`. The release is recorded in the
 case. `--out` must be new or empty; recipient and purpose are required. Uploading or sending
 the folder is up to you. The local `case compare` view is unchanged.
+
+Released packages are listed in `case show` (and its `--json`, key `releases`) and in the section
+„Freigegebene Pakete“ of the case page in the Redaktion: recipient, purpose, date and whether the package still
+holds, read now from its stored release note (owner decisions 5 to 7 of 19.12.2026). A package is *betroffen*,
+with the reasons, when the workspace's protection level no longer lets anything out to third parties, when one of
+its documents is blocked (here or in the public area), withdrawn, deleted or cannot be checked now, when the
+decision would now refuse to pass one of its documents on (the source rules, a claim or quote on it blocked for a
+reason that forbids passing it on, a full text that may no longer go out), or when its recipient, purpose, hosting
+or the reason for a full text now repeats hidden wording (that field is then shown as `[gesperrt]`). A document that
+may not be shown here is named only by its key and state (`S1: gesperrt`, `entzogen`, `derzeit nicht prüfbar`),
+never by its label or SHA-256. The other documents of the case that the package names on its coverage page (a hint
+from a register, by its name and link) are checked the same way: one that is blocked, withdrawn, cannot be checked now
+or may no longer be passed on makes the package *betroffen*, counted („weitere Dokumente des Falls im Paket
+(Abdeckungsseite): 1 gesperrt“), never named. A package released before this check was added carries the notice that
+these documents are not checked. A newer stored version of a document in the package is a notice, not a reason. If
+the shares addressed to the workspace cannot be read, recipient and purpose are shown as `[gesperrt]`. Limits: the
+package folder is not recorded, so its files are not checked („Dateien im Paketordner werden nicht geprüft“; in
+`--json` the key `files`); a file changed or removed there afterwards is not noticed. The case title and the labels,
+notes and links of the documents that went out with the package are not checked again: a package stays *gilt* when
+one of them repeats wording hidden later, as long as its document may still be shown.
 
 `--keep-page-names OLD/ergebnis.json` keeps the page names of a package already handed out:
 every Vorschrift gets the page name (`geaendert-A20.html`, `vorschrift-V3.html`) it had there,
@@ -1390,9 +1412,13 @@ uv run open-intelligence knowledge article export altersvorsorge --out ENTWURF.m
   now“), never passed. A released page whose title is not a passage says that the title was checked for hidden
   wording, not reviewed as a passage. The same rule holds for what leaves outside an article: the recipient,
   purpose, hosting and every `--full-text` reason of an Auswertungspaket, and what was typed into its case (title,
-  question, the labels and notes of its members, the queries and notes of its searches; `[[` only where a person
-  typed it: not in a label a source gave or in a note), asked before the package is built and again by the decision
-  inside the transaction that records the release. A label counts as typed by a person (one definition,
+  question, the labels, notes and links of its members, the queries and notes of its searches; `[[` only where a
+  person typed it: not in a label a source gave, in a note or in a link), asked before the package is built and again
+  by the decision inside the transaction that records the release. The order file (`case order --output`) and the
+  coverage page (`case coverage --out`) check the whole case the same way (Paket 10, owner decision 3 of 19.12.2026),
+  also a field they do not show (a coverage page is refused for a member's note too), once before the file is made and
+  again in the decision; the way out is `case correct` (a link cannot be corrected: remove the member and add it
+  again). A member's link is checked for hidden and shared wording only, not for `[[` (owner decision 4), as written and as a reader decodes it (`%20`, `+`, and `-` or `_` between words); other encodings (twice encoded, HTML entities) are not decoded (a limit). A label counts as typed by a person (one definition,
   `CaseStore.typed_label`, owner decision of 19.12.2026) when its document came in by hand (`case add`, the
   Redaktion's upload and „Dem Fall zuordnen“), from a comparison order (`case import`), or when a person corrected it
   (`case correct`); a label a connector gave (DIP, Lobbyregister, hearing, consultation) is a source's. In the
@@ -1414,7 +1440,10 @@ uv run open-intelligence knowledge article export altersvorsorge --out ENTWURF.m
   where they leave (the export and its last check), not when an article is approved. Notes of members and searches
   are checked for hidden and shared wording, not for `[[`. Limits: look-alike brackets (U+FF3B, U+27E6) are not `[`;
   they never open a mark on a page. Invisible format characters other than between two brackets (a right-to-left
-  override in a label) are not refused.
+  override in a label) are not refused. The order file and the coverage page are not recorded anywhere once they are
+  written (owner decision 11 of 19.12.2026): unlike a package or an export, they are never reported as affected when
+  a document or a wording in them is hidden later. The name of a case (a slug, `a-z`, `0-9` and `-`) is not
+  checked.
 - **No change over a newer version.** Every change of an article (save, review, joint review, comment,
   proposal and its decision, status, restore) can name the version it was made on (`--basis-version N`;
   the Redaktion always sends the version its page showed). It is compared with the latest version in the
@@ -1528,6 +1557,11 @@ uv run open-intelligence knowledge article exports --workspace fall-altersvorsor
   may no longer be passed on, a file differs from the manifest, or `manifest.json` itself is missing or
   differs from the manifest recorded with the export, or the evidence state of a cited claim differs
   from the one recorded at export (confirming the claim again on other evidence does not revive it).
+  A folder that is not found where it was written (moved, or not reachable now) is neither *gilt* nor, for its
+  files alone, *betroffen*: the list says „Ordner nicht gefunden oder nicht erreichbar (verschoben?) – Dateien nicht
+  geprüft“ (owner decision 8 of 19.12.2026, B-12), the same for `collection exports`, the Redaktion's export pages
+  and the collection page; the article page lists only exports that are really affected. What the content gives
+  still makes such an export *betroffen*. The recorded folder cannot be pointed at a new place.
   A failure before the export is recorded removes the folder again. An export is never a publication.
 
 ## Redaktion: the local editorial workplace
@@ -1874,6 +1908,7 @@ Part two (B6), in the same Redaktion under **Artikel**:
   still hold. Nothing is published or uploaded.
 - **Review effort by kind of rendering** (C1.0d, ADR-068). The machine checks wording; people judge content.
   - **Verbatim claims:** A *verbatim claim* is made from a quote (or from a computed history finding). The system writes its text (source reference and quote) and checks it against the stored original. It is usable without a review of its wording, and only as a source statement, never as a fact. It stops being usable as soon as its quote, source or evidence state changes, or a person rejects it, doubts it or asks for more research.
+  - **Where „Laut …“ comes from** (Paket 10, owner decision 15 of 19.12.2026). The source reference of a new verbatim claim names only what a source delivered, never what you typed: the label a connector gave the document in the case (DIP, Lobbyregister, hearing, consultation) if nobody corrected it; for a file you imported (Redaktion upload, `originals import`), its file name, never the title, author or date typed at the import; otherwise the title the connector stored, then the file name. A label you typed (`case add --label`, the Redaktion's upload or „Dem Fall zuordnen“, `case import`, `case correct`) still stands beside the quote as the document's name, but is not the source reference. So give files telling names: the file name, too, was chosen by a person (a limit). A claim from a history finding names the case's Verlauf. Existing claims keep their reference; `knowledge claim typed-sources [--json]` lists, read only, those whose stored reference differs from the one a new claim would get (number, case, stored and new reference; a hidden claim by number and „verborgen“ only, a reference that repeats hidden wording as [gesperrt]). It reads every verbatim claim once (about a minute for 100,000) and records nothing; what happens to each is your decision.
   - **Own claims:** Every claim in a person's own words states its rendering: paraphrase, summary, interpretation (conclusion or assessment) or cross-source analysis. Such claims, claims from before this change (rendering unknown) and model proposals need a person's decision, however many of their quotes are verified.
   - **Review view:** The claim page shows each original passage with context, the document title and page, and links to the stored text and the original document (a PDF opens at that page; other originals are shown as plain text, never as a web page).
   - **More research:** a new decision. The claim stays unusable and is listed under „Offene Prüfungen“ with its note.

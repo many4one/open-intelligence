@@ -275,7 +275,10 @@ def build(store, name: str, out: Path, *, recipient: str, purpose: str, actor: s
             # In the transaction that records the release: the decision for exactly these files, their move
             # into ``out``, then the commit. A refusal records nothing and moves nothing.
             # the locks of the release first, then the transaction of the case database (#192, 5.3)
-            with stage.locked(out), store.recording_release(name, note, actor=actor):
+            # recorded with every member the decision checks, for ``CaseStore.released``; ``freigabe.json`` in the
+            # folder stays as written (Paket 10)
+            recorded = {**note, "checked_originals": list(subject.originals())}
+            with stage.locked(out), store.recording_release(name, recorded, actor=actor):
                 stage.release(authority, subject, Output.THIRD_PARTY, f"package for {recipient}: {purpose}", out)
         except BaseException as error:
             # No release was recorded. Whatever of the package reached ``out`` is taken back by the writer (only
@@ -292,9 +295,9 @@ def package_fields(recipient: str, purpose: str, hosting: str, full_text: dict[s
 
 
 def _refuse_fields(store, name: str, authority, fields: dict) -> None:
-    found = store.field_obstacles(name, authority, fields)
-    if found:
-        raise PackageError(f"no package: {found[0]}" + (f" (and {len(found) - 1} more)" if len(found) > 1 else ""))
+    refusal = store.fields_refusal(name, authority, fields, "package")
+    if refusal:
+        raise PackageError(refusal)
 
 
 _CHAIN_ID = re.compile(r"[VA][1-9][0-9]{0,5}")
@@ -574,9 +577,15 @@ def put_out_order(store, name: str, out, *, workspace: str | None, authority) ->
     with output.staging(store.ctx) as stage:     # before anything of the case is read (E-3)
         subject = store.output_subject(name)     # before the order is read: bound to the case as it is now
         # made from the subject's reading of the case only (Paket 9, owner decision 3); refuses a hidden original
+        # what was typed into the case follows the one rule of typed fields, for the whole case as for a package
+        # (Paket 10, owner decision 3 of 19.12.2026): asked here, on the reading, and once more by the decision
+        # (``made_from(fields={})``)
+        refusal = subject.store.fields_refusal(name, authority, {}, "order file")
+        if refusal:
+            raise PackageError(refusal)
         order = subject.store.shown_order(name, workspace=workspace, authority=authority)
         text = json.dumps(order, indent=1, ensure_ascii=False) + "\n"
-        subject.made_from([item["sha256"] for role in ("sources", "targets") for item in order[role]])
+        subject.made_from([item["sha256"] for role in ("sources", "targets") for item in order[role]], fields={})
         (stage.path / out.name).write_text(text, encoding="utf-8")
         return stage.release(authority, subject, Output.THIRD_PARTY, f"comparison order of case {name}", out,
                              single=out.name)

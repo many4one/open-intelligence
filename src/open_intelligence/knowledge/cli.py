@@ -4,6 +4,7 @@
     open-intelligence knowledge entry list | entry show ID-OR-IDENTITY
     open-intelligence knowledge claim add --text TEXT --kind KIND [--case NAME] [--supersedes ID]
     open-intelligence knowledge claim list [--case NAME]
+    open-intelligence knowledge claim typed-sources
     open-intelligence knowledge evidence add CLAIM (--doc S16 [--case NAME] | --sha256 HASH [--pointer /p])
                                        --quote TEXT [--direction supports|contradicts|context] [--replaces ID]
     open-intelligence knowledge evidence history CLAIM (--recompute | --result ergebnis.json) --vorschrift "EStG § 10a"
@@ -75,7 +76,7 @@ from open_intelligence.documents import source_text
 from open_intelligence.documents.index import QueryError
 from open_intelligence.knowledge.articles import BASES, KINDS, Articles, front_matter, tools_given
 from open_intelligence.knowledge.collections import Collections
-from open_intelligence.knowledge.export import ExportError, Exporter
+from open_intelligence.knowledge.export import ExportError, Exporter, export_state
 from open_intelligence.knowledge import texts
 from open_intelligence.knowledge.labels import (SUPERSESSION_END_REASONS as END_REASON_NAMES, TODAY, state_name,
                                                 supersession_end_line, supersession_ended, superseded_now, ways_text)
@@ -141,6 +142,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = claim.add_parser("list", help="list claims with their status")
     p.add_argument("--case")
     _common(p)
+    _common(claim.add_parser("typed-sources", help="the verbatim claims whose stored source attribution („Laut …“) "
+                                                   "differs from the one a new claim gets now (only what a source "
+                                                   "delivered); reads only, changes nothing"))
 
     evidence = sub.add_parser("evidence", help="evidence").add_subparsers(dest="what", required=True)
     p = evidence.add_parser("add", help="quote evidence from a stored original")
@@ -599,7 +603,7 @@ def _collection(collections, what: str, args) -> int:
     else:
         rows = collections.exports(args.slug)
         _print(args, rows, [f"{r['id']}: {r['slug']} Fassung {r['number']}, {r['purpose']}, {r['at']}: "
-                            + ("gilt" if r["holds"] else "betroffen – " + "; ".join(r["affected"])) for r in rows]
+                            + export_state(r) for r in rows]
                or ["keine Exporte"])
     return cli_common.OK
 
@@ -1011,7 +1015,7 @@ def _article(articles: Articles, what: str, args) -> int:
     elif what == "exports":
         rows = Exporter(articles).exports(args.slug)
         _print(args, rows, [f"{r['id']}: {r['slug']} Version {r['number']}, {r['purpose']}, {r['at']}: "
-                            + ("gilt" if r["holds"] else "betroffen – " + "; ".join(r["affected"])) for r in rows]
+                            + export_state(r) for r in rows]
                or ["keine Exporte"])
     elif what in ("adopt", "reject"):
         result = articles.decide(args.proposal, adopt=what == "adopt", actor=actor, basis=args.basis_version)
@@ -1135,6 +1139,12 @@ def _main(argv) -> int:
             _print(args, claims, [f"{c['id']}: {c['text'] if c['text'] is not None else HIDDEN} – "
                                   f"{_status_line(c['status'])}" for c in claims]
                    or [f"keine Aussagen in {ctx.label}"])
+        elif action == "claim typed-sources":
+            found = KnowledgeStore(ctx, authority, read_only=True).typed_sources()
+            _print(args, found, [f"Aussage {r['claim']}: verborgen" if r["hidden"] else
+                                 f"Aussage {r['claim']}" + (f" (Fall {r['case']})" if r["case"] else "")
+                                 + f": gespeichert „{r['old']}“, neu „{r['new']}“" for r in found]
+                   or [f"keine wörtlichen Aussagen in {ctx.label}, deren Quellenhinweis heute anders lautete"])
         elif action == "evidence add":
             sha256, pointer = args.sha256, args.pointer
             if args.doc:

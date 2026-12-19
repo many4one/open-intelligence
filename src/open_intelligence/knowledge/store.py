@@ -51,7 +51,7 @@ from open_intelligence.comparison import run as comparison
 from open_intelligence.core.foundation import Operation, digest
 from open_intelligence.data import sqlite_busy, sqlite_schema
 from open_intelligence.data import blocks
-from open_intelligence.data.original_store import StoreError
+from open_intelligence.data.original_store import LOCAL_FILE, StoreError
 from open_intelligence.data import protection
 from open_intelligence.data import scope as scopes
 from open_intelligence.data.scope import deletion_lock
@@ -2111,8 +2111,10 @@ class KnowledgeStore:
     # -- verbatim claims (C1.0d, ADR-068 „Editorial review principle“) ---------------------------
 
     def _source_label(self, sha256: str, pointer: str, case: str) -> str:
-        """The document's name from stored data: the case's label for it, else the original's title or
-        file name, never free text."""
+        """The document's name as the pages show it beside a quote: the case's label for it, else the original's
+        title, else its file name, else provider, kind and record. The label and the title may be text a person
+        typed (``case add --label``, the Redaktion's upload, ``originals import --title``); so this is the name
+        of the document, never the source attribution of a verbatim claim (``_attribution_name``)."""
         if case:
             try:
                 from open_intelligence.knowledge import marks
@@ -2123,6 +2125,41 @@ class KnowledgeStore:
                 pass
         _, retrieval = source_text.find_by_sha(self.ctx, self.authority, sha256)
         meta = retrieval.metadata or {}
+        return (meta.get("title") or meta.get("original_filename")
+                or f"{retrieval.provider} {retrieval.record_kind} {retrieval.record_id}")
+
+    def _attribution_name(self, sha256: str, pointer: str, case: str, *, members: dict | None = None) -> str:
+        """The document's name in the attribution („Laut …“) of a NEW verbatim claim: only what a source delivered,
+        never what a person typed (#207, Paket 10, owner decision 15 of 19.12.2026; ADR-068). In this order:
+
+        - the case's label for the document (the member ``_source_label`` names), only if a person did not type it
+          (``CaseStore.typed_label``: not added by hand or from an order, not corrected), without the candidate
+          suffix;
+        - for a file a person imported (``LOCAL_FILE``): its file name, never the title, author or date typed at
+          the import;
+        - else the title the connector stored, then the file name, then provider, kind and record.
+
+        The file name, too, was chosen by a person (README: a limit). Existing claims keep their attribution
+        (``typed_sources`` lists those it differs from); ``add_verbatim_finding`` names the case's Verlauf.
+        ``members``: the compared members read so far, by case (``typed_sources`` reads each case once)."""
+        if case:
+            from open_intelligence.cases.store import CANDIDATE_SUFFIX, CaseError, CaseStore
+            members = {} if members is None else members
+            if case not in members:
+                try:
+                    members[case] = CaseStore(self.ctx).compared(case)
+                except CaseError:   # a case that cannot be read gives no label, as in ``_source_label``
+                    members[case] = []
+            compared = members[case]
+            # sources before targets, as ``marks.documents`` numbers them: the same member ``_source_label`` takes
+            member = next((m for m in sorted(compared, key=lambda m: m.role != "source")
+                           if m.sha256 == sha256 and (m.pointer or "") == (pointer or "")), None)
+            if member is not None and not CaseStore.typed_label(member):
+                return member.label.removesuffix(CANDIDATE_SUFFIX)
+        _, retrieval = source_text.find_by_sha(self.ctx, self.authority, sha256)
+        meta = retrieval.metadata or {}
+        if retrieval.provider == LOCAL_FILE:
+            return meta.get("original_filename") or retrieval.record_id
         return (meta.get("title") or meta.get("original_filename")
                 or f"{retrieval.provider} {retrieval.record_kind} {retrieval.record_id}")
 
@@ -2149,13 +2186,71 @@ class KnowledgeStore:
         if check["status"] != "verified":
             raise KnowledgeError("the quote was not found verbatim in the stored text; a verbatim claim needs a "
                                  "verified quote")
-        attribution = f"Laut {self._source_label(version['original_sha256'], pointer, case)}"
+        attribution = f"Laut {self._attribution_name(version['original_sha256'], pointer, case)}"
         with self._transaction_for(seen) as db:
             claim = self._insert_claim(db, text=self.verbatim_text(attribution, check["quote"]), kind=kind,
                                        actor=actor, case=case, supersedes=None, origin="person", model_run=None,
                                        rendering="woertlich", attribution=attribution)
             evidence = self._insert_quote(db, claim, version, check, "supports", actor, None)
         return {"claim": claim, "evidence": evidence, "page": check.get("page")}
+
+    def typed_sources(self) -> list[dict]:
+        """The existing verbatim claims made from a quote whose stored attribution differs from the one a new claim
+        on the same quote would get now (``_attribution_name``; #207, Paket 10, owner decision 1b of 19.12.2026).
+        Reads only and changes nothing: the claims keep their attribution, and a person decides about each one.
+
+        In the order of their numbers, each ``{"claim", "hidden": False, "case", "old", "new"}``, the attributions
+        as they may be shown (``Articles.shown_field``: ``[gesperrt]`` while one repeats hidden wording). A claim
+        whose text is hidden, or whose original may not be shown here now, is ``{"claim", "hidden": True}``: its
+        number only, nothing of its case, attribution or document. Its first piece of evidence is the quote it was
+        made from (a claim from a Verlauf finding names the case's Verlauf and is not listed). Run it on a read-only
+        store (``read_only=True``) and nothing is recorded; it reads every verbatim claim once."""
+        if self.path.is_symlink() or not self.path.is_file():
+            return []
+        with self._db() as db:
+            made = {r["claim"]: dict(r) for r in db.execute(
+                "SELECT c.id AS claim, c.attribution AS stored, t.original_sha256 AS sha256, t.pointer AS pointer "
+                "FROM claims c JOIN evidence e ON e.id = (SELECT MIN(id) FROM evidence WHERE claim = c.id) "
+                "JOIN text_versions t ON t.id = e.text_version "
+                "WHERE c.rendering = 'woertlich' AND c.attribution IS NOT NULL AND e.kind = 'quote' ORDER BY c.id")}
+        ids = list(made)
+        self._sweep(ids)
+        present = self._case_presence()
+        claims = {}
+        for portion in _portions(ids):
+            with self._db() as connection, blocks.reading(connection) as db:
+                claims.update((claim_id, self._claim_row(db, claim_id, present)) for claim_id in portion)
+        states = self.ctx.show_states((row["sha256"] for row in made.values()), (Operation.READ,),
+                                      authority=self.authority)
+        names: dict[tuple, str | None] = {}
+        members: dict[str, list] = {}
+
+        def name(row: dict, case: str) -> str | None:
+            key = (row["sha256"], row["pointer"], case)
+            if key not in names:
+                try:
+                    names[key] = f"Laut {self._attribution_name(row['sha256'], row['pointer'], case, members=members)}"
+                except (StoreError, KnowledgeError):  # not readable now: not compared, listed as hidden
+                    names[key] = None
+            return names[key]
+        found = []
+        for claim_id, row in made.items():
+            claim = claims[claim_id]
+            new = name(row, claim["case_name"])
+            if new == row["stored"]:
+                continue
+            if claim["text_hidden"] or states[row["sha256"]] != "ok" or new is None:
+                found.append({"claim": claim_id, "hidden": True})
+                continue
+            found.append({"claim": claim_id, "hidden": False, "case": claim["case_name"], "old": row["stored"],
+                          "new": new})
+        # both attributions as they may be shown (the one rule of a field beside a text), asked in one search
+        from open_intelligence.knowledge.articles import Articles
+        listed = [r for r in found if not r["hidden"]]
+        shown = iter(Articles(self).shown_fields([r[key] for r in listed for key in ("old", "new")]))
+        for r in listed:
+            r["old"], r["new"] = next(shown), next(shown)
+        return found
 
     def add_verbatim_finding(self, *, case: str, designation: str, version: str, actor: str,
                              version_sha256: str | None = None) -> dict:

@@ -46,7 +46,7 @@ from starlette.staticfiles import StaticFiles
 
 from open_intelligence import cli_common
 from open_intelligence.cases import versions
-from open_intelligence.cases.store import CaseError, CaseStore, member_state
+from open_intelligence.cases.store import FILES_NOT_CHECKED, CaseError, CaseStore, member_state
 from open_intelligence.comparison import pages
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data import blocks, sqlite_busy
@@ -54,6 +54,7 @@ from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import PROTECTION_LEVELS, ScopeError, WorkspaceRegistry
 from open_intelligence.documents import source_text
 from open_intelligence.knowledge import library, marks, texts
+from open_intelligence.knowledge.export import FOLDER_NOT_FOUND
 from open_intelligence.knowledge.labels import (SUPERSESSION_END_REASONS as END_REASON_NAMES, supersession_end_line,
                                                 supersession_ended)
 from open_intelligence.knowledge.labels import (passing_on_note, state_name, supersede_warning, superseded_now,
@@ -119,6 +120,7 @@ _ENV.filters["de"] = german
 _ENV.filters["aussagen"] = lambda ids: [f"A{i}" for i in ids]
 _ENV.filters["teilungen"] = lambda uids: [f"G:{u}" for u in uids or ()]
 _ENV.filters["hindernis"] = problem_text
+_ENV.globals["folder_not_found"] = FOLDER_NOT_FOUND   # an export whose folder is not found (B-12)
 # What the parser reported while a text version was made (B-21): the sentence only where the text may be
 # incomplete (``lesefehler``), or for each of the three states in its own words (``lesestand``).
 _ENV.filters["lesefehler"] = texts.diagnostics_note
@@ -522,7 +524,8 @@ async def case_page(request: Request):
                  removals=cases.removals(name, authority=knowledge.authority), topics=knowledge.topics_of("case", name),
                  renderings=PERSON_RENDERINGS, rendering_names=RENDERING_NAMES, documents=documents,
                  fassungen=[(key, d) for key, d in documents.items() if key.startswith("T")],
-                 newer_count=len(newer),
+                 newer_count=len(newer), releases=cases.released(name, knowledge.authority),
+                 files_not_checked=FILES_NOT_CHECKED,
                  counts={state: sum(1 for m in members if m["state"] == state)
                         for state in ("confirmed", "proposed", "rejected")})
 

@@ -541,7 +541,7 @@ def test_a_verbatim_claim_is_made_in_the_browser_and_waits_for_no_one(c, data):
     claim = int(re.search(r"/aussage/(\d+)", made.headers["location"]).group(1))
     page = c.get(f"/aussage/{claim}").text
     assert "Wortlaut technisch geprüft" in page and "nicht nötig (wörtlich)" in page
-    assert "Laut Verband &lt;b&gt;X&lt;/b&gt;: „" in page and "<b>X</b>" not in page
+    assert "Laut stellungnahme.txt: „" in page and "Verband &lt;b&gt;X&lt;/b&gt;" in page and "<b>X</b>" not in page
     assert f"/original/{data['statement'].retrieval_id}" in page and "<mark>" in page
     reviews = c.get("/pruefungen").text
     assert f"/aussage/{claim}\"" not in reviews and f"/aussage/{data['claim']}\"" in reviews

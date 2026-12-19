@@ -34,8 +34,8 @@ import sys
 from open_intelligence import cli_common
 from open_intelligence.cases import coverage, package, projects, report, versions
 from open_intelligence.cases.intake import Intake, Report, describe
-from open_intelligence.cases.store import (ROLES, CaseError, CaseStore, FoundBy, Method, Unreadable, left_out_note,
-                                           member_state, version_kind)
+from open_intelligence.cases.store import (FILES_NOT_CHECKED, ROLES, CaseError, CaseStore, FoundBy, Method, Unreadable,
+                                           left_out_note, member_state, version_kind)
 from open_intelligence.comparison import cli as compare_cli, history, run as comparison
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
@@ -264,11 +264,16 @@ def _show(store: CaseStore, name: str, as_json: bool, authority) -> None:
     # version of it
     shown = store.members_shown(name, authority=authority, members=members)
     newer = versions.newer_shown(store, shown, authority=authority)
+    # the packages given to a recipient and whether each still holds (CaseStore.released, Paket 10); named only where
+    # there are any, so what a case without a package shows stays as it was
+    released = store.released(name, authority)
     if as_json:
         print(json.dumps({"case": case, "members": [{**s.as_dict(), "state": member_state(s.member,
                                                                                        reviews.get(s.member.id))}
                                                     for s in shown],
-                          "newer_versions": [n.as_dict() for n in newer.values()]}, indent=1, ensure_ascii=False))
+                          "newer_versions": [n.as_dict() for n in newer.values()],
+                          **({"releases": released} if released else {})},
+                         indent=1, ensure_ascii=False))
         return
     print(f"{case['name']}: {case['title']}")
     for key in ("question", "anchor"):
@@ -288,6 +293,13 @@ def _show(store: CaseStore, name: str, as_json: bool, authority) -> None:
                                                                else "") + f" ({m.added_by}, {m.added_at[:10]})")
         if m.id in newer:
             print("      note: " + versions.describe(newer[m.id], name))
+    if released:
+        print(f"  Freigegebene Pakete ({FILES_NOT_CHECKED}):")
+    for r in released:
+        print(f"    Paket {r['id']}, {r['created_at'][:10]}, für {r['recipient']}, Zweck {r['purpose']}: "
+              + ("gilt" if r["holds"] else "betroffen – " + "; ".join(r["affected"])))
+        for notice in r["notices"]:
+            print(f"      Hinweis: {notice}")
 
 
 def _import(store: CaseStore, args, authority) -> int:
