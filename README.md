@@ -506,6 +506,17 @@ date order, so the earliest version comes first) and writes the generated order
 (`auftrag.json`) next to the pages. Membership in a case only says that a document was
 collected for the question; it does not say the author took part in the law. `case delete`
 removes a case and its member list; the stored originals stay.
+`case correct NAME` corrects what was typed into a case in place: `--title` and `--question` of the case,
+`--label` and `--note` of a member (`--member ID`), `--query` and `--note` of a recorded search (`--search N`,
+counted from 1). Member ids, S1, T1 … and every decision on a member stay; earlier packages and their release
+notes keep what they said. A corrected label is recorded as a person's; for a DIP document the printed-matter
+number of its old label is kept, so `case collect` still finds the bill's versions by it; a number a person types
+into a label never drives a search. A member whose document may not be shown here now (blocked, withdrawn or
+deleted, or a copy whose rules no longer permit reading) is not corrected; the message points to `case remove`.
+Every corrected field is one line: no control character and no line or paragraph separator. A corrected field that
+repeats hidden or shared wording, or holds `[[`, is refused (see „Fields beside the text“ below). A corrected member
+records who corrected it last and when (with its Fundweg); what it said before is not kept, and a correction of the
+case's title or question or of a search is not recorded at all (known limit; no schema step in Paket 9).
 
 The pages follow the German UX standard KERN (<https://www.designsystem.gov.de>): Fira Sans,
 KERN colours in light and dark mode, and a visible keyboard focus. `case compare` copies the
@@ -1305,7 +1316,40 @@ uv run open-intelligence knowledge article export altersvorsorge --out ENTWURF.m
   version stored earlier with one has a problem, so it is not approved, an earlier approval no longer holds and it
   is not exported; the text itself is never changed. Two `[` in a row always begin a mark, also inside a code span (an index such as `x[[0]]`,
   or the form of a mark itself). `[ [` with a space is accepted instead, but only as a substitute: the page shows
-  `[ [`, not `[[`; a passage cannot show `[[` unchanged. A version saved
+  `[ [`, not `[[`; a passage cannot show `[[` unchanged: also not in the label of a link (`[a [[S1|](…)`) and not
+  with invisible characters (zero width space, soft hyphen …) between the two brackets, which the page does not
+  show (#207, Paket 9). **Quotation marks and shown texts** (owner decision of 19.12.2026, a strict rule): when a
+  passage holds a double quotation mark anywhere, every source mark with a shown text of its own (`[[S16|…]]`,
+  `[[S16 > "…"|…]]`) in it may show only a part of the quote of the same mark, from word boundary to word boundary
+  (`*`, `_`, `~` and quotation marks are left out on both sides, white space is joined; `„liste um Aktien“` is not
+  part of „Positivliste um Aktienfonds“). A mark with a shown text and no quote (`[[S16|Stellungnahme]]`, a
+  Vorschrift) is refused in such a passage. A shown text that holds a quotation mark itself is held to the same.
+  A block quote (a passage of `>` lines, in an article and in a report of a case) counts the same, since a page
+  shows it as a quotation: `> [[S16|frei erfunden]]` is refused, `> [[S16 > "…"]]` and `> [[S16 > "…"|part of the
+  quote]]` are kept (owner decision of 19.12.2026). Outside a block quote and without any double quotation mark in
+  the passage nothing changes. Read as quotation marks are the double forms `"`
+  `«` `»` `“` `”` `„` `‟`, the fullwidth `＂`, the CJK `〝` `〞` `〟`, `⹂` and the double comma ornaments `❝` `❞` `❠`
+  (U+1F676–U+1F678), wherever they stand: in the text, in a shown text, in a link (label and target) and in a code
+  span; only the inside of a mark before `|` (its key and quote) is not read. Where they stand and how they pair is
+  not read, so this refuses more than a reader would take for a quote (false refusals): `„Zitat“ [[S16|so der
+  Verband]]`, `[[S16|…]]“ und weiter`, `Ein 5"-Display und [[S16|…]]`, a mark far from the quotation marks or in
+  another sentence of the passage. A source mark without a shown text whose quote itself holds a double quotation
+  mark (`[[S16 > "sagte „"]]`) counts as one, since the page shows it. Not read: the „ and “ the page draws around
+  the quote of a mark without a shown text, so `[[S16 > "…"]] und [[S16|frei erfunden]]` is kept although the page
+  shows „…“ next to it (the invented text stands outside the drawn marks, as text outside the marks does); a
+  quotation mark in the label of a document or Vorschrift the page shows for `[[S16]]`; single quotation marks
+  (`‚…‘`, `‹…›`, `'…'`, also doubled: `‘‘…’’`, `‚‚…‘‘`) and look-alike signs (`″` U+2033, `〃`, `ʺ`, `ˮ`, the corner
+  brackets `「」` `『』`, `‶` U+2036, `¨`, `˝`) and the keyboard substitutes `,,…''`, `''…''` (two ASCII
+  apostrophes) and ``` ``…'' ``` (`,,frei erfunden [[S16|x]]''` is kept); text outside the marks: the rule checks
+  only the shown text of each mark, not other words between the quotation marks (`„frei erfunden [[S16 >
+  "…"|Positivliste]]“` is kept when „Positivliste“ is part of the quote); a mark
+  without a shown text (`„[[S16]]“` shows its quote or the label of the document, which may be one a person typed);
+  claim and share marks; a table cell is a passage of its own, and in reports each list item too. Reports of a case read the same, each part
+  `Renderer.inline` shows. That a shown part keeps the meaning of the
+  quote (a dropped „nicht“) is semantic support, which no check here assesses. A message about a mark that holds
+  `>` names its key and `> …` (`[[S16 > …]]`), never what follows; a mark that is neither a short key (`[[S16]]`)
+  nor a Vorschrift with `§` and a number (`[[MinStG § 87]]`) or an `Anlage` (`[[Anlage 3]]`) is named `[[…]]`. The last guard of a released page refuses a part with such a mark on its own, also when the checks
+  before it let it pass. A version saved
   before this rule that holds one has the problem „fehlerhafte Marke“: it is not approved, an earlier approval
   no longer holds, and it is not exported (K3a, #201). A released page never refers to a claim the check before the export did not check.
 - **Every passage is reviewed**, not only marked ones: does it assert a checkable fact, and on what
@@ -1327,6 +1371,50 @@ uv run open-intelligence knowledge article export altersvorsorge --out ENTWURF.m
   entry in the Redaktion clears it, and an entry not given keeps it (command line without `--tools` and without a
   `Hilfsmittel` line; a `Hilfsmittel: keine angegeben` line, as the working copy writes it, clears it). Changed
   tools alone make a new version: unchanged passages keep their review, the version needs a new approval.
+- **Fields beside the text** (#207, Paket 9, owner decisions 7 and 17): a title given beside the text (not the
+  text's own `# ` heading, which is a passage), the tools entry, the purpose of an approval or export, the title and
+  purpose of a collection, and the case labels a released page names (one per document and per Vorschrift mark) follow
+  one rule. A field may not repeat hidden wording or the wording of a share the text cites or rests on, and a field a person typed may not hold
+  `[[`, also with invisible characters (zero width space, soft hyphen …) between the brackets. Saving, approving
+  and creating refuse such a field and name the field, never its wording. What was stored before: a version whose
+  tools repeat hidden wording shows them as `[gesperrt]` and has the problem „the tools entry is hidden“, `[[` in
+  its tools or in a title beside the text is a malformed mark (no approval, an earlier one lapses, no export); an
+  approval whose purpose repeats hidden wording no longer holds and is listed as `[gesperrt]`, in every view of the
+  version (its approvals, lapsed approvals, status changes and their problems). The preflight and the last check of
+  an export (inside the transaction that records it) ask again, against hidden wording and the shares the version
+  (for a collection: its parts) cites or rests on: the purpose, the label of every case document and Vorschrift the
+  page and the manifest name, the title and purpose of a collection; a case label that repeats hidden wording holds the
+  export until it is corrected with `case correct`. The label and Fassung of a stored Verlauf finding are printed
+  neutrally instead (the unit key, the kind of the Fassung or the beginning of its SHA-256); the stored snapshot is
+  not changed. When the wording marks are incomplete, a field cannot be checked and is refused („cannot be checked
+  now“), never passed. A released page whose title is not a passage says that the title was checked for hidden
+  wording, not reviewed as a passage. The same rule holds for what leaves outside an article: the recipient,
+  purpose, hosting and every `--full-text` reason of an Auswertungspaket, and what was typed into its case (title,
+  question, the labels and notes of its members, the queries and notes of its searches; `[[` only where a person
+  typed it: not in a label a source gave or in a note), asked before the package is built and again by the decision
+  inside the transaction that records the release. A label counts as typed by a person (one definition,
+  `CaseStore.typed_label`, owner decision of 19.12.2026) when its document came in by hand (`case add`, the
+  Redaktion's upload and „Dem Fall zuordnen“), from a comparison order (`case import`), or when a person corrected it
+  (`case correct`); a label a connector gave (DIP, Lobbyregister, hearing, consultation) is a source's. In the
+  Redaktion, a document added to a case keeps the title it has as its label, also one a connector stored: it counts
+  as typed all the same (it fails closed: `[[` there holds the output). A text of the case corrected while a package,
+  an order file (`case order --output`), a coverage page (`case coverage --out`) or the comparison pages are made (the
+  case's title or question, a member's label, note or link, a search's query or note, or a search added) refuses
+  that output: the decision compares them with what they were when it was begun; make it again. The output is made
+  from the case as read when it was begun, never from what is stored later, so a text changed and changed back
+  meanwhile never enters it; the rule of typed fields is asked for that reading and for the case as stored at the
+  decision. And the purpose of a share, asked when it is requested and
+  again right before it is stored. A message names the field (`the label of member 3`), never the wording.
+  The purpose of a share that repeats wording hidden later, in the workspace that shared it or in the one it is
+  shared with, or that cannot be checked now, is shown as `[gesperrt]` where the share is read and where the shares
+  of a workspace are listed and in what revoking it gives back (`knowledge share revoke`, also with `--json`); the
+  share itself and whether it may be used do not change. The reason typed when a share is revoked is shown the same
+  way in the workspace that shared (`knowledge share list`, the claim page of the Redaktion); the other workspace
+  never reads it. Case labels are checked
+  where they leave (the export and its last check), not when an article is approved. Notes of members and searches
+  are checked for hidden and shared wording, not for `[[`. Limits: look-alike brackets (U+FF3B, U+27E6) are not `[`;
+  they never open a mark on a page. Invisible format characters other than between two brackets (a right-to-left
+  override in a label) are not refused.
 - **No change over a newer version.** Every change of an article (save, review, joint review, comment,
   proposal and its decision, status, restore) can name the version it was made on (`--basis-version N`;
   the Redaktion always sends the version its page showed). It is compared with the latest version in the

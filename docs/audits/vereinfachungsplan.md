@@ -517,6 +517,53 @@ Zeilenende, JSON: `"blocked": true`). Bewusst so gelassen: Ein Exporthindernis z
 Upload kann es noch mit dem Anfang seiner Prüfsumme nennen; drei Messtests aus K3a bleiben dafür unverändert. Ablehnungen zu einem zurückgezogenen oder
 gelöschten, aber nicht gesperrten Original behalten ihren jetzigen Wortlaut.
 
+**Nummer 7 angenommen am 18.12.2026**, mit der Empfehlung. Freie Felder neben dem Text dürfen zur Ablehnung führen,
+wenn sie gesperrten oder geteilten Wortlaut wiederholen oder `[[` enthalten, auch mit unsichtbaren Zeichen
+dazwischen. Das sind der Titel neben dem Artikeltext, die Hilfsmittel, der Zweck einer Freigabe, Titel und Zweck
+einer Sammlung, Empfänger, Zweck, Bereitstellung und die Begründungen für Volltexte eines Pakets, der Zweck einer
+Teilung sowie Bezeichnungen, Titel, Fragen und Suchen eines Falls. Steht in einer Quellenmarke ein angezeigter Text
+in Anführungszeichen, muss er Teil des Zitats sein, das in derselben Marke geprüft wird; sonst wird die Marke
+abgelehnt. Bestehende Freigaben können dadurch verfallen.
+
+**Nummer 17 angenommen am 18.12.2026**, mit der Empfehlung. Ein Titel, der nicht im Artikeltext steht, darf
+freigegeben werden. Er wird auf gesperrten Wortlaut geprüft, und die freigegebene Seite sagt nicht mehr, er sei als
+Passage geprüft worden.
+
+**Zu Paket 9 bestätigt und entschieden am 19.12.2026:**
+
+- Zwecke in der Versionsgeschichte, verfallene Freigaben und Probleme einer Sammlung stehen als `[gesperrt]` da,
+  wenn sie gesperrten Wortlaut wiederholen.
+- Der Zweck einer Teilung steht in beiden Arbeitsbereichen als `[gesperrt]` da, wenn er später gesperrten Wortlaut
+  wiederholt. Ebenso der Grund, mit dem eine Teilung widerrufen wurde, im Arbeitsbereich, der geteilt hat. Die
+  Teilung selbst ändert sich dadurch nicht. Ein Widerruf wird wegen seines Grundes nicht abgelehnt.
+- Bezeichnungen der Falldokumente werden geprüft, wo sie hinausgehen (Export und letzte Prüfung), nicht schon bei
+  der Freigabe eines Artikels.
+- Notizen von Falldokumenten und Suchen werden auf gesperrten und geteilten Wortlaut geprüft, nicht auf `[[`.
+- **Strenge Regel für Anführungszeichen** (ersetzt das Paaren der Anführungszeichen aus Nummer 7): Steht in einer
+  Passage oder einem Absatz eines Fallberichts irgendwo ein doppeltes Anführungszeichen, darf jede Quellenmarke mit
+  eigenem angezeigtem Text dort nur einen Teil ihres eigenen geprüften Zitats zeigen. Eine Marke mit angezeigtem
+  Text und ohne Zitat wird dort abgelehnt. Wo die Anführungszeichen stehen, spielt keine Rolle. Ohne
+  Anführungszeichen ändert sich nichts. Dafür werden manche Marken abgelehnt, die niemand für ein Zitat hielte.
+  Text außerhalb der Marken prüft die Regel nicht. Einfache Anführungszeichen zählen nicht, ebenso wenig der
+  Ersatz `,,…''` von der Tastatur. Eine Quellenmarke ohne angezeigten Text, deren Zitat selbst ein
+  Anführungszeichen enthält, zählt mit, weil die Seite es zeigt. Die Zeichen „ und “, die die Seite um ein Zitat
+  setzt, zählen nicht: Sonst würden gewöhnliche Berichte wie „[[S1 > "…"]] und der [[T1|Gesetzentwurf]]“
+  abgelehnt. Ebenso wenig zählen Anführungszeichen in der Bezeichnung eines Dokuments, die die Seite für [[S1]]
+  zeigt (deine Entscheidung vom 19.12.2026, im README als Grenze genannt).
+- **Blockzitate** (deine Entscheidung vom 19.12.2026): Ein Blockzitat (`> …`) zählt in Artikeln und Fallberichten
+  wie eine Passage mit Anführungszeichen. Eine Marke mit eigenem angezeigtem Text darf dort nur einen Teil ihres
+  geprüften Zitats zeigen; ältere gespeicherte Fassungen mit einer solchen Marke verlieren ihre Freigabe.
+- **Eine Bestimmung, wer eine Bezeichnung getippt hat:** Eine Bezeichnung gilt als getippt, wenn das Dokument von
+  Hand in den Fall kam (`case add`, Hochladen und „Dem Fall zuordnen“ in der Redaktion), aus einem
+  Vergleichsauftrag (`case import`) oder wenn eine Person sie mit `case correct` berichtigt hat. Ausnahme: „Dem Fall
+  zuordnen“ übernimmt den gespeicherten Titel des Dokuments, den auch ein Connector vergeben haben kann. Er gilt
+  trotzdem als getippt; das ist die strengere Seite, `[[` darin hält eine Ausgabe auf. Diese Bestimmung gilt für die Regel
+  gegen `[[` und später für die Quellenangabe in Paket 10.
+- Wird ein Text des Falls geändert, während ein Paket, eine Auftragsdatei, eine Abdeckungsseite oder die
+  Vergleichsseiten entstehen (Titel, Frage, Bezeichnung, Notiz oder Link eines Dokuments, eine Suche), wird die
+  Ausgabe abgelehnt und muss neu erstellt werden. Die Ausgabe entsteht nur aus dem Stand des Falls, der zu Beginn
+  gelesen wurde. Ein Text, der zwischendurch geändert und wieder zurückgeändert wird, kommt deshalb nie hinein.
+
 | Nr. | Frage | Empfehlung | Für Paket |
 |---|---|---|---|
 | 1 | Dürfen Freigaben, Exporte und Teilungen abgelehnt werden, wenn eine zitierte Aussage gesperrten Wortlaut wiederholt, auch wenn derselbe Satz aus einer anderen, erlaubten Quelle stammt? Die Alternative wäre, nur zu warnen; dann bleibt das Leck bekannt offen. | ja, ablehnen, mit einer Liste der betroffenen Artikel vorab | 2 |

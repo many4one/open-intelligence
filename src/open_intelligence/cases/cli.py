@@ -11,6 +11,8 @@
     open-intelligence case projects NAME [--all]
     open-intelligence case project NAME RV… [--confirm | --reject] [--except SG… ...] [--note TEXT] [--yes]
     open-intelligence case list | show NAME | remove NAME ID --reason TEXT | delete NAME
+    open-intelligence case correct NAME [--member ID | --search N] [--title TEXT] [--question TEXT] [--label TEXT]
+                                      [--query TEXT] [--note TEXT]
     open-intelligence case confirm NAME (ID ... | --role ROLE [--match printed-matter|title|topic])
     open-intelligence case order NAME [--output FILE]
     open-intelligence case compare NAME --out NEW_DIR
@@ -56,6 +58,8 @@ ACTIONS = (
     ("show", "show a case and its members"),
     ("confirm", "confirm proposed members (recorded with who, when and an optional note)"),
     ("remove", "remove a member from a case"),
+    ("correct", "correct the title or question of a case, the label or note of a member, or the query or note of a "
+                "recorded search, in place (numbers and decisions stay)"),
     ("delete", "delete a case and its member list (stored originals are kept)"),
     ("order", "print or write the comparison order generated from a case"),
     ("compare", "generate the order, compare and write the HTML pages"),
@@ -95,6 +99,16 @@ def build_parser() -> argparse.ArgumentParser:
     commands["import"].add_argument("order", help=f"comparison order (JSON, format {comparison.ORDER_FORMAT})")
     commands["remove"].add_argument("member", type=int, help="member id (see 'case show')")
     commands["remove"].add_argument("--reason", required=True, help="why the member is removed (kept as a note)")
+    correct = commands["correct"]
+    which = correct.add_mutually_exclusive_group()
+    which.add_argument("--member", type=int, help="the member to correct (its id, see 'case show')")
+    which.add_argument("--search", type=int, metavar="N",
+                       help="the recorded search to correct (its number, from 1, as 'case coverage' lists them)")
+    correct.add_argument("--title", help="the case's new title")
+    correct.add_argument("--question", help="the case's new research question")
+    correct.add_argument("--label", help="with --member: its new label")
+    correct.add_argument("--query", help="with --search: what was searched, corrected")
+    correct.add_argument("--note", help="with --member or --search: its new note (empty removes it)")
     confirm = commands["confirm"]
     confirm.add_argument("members", type=int, nargs="*", help="member ids (see 'case show')")
     confirm.add_argument("--role", choices=ROLES, help="confirm every member with this role that nobody has decided "
@@ -489,6 +503,15 @@ def main(argv=None) -> int:
             store.remove(args.name, args.member, reason=args.reason, actor=args.actor,
                          authority=cli_common.operator_authority(args.actor, {Operation.READ}))
             print(f"member {args.member} of {args.name}: removed")
+        elif args.action == "correct":
+            # the check that the original may be shown here now reads like ``remove`` (CaseStore.correct)
+            done = store.correct(args.name, member=args.member, search=args.search, title=args.title,
+                                 question=args.question, label=args.label, query=args.query, note=args.note,
+                                 actor=args.actor, authority=cli_common.operator_authority(args.actor, {Operation.READ}))
+            where = (f"member {args.member}" if args.member is not None
+                     else f"search {args.search}" if args.search is not None else "case")
+            print(json.dumps({"case": args.name, "corrected": sorted(done)}, ensure_ascii=False) if args.json
+                  else f"{args.name}, {where}: {', '.join(sorted(done))} corrected")
         elif args.action == "delete":
             # ending the case's relationships in the knowledge layer needs that layer's permissions
             from open_intelligence.knowledge.store import READ_OPERATIONS
@@ -549,8 +572,9 @@ def main(argv=None) -> int:
         elif args.action == "compare":
             def read_order():   # called once the staging exists (E-3)
                 subject = store.output_subject(args.name)   # made before the order: bound to the case as it is now
-                raw = (json.dumps(store.order(args.name, workspace=args.workspace), indent=1, ensure_ascii=False)
-                       + "\n").encode("utf-8")
+                # from the subject's reading of the case only (Paket 9, owner decision 3)
+                raw = (json.dumps(subject.store.order(args.name, workspace=args.workspace), indent=1,
+                                  ensure_ascii=False) + "\n").encode("utf-8")
                 return comparison.load_order_bytes(raw, "auftrag.json"), raw, subject
             return compare_cli.execute(read_order, Path(args.out), store=args.store, actor=args.actor,
                                        workspace=args.workspace, as_json=args.json)

@@ -229,6 +229,11 @@ def build(store, name: str, out: Path, *, recipient: str, purpose: str, actor: s
         raise PackageError(f"{out} is not empty; a package is always written into a new folder")
     # the operator's command, with recipient and purpose, is the consent to hand the package on (REFERENCE)
     authority = cli_common.operator_authority(actor, {Operation.READ, Operation.REFERENCE, Operation.PROCESS})
+    # What the package carries beside the documents, and what was typed into the case, follows the one rule of
+    # typed fields (Paket 9, owner decision 7): asked before anything is built, and once more by the decision
+    # inside the transaction that records the release (``CaseSubject.facts``), before anything is recorded.
+    fields = package_fields(recipient, purpose, hosting, full_text)
+    _refuse_fields(store, name, authority, fields)
     if reports and not reports_confirmed:
         # A report is a text from outside the store. The operator says expressly where it comes from and that
         # it may be passed on; the statement is recorded in the release note. No check here can replace it.
@@ -250,16 +255,17 @@ def build(store, name: str, out: Path, *, recipient: str, purpose: str, actor: s
     # before anything of the case is read (E-3), the subject right after it, bound to the case as it is then.
     with output.staging(store.ctx) as stage:
         subject = store.output_subject(name)
-        order_bytes = (json.dumps(store.order(name, workspace=workspace), indent=1, ensure_ascii=False)
+        # made from the subject's reading of the case only (``CaseSubject.store``, Paket 9, owner decision 3)
+        order_bytes = (json.dumps(subject.store.order(name, workspace=workspace), indent=1, ensure_ascii=False)
                        + "\n").encode()
-        note, full, permitted = _build(store, name, stage.path, order_bytes, recipient=recipient, purpose=purpose,
+        note, full, permitted = _build(subject.store, name, stage.path, order_bytes, recipient=recipient, purpose=purpose,
                                        actor=actor, store_root=store_root, workspace=workspace, full_text=full_text,
                                        hosting=hosting, reports=parsed, pdf=pdf, previous=previous,
                                        confirmation={"by": actor, "statement": REPORT_CONFIRMATION} if parsed
                                        else None)
         # every member counts (the coverage page reads them all); every document that goes out in full is named
         # so, with the permission the operator recorded where the source itself does not allow it
-        subject.made_from(full_text=full, permissions=permitted)
+        subject.made_from(full_text=full, permissions=permitted, fields=fields)
         if parsed:
             # Checked once more, right before the decision: what was blocked, withdrawn or shared while the
             # package was built counts (the same check as before the build, on the bytes that were built in).
@@ -277,6 +283,18 @@ def build(store, name: str, out: Path, *, recipient: str, purpose: str, actor: s
             output.undo(stage, error)
             raise
     return note
+
+
+def package_fields(recipient: str, purpose: str, hosting: str, full_text: dict[str, str]) -> dict[str, str]:
+    """The fields a package carries beside its documents, by the name a message gives them (never their wording)."""
+    return {"the recipient": recipient, "the purpose": purpose, "the hosting": hosting,
+            **{f"the reason for the full text of {key}": reason for key, reason in full_text.items()}}
+
+
+def _refuse_fields(store, name: str, authority, fields: dict) -> None:
+    found = store.field_obstacles(name, authority, fields)
+    if found:
+        raise PackageError(f"no package: {found[0]}" + (f" (and {len(found) - 1} more)" if len(found) > 1 else ""))
 
 
 _CHAIN_ID = re.compile(r"[VA][1-9][0-9]{0,5}")
@@ -555,7 +573,8 @@ def put_out_order(store, name: str, out, *, workspace: str | None, authority) ->
     out = Path(out)
     with output.staging(store.ctx) as stage:     # before anything of the case is read (E-3)
         subject = store.output_subject(name)     # before the order is read: bound to the case as it is now
-        order = store.shown_order(name, workspace=workspace, authority=authority)   # refuses a hidden original
+        # made from the subject's reading of the case only (Paket 9, owner decision 3); refuses a hidden original
+        order = subject.store.shown_order(name, workspace=workspace, authority=authority)
         text = json.dumps(order, indent=1, ensure_ascii=False) + "\n"
         subject.made_from([item["sha256"] for role in ("sources", "targets") for item in order[role]])
         (stage.path / out.name).write_text(text, encoding="utf-8")

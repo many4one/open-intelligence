@@ -36,7 +36,11 @@ HEAVY = frozenset({
     "test_hidden_wording_ways", "test_hidden_wording_visible", "test_hidden_wording_visible_deletion",
     "test_hidden_wording_edges", "test_cited_claim_repeats_hidden", "test_fresh_last_check",
     # new on this branch (#207, Paket 5), 5 seconds or more
-    "test_p5_original_and_forms"})
+    "test_p5_original_and_forms",
+    # new on this branch (#207, Paket 9), 5 seconds or more
+    "test_p9_hostile_article", "test_p9_fields", "test_p9_passage_marks", "test_p9_korrektur_artikel",
+    "test_p9_korrektur_teilung", "test_p9_korrektur2_artikel", "test_p9_korrektur4",
+    "test_p9_korrektur5_blockzitat"})
 
 
 def pytest_collection_modifyitems(items):

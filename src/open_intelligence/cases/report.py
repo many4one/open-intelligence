@@ -27,7 +27,7 @@ block quotes, ``**bold**``, ``*italic*``, ``code`` and links (http(s) only, or a
 package). Everything else is shown as text; all text is escaped.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import html
 import os
 from pathlib import Path
@@ -54,6 +54,136 @@ _URL_END = re.compile(r"[)\s]")
 _CODE_END = re.compile(r"[`\n]")
 _QUOTE = re.compile(r'^(\w+)\s*>\s*["„“](.+?)["“”]$', re.S)
 _ITEM = re.compile(r"^(\s*)(?:[-*]|(\d+)\.)\s+(.*)$")
+# Every double quotation mark a page may show (``shown_quote_problems``, Paket 9, owner decision 7): ASCII ``"``, the
+# typographic double forms (« » “ ” „ ‟, Unicode Pi/Pf and the low forms), the fullwidth ``＂``, the CJK forms 〝 〞 〟,
+# ⹂ and the double comma ornaments (❝ ❞ ❠ 🙶 🙷 🙸). Single quotation marks (‚ ‘ ’ ‹ › ') are not read as quotation marks.
+QUOTATION_MARKS = frozenset('"\u00ab\u00bb\u201c\u201d\u201e\u201f\u275d\u275e\u2760\u2e42\u301d\u301e\u301f'
+                            '\uff02\U0001f676\U0001f677\U0001f678')
+SHOWN_QUOTE = "the passage holds quotation marks, and the shown text of this mark is not part of its verified quote"
+SHOWN_QUOTE_BLOCK = "the passage is a block quote, and the shown text of this mark is not part of its verified quote"
+# The key of a mark in a message (``mark_place``): a document key, a Vorschrift or the like, never a sentence.
+_PLACE_KEY = re.compile(r"[\w§.:/-]{1,40}")
+
+
+# A Vorschrift as a message may name it (``mark_place``): words of the same characters joined by single spaces, with
+# ``§`` and a number in it (``MinStG § 87``, ``§ 3 Abs. 2 KAGB``), at most 40 characters; ``Anlage 3`` is a short
+# key and one word more.
+_PLACE_PROVISION = re.compile(r"(?=[^§]*§)(?=\D*\d)[\w§.:/-]+(?: [\w§.:/-]+)*|Anlage [\w.-]{1,10}")
+
+
+def mark_place(spec: str) -> str:
+    """Where a source mark stands, as a message names it, never its wording (Paket 9, owner decision 17): for a mark
+    that holds ``>`` (a quote, in any form, also one no check reads as a quote) its key and ``> …``
+    (``[[S1 > …]]``), never what follows ``>``; a key that is no short key (white space in it, or long) is given as
+    ``…`` too. A short key (``[[S1]]``) or a Vorschrift (``[[MinStG § 87]]``, ``_PLACE_PROVISION``) as written;
+    anything else, which no check reads as a place (``[[S1 „…“]]``, a sentence), as ``[[…]]``."""
+    spec = spec.strip()
+    if ">" in spec:
+        key = spec.partition(">")[0].strip()
+        return f"[[{key if _PLACE_KEY.fullmatch(key) else '…'} > …]]"
+    if _PLACE_KEY.fullmatch(spec) or (len(spec) <= 40 and _PLACE_PROVISION.fullmatch(spec)):
+        return f"[[{spec}]]"
+    return "[[…]]"
+
+
+_WORD = re.compile(r"\w")
+
+
+def _verified(spec: str) -> str:
+    """The quote of a source mark (``[[S1 > "…"]]``), white space joined; empty for a mark without one."""
+    quote = _QUOTE.match((spec or "").strip())
+    return " ".join(quote.group(2).split()) if quote else ""
+
+
+def _part_of(part: str, verified: str) -> bool:
+    """Whether ``part`` (white space joined) is part of the quote ``verified`` from word boundary to word boundary
+    (``„liste um Aktien“`` is not part of „Positivliste um Aktienfonds“, nor „Positivliste um Aktien“)."""
+    if not part or len(part) > len(verified):
+        return False
+    at = verified.find(part)
+    while at >= 0:
+        end = at + len(part)
+        if not (at and _WORD.match(verified, at - 1)) and not (end < len(verified) and _WORD.match(verified, end)):
+            return True
+        at = verified.find(part, at + 1)
+    return False
+
+
+# What a reader does not see of a shown text as written (emphasis, strike-through) and the quotation marks around or
+# in it: both are left out before a shown text is compared with the quote of its mark (``_within``).
+_UNSEEN = re.compile(r"[*_~]")
+
+
+def _plain(text: str) -> str:
+    """``text`` as ``_within`` compares it: without ``*``, ``_``, ``~`` and the quotation marks of
+    ``QUOTATION_MARKS``, white space joined."""
+    return " ".join("".join(c for c in _UNSEEN.sub("", text) if c not in QUOTATION_MARKS).split())
+
+
+def _within(spec: str, shown: str) -> bool:
+    """Whether the shown text of a source mark is part of the quote of the same mark (``[[S1 > "…"|shown]]``), from
+    word boundary to word boundary (``_part_of``), both read by ``_plain``. A mark without a quote (``[[S1|…]]``, a
+    Vorschrift) has none, so no shown text is part of it."""
+    return _part_of(_plain(shown), _plain(_verified(spec)))
+
+
+def quotation_marks_seen(text: str) -> bool:
+    """Whether ``text`` holds a double quotation mark (``QUOTATION_MARKS``) anywhere but inside a mark before its
+    ``|`` (the key and the quote of a mark, ``[[S1 > "…"|…]]``, which the page does not show as written): in the
+    text, in a shown text, in a link (label and target) and in a code span alike. A source mark with no shown text
+    (``[[S1 > "…"]]``, also ``[[S1 > "…"| ]]``) whose quote itself holds a double quotation mark counts as one too
+    (round 2 of Korrektur 4): the page draws the quote as written between „ and “, so that mark stands on the page
+    and may pair with the next one (``[[S1 > "sagte „"]] [[S1|x]] [[S1 > "“ hieß"]]`` shows x between quotation
+    marks). The two marks the page draws around every quote are not counted: a quote of a source mark stands next
+    to a shown text of another mark in ordinary reports (``[[S1 > "…"]] und der [[T1|Gesetzentwurf]]``), and the
+    shown text is outside them (README, named limit). Linear in ``len(text)``."""
+    last = 0
+    for start, end in token_spans(text):
+        token = text[start:end]
+        if any(c in QUOTATION_MARKS for c in text[last:start]):
+            return True
+        if token_kind(token) == "mark":
+            spec, _, token = token[2:-2].partition("|")
+            quote = _QUOTE.match(spec.strip())
+            if not token.strip() and quote and any(c in QUOTATION_MARKS for c in quote.group(2)):
+                return True
+        if any(c in QUOTATION_MARKS for c in token):
+            return True
+        last = end
+    return any(c in QUOTATION_MARKS for c in text[last:])
+
+
+def shown_quote_problems(text: str, block_quote: bool = False) -> set[int]:
+    """The starts of the marks (tokens of ``token_spans``) in ``text`` whose shown text a reader may take for a
+    verified quote and which is not part of the quote of the same mark (Paket 9, owner decision 7, strict rule of
+    19.12.2026): the one rule for the passages of an article and the parts of a case report (``Renderer.inline``).
+
+    - When ``text`` holds a double quotation mark anywhere (``quotation_marks_seen``), every mark with a shown text
+      of its own (``[[S1|x]]``, ``[[S1 > "q"|x]]``) must show only a part of its quote (``_within``); a mark with a
+      shown text and no quote (``[[S1|x]]``, a Vorschrift) is such a mark. Where the quotation marks stand and how
+      they pair is not read: one anywhere in the text is enough.
+    - A shown text that itself holds a quotation mark is held to the same (it makes the text hold one).
+    - A block quote (``block_quote``: a Markdown ``>`` passage, which a page shows as a quotation) counts like a
+      text holding a double quotation mark (owner decision of 19.12.2026): every mark with a shown text of its own
+      in it is asked as above, whether or not it holds one.
+
+    Outside a block quote and without any double quotation mark nothing is asked. A mark without a shown text
+    (``[[S1]]``) is not asked: the page shows its quote or the label of the document; one whose quote holds a
+    quotation mark makes the text hold one, since the page shows it (``quotation_marks_seen``). Claim and share
+    marks are the caller's (``malformed_marks``). Linear in ``len(text)`` and the quotes asked."""
+    if not block_quote and not quotation_marks_seen(text):
+        return set()
+    found = set()
+    for start, end in token_spans(text):
+        token = text[start:end]
+        if token_kind(token) != "mark":
+            continue
+        spec, _, shown = token[2:-2].partition("|")
+        if shown.strip() and not _within(spec, shown):
+            found.add(start)
+    return found
+
+
 _LOCAL_PAGE = re.compile(r"^[\w.-]+\.html(#[\w-]+)?$")
 # The line under the header of a table: only white space, ``:``, ``|`` and ``-`` (possessive: read once).
 _TABLE_RULE = re.compile(r"[\s:|-]++")
@@ -84,7 +214,6 @@ class Report:
     blocks: list
     name: str = ""
     raw: bytes = b""
-    quotes: list = field(default_factory=list)
 
 
 def _key(name: str) -> str:
@@ -317,6 +446,24 @@ def replace_tokens(text: str, replacement) -> str:
     return "".join(out)
 
 
+def inline_html(text: str, render_token) -> str:
+    """One part of running text as HTML: every token of ``token_spans`` as ``render_token(token)`` gives it (in
+    the order of the text), the rest escaped, ``**…**`` as ``<strong>`` and ``*…*`` as ``<em>`` (``emphasis``).
+    The one renderer of formatted text for the reports of a case and the article pages. A NUL character in the
+    text outside the tokens is shown as U+FFFD: the renderer marks the places of the tokens with NUL, so a NUL of
+    the text must not stand for one of them. Only the rendered copy changes, never the text itself."""
+    stash, out, last = [], [], 0
+    for start, end in token_spans(text):
+        stash.append(render_token(text[start:end]))
+        out += [text[last:start].replace("\x00", "\ufffd"), f"\x00{len(stash) - 1}\x00"]
+        last = end
+    out.append(text[last:].replace("\x00", "\ufffd"))
+    escaped = html.escape("".join(out), quote=False)
+    escaped = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", escaped)
+    escaped = emphasis(escaped)
+    return re.sub(r"\x00(\d+)\x00", lambda m: stash[int(m.group(1))], escaped)
+
+
 def emphasis(text: str) -> str:
     """``text`` with every ``*…*`` as ``<em>…</em>``: from the left, each opening star with the nearest closing
     star at least one character after it on the same line. An opening star has no ``*`` or word character
@@ -459,13 +606,9 @@ def _list_at(lines: list[str], i: int, first: int) -> tuple[tuple, int]:
 
 @dataclass
 class Target:
-    kind: str  # "document", "quote", "provision"
     label: str
     web: str
     print: str | None
-    key: str = ""
-    start: int = 0
-    end: int = 0
 
 
 def _provision_label(chain: dict) -> str:
@@ -502,10 +645,11 @@ class Marks:
             key, quote = m.group(1), " ".join(m.group(2).split())
             doc = self.docs.get(key)
             if doc is None:
-                raise ReportError(f"{where}: unknown document {key} in [[{spec}]]")
+                raise ReportError(f"{where}: unknown document {key} in {mark_place(spec)}")
             found = quote_pattern(quote, doc.get("representation", "")).search(doc["text"])
             if found is None:
-                raise ReportError(f"{where}: quote not found verbatim in {key}: „{quote[:80]}“")
+                # the place, never the wording (Paket 9): a message may be shown where the quote may not
+                raise ReportError(f"{where}: quote not found verbatim in {key}: {mark_place(spec)}")
             start, end = found.span()
             page = doc["text"].count("\f", 0, start) + 1 if "\f" in doc["text"] else None
             if (key, start, end) not in {(q["key"], q["chars"][0], q["chars"][1]) for q in self.quotes}:
@@ -514,16 +658,16 @@ class Marks:
                                     "byte_start": reuse.byte_offset(doc["text"], start),
                                     "byte_end": reuse.byte_offset(doc["text"], end),
                                     "representation": doc.get("representation"), "page": page, "text": quote})
-            return Target("quote", f"„{quote}“", f"{pages._text_name(key)}#c{start}", _official(doc, page), key, start, end)
+            return Target(f"„{quote}“", f"{pages._text_name(key)}#c{start}", _official(doc, page))
         if spec in self.docs:
             doc = self.docs[spec]
-            return Target("document", spec, pages._text_name(spec), _official(doc), spec)
+            return Target(spec, pages._text_name(spec), _official(doc))
         found = self.provisions.get(_key(spec.replace("§", " § ")))
         if found:
             label, page, doc = found
-            return Target("provision", label, page, _official(doc) if doc else None)
+            return Target(label, page, _official(doc) if doc else None)
         known = ", ".join(sorted(self.docs)[:6]) + " …"
-        raise ReportError(f"{where}: unknown mark [[{spec}]] (documents like {known}, Vorschriften like "
+        raise ReportError(f"{where}: unknown mark {mark_place(spec)} (documents like {known}, Vorschriften like "
                           f"{next(iter(self.provisions.values()), ('MinStG § 87',))[0]})")
 
 
@@ -540,17 +684,17 @@ class Renderer:
     def __init__(self, report: Report, marks: Marks, mode: str, count: bool = False):
         self.report, self.marks, self.mode, self.count = report, marks, mode, count
 
-    def inline(self, text: str, line: int) -> str:
-        stash = []
-
-        def keep(token):
-            stash.append(self._token(token, line))
-            return f"\x00{len(stash) - 1}\x00"
-
-        escaped = html.escape(replace_tokens(text, keep), quote=False)
-        escaped = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", escaped)
-        escaped = emphasis(escaped)
-        return re.sub(r"\x00(\d+)\x00", lambda m: stash[int(m.group(1))], escaped)
+    def inline(self, text: str, line: int, block_quote: bool = False) -> str:
+        """``text`` as HTML; ``block_quote`` for the text of a block quote (``> …``), which the strict rule reads as
+        quoted (``shown_quote_problems``). The label of a link holds no mark (``token_spans`` reads a mark first),
+        so it needs no flag."""
+        problems = shown_quote_problems(text, block_quote)    # a shown text read as a quote, outside the quote
+        if problems:
+            start = min(problems)
+            spec = text[start + 2:text.index("]]", start)].partition("|")[0]
+            why = SHOWN_QUOTE_BLOCK if block_quote else SHOWN_QUOTE
+            raise ReportError(f"{self.report.source}, line {line}: {mark_place(spec)}: {why}")
+        return inline_html(text, lambda token: self._token(token, line))
 
     def _token(self, token: str, line: int) -> str:
         where = f"{self.report.source}, line {line}"
@@ -590,7 +734,7 @@ class Renderer:
             elif kind == "hr":
                 out.append("<hr>")
             elif kind == "quote":
-                out.append(f"<blockquote><p>{self.inline(block[1], block[2])}</p></blockquote>")
+                out.append(f"<blockquote><p>{self.inline(block[1], block[2], block_quote=True)}</p></blockquote>")
             elif kind in ("ul", "ol"):
                 items = []
                 for text, line, children in block[1]:

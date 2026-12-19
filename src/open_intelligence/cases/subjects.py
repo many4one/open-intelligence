@@ -12,11 +12,21 @@ the output was made means the output is not the case any more, and nothing leave
 original the content was made from **and** every member (the coverage of a case names and compares proposed
 ones too), so a document that was taken out of the case in between is still checked, and refused.
 
+**The content is made from what the subject read** (Paket 9, owner decision 3 of 19.12.2026). The subject reads
+the case once when it is made: its row (title, question), its members and its recorded searches. The code that
+makes the content reads the case through ``store`` (``CaseSubject.store``), a read-only view of the case store that
+answers ``get``, ``members`` and ``searches`` for this case from that reading and everything else from the store. A
+text changed and changed back while the output is made (A, B, A) therefore never enters it: the content holds the
+texts of the reading, the decision compares the reading with the case as stored then, and the one rule of typed
+fields is asked for both (``facts``).
+
 Reads only (the members of the case as stored now), so it may be asked inside the transaction that records a
 release.
 """
 
 from __future__ import annotations
+
+import copy
 
 from open_intelligence.data import protection
 from open_intelligence.data.protection import Facts
@@ -32,18 +42,41 @@ class CaseSubject:
             raise protection.refused("a subject is made by its resolver (CaseStore.output_subject)")
         self._store, self._name = store, name
         self._incarnation = store.incarnation(name)          # raises if there is no such case
-        self._members = self._now()
+        read = self._read()
+        self._members, self._texts = self._state(*read)
+        self.store = _as_read(store, name, *read)            # what the content is made from (decision 3)
         self._made: tuple | None = None                      # (originals, full text, permissions) of the content
+        self._fields: dict | None = None                     # the fields a package carries beside the documents
         self.reference = f"{name}/{self._incarnation}"
 
-    def _now(self) -> tuple:
-        return tuple(sorted((member.id, member.sha256, member.role, member.status, member.pointer)
-                            for member in self._store.members(self._name)))
+    def _read(self) -> tuple[dict, list, list]:
+        """The case as stored now: its row, its members and its recorded searches (each read once)."""
+        store, name = self._store, self._name
+        return store.get(name), store.members(name), store.searches(name)
 
-    def made_from(self, originals=None, *, full_text=(), permissions=None) -> None:
+    @staticmethod
+    def _state(case: dict, members: list, searches: list) -> tuple[tuple, tuple]:
+        """The members of a reading (id, SHA-256, role, status, pointer), and its texts: the title and the question,
+        the label, note and link of every member, the query and note of every recorded search (Paket 9, owner
+        decision 3 of 19.12.2026). An output carries them; one corrected while it was made would leave with a text
+        the decision did not read."""
+        texts = (case.get("title"), case.get("question"),
+                 tuple(sorted((member.id, member.label, member.note, member.link) for member in members)),
+                 tuple((search["query"], search["note"]) for search in searches))
+        return tuple(sorted((member.id, member.sha256, member.role, member.status, member.pointer)
+                            for member in members)), texts
+
+    def _now(self) -> tuple[tuple, tuple]:
+        """The members and texts of the case as stored now (``_state``)."""
+        return self._state(*self._read())
+
+    def made_from(self, originals=None, *, full_text=(), permissions=None, fields: dict | None = None) -> None:
         """What the content that is about to leave was made from: the SHA-256 of its originals (default: every
         member), those that go out in full, and for those of them that are not official the permission the
-        operator recorded (SHA-256 -> text). Only members of the case as it was when the subject was made."""
+        operator recorded (SHA-256 -> text). Only members of the case as it was when the subject was made.
+        ``fields`` (a package): what it carries beside the documents and was given for it (``{name: text}``:
+        recipient, purpose, hosting, the reason of each full text); with them, the decision asks the one rule of
+        typed fields again for these and for what was typed into the case (``CaseStore.field_obstacles``)."""
         members = {sha for _, sha, _, _, _ in self._members}
         used = members if originals is None else set(originals)
         full, permitted = tuple(dict.fromkeys(full_text)), dict(permissions or {})
@@ -52,6 +85,7 @@ class CaseSubject:
                                      "case, or one in full that it does not hold")
         self._made = (tuple(sorted(used)), full, tuple(sorted((sha, " ".join(str(text).split()))
                                                              for sha, text in permitted.items())))
+        self._fields = dict(fields) if fields is not None else None
 
     def facts(self, ctx, authority) -> Facts:
         store = self._store
@@ -60,13 +94,48 @@ class CaseSubject:
         obstacles = []
         if self._made is None:
             obstacles.append(f"case {self._name}: nothing was prepared for this output")
-        if self._now() != self._members:
+        members, texts = self._now()
+        if members != self._members:
             obstacles.append(f"the documents of case {self._name} changed while the output was made (one was "
                              "removed, exchanged, confirmed or added); make it again")
+        if texts != self._texts:
+            # names the kind of text only, never what it says (Paket 9)
+            obstacles.append(f"a text of case {self._name} (its title or question, a label, note or link of a "
+                             "member, or a search) changed while the output was made; make it again")
+        if self._fields is not None:
+            # read now, inside the transaction that records the release (ADR-079): a wording hidden, or a field of
+            # the case corrected, while the package was made counts (Paket 9, owner decision 7)
+            # asked for the case as stored now and for the reading the content was made from (``store``): a text
+            # hidden since then counts in either
+            for found in (store.field_obstacles(self._name, authority, self._fields),
+                          self.store.field_obstacles(self._name, authority, self._fields)):
+                obstacles += [obstacle for obstacle in found if obstacle not in obstacles]
         used, full, permitted = self._made or ((), (), ())
         originals = tuple(sorted({sha for _, sha, _, _, _ in self._members} | set(used)))
         return Facts(store.ctx.scope, self.reference, originals, True, full_text=full,
                      full_text_permitted=permitted, obstacles=tuple(obstacles))
+
+
+_WRITES = ("create", "add", "remove", "correct", "delete", "review", "confirm", "record_search", "record_release",
+           "recording_release", "decide", "forget_removal_reasons")
+
+
+def _as_read(store, name: str, case: dict, members: list, searches: list):
+    """A read-only view of ``store`` in which the case ``name`` is the reading (``case``, ``members``,
+    ``searches``): ``get``, ``members`` and ``searches`` of this case answer from it (copies), every other read goes
+    to the store, and every method that writes refuses. Its own methods (``order``, ``compared``,
+    ``members_shown``, ``field_obstacles`` …) read through these, so they see the reading too."""
+    view = copy.copy(store)
+    real_get, real_members, real_searches = store.get, store.members, store.searches
+    view.get = lambda asked: dict(case) if asked == name else real_get(asked)
+    view.members = lambda asked: list(members) if asked == name else real_members(asked)
+    view.searches = lambda asked: [dict(search) for search in searches] if asked == name else real_searches(asked)
+
+    def refused(*args, **kwargs):
+        raise protection.refused("the reading an output is made from is read-only (CaseSubject.store)")
+    for write in _WRITES:
+        setattr(view, write, refused)
+    return view
 
 
 def case(store, name: str) -> CaseSubject:

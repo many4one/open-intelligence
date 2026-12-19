@@ -265,7 +265,7 @@ def put_out(store: CaseStore, name: str, out, *, authority) -> tuple[dict, dict]
     out = Path(out)
     with output.staging(store.ctx) as stage:
         subject = store.output_subject(name)
-        cov = build(store, name, authority)
+        cov = build(subject.store, name, authority)   # from the subject's reading of the case (Paket 9, decision 3)
         subject.made_from()                     # the coverage reads every member, confirmed or proposed
         (stage.path / out.name).write_text(page(cov), encoding="utf-8")
         record = stage.release(authority, subject, Output.THIRD_PARTY, f"coverage page of case {name}", out,

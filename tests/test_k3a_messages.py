@@ -208,7 +208,7 @@ def test_a_quote_mark_of_a_document_without_a_text_version_names_the_job(world, 
     app, client = redaktion(world, tmp_path)
     answer = send(app, client, "POST", "/artikel/neu/status", STATUS)
     assert answer.status_code == 400
-    assert told(answer) == (f'Freigabe nicht möglich: [[{world.s2} > "{SECOND_QUOTE}"]]: Dokument {world.s2}: '
+    assert told(answer) == (f'Freigabe nicht möglich: [[{world.s2} > …]]: Dokument {world.s2}: '
                             + way(world.fresh.sha256))
     assert f'<a href="/quelle/{world.fresh.retrieval_id}">' in answer.text
 

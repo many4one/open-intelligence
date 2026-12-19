@@ -125,8 +125,69 @@ MARK_FORMS_DE = ("Eine Aussage wird als [[A<Nummer>]] oder [[A<Nummer>|angezeigt
                  "auch in einem Code-Abschnitt; statt dessen [ [ mit Leerzeichen schreiben (die Seite zeigt dann [ [, "
                  "nicht [[)")
 
+# The fields beside the text of an article as the one rule of Paket 9 names them (``articles.field_obstacles``), in
+# German; several are joined with „and“. A name of no known form stays as it is.
+_FIELD_NAMES: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
+    (r"^the title$", "der Titel"),
+    (r"^the tools entry$", "die Angabe der Hilfsmittel"),
+    (r"^the purpose$", "der Zweck"),
+    (r"^the title of the collection$", "der Titel der Sammlung"),
+    (r"^the label of case document (\S+)$", "die Bezeichnung des Falldokuments \\1"),
+    (r"^the label of the Vorschrift (\[\[.+?\]\](?: \(\d+\))?)$", "die Bezeichnung der Vorschrift \\1"),
+    (r"^the label of Verlauf finding (\d+) of claim A(\d+)$", "die Bezeichnung des Verlaufsbefunds \\1 von A\\2"),
+    (r"^the Fassung of Verlauf finding (\d+) of claim A(\d+)$", "die Fassung des Verlaufsbefunds \\1 von A\\2"),
+    (r"^the purpose of the share$", "der Zweck der Teilung"),
+    (r"^it$", "der Text"),
+)]
+
+
+def _field_name(name: str) -> str:
+    """The German name of one or several fields (``the title and the tools entry``), first letter upper case."""
+    found = []
+    for part in name.split(" and "):
+        match = next((m for m in (pattern.match(part) for pattern, _ in _FIELD_NAMES) if m), None)
+        found.append(match.expand(dict(_FIELD_NAMES)[match.re]) if match else part)
+    text = " und ".join(found)
+    return text[:1].upper() + text[1:]
+
+
+_ONE_FIELD = (r"(?:the title of the collection|the title|the tools entry|the purpose of the share|the purpose|"
+              r"the label of case document \S+|"
+              r"the label of the Vorschrift \[\[.+?\]\](?: \(\d+\))?|the label of Verlauf finding \d+ of claim A\d+|"
+              r"the Fassung of Verlauf finding \d+ of claim A\d+)")
+_FIELD = rf"({_ONE_FIELD}(?: and {_ONE_FIELD})*)"      # one or several fields as ``field_obstacles`` names them
+
 # (pattern, German wording); groups are inserted with \1 … and state words translated afterwards.
 _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
+    # the one rule for the fields beside the text (Paket 9, ``articles.field_obstacles``): the field, never its wording
+    (rf"^{_FIELD} holds \[\[ \(also with invisible characters between\), which a page would show as the opening "
+     r"of a mark; write \[ \[ with a space$",
+     "{field:1} enthält [[ (auch mit unsichtbaren Zeichen dazwischen), eine Seite zeigte das als Beginn einer Marke; "
+     "statt dessen [ [ mit Leerzeichen schreiben"),
+    (rf"^{_FIELD} repeats the wording of hidden claim A(\d+)$",
+     "{field:1} wiederholt den Wortlaut der gesperrten Aussage A\\2."),
+    (rf"^{_FIELD} repeats the quote of hidden evidence (\d+)$",
+     "{field:1} wiederholt das Zitat des gesperrten Belegs \\2."),
+    (rf"^{_FIELD} repeats the wording of the shared claim of share (\S+)$",
+     "{field:1} wiederholt den Wortlaut der geteilten Aussage (Teilung \\2); bitte in eigenen Worten."),
+    (rf"^{_FIELD} cannot be checked against hidden wording now \(the marks of the wordings are not complete\); "
+     r"try again later$",
+     "{field:1}: derzeit nicht auf gesperrten Wortlaut prüfbar (die Marken der Wortlaute sind nicht vollständig); "
+     "nichts wurde entschieden. Bitte später erneut versuchen."),
+    (r"^the shares addressed to this workspace cannot be read now, so the text cannot be checked against them$",
+     "Die an diesen Bereich gerichteten Teilungen sind derzeit nicht lesbar; dagegen lässt sich nichts prüfen. "
+     "Bitte später erneut versuchen."),
+    (rf"^cannot approve: ({_FIELD} .+)$", "Freigabe nicht möglich: {any:1}"),
+    (rf"^nothing shared: ({_FIELD} .+)$", "Nichts geteilt: {any:1}"),
+    (r"^nothing shared: (the shares addressed to this workspace cannot be read now, so the text cannot be checked "
+     r"against them)$", "Nichts geteilt: {any:1}"),
+    (rf"^({_FIELD} .+); correct it with 'case correct'$",
+     "{any:1} Bitte die Bezeichnung im Fall berichtigen (Kommandozeile: case correct)."),
+    (rf"^({_FIELD} .+) \(version (\d+) of (\S+)\)$", "Version \\3 von \\4: {any:1}"),
+    (r"^the tools entry of version (\d+) of (\S+) was hidden while the output was made; make it again$",
+     "Die Angabe der Hilfsmittel von Version \\1 von \\2 wurde gesperrt, während die Ausgabe entstand. Bitte "
+     "erneut erstellen."),
+    (r"^the tools entry is hidden$", "die Angabe der Hilfsmittel ist gesperrt"),
     (r"^a passage that asserts a fact needs the basis belegt or allgemein_bekannt$",
      "Eine Passage, die eine Tatsache behauptet, braucht für „in Ordnung“ die Grundlage „belegt“ oder "
      "„allgemein bekannt“. Soll sie geändert werden, „ändern“ wählen."),
@@ -309,6 +370,22 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^the claim mark of A(\d+) is not in its exact form$", "Die Aussagenmarke von A\\1 hat nicht die genaue Form"),
     (r"^a share mark is not in its exact form$", "Eine Teilungsmarke hat nicht die genaue Form"),
     (r"^\[\[ inside a code span$", "In einem Code-Abschnitt steht [["),
+    # Paket 9: what a passage may not show as it stands (``articles.malformed_marks``), never its wording
+    (r"^\[\[ with invisible characters between the brackets \(a page shows \[\[ without a mark\)$",
+     "Zwischen zwei [ stehen nur unsichtbare Zeichen; die Seite zeigte [[ ohne Marke"),
+    (r"^\[\[ in the label of a link \(a page shows \[\[ without a mark\)$",
+     "Die Beschriftung eines Links enthält [[; die Seite zeigte [[ ohne Marke"),
+    (r"^(\[\[.+?\]\]): the passage holds quotation marks, and the shown text of this mark is not part of its "
+     r"verified quote$",
+     "\\1: Die Passage enthält Anführungszeichen, und der angezeigte Text dieser Marke ist nicht Teil ihres "
+     "geprüften Zitats"),
+    (r"^(\[\[.+?\]\]): the passage is a block quote, and the shown text of this mark is not part of its verified "
+     r"quote$",
+     "\\1: Die Passage ist ein Blockzitat, und der angezeigte Text dieser Marke ist nicht Teil ihres geprüften "
+     "Zitats"),
+    (r"^the page would show (\d+) part\(s\) with a malformed mark, which the checks do not read as the page shows it$",
+     "Die Seite würde \\1 Stelle(n) mit einer fehlerhaften Marke zeigen, die die Prüfungen anders lesen als die "
+     "Seite; keine Ausgabe."),
     (r"^a source mark in the title \(a title is shown as plain text and carries no note: cite the source in the text\)$",
      "Im Titel steht eine Quellenmarke. Ein Titel wird als reiner Text gezeigt und trägt keinen Beleg; die Quelle "
      "bitte im Text zitieren"),
@@ -470,6 +547,10 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
      "Original \\1 ist derzeit nicht lesbar; nichts davon geht hinaus."),
     (r"^passage (\d+) of (\S+) was hidden while the output was made \((.+)\); make it again$",
      "Passage \\1 von \\2 wurde gesperrt, während die Ausgabe entstand ({any:3}). Bitte erneut erstellen."),
+    (r"^a text of case (\S+) \(its title or question, a label, note or link of a member, or a search\) changed while "
+     r"the output was made; make it again$",
+     "Ein Text des Falls \\1 (Titel oder Frage, Bezeichnung, Notiz oder Link eines Dokuments oder eine Suche) wurde "
+     "geändert, während die Ausgabe entstand. Bitte erneut erstellen."),
     (r"^the title of version (\d+) of (\S+) was hidden while the output was made; make it again$",
      "Der Titel von Version \\1 von \\2 wurde gesperrt, während die Ausgabe entstand. Bitte erneut erstellen."),
     (r"^the title of version (\d+) of (\S+) is hidden; a released export shows the title$",
@@ -545,7 +626,7 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
 )]
 STATUS = {"draft": "Entwurf", "in_review": "in fachlicher Prüfung", "approved": "freigegeben",
           "withdrawn": "zurückgezogen"}
-_SLOT = re.compile(r"\{(label|status|state|problem|any):(\d)\}")
+_SLOT = re.compile(r"\{(label|status|state|problem|any|field):(\d)\}")
 
 
 def german(message: str) -> str:
@@ -564,6 +645,8 @@ def german(message: str) -> str:
                 return STATUS.get(value, value)
             if kind == "state":
                 return _state(value)
+            if kind == "field":
+                return _field_name(value)
             return german(value)
         return _SLOT.sub(slot, match.expand(wording))
     return text

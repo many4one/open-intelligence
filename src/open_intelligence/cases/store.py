@@ -10,6 +10,7 @@ import json
 import re
 import sqlite3
 import subprocess
+import unicodedata
 
 from open_intelligence.comparison import run as comparison
 from open_intelligence.core.foundation import Operation
@@ -274,6 +275,38 @@ class CaseError(ValueError):
     pass
 
 
+# What ``CaseStore.correct`` corrects, per thing corrected; every field is one line, at most ``CORRECTED_LENGTH``
+# characters (the question at most ``QUESTION_LENGTH``), and only the note may be emptied.
+def _typed_obstacles(ctx, authority, fields: dict, *, own=True) -> list[str]:
+    """``articles.plain_field_obstacles`` for fields of a case, read with a reading made for this check only, as for
+    the report of a package (``package._report_obstacles``)."""
+    from open_intelligence import cli_common
+    from open_intelligence.knowledge.articles import plain_field_obstacles   # it imports this module
+    from open_intelligence.knowledge.store import READ_OPERATIONS
+    reader = cli_common.operator_authority(authority.actor, set(READ_OPERATIONS) | {Operation.REFERENCE})
+    return plain_field_obstacles(ctx, reader, fields, own=own)
+
+
+CORRECTABLE = {"case": ("title", "question"), "member": ("label", "note"), "search": ("query", "note")}
+CORRECTED_LENGTH, QUESTION_LENGTH = 500, 2000
+
+
+def _corrected(key: str, value: str) -> str:
+    """``value`` of field ``key`` as ``CaseStore.correct`` stores it, or ``CaseError`` naming the field."""
+    if not isinstance(value, str):
+        raise CaseError(f"--{key} must be text")
+    value = value.strip()
+    if not value and key not in ("note", "question"):
+        raise CaseError(f"--{key} cannot be empty")
+    # one line: no control character (Unicode Cc: C0, DEL, C1 with NEL) and no line or paragraph separator, so no
+    # character at which ``str.splitlines`` breaks a line
+    if any(unicodedata.category(c) == "Cc" or c in "\u2028\u2029" for c in value) \
+            or len(value) > (QUESTION_LENGTH if key == "question" else CORRECTED_LENGTH):
+        raise CaseError(f"--{key} is one line of at most "
+                        f"{QUESTION_LENGTH if key == 'question' else CORRECTED_LENGTH} characters")
+    return value
+
+
 # SQLite's message when an insert hits UNIQUE (case_name, sha256, pointer, role) of the members table.
 _UNIQUE_MEMBER = "UNIQUE constraint failed: members.case_name, members.sha256, members.pointer, members.role"
 
@@ -409,6 +442,18 @@ class CaseStore:
     def __init__(self, ctx):
         self.ctx = ctx
         self.path = ctx.directory / "cases.sqlite3"
+
+    @staticmethod
+    def typed_label(member: Member) -> bool:
+        """Whether a person typed the label of ``member`` (Paket 9, owner decision of 19.12.2026): the one
+        definition, for the rules of typed fields (``field_obstacles``: no ``[[``; ``marks.labels_by_a_person``)
+        and for naming who gave a label. A person typed it when the member came in by hand (``case add``, the
+        Redaktion's upload and its „Dem Fall zuordnen“: ``Method.MANUAL``) or from a comparison order a person
+        wrote (``case import``: ``Method.IMPORTED``), or when a person corrected it (``case correct`` marks it,
+        ``found_by["label_origin"] == "person"``). A label a connector gave (DIP, Lobbyregister, hearing,
+        consultation) and nobody corrected is a source's."""
+        return member.found_by.method in (Method.MANUAL, Method.IMPORTED) \
+            or member.found_by.get("label_origin") == "person"
 
     @contextmanager
     def _db(self, *, create: bool = False):
@@ -656,6 +701,141 @@ class CaseStore:
             except BaseException:
                 db.execute("ROLLBACK")
                 raise
+
+    def correct(self, name: str, *, actor: str, authority, member: int | None = None, search: int | None = None,
+                title: str | None = None, question: str | None = None, label: str | None = None,
+                query: str | None = None, note: str | None = None) -> dict:
+        """Correct what a person or a source typed into a case, in place (Paket 9): the case's ``title`` and
+        ``question``; with ``member`` (its id) its ``label`` and ``note``; with ``search`` (its number in
+        ``searches``, from 1) its ``query`` and ``note``. Ids, order, roles and status stay, so S1, T1 … keep their
+        numbers and decisions on members stay. Earlier releases and the manifests already written keep what they
+        said. Returns the fields changed.
+
+        - A corrected label is marked as a person's (``found_by["label_origin"] = "person"``); the printed-matter
+          number of a DIP document's label is kept in ``found_by["printed_matter"]`` first, so collecting still
+          finds the bill's versions by it (``collect.printed_matters_of``).
+        - A member whose original may not be shown here now (``show_states``: blocked, withdrawn or deleted) is not
+          corrected: what names it stays as it is, hidden (Paket 8); ``case remove`` ends its membership. While that
+          cannot be checked (``unavailable``) nothing is decided.
+        - The deletion lock is held shared from that check to the commit, as for ``add`` and ``remove``; the case
+          is the one seen when the call began (``same_incarnation``, again in the transaction), and the member's
+          original is read again in the transaction: if it was removed meanwhile, nothing is stored.
+        - A corrected member records who corrected it last and when (``found_by["corrected_by"]``,
+          ``found_by["corrected_at"]``); what it said before is not kept. A correction of the case or of a search is
+          recorded nowhere (no schema step in Paket 9): earlier release notes keep what they said.
+        - Every field is one line (no control character, no line or paragraph separator) and is held to the one
+          rule of typed fields (``articles.plain_field_obstacles``): it may not repeat
+          hidden or shared wording nor hold ``[[``; what cannot be checked now is not stored."""
+        given = {key: value for key, value in (("title", title), ("question", question), ("label", label),
+                                               ("query", query), ("note", note)) if value is not None}
+        target = "member" if member is not None else "search" if search is not None else "case"
+        if member is not None and search is not None:
+            raise CaseError("correct either a member or a search, not both at once")
+        allowed = CORRECTABLE[target]
+        wrong = sorted(set(given) - set(allowed))
+        if wrong or not given:
+            what = {"case": "the case", "member": "a member (--member)", "search": "a search (--search)"}[target]
+            raise CaseError(f"for {what} correct {' or '.join('--' + key for key in allowed)}"
+                            + (f"; --{', --'.join(wrong)} not here" if wrong else ""))
+        given = {key: _corrected(key, value) for key, value in given.items()}
+        # The one rule for typed fields (Paket 9, owner decision 7): no hidden or shared wording, no ``[[``; what
+        # cannot be checked now is not stored. The message names the field, never the wording.
+        where = {"case": "the case", "member": f"member {member}", "search": f"search {search}"}[target]
+        found = _typed_obstacles(self.ctx, authority, {f"the {key} of {where}": value
+                                                       for key, value in given.items()})
+        if found:
+            raise CaseError(f"nothing corrected: {found[0]}")
+        seen = self.incarnation(name)
+        with deletion_lock(self.ctx.root, exclusive=False):
+            self.same_incarnation(name, seen)
+            row = search_id = None
+            with self._db() as db:
+                if target == "member":
+                    row = db.execute("SELECT sha256, found_by FROM members WHERE case_name = ? AND id = ?",
+                                     (name, member)).fetchone()
+                    if row is None:
+                        raise CaseError(f"case {name} has no member {member}")
+                elif target == "search":
+                    ids = [r[0] for r in db.execute("SELECT id FROM searches WHERE case_name = ? ORDER BY id",
+                                                     (name,))]
+                    if not 1 <= search <= len(ids):
+                        raise CaseError(f"case {name} has {len(ids)} recorded search(es), no search {search}")
+                    search_id = ids[search - 1]
+            if row is not None:
+                state = self.show_states([row["sha256"]], authority)[row["sha256"]]
+                if state == "unavailable":
+                    raise CaseError(f"member {member}: its original cannot be checked now; try again later")
+                if state != "ok":
+                    # names nothing of the original (Paket 8): the member's number and the way out only
+                    raise CaseError(f"member {member}: its original may not be shown here now ({state}); what "
+                                    f"names it stays hidden and is not corrected. Remove it from the case: "
+                                    f"case remove {name} {member} --reason …")
+            with self._db() as db:
+                db.execute("BEGIN IMMEDIATE")
+                try:
+                    if self._incarnation(db, name) != seen:
+                        raise CaseError(f"case {name} was deleted and created again meanwhile; nothing is stored")
+                    if target == "case":
+                        for key, value in given.items():
+                            db.execute(f"UPDATE cases SET {key} = ? WHERE name = ?", (value, name))
+                    elif target == "member":
+                        now = db.execute("SELECT sha256, label, note, found_by FROM members WHERE case_name = ? AND id = ?",
+                                         (name, member)).fetchone()
+                        if now is None or now["sha256"] != row["sha256"]:
+                            raise CaseError(f"member {member} of case {name} changed meanwhile; nothing is stored")
+                        found_by = json.loads(now["found_by"])
+                        # who corrected the member last, and when (no schema step: kept with its Fundweg, which
+                        # Paket 8 hides with the member); what it said before is not kept
+                        found_by.update(corrected_by=actor, corrected_at=_now())
+                        if "label" in given:
+                            found_by["label_origin"] = "person"
+                            number = re.search(r"Drs\. (\S+)", now["label"])
+                            if found_by.get("method") == Method.DIP.value and number \
+                                    and not found_by.get("printed_matter"):
+                                found_by["printed_matter"] = number.group(1)
+                        db.execute("UPDATE members SET label = ?, note = ?, found_by = ? WHERE id = ?",
+                                   (given.get("label", now["label"]), given.get("note", now["note"]),
+                                    json.dumps(found_by, ensure_ascii=False, sort_keys=True), member))
+                    else:
+                        for key, value in given.items():
+                            db.execute(f"UPDATE searches SET {key} = ? WHERE id = ?", (value, search_id))
+                    db.execute("COMMIT")
+                except BaseException:
+                    db.execute("ROLLBACK")
+                    raise
+        sqlite_busy.changed()       # only records (never raises): the correction is committed (#198 4.11)
+        return given
+
+    def field_obstacles(self, name: str, authority, fields: dict | None = None) -> list[str]:
+        """Why what a package of the case carries beside its documents may not leave as it is (Paket 9, owner
+        decision 7): the one rule of typed fields (``articles.plain_field_obstacles``), read now, for the case's
+        title and question, the label and note of every member, the query and note of every recorded search, and
+        ``fields`` (``{name: text}``: what the package itself was given, its recipient, purpose, hosting and the
+        reason of each full text). None of them may repeat hidden wording or the wording of a claim shared with
+        this workspace; the fields a person typed (``fields``, the title, the question, the queries and the labels
+        a person typed, ``typed_label``) may not hold ``[[`` either. What cannot be checked now is
+        an obstacle, never a pass. Reads only, so it may be asked inside the transaction that records a release;
+        the messages name the field (``the label of member 3``), never the wording."""
+        case = self.get(name)
+        typed = {**(fields or {}), "the title of the case": case.get("title"),
+                 "the question of the case": case.get("question")}
+        given = dict(typed)
+        for member in self.members(name):
+            label = f"the label of member {member.id}"
+            given[label], given[f"the note of member {member.id}"] = member.label, member.note
+            if self.typed_label(member):
+                typed[label] = member.label
+        for number, search in enumerate(self.searches(name), 1):
+            given[f"the query of search {number}"] = typed[f"the query of search {number}"] = search["query"]
+            given[f"the note of search {number}"] = search["note"]
+        return _typed_obstacles(self.ctx, authority, given, own=set(typed))
+
+    @staticmethod
+    def _incarnation(db, name: str) -> int:
+        """``incarnation`` read on ``db`` (inside its transaction); -1 when no case of the name exists."""
+        if db.execute("SELECT 1 FROM cases WHERE name = ?", (name,)).fetchone() is None:
+            return -1
+        return db.execute("SELECT count(*) FROM case_deletions WHERE name = ?", (name,)).fetchone()[0]
 
     def removals(self, name: str, *, authority) -> list[dict]:
         """The notes of the members removed from a case, oldest first. The reason is free text about the

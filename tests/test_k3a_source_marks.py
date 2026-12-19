@@ -60,7 +60,6 @@ EMBEDDINGS = {
     "one line": 'Dort heißt es [[S1 > "{q}"]]. {{: .quellenaussage}}',
     "a line break inside the quote": 'Dort heißt es [[S1 > "{first}\n{rest}"]]. {{: .quellenaussage}}',
     "a line break before the quote": 'Dort heißt es [[S1 >\n"{q}"]]. {{: .quellenaussage}}',
-    "behind a link that takes a [[": 'Dort ' + LINK + ' [[S1 > "{q}"]] ]]. {{: .quellenaussage}}',
     "with a shown text": 'Dort heißt es [[S1 > "{q}"|so der Verband]]. {{: .quellenaussage}}',
     "a line break in the shown text": 'Dort heißt es [[S1 > "{q}"|so der\nVerband]]. {{: .quellenaussage}}',
     "in a list item": '- Punkt [[S1 > "{q}"]] {{: .quellenaussage}}',
@@ -78,7 +77,7 @@ def embedded(name: str, quote: str) -> str:
 
 # -- the two ways that were shown ------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("name", ["a line break inside the quote", "behind a link that takes a [["])
+@pytest.mark.parametrize("name", ["a line break inside the quote"])
 def test_an_invented_quote_only_the_page_read_is_not_approved_and_not_exported(setup, tmp_path, name):  # noqa: F811
     s = setup
     save(s, embedded(name, FAKE))
@@ -116,7 +115,7 @@ def test_an_invented_quote_is_refused_however_it_is_embedded(setup, tmp_path, na
 
 # -- one verified mark never vouches for another use of the same document --------------------------------------------
 
-@pytest.mark.parametrize("name", ["a line break inside the quote", "behind a link that takes a [[", "one line"])
+@pytest.mark.parametrize("name", ["a line break inside the quote", "one line"])
 def test_a_verified_mark_of_a_document_does_not_cover_an_invented_quote_from_it(setup, tmp_path, name):  # noqa: F811
     """``setup`` cites ``[[S1]]`` and a real quote from S1, both verified; the invented quote names S1 too."""
     s = setup
@@ -148,7 +147,7 @@ def test_the_manifest_and_the_page_name_the_same_source_marks(setup, tmp_path): 
     s = setup
     second = OTHER
     save(s, "\n\n".join([embedded("a line break inside the quote", second),
-                         embedded("behind a link that takes a [[", "auf einen Prozentpunkt festzulegen"),
+                         embedded("with a shown text", "auf einen Prozentpunkt festzulegen"),
                          embedded("in a list item over two lines", "Der Verband fordert")]))
     page, manifest = exported(s, tmp_path)
     notes = page_notes(page)
@@ -171,7 +170,7 @@ def line_by_line(body: str) -> list[str]:
     return list(dict.fromkeys(f for f in found if not re.fullmatch(r"A\d+", f) and not f.startswith("G:")))
 
 
-@pytest.mark.parametrize("name", ["a line break inside the quote", "behind a link that takes a [["])
+@pytest.mark.parametrize("name", ["a line break inside the quote"])
 def test_a_preflight_that_did_not_see_a_mark_is_found_by_the_last_guard(setup, tmp_path, monkeypatch, name):  # noqa: F811
     """The checks read as before the correction (the mark is passed by); the page must still not be released."""
     s = setup

@@ -392,9 +392,10 @@ def collect_draft_bills(intake: Intake, drafts: list[dict], fetcher_factory, sto
 
 
 def printed_matters_of(cases: CaseStore, name: str, authority) -> set[str]:
-    """Printed-matter numbers of the bill versions collected from DIP for this case. Only a target that may be read
-    here now counts (``CaseStore.check_readable``): a blocked, withdrawn or refused original drives no search and so
-    fetches nothing further. An open answer (``unavailable``) ends it with ``CaseError``."""
+    """Printed-matter numbers of the bill versions collected from DIP for this case (``found_by["printed_matter"]``
+    first, kept when a person corrected the label; else the number in a label a source gave, never one a person
+    typed). Only a target that may be read here now counts (``CaseStore.check_readable``): a blocked, withdrawn or
+    refused original drives no search and so fetches nothing further. An open answer (``unavailable``) ends it with ``CaseError``."""
     numbers = set()
     for member in cases.members(name):
         if member.found_by.method is Method.DIP and member.role == "target":
@@ -402,7 +403,11 @@ def printed_matters_of(cases: CaseStore, name: str, authority) -> set[str]:
                 cases.check_readable(member.sha256, authority)
             except NotReadableHere:
                 continue
-            match = re.search(r"Drs\. (\S+)", member.label)
-            if match:
-                numbers.add(match.group(1))
+            # the number kept when a person corrected the label (``CaseStore.correct``), else the one in the label
+            # a source gave: a number a person typed into a label never drives a search
+            match = re.search(r"Drs\. (\S+)", member.label) if member.found_by.get("label_origin") != "person" \
+                else None
+            number = member.found_by.get("printed_matter") or (match.group(1) if match else None)
+            if number:
+                numbers.add(number)
     return numbers

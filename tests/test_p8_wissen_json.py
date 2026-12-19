@@ -14,6 +14,7 @@ keeps it (decision 6: hidden, not deleted):
 Synthetic originals, network refused (``test_knowledge.no_network``)."""
 
 import json
+import re
 import sqlite3
 
 import pytest
@@ -39,6 +40,12 @@ CHECK = "at characters"
 WORDING = "Der geschützte Satz der Quelle"
 V1 = LAW_V1.replace("§ 2\n", f"§ {UNIT}\n")
 V2 = LAW_V2.replace("§ 2\n", f"§ {UNIT}\n")
+
+
+def names_unit(text) -> bool:
+    """Whether ``text`` names the Vorschrift ``UNIT``: the number standing on its own, not four digits inside a
+    uid, a digest or another random hex token of an output (Paket 9: such a match made the tests flaky)."""
+    return re.search(rf"(?<![0-9A-Za-z-]){UNIT}(?![0-9A-Za-z-])", text or "") is not None
 
 
 def cli(root, *args) -> tuple[int, str]:
@@ -168,7 +175,7 @@ def test_a_hidden_history_reference_names_neither_its_vorschrift_nor_its_fassung
     assert [i["sha256"] for i in ref["inputs"]][0] == t1.sha256 and ref["version_sha256"]   # SHA-256 values stay
     assert ref["family"] == "provision" and ref["inputs"][0]["kind"] == "gesetzentwurf"
     for name, out in {"show --json": cli(root, "show", claim, "--json")[1], "show": cli(root, "show", claim)[1]}.items():
-        assert UNIT not in out and FASSUNG not in out, name
+        assert not names_unit(out) and FASSUNG not in out, name
     assert "Verlauf [gesperrt]" in cli(root, "show", claim)[1]
 
 
@@ -196,7 +203,7 @@ def test_the_redaktion_page_of_a_hidden_verlauf_shows_no_vorschrift(root):
     assert f"§ {UNIT}" in c.get(f"/aussage/{claim}").text
     store.block("history_ref", added["history_ref"], reason="legal_requirement", actor="tester")
     page = client(root).get(f"/aussage/{claim}")
-    assert page.status_code == 200 and UNIT not in page.text and FASSUNG not in page.text
+    assert page.status_code == 200 and not names_unit(page.text) and FASSUNG not in page.text
 
 
 def test_json_output_of_a_hidden_claim_still_parses_and_names_its_state(root):
@@ -267,11 +274,11 @@ def test_a_check_run_now_names_no_vorschrift_of_a_blocked_verlauf_claim(root, fi
     if blocked:
         store.block("claim", claim, reason="legal_requirement", actor="tester")
     out = cli(root, "show", claim, "--verify", *(["--json"] if json_out else []))[1]
-    assert (UNIT in out) is not blocked and (UNIT in cli(root, "show", claim)[1]) is not blocked
+    assert names_unit(out) is not blocked and names_unit(cli(root, "show", claim)[1]) is not blocked
     if json_out:
         verified = json.loads(out)["verified"]
         assert [(v["result"], v["method"]) for v in verified] == [("changed", "recomputed")]
-        assert verified[0]["detail"] is None if blocked else UNIT in verified[0]["detail"]
+        assert verified[0]["detail"] is None if blocked else names_unit(verified[0]["detail"])
     else:
         assert ": changed (recomputed) – " in out
     assert UNIT in _stored_details(store)[-1]
@@ -290,7 +297,7 @@ def test_the_export_obstacle_of_a_check_names_no_vorschrift_of_a_blocked_claim(r
     obstacles = Exporter(articles).preflight("bericht", purpose="Weitergabe")["obstacles"]
     mine = [o for o in obstacles if o.startswith(f"claim A{claim}: evidence ")]
     assert len(mine) == 1 and "changed" in mine[0]
-    assert (UNIT in mine[0]) is not blocked
+    assert names_unit(mine[0]) is not blocked
     assert UNIT in _stored_details(store)[-1]
 
 
@@ -318,7 +325,7 @@ def test_a_check_run_now_names_no_vorschrift_of_evidence_whose_permission_is_not
         assert [(v["result"], v["method"], v["detail"]) for v in verified] == [("changed", "recomputed", None)]
     else:
         out = cli(root, "show", claim, *how.split()[1:])[1]
-        assert UNIT not in out
+        assert not names_unit(out)
         if how.endswith("--json"):
             verified = json.loads(out)["verified"]
             assert [(v["result"], v["method"], v["detail"]) for v in verified] == [("changed", "recomputed", None)]

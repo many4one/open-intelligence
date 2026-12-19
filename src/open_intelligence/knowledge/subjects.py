@@ -29,7 +29,7 @@ from __future__ import annotations
 from open_intelligence.data import protection
 from open_intelligence.data.protection import Facts
 from open_intelligence.knowledge import marks as marks_module
-from open_intelligence.knowledge.articles import HIDDEN
+from open_intelligence.knowledge.articles import HIDDEN, field_obstacles
 from open_intelligence.knowledge.store import BASIS_HOLDS, KnowledgeError
 
 _TOKEN = protection.resolver_token(__name__)
@@ -60,6 +60,7 @@ class ArticleVersionSubject:
         self._sha256 = raw["sha256"]
         self._shown_hidden: frozenset | None = None      # positions hidden when the content was made
         self._shown_title_hidden = False                 # whether the title was hidden then
+        self._shown_tools_hidden = False                 # whether the tools entry was hidden then
         self._shown_claims: dict = {}                    # claim -> (evidence state, originals) at that moment
         self._shown_approval: str | None = None          # uid of the approval for the purpose at that moment
         self.reference = f"{articles.article(slug)['uid']}/{raw['number']}" + ("" if purpose else "/working")
@@ -71,6 +72,7 @@ class ArticleVersionSubject:
         shown, passages = self._articles._shown(raw)
         self._shown_hidden = frozenset(shown["hidden_passages"]) if shown["body"] is not None else None
         self._shown_title_hidden = shown["title"] == HIDDEN
+        self._shown_tools_hidden = self._articles.title_hidden(raw["tools"])   # read only, as ``facts`` asks
         # what the content is made from is bound now: the evidence state of every claim a shown passage cites,
         # the originals behind it, and the approval the output relies on
         cited = {c for p in passages if p["position"] not in shown["hidden_passages"] for c in p["claims"]}
@@ -93,6 +95,17 @@ class ArticleVersionSubject:
         if title_hidden and self._shown_hidden is not None and not self._shown_title_hidden:
             obstacles.append(f"the title of version {raw['number']} of {self._slug} was hidden while the output "
                              "was made; make it again")
+        # The fields beside the text (Paket 9): the tools entry, and for a released export its purpose, which goes
+        # out with it (in the manifest, on the index of a collection). Read now; what cannot be checked refuses.
+        fields = {"the tools entry": raw["tools"], "the purpose": self._purpose}
+        found = field_obstacles(fields, texts, own=("the purpose",))
+        hidden_tools = [o for o in found if o.startswith("the tools entry repeats ")]
+        if hidden_tools and self._shown_hidden is not None and not self._shown_tools_hidden:
+            obstacles.append(f"the tools entry of version {raw['number']} of {self._slug} was hidden while the "
+                             "output was made; make it again")
+        # a working output shows hidden tools as ``[gesperrt]``; a released export shows the tools as they are
+        obstacles += [f"{o} (version {raw['number']} of {self._slug})" for o in found
+                      if o not in hidden_tools or self._purpose is not None]
         if across or self._shown_hidden is None:
             obstacles.append(f"version {raw['number']} of {self._slug} is hidden or was not prepared for this "
                              "output")
@@ -126,7 +139,9 @@ class ArticleVersionSubject:
         if self._purpose is not None:
             granted = next((a for a in raw["approvals"] if a["purpose"] == self._purpose), None)
             if raw["status"] != "approved" or granted is None or granted["version_sha256"] != raw["sha256"]:
-                obstacles.append(f"version {raw['number']} of {self._slug} is not approved for {self._purpose!r}")
+                # a purpose that may not be shown is named so (Paket 9), the field rule above says why
+                named = HIDDEN if any(o.startswith("the purpose ") for o in found) else self._purpose
+                obstacles.append(f"version {raw['number']} of {self._slug} is not approved for {named!r}")
             elif self._shown_hidden is not None and granted["uid"] != self._shown_approval:
                 obstacles.append(f"the approval of version {raw['number']} of {self._slug} changed while the "
                                  "output was made; make it again")
@@ -171,7 +186,7 @@ class CollectionVersionSubject:
     def __init__(self, token, collections, slug: str, number: int | None, purpose: str):
         if token is not _TOKEN:
             raise protection.refused("a subject is made by its resolver (Collections.output_subject)")
-        version = collections.version(slug, number)
+        version = collections._version(slug, number)
         if version is None:
             raise KnowledgeError(f"collection {slug} has no version")
         self._collections, self._slug, self._number, self._purpose = collections, slug, version["number"], purpose
@@ -188,13 +203,21 @@ class CollectionVersionSubject:
     def facts(self, ctx, authority) -> Facts:
         collections = self._collections
         k = collections.k
-        version = collections.version(self._slug, self._number)
+        version = collections._version(self._slug, self._number)
         if version is None or version["sha256"] != self._sha256 or len(version["parts"]) != len(self._parts):
             return Facts(k.ctx.scope, self.reference, (), False)
-        obstacles, originals, levels, complete = [], set(), [], True
+        # the collection's own fields, on its index page and in its manifest (Paket 9): read now, against the hidden
+        # wordings and the shares its parts cite or rest on; first, so no message below names a hidden purpose
+        articles = collections.articles
+        obstacles = field_obstacles({"the title of the collection": collections._stored_title(version),
+                                     "the purpose": self._purpose}, articles._hidden_texts(record=False),
+                                    articles.share_wordings(articles._shares_of(collections._part_passages(
+                                        version["parts"]))))
+        named = HIDDEN if any(o.startswith("the purpose ") for o in obstacles) else self._purpose
+        originals, levels, complete = set(), [], True
         granted = next((a for a in version["approvals"] if a["purpose"] == self._purpose), None)
         if version["status"] != "approved" or granted is None or granted["version_sha256"] != version["sha256"]:
-            obstacles.append(f"the collection version is not approved for {self._purpose!r}")
+            obstacles.append(f"the collection version is not approved for {named!r}")
         if len(version["events"]) != self._events:
             obstacles.append("the status of the collection changed meanwhile; look at it again")
         for position, (part, subject) in enumerate(zip(version["parts"], self._parts, strict=True), 1):

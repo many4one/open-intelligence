@@ -2645,6 +2645,16 @@ class KnowledgeStore:
 
     # -- shares (C2.1, ADR-076) -----------------------------------------------------------------
 
+    def _share_purpose(self, purpose: str) -> None:
+        """The purpose of a share is read by the other workspace: it follows the one rule of typed fields (Paket 9,
+        owner decision 7, ``articles.plain_field_obstacles``). It may not repeat wording hidden here or the wording
+        of a claim shared with this workspace, nor hold ``[[``; what cannot be checked now is refused. The message
+        names the field, never the wording. Reads only."""
+        from open_intelligence.knowledge.articles import plain_field_obstacles   # it imports this module
+        found = plain_field_obstacles(self.ctx, self.authority, {"the purpose of the share": purpose})
+        if found:
+            raise KnowledgeError(f"nothing shared: {found[0]}")
+
     def share(self, claims: list[int], target: str, *, purpose: str, actor: str, carry: bool = False) -> list[dict]:
         """Share claims of this workspace with one other workspace (``target``: its label or id), each as its
         own share bound to the claim's **current evidence state**, for the stated purpose. All of them or none.
@@ -2661,6 +2671,7 @@ class KnowledgeStore:
         purpose = _text(purpose, "the purpose of a share")
         if len(purpose) > 500 or any(ord(c) < 32 for c in purpose):
             raise KnowledgeError("the purpose of a share is one line of at most 500 characters")
+        self._share_purpose(purpose)
         ids = list(dict.fromkeys(int(c) for c in claims))
         if not ids:
             raise KnowledgeError("name the claims to share; a workspace is never shared as a whole")
@@ -2714,6 +2725,7 @@ class KnowledgeStore:
                 locks.enter_context(scopes._locked(directories[workspace_id] / scopes.LOCK, shared=True))
             level, stricter_here = levels([usable[c]["status"]["basis_protection"] for c in ids
                                            if usable[c]["status"]["basis"] != "none"])
+            self._share_purpose(purpose)   # asked once more right before the shares are stored
             made = self._store_shares(ids, usable, workspace, level, stricter_here, purpose, actor)
         return [self.share_record(share) for share in made]
 
@@ -2786,12 +2798,28 @@ class KnowledgeStore:
         return row
 
     def shares(self, claim: int | None = None) -> list[dict]:
-        """The shares this workspace gave (of one claim, or all), oldest first, each with its status now."""
+        """The shares this workspace gave (of one claim, or all), oldest first, each with its status now. A purpose
+        that repeats wording hidden here now, or that cannot be checked now, is given as ``[gesperrt]`` (Paket 9:
+        the purpose is a field typed beside the content; hidden wording is hidden everywhere, Paket 8)."""
         with self._db() as db:
             ids = [r["id"] for r in db.execute(
                 "SELECT id FROM shares" + (" WHERE claim = ?" if claim is not None else "") + " ORDER BY id",
                 (claim,) if claim is not None else ())]
-        return [self.share_record(share) for share in ids]
+        return self._shown_share_purposes([self.share_record(share) for share in ids])
+
+    def _shown_share_purposes(self, records: list[dict]) -> list[dict]:
+        """``records`` (of ``share_record``) with each purpose and each reason of a revocation as it may be shown:
+        ``[gesperrt]`` while it repeats wording hidden here now, or this cannot be checked now
+        (``Articles.shown_field``); read only, nothing stored changes. The one mask for every way a share of this
+        workspace is given out (``shares``, ``revoke_share``; the Redaktion's claim page reads ``shares``). Both are
+        typed beside the content (Paket 9; hidden is hidden everywhere, Paket 8)."""
+        if records:                                      # a share always has a purpose (``share``)
+            from open_intelligence.knowledge.articles import Articles   # it imports this module
+            articles = Articles(self)
+            texts = articles._hidden_texts(record=False)
+            records = [{**r, "purpose": articles.shown_field(r["purpose"], texts),
+                        "revoked_reason": articles.shown_field(r.get("revoked_reason"), texts)} for r in records]
+        return records
 
     def revoke_share(self, ref, *, reason: str, actor: str) -> dict:
         """Revoke a share (by id or uid), with who, when and why. It holds for the very next read of the target;
@@ -2805,7 +2833,9 @@ class KnowledgeStore:
                 raise KnowledgeError(f"share {row['id']} is already revoked")
             db.execute("UPDATE shares SET revoked_at = ?, revoked_by = ?, revoked_reason = ? WHERE id = ?",
                        (_now(), _text(actor, "who revokes"), reason, row["id"]))
-        return self.share_record(row["id"])
+        # revoking is what a person does after something was hidden: the record given back names the purpose as
+        # ``shares`` does (Paket 9, hidden is hidden everywhere)
+        return self._shown_share_purposes([self.share_record(row["id"])])[0]
 
     def shared_content(self, share_uid: str, *, target: str) -> dict:
         """What the workspace ``target`` (its id) may see of one share of this workspace, **now**. The one way
