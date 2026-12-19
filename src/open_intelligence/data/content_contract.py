@@ -5,7 +5,8 @@ Every column of every database of a store and every kind of file in it has exact
 - ``WORDING`` (``w``): free text that can technically hold a source's wording (whatever is typical there). It is
   erased on deletion, inside JSON strings for JSON columns. The operator's name is wording (E-4).
 - ``CONTENT`` (``i``): content of an original or derived from it (quotes, chunks, snapshots, vectors, full-text
-  index data). The row is deleted or emptied on deletion; full-text indexes are optimised afterwards.
+  index data). The row is deleted or emptied on deletion; full-text indexes are optimised afterwards (the document
+  index overwrites the entries of a deleted row at once instead: ADR-080, amendment of Paket 11).
 - ``NONE`` (``o``): codes from closed sets, digests, times, identifiers, numbers. Kept.
 - ``EXCEPTION`` (``a``): free text that is kept, with the written reason in ``EXCEPTIONS``.
 

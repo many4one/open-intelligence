@@ -108,7 +108,7 @@ vectors, full-text index data) and JSON stored in text columns:
 | Classification | Meaning | Handling on deletion |
 |---|---|---|
 | wording | free text that may repeat a source's wording | erased (`WORDING`), inside JSON strings for JSON columns |
-| content of the row | content of an original or derived from it (quotes, chunks, snapshots, vectors, full-text index data) | the row is deleted or emptied; full-text indexes are optimised afterwards |
+| content of the row | content of an original or derived from it (quotes, chunks, snapshots, vectors, full-text index data) | the row is deleted or emptied; full-text indexes are optimised afterwards (the document index: overwritten at once instead, see the amendment of Paket 11) |
 | without content | codes, hashes, times, uids, names of the operator | kept |
 | exception | free text that is kept, with a written reason | kept, reason in the code |
 
@@ -220,3 +220,25 @@ explicit release) ADR-080 is **aktiv** in **Geltungsstatus heute**.
 | D4 | An erasure record of a database cell has its `expected` cleared when it becomes `applied` (amendment E-2 point 4 says "every other field equal"); a cell with a stored hash keeps `before` and `after`. Otherwise the record would keep the erased text, and with it wording of a later deletion. | **accepted** |
 | D5 | (core of a proof: `operation` as an identifier of the caller's choice, `permit` 16–64 hex characters) | **withdrawn** after finding P3-R2: `operation` and `permit` are 32 hexadecimal characters as the system makes them; a model request with another operation is refused when it is decided, a core with another value is no proof |
 | D6 | (`KnowledgeStore.propose` with an optional `since`) | **withdrawn** after finding P3-R3: `since` is required; a result of a run with a proof is also bound to the deletion identifier its proof recorded, on the path of success and on the path of a failed run |
+
+## Amendment Paket 11 (accepted by the owner on 19 December 2026)
+
+Section 4 says that full-text indexes are optimised after a deletion. In the document index (`documents.sqlite3`)
+that one `optimize` rewrites the whole full-text table in one transaction and holds every reader and writer: about
+9 s at 10,000 documents and 37 s at 30,000, with "database is locked" for every other program after 5 s (measured
+for Paket 11). It is replaced there, without weakening what a deletion leaves:
+
+- The full-text table of the document index overwrites the entries of a deleted row in its own segments at once
+  (FTS5 `secure-delete`). A new index has it from its creation. An index made before is converted once: `secure-delete`
+  on and one `optimize`, in one transaction, as a reported step of the first removal of an indexed original from it,
+  under the exclusive deletion lock; never silently on opening. Until it is converted nothing indexed is removed from
+  it, so a deletion that cannot convert stays unfinished.
+- The chunks of an original go in small transactions (about 0.1 s each); the rows that say the original is indexed
+  (its captures, its aborted runs, its document row) go last, in one transaction, so a stopped removal is found again
+  and finished.
+- The marker test of section 4 holds unchanged: after a removal the deleted text is in no chunk, no full-text hit, no
+  vector and nowhere in the bytes of the database file.
+- FTS5 knows `secure-delete` from SQLite 3.42.0 on. With an older library no document index is made and nothing is
+  removed from an older one (the deletion stays unfinished); the command says why.
+
+The other full-text tables keep the rule of section 4.

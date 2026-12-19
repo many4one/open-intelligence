@@ -18,6 +18,7 @@ Authorization:
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 import hashlib
 import json
@@ -26,7 +27,7 @@ import time
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data import blocks
 from open_intelligence.data.original_store import StoreError
-from open_intelligence.data.scope import ScopeContext, deletion_lock
+from open_intelligence.data.scope import ScopeContext, ScopeError, deletion_identity, deletion_lock, holds_deletion_lock
 from open_intelligence.documents.chunking import CHUNKER_VERSION, ChunkConfig, chunk, digest
 from open_intelligence.documents.embeddings import document_text, model_matches, pack, similarities
 from open_intelligence.documents.extract import EXTRACTOR_VERSION, ExtractionConfig, docling_version, extract
@@ -73,6 +74,40 @@ def _capture(retrieval) -> dict:
 
 
 DELETED_MEANWHILE = "the original was deleted while it was processed; nothing of it was kept"
+# Owner decision 8 of 17.12.2026, built in Paket 11 of #207: an original whose text version is blocked or deleted
+# in the knowledge layer (here or, for a workspace, in the public area) is processed only with a recorded permission.
+# No such permission can be recorded yet, so it is not processed at all. The messages carry no wording and no path.
+BLOCKED_HERE = ("the original is blocked or deleted here; it is not processed (decision 8: only with a recorded "
+                "permission, and none can be recorded yet)")
+BLOCKED_MEANWHILE = "the original was blocked or deleted while it was processed; nothing of it was kept"
+BLOCKS_UNREADABLE = "the blocks of this original cannot be read now; it is not processed (fail closed)"
+
+
+def _identity(ctx: ScopeContext):
+    """The deletion identity now (``data.scope.deletion_identity``), read under the deletion lock; None where the
+    store has none or it cannot be read: then every write gate asks for the blocks again (fail closed)."""
+    try:
+        return deletion_identity(ctx.root)
+    except ScopeError:
+        return None
+
+
+def _refusal(ctx: ScopeContext, sha256_hex: str, since, *, meanwhile: str) -> str | None:
+    """Decision 8 at a gate of ``process``, under the deletion lock the caller holds: the reason why nothing of
+    this original may be written now, or None. At the start (``since`` is ``...``) the blocks are always asked; at
+    a write gate only if the deletion identity changed since the start (a deletion ran meanwhile, or the identity
+    cannot be read). A block alone does not change the identity: a block set during an extraction does not stop
+    that one run (its row is written and withheld where it is read, as before); the next run is refused. Block
+    data that cannot be read refuses (fail closed)."""
+    if since is not ... and since is not None and _identity(ctx) == since:
+        return None
+    try:
+        blocked = ctx.original_blocked(sha256_hex)
+    except StoreError:
+        return BLOCKS_UNREADABLE
+    return (BLOCKED_HERE if since is ... else meanwhile) if blocked else None
+
+
 # What stands in the place of the warnings of an extraction where its original may not be shown now (K3a, A10).
 # A warning is derived from the original: Docling's own messages are kept, shortened, and may repeat its text.
 WARNINGS_WITHHELD = "warnings withheld: the original may not be shown now (blocked or no longer permitted)"
@@ -136,6 +171,11 @@ def process(ctx: ScopeContext, retrieval_id: str, *, authority, extraction: Extr
         retrieval, content = holder.read(retrieval.retrieval_id, authority=authority)
     except StoreError as error:
         return ProcessOutcome(retrieval_id, "refused", str(error))
+    with deletion_lock(ctx.root, exclusive=False):  # decision 8: checked once at the start (fail closed)
+        since = _identity(ctx)
+        refusal = _refusal(ctx, retrieval.sha256, ..., meanwhile=BLOCKED_HERE)
+    if refusal:
+        return ProcessOutcome(retrieval.retrieval_id, "refused", refusal, sha256=retrieval.sha256)
     index, configuration = own_index(ctx), processing_digest(extraction, chunking)
     previous = index.current(retrieval.sha256)
     if previous and previous["processing_digest"] == configuration and previous["status"] in ("ok", "partial") \
@@ -143,6 +183,9 @@ def process(ctx: ScopeContext, retrieval_id: str, *, authority, extraction: Extr
         with deletion_lock(ctx.root, exclusive=False):  # no deletion between this check and the write (#163)
             if not ctx.holds(retrieval.retrieval_id, authority=authority):
                 return ProcessOutcome(retrieval.retrieval_id, "refused", DELETED_MEANWHILE)
+            refusal = _refusal(ctx, retrieval.sha256, since, meanwhile=BLOCKED_MEANWHILE)
+            if refusal:
+                return ProcessOutcome(retrieval.retrieval_id, "refused", refusal, sha256=retrieval.sha256)
             added = index.add_capture(retrieval.sha256, _capture(retrieval))
         return ProcessOutcome(retrieval.retrieval_id, "capture_added" if added else "unchanged", sha256=retrieval.sha256,
                               chunks=previous["chunk_count"])
@@ -160,6 +203,9 @@ def process(ctx: ScopeContext, retrieval_id: str, *, authority, extraction: Extr
         with deletion_lock(ctx.root, exclusive=False):  # nothing of a deleted original is written (#163)
             if not ctx.holds(retrieval.retrieval_id, authority=authority):
                 return ProcessOutcome(retrieval.retrieval_id, "refused", DELETED_MEANWHILE)
+            refusal = _refusal(ctx, retrieval.sha256, since, meanwhile=BLOCKED_MEANWHILE)
+            if refusal:
+                return ProcessOutcome(retrieval.retrieval_id, "refused", refusal, sha256=retrieval.sha256)
             index.record_abort(retrieval.sha256, retrieval_id=retrieval.retrieval_id, engine=result.engine,
                                code=result.aborted["code"], number=result.aborted["number"])
         shown = _shown_warnings(result.warnings, lambda: ctx.original_blocked(retrieval.sha256))
@@ -170,6 +216,9 @@ def process(ctx: ScopeContext, retrieval_id: str, *, authority, extraction: Extr
     with deletion_lock(ctx.root, exclusive=False):  # no deletion between this check and the commit (#163)
         if not ctx.holds(retrieval.retrieval_id, authority=authority):
             return ProcessOutcome(retrieval.retrieval_id, "refused", DELETED_MEANWHILE)
+        refusal = _refusal(ctx, retrieval.sha256, since, meanwhile=BLOCKED_MEANWHILE)
+        if refusal:
+            return ProcessOutcome(retrieval.retrieval_id, "refused", refusal, sha256=retrieval.sha256)
         index.replace(retrieval.sha256, capture=_capture(retrieval), chunks=pieces, document={
             "content_type": retrieval.content_type, "format": result.format, "engine": result.engine,
             "engine_version": result.engine_version, "status": result.status, "warnings": result.warnings,
@@ -538,6 +587,14 @@ def rebuild(ctx: ScopeContext, *, authority, reprocess: bool, extraction: Extrac
         return {"scope": ctx.scope, "removed_captures": 0, "removed_documents": 0, "reprocessed": [], "fts": "no index"}
     index.rebuild_fts()   # first: re-derive the full-text table from the stored chunks
     removed_captures = removed_documents = 0
+    # What the index still holds of an original whose text version is deleted (here or, for a workspace, in the
+    # public area): removed whole, also what a stopped deletion or one before Paket 11 left (Paket 11 of #207).
+    with _deleting(ctx):
+        deleted = blocks.deleted_for(ctx)           # block data that cannot be read refuses (fail closed)
+        held = index.holds_any(deleted) if deleted else []
+        removed = index.remove_documents(held) if held else {"documents": 0, "converted": False}
+    removed_documents += removed["documents"]
+    converted = removed["converted"]
     for document in index.documents():
         for capture in document["captures"]:
             try:
@@ -547,9 +604,11 @@ def rebuild(ctx: ScopeContext, *, authority, reprocess: bool, extraction: Extrac
                 for operation in PROCESS:
                     holder.check(retrieval, operation, authority=authority, configured=True)
             except StoreError:
-                removed = index.remove_capture(capture["retrieval_id"])
+                with _deleting(ctx):
+                    removed = index.remove_capture(capture["retrieval_id"])
                 removed_captures += removed["captures"]
                 removed_documents += removed["documents"]
+                converted = converted or removed["converted"]
     # A kept abort of a retrieval that is gone or no longer permitted goes as its captures go (K2 before keeping).
     for sha256_hex, retrieval_id in index.aborted_retrievals():
         try:
@@ -559,7 +618,8 @@ def rebuild(ctx: ScopeContext, *, authority, reprocess: bool, extraction: Extrac
             for operation in PROCESS:
                 holder.check(retrieval, operation, authority=authority, configured=True)
         except StoreError:
-            index.remove_capture(retrieval_id)
+            with _deleting(ctx):
+                converted = index.remove_capture(retrieval_id)["converted"] or converted
     reprocessed = []
     if reprocess:
         for document in index.documents():
@@ -568,4 +628,19 @@ def rebuild(ctx: ScopeContext, *, authority, reprocess: bool, extraction: Extrac
                                        chunking=chunking, force=True, docling=docling))
     return {"scope": ctx.scope, "removed_captures": removed_captures, "removed_documents": removed_documents,
             "reprocessed": [o.__dict__ for o in reprocessed], "fts": index.rebuild_fts(),
-            "embeddings": index.embedding_model()}
+            "embeddings": index.embedding_model(), "index_converted": converted}
+
+
+@contextmanager
+def _deleting(ctx: ScopeContext):
+    """A removal from the index is a step of a deletion: it holds the exclusive deletion lock (Paket 11), so no
+    write of the same original runs between its small transactions, and the one conversion of an older index
+    (``DocumentIndex.make_secure``) runs under it. Taken here unless this thread holds it already; a thread that
+    holds it only shared cannot take it (that would wait for itself) and is refused."""
+    if holds_deletion_lock(ctx.root, exclusive=True):
+        yield
+        return
+    if holds_deletion_lock(ctx.root):
+        raise RuntimeError("a removal from the document index needs the exclusive deletion lock")
+    with deletion_lock(ctx.root, exclusive=True):
+        yield

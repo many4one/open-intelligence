@@ -79,7 +79,8 @@ from open_intelligence.knowledge.collections import Collections
 from open_intelligence.knowledge.export import ExportError, Exporter, export_state
 from open_intelligence.knowledge import texts
 from open_intelligence.knowledge.labels import (SUPERSESSION_END_REASONS as END_REASON_NAMES, TODAY, state_name,
-                                                supersession_end_line, supersession_ended, superseded_now, ways_text)
+                                                supersession_end_line, supersession_ended, superseded_now, ways_text,
+                                                deletion_notes)
 from open_intelligence.knowledge.store import (BLOCK_TARGETS, CLAIM_KINDS, COLLECTION_KINDS, DIRECTIONS, ENTRY_KINDS,
                                                READ_OPERATIONS,
                                                PERSON_RENDERINGS, REASONS, RELATIONS, STAGES,
@@ -1185,7 +1186,7 @@ def _main(argv) -> int:
             _print(args, result, [f"{args.kind} {args.id} {'gelöscht' if args.delete else 'gesperrt'} "
                                   f"({REASONS[args.reason]}); "
                                   f"erneut zu prüfen: Aussagen {', '.join(map(str, result['claims'])) or '–'}",
-                                  ways_text(result["ways"])])
+                                  ways_text(result["ways"])] + deletion_notes(result))
         elif action == "prune":
             found = store.prune(actor=args.actor, apply=args.apply)
             _print(args, found, [f"{f['kind']} {f['id']}: {f['reason']}" for f in found]

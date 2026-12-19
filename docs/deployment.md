@@ -36,6 +36,14 @@ docker compose run --rm oi originals verify --actor "$USER"
   model").
 - The image builds for linux/amd64 (and arm64). Dependencies are installed from
   `uv.lock`.
+- The document index needs SQLite 3.42 or newer (FTS5 `secure-delete`, ADR-080
+  amendment of Paket 11). Python takes SQLite from the system library; check it
+  with `python -c "import sqlite3; print(sqlite3.sqlite_version)"` in the image.
+  The base image `python:3.12-slim-bookworm` brings Debian's SQLite 3.40, which
+  is too old: `documents process` then refuses to make an index, and a deletion
+  that has to remove an indexed original stays open, each with a message that
+  names the need. A base image on Debian trixie (SQLite 3.46) meets it; that
+  change of the image is still open (not built or tested here).
 
 Removing or rebuilding the container does not touch the data directory.
 

@@ -46,6 +46,8 @@ COMMANDS = {"process": "extract and index stored originals of this scope",
             "status": "processed documents, extraction status and stale entries",
             "rebuild-index": "remove entries of deleted or no longer permitted originals and rebuild the index"}
 DOCLING = None  # replaced in tests
+CONVERTED = ("The document index was converted once: from now on a removal overwrites the deleted search entries at "
+             "once (secure-delete), and no removal rewrites the whole index any more.")
 ENCODER = None  # replaced in tests: callable(model_dir) -> encoder
 
 
@@ -229,6 +231,8 @@ def main(argv) -> int:
             print(f"Rebuilt index of {ctx.label}: removed {report['removed_captures']} capture(s) and "
                   f"{report['removed_documents']} document(s) whose originals are gone or no longer permitted; "
                   f"re-extracted {len(report['reprocessed'])}; full-text index {report['fts']}. Originals unchanged.")
+            if report.get("index_converted"):
+                print(CONVERTED)
         return OK
     except ModelError as error:
         print(f"Embedding model: {error}", file=sys.stderr)

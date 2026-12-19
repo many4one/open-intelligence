@@ -1545,7 +1545,8 @@ class KnowledgeStore:
         reason, a reason that is not a fixed code with its numbers. A run without the record is no problem."""
         if not self.path.exists():
             with self._shared_lock():
-                return {"path": str(self.path), "erasures": 0, "problems": erasure.unmarked_problems(self.ctx)}
+                return {"path": str(self.path), "erasures": 0, "problems": sorted(
+                    erasure.unmarked_problems(self.ctx) + erasure.leftover_problems(self.ctx, self.authority))}
         with self._shared_lock(), self._db() as db:
             count = db.execute("SELECT count(*) FROM erasures").fetchone()[0]
             problems = erasure.check(db) + erasure.check_run_proofs(db, self.ctx) + erasure.unmarked_problems(self.ctx)
@@ -1553,6 +1554,8 @@ class KnowledgeStore:
             problems += self._text_failure_problems(db)
             problems += self._takeover_problems(db)
             problems += _mark_problems(db)
+            # what the document index (and a workspace's text files) still hold of deleted text versions (Paket 11)
+            problems += erasure.leftover_problems(self.ctx, self.authority)
         problems += [f"unfinished deletion: {item} ('originals purge-derived --confirm' finishes it)"
                      for item in self.unfinished_deletions() if "proof of run" not in item]
         return {"path": str(self.path), "erasures": count, "problems": sorted(problems)}
@@ -5351,10 +5354,10 @@ class KnowledgeStore:
                 indexed = self.ctx.claim_index().texts()
             except (sqlite3.DatabaseError, ValueError, OSError):
                 found.append("the claim index cannot be read (damaged, or not a claim index of this version)")
-        with self._db() as db:
+        with self._db() as db, blocks.reading(db) as read:     # one state; the public area opened once (wert-listen-10)
             planned = [r[0] for r in db.execute("SELECT run FROM erasure_orders WHERE state = 'planned'")]
             needed = {r["sha256"] for r in db.execute("SELECT id, sha256 FROM text_versions").fetchall()
-                      if self._block(db, "text_version", r["id"]) != "deleted"}
+                      if self._block(read, "text_version", r["id"]) != "deleted"}
         found += [f"the erasure of the proof of run {run} is not finished" for run in planned]
         if self.texts.is_dir():
             found += [f"text file {p.name} belongs only to deleted text versions" for p in sorted(self.texts.iterdir())
@@ -5471,8 +5474,113 @@ class KnowledgeStore:
                 path.unlink()
                 sqlite_busy.changed(erasure=True)    # the text file is gone: a step of the deletion (4.11)
                 _fsync_directory(path.parent)
-        return {"kind": kind, "id": target, "mode": "deleted" if delete else "blocked", "claims": affected,
-                "ways": self._ways(kind, reason, originals)}
+        result = {"kind": kind, "id": target, "mode": "deleted" if delete else "blocked", "claims": affected,
+                  "ways": self._ways(kind, reason, originals)}
+        if kind == "text_version" and delete:
+            unfinished, converted = self._remove_derived_of(row["original_sha256"], swept=original is None)
+            if unfinished:
+                result["unfinished"] = unfinished
+            if converted:
+                result["document_index_converted"] = converted
+        return result
+
+    def _remove_derived_of(self, original: str, *, swept: bool) -> tuple[list[str], list[str]]:
+        """After the commit of the deletion of a text version of ``original`` (Paket 11 of #207): what was derived
+        from its text goes at once. Its rows in this scope's document index; for a deletion in the public area also
+        in the document index of every workspace (with or without a knowledge database there) and the workspace's
+        own text files of it (owner decision 3 of 19.12.2026). With ``swept`` (a deletion by a person, not a step of
+        the deletion of an original, which does it itself) also every ended staging of outputs (decision 6). Nothing
+        raises here: the deletion is committed. What failed is returned (numbers and scope labels only), stays
+        visible in ``knowledge verify`` and is finished by ``originals purge-derived --confirm``. Returns what is
+        unfinished and the scopes whose document index was converted once on the way."""
+        unfinished, converted, contexts = [], [], [self.ctx]
+        if not self.ctx.is_private:
+            try:
+                workspaces, invalid = scopes.WorkspaceRegistry(self.ctx.root).list()
+            except Exception as error:  # noqa: BLE001 - reported: the workspaces were not reached
+                workspaces, invalid = [], []
+                unfinished.append(f"the workspaces cannot be listed ({type(error).__name__}); their document "
+                                  "indexes still hold the deleted text")
+            unfinished += [f"workspaces/{name[:40]}: not a valid workspace; its document index was not checked"
+                           for name in invalid]
+            for workspace in workspaces:
+                try:
+                    contexts.append(scopes.ScopeContext.workspace(self.ctx.root, workspace.workspace_id,
+                                                                  rules=self.ctx.rules,
+                                                                  public_providers=self.ctx.public_providers))
+                except Exception as error:  # noqa: BLE001 - reported, never skipped quietly
+                    unfinished.append(f"workspace {workspace.label}: cannot be opened ({type(error).__name__}); "
+                                      "its document index still holds the deleted text")
+        for ctx in contexts:
+            try:
+                done = erasure.remove_deleted(ctx, self.authority, index_originals=[original],
+                                              text_originals=[original] if ctx is not self.ctx else [])
+            except Exception as error:  # noqa: BLE001 - after the commit: reported, finished later
+                unfinished.append(f"{ctx.label}: the deleted text is not yet removed from its document index or "
+                                  f"text files ({type(error).__name__})")
+                continue
+            if done["converted"]:
+                converted.append(ctx.label)
+        if swept:
+            from open_intelligence.data import output
+            try:
+                left = output.remove_for_deletion(self.ctx.root)
+                if left.running:
+                    unfinished.append(f"{len(left.running)} output(s) running since before this deletion; their "
+                                      "release is refused, and their staging goes when they end")
+                if left.left:
+                    unfinished.append(f"{len(left.left)} part(s) of ended outputs' staging could not be removed")
+            except Exception as error:  # noqa: BLE001 - reported
+                unfinished.append(f"the staging of outputs could not be swept ({type(error).__name__})")
+        return unfinished, converted
+
+    def texts_deleted_in_public(self, originals) -> list[str]:
+        """For a workspace: the names of its own text files of these originals (whose text version the public area
+        deleted) that are still there. A file that a text version of another original also names stays while that
+        one is not deleted here (the same text, gained from another document)."""
+        return [path.name for path in self._texts_of(originals) if path.is_file() or path.is_symlink()]
+
+    def _texts_of(self, originals) -> list[Path]:
+        wanted = sorted(set(originals))
+        if not wanted or not self.path.is_file() or not self.ctx.is_private:
+            return []
+        if self.texts.is_symlink():
+            raise KnowledgeError("the folder of text versions is a symbolic link")
+        with self._db() as db, blocks.reading(db) as read:
+            shas = set()
+            for at in range(0, len(wanted), blocks.PORTION):
+                part = wanted[at:at + blocks.PORTION]
+                shas |= {r[0] for r in db.execute(f"SELECT sha256 FROM text_versions WHERE original_sha256 IN "
+                                                  f"({','.join('?' * len(part))})", part)}
+            # A text version of another original keeps the file only while its text is not deleted for this
+            # workspace: not deleted here, and its original's text version not deleted in the public area either (a
+            # twin of an original the public area deleted earlier holds nothing; finding of the review of part B).
+            gone = set(wanted) | (blocks.deleted_in(self.ctx.root) if shas else set())
+            kept = set()
+            for sha in shas:
+                others = db.execute("SELECT id, original_sha256 FROM text_versions WHERE sha256 = ?", (sha,)).fetchall()
+                if any(o["original_sha256"] not in gone and self._own_block(read, "text_version", o["id"]) != "deleted"
+                       for o in others):
+                    kept.add(sha)
+        return [self._text_path(sha) for sha in sorted(shas - kept)]
+
+    def remove_texts_deleted_in_public(self, originals) -> list[str]:
+        """Remove what ``texts_deleted_in_public`` lists, under the write lock of this database (no text version is
+        written meanwhile) and the exclusive deletion lock; the folder is synchronised. Returns the names removed."""
+        if not scopes.holds_deletion_lock(self.ctx.root, exclusive=True):
+            raise KnowledgeError("text files are removed for a deletion only under the exclusive deletion lock")
+        if not self.path.is_file() or not self.ctx.is_private:
+            return []
+        removed = []
+        with self._transaction():
+            for path in self._texts_of(originals):
+                if path.is_file() or path.is_symlink():
+                    path.unlink()
+                    sqlite_busy.changed(erasure=True)
+                    removed.append(path.name)
+        if removed:
+            _fsync_directory(self.texts)
+        return removed
 
     def _ways(self, kind: str, reason: str, originals: set[str]) -> dict:
         """What a block of ``kind`` for ``reason`` resting on ``originals`` reaches, said from the gates the outputs
@@ -5504,8 +5612,9 @@ class KnowledgeStore:
             raise KnowledgeError("the folder of text versions is a symbolic link")
         removed = []
         with self._transaction() as db:  # under the write lock, so no text version is being written meanwhile
-            needed = {r["sha256"] for r in db.execute("SELECT id, sha256 FROM text_versions").fetchall()
-                      if self._block(db, "text_version", r["id"]) != "deleted"}
+            with blocks.reading(db) as read:            # the public area opened once (wert-listen-10)
+                needed = {r["sha256"] for r in db.execute("SELECT id, sha256 FROM text_versions").fetchall()
+                          if self._block(read, "text_version", r["id"]) != "deleted"}
             for path in sorted(self.texts.iterdir()):
                 stale_text = path.suffix == ".txt" and path.stem not in needed
                 stale_temp = temporaries and path.name.startswith(".tmp-")
@@ -5520,9 +5629,17 @@ class KnowledgeStore:
         return removed
 
     def _text_users(self, sha: str, except_id: int) -> list[int]:
+        """The other text versions that keep the text file ``sha``: those not deleted here and, in a workspace,
+        whose original's text version the public area has not deleted (its text is deleted for the workspace,
+        owner decision 3 of 19.12.2026; finding of the review of part B). Block data that cannot be read raises."""
         with self._db() as db:
             rows = db.execute("SELECT id FROM text_versions WHERE sha256 = ? AND id != ?", (sha, except_id)).fetchall()
-            return [r["id"] for r in rows if self._block(db, "text_version", r["id"]) != "deleted"]
+            users = [r["id"] for r in rows if self._block(db, "text_version", r["id"]) != "deleted"]
+            public = blocks.deleted_in(self.ctx.root) if users and self.ctx.is_private else set()
+            if not public:
+                return users
+            return [user for user in users if db.execute("SELECT original_sha256 FROM text_versions WHERE id = ?",
+                                                         (user,)).fetchone()[0] not in public]
 
     def prune(self, *, actor: str, apply: bool = False, original: str | None = None,
               withdrawn: bool = False, temporaries: bool = False) -> list[dict]:
@@ -5534,14 +5651,20 @@ class KnowledgeStore:
         backs it in this scope, ``acquisition/deletion.py``)."""
         cache: dict = {}
         found = []
-        with self._db() as db:
-            versions = [dict(r) for r in db.execute("SELECT * FROM text_versions ORDER BY id")
-                        if self._block(db, "text_version", r["id"]) != "deleted"]
-            refs = [dict(r) for r in db.execute("SELECT * FROM history_refs ORDER BY id")
-                    if self._block(db, "history_ref", r["id"]) != "deleted"]
-        if original is not None:
-            versions = [v for v in versions if v["original_sha256"] == original]
-            refs = [r for r in refs if any(i["sha256"] == original for i in json.loads(r["inputs"]))]
+        # wert-listen-10: the cleanup of one original asks only about its own text versions (by the index on
+        # ``original_sha256``) and the history references that name it; every question in one reading, so the
+        # public area is opened once, not once per row.
+        with self._db() as db, blocks.reading(db) as read:
+            if original is None:
+                version_rows = db.execute("SELECT * FROM text_versions ORDER BY id").fetchall()
+                ref_rows = db.execute("SELECT * FROM history_refs ORDER BY id").fetchall()
+            else:
+                version_rows = db.execute("SELECT * FROM text_versions WHERE original_sha256 = ? ORDER BY id",
+                                          (original,)).fetchall()
+                ref_rows = [r for r in db.execute("SELECT * FROM history_refs ORDER BY id").fetchall()
+                            if any(i["sha256"] == original for i in json.loads(r["inputs"]))]
+            versions = [dict(r) for r in version_rows if self._block(read, "text_version", r["id"]) != "deleted"]
+            refs = [dict(r) for r in ref_rows if self._block(read, "history_ref", r["id"]) != "deleted"]
         def permission(sha):
             if withdrawn and sha == original:
                 return "withdrawn", "the original was deleted here and no permitted copy backs it"

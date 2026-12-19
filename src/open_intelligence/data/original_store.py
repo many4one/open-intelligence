@@ -390,7 +390,12 @@ class OriginalStore:
             if sha256(temp.read_bytes()).hexdigest() != digest:
                 raise StoreError("integrity_failed", "written bytes do not match")
             os.replace(temp, path)
-            self._fsync_dir(path.parent)
+            # The file's entry, then the entries of its two folders down from ``objects/`` (datenschicht-1, owner
+            # decision 5 of 19.12.2026): a new original keeps its path after a power failure, also where this
+            # write made the folders. Every level, every time: a folder made by a run that stopped before its
+            # synchronisation is made durable now, before any metadata names the bytes.
+            for folder in (path.parent, path.parent.parent, self.objects):
+                self._fsync_dir(folder)
         finally:
             if temp.exists():
                 temp.unlink()

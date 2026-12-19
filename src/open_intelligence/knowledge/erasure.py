@@ -1461,6 +1461,85 @@ def unmarked_problems(ctx) -> list[str]:
             "'originals purge-derived --confirm' finishes it)" for run in unmarked_over_deleted(ctx)]
 
 
+# -- what derived data still holds of a deleted text version (Paket 11 of #207) ----------------------------------------
+#
+# When a text version is deleted, its text is gone: the original's rows in the scope's document index go with it
+# and, for a deletion in the public area, the rows in every workspace's document index and the workspace's own text
+# files of that original (owner decision 3 of 19.12.2026), at once, after the commit of the deletion
+# (``KnowledgeStore._block_rows``). What a stopped or failed run left, and what deletions before Paket 11 left, is
+# found here by key (the originals with a deleted text version, read both ways from the block data, then looked up
+# one by one), reported by ``knowledge verify`` and removed by ``originals purge-derived --confirm`` and by
+# ``documents rebuild-index``. Nothing of an original is named in a message (Paket 8: hidden means hidden).
+
+def deleted_leftovers(ctx, authority, *, texts: bool = True) -> dict:
+    """What this scope still holds of originals whose text is deleted for it (``blocks.deleted_for``): ``index``,
+    the originals its document index holds anything of; ``texts``, for a workspace, the names of its own text
+    files of originals whose text version the public area deleted. Block data that cannot be read raises
+    (``StoreError``: fail closed)."""
+    from open_intelligence.data import blocks
+    public = blocks.deleted_in(ctx.root) if ctx.is_private else set()
+    deleted = blocks.deleted_in(ctx.directory) | public
+    held = ctx.document_index().holds_any(deleted) if deleted else []
+    files = _knowledge(ctx, authority).texts_deleted_in_public(public) if texts and public and \
+        (ctx.directory / "wissen.sqlite3").is_file() else []
+    return {"index": held, "texts": files}
+
+
+def _knowledge(ctx, authority):
+    from open_intelligence.knowledge.store import KnowledgeStore
+    return KnowledgeStore(ctx, authority)
+
+
+def leftover_problems(ctx, authority) -> list[str]:
+    """What ``knowledge verify`` reports of ``deleted_leftovers`` (also for a scope without a knowledge database):
+    numbers only, never an original."""
+    from open_intelligence.data.original_store import StoreError
+    try:
+        found = deleted_leftovers(ctx, authority)
+    except (StoreError, OSError, sqlite3.Error) as error:
+        return [f"whether the document index still holds the text of a deleted text version cannot be told: the "
+                f"block data or the index cannot be read ({type(error).__name__})"]
+    problems = []
+    if found["index"]:
+        problems.append(f"unfinished deletion: the document index still holds {len(found['index'])} original(s) "
+                        "whose text version is deleted ('originals purge-derived --confirm' finishes it)")
+    if found["texts"]:
+        problems.append(f"unfinished deletion: {len(found['texts'])} text file(s) of originals whose text version the "
+                        "public area deleted are still stored here ('originals purge-derived --confirm' finishes it)")
+    return problems
+
+
+def remove_deleted(ctx, authority, *, index_originals, text_originals=()) -> dict:
+    """Remove from this scope what derived data holds of these originals: their rows in the document index
+    (``DocumentIndex.remove_documents``) and, for a workspace, its own text files of ``text_originals`` (originals
+    whose text version the public area deleted; ``KnowledgeStore.remove_texts_deleted_in_public``). Only under the
+    exclusive deletion lock. Returns the numbers removed and whether the index was converted once on the way."""
+    if not holds_deletion_lock(ctx.root, exclusive=True):
+        raise ErasureRefused("what is left of a deleted text version is removed only under the exclusive deletion "
+                             "lock")
+    done = {"documents": 0, "texts": 0, "converted": False}
+    held = ctx.document_index().holds_any(index_originals) if index_originals else []
+    if held:            # an index that holds none of them is not written to (nor converted)
+        removed = ctx.document_index().remove_documents(held)
+        done["documents"], done["converted"] = removed["documents"], removed["converted"]
+    if text_originals and ctx.is_private and (ctx.directory / "wissen.sqlite3").is_file():
+        done["texts"] = len(_knowledge(ctx, authority).remove_texts_deleted_in_public(
+            set(text_originals)))
+    return done
+
+
+def remove_deleted_leftovers(ctx, authority, *, texts: bool = True) -> dict:
+    """Find (``deleted_leftovers``) and remove (``remove_deleted``) what this scope still holds of deleted text
+    versions. Only under the exclusive deletion lock."""
+    if not holds_deletion_lock(ctx.root, exclusive=True):
+        raise ErasureRefused("what is left of a deleted text version is removed only under the exclusive deletion "
+                             "lock")
+    from open_intelligence.data import blocks
+    found = deleted_leftovers(ctx, authority, texts=texts)
+    public = blocks.deleted_in(ctx.root) if found["texts"] and ctx.is_private else set()
+    return remove_deleted(ctx, authority, index_originals=found["index"], text_originals=public)
+
+
 def mark_over_deleted(ctx) -> list[str]:
     """Give every run ``unmarked_over_deleted`` finds its mark and erase its proof whole, as the deletion of that
     original does (``clean_run_proofs``). Only under the exclusive deletion lock. Returns what was done."""

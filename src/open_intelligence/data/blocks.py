@@ -61,6 +61,13 @@ BLOCKED_ORIGINALS = ("SELECT DISTINCT t.original_sha256 FROM text_versions t JOI
 # given once per version; whoever asks collects a set.
 BLOCKED_AMONG = ("SELECT t.original_sha256 FROM text_versions t WHERE t.original_sha256 IN ({marks}) "
                  "AND EXISTS (SELECT 1 FROM blocks b WHERE b.target_kind = 'text_version' AND b.target_id = t.id)")
+# The originals of which a text version is deleted (Paket 11 of #207): their text is gone, so nothing derived from
+# it may stay (the document index of the scope, and of every workspace for a deletion in the public area). Found
+# by the index on ``blocks(target_kind, target_id)`` for every block of a text version and the text version by its
+# rowid: the effort follows the number of blocks, not the holdings. A text version once deleted is never blocked
+# again (``KnowledgeStore._block_rows`` refuses), so a row with mode 'deleted' is its latest.
+DELETED_ORIGINALS = ("SELECT DISTINCT t.original_sha256 FROM blocks b JOIN text_versions t ON t.id = b.target_id "
+                     "WHERE b.target_kind = 'text_version' AND b.mode = 'deleted'")
 PORTION = 500  # SHA-256 per statement
 NO_ORIGINAL = ""  # no SHA-256: asked for when nothing is asked, so the block data is still opened and read
 # The block of one target (the latest row), and whether another text version of the same original with the same
@@ -183,15 +190,17 @@ class Reading:
         if not self._open or not self._db.in_transaction:
             raise _unreliable("the state they were read in has ended")
         if self._rows is None or self._changes != self._db.total_changes:
-            modes, versions, twins, missing = {}, 0, {}, False
+            modes, versions, twins, missing, deleted = {}, 0, {}, False, set()
             for kind, target, mode, version, original, text in self._db.execute(ROWS_BY_TABLE):
                 modes[kind, target] = mode                  # oldest first: the latest block of a target stays
                 if kind == "text_version":
                     versions += 1
                     missing = missing or version is None
                     twins.setdefault((text, original), set()).add(version)
+                    if mode == "deleted":
+                        deleted.add(original)
             self._rows = {"modes": modes, "versions": versions, "twins": twins, "missing": missing,
-                          "originals": {original for _, original in twins},
+                          "deleted": deleted, "originals": {original for _, original in twins},
                           "counted": self._db.execute(COUNTED).fetchone()[0]}
             self._changes = self._db.total_changes
         return self._rows
@@ -216,6 +225,17 @@ class Reading:
         by_table = self._originals()
         by_index = {row[0] for row in self._db.execute(BLOCKED_ORIGINALS)}
         if by_index != by_table:
+            raise _unreliable("the index of the blocks and the tables disagree")
+        return by_index
+
+    def _deleted(self) -> set[str]:
+        table = self._table()
+        if table["missing"]:
+            raise _unreliable("a block names a text version that is not there")
+        if table["counted"] != table["versions"]:
+            raise _unreliable("the index of the blocks and their table disagree")
+        by_index = {row[0] for row in self._db.execute(DELETED_ORIGINALS)}
+        if by_index != table["deleted"]:
             raise _unreliable("the index of the blocks and the tables disagree")
         return by_index
 
@@ -301,6 +321,16 @@ def every(db) -> set[str]:
     if by_index != by_table:
         raise _unreliable("the index of the blocks and the tables disagree")
     return by_index
+
+
+def deleted(db) -> set[str]:
+    """The originals of which a text version is deleted in the knowledge database ``db`` is open on (Paket 11):
+    by the index of the blocks, and by the counter-reading of all blocks (``ROWS_BY_TABLE``); refused where the
+    two differ, and where a block names a text version that is not there (fail closed)."""
+    if isinstance(db, Reading):
+        return db._deleted()
+    with reading(db) as read:
+        return read._deleted()
 
 
 def mode_of(db, kind: str, target) -> str | None:
@@ -389,6 +419,21 @@ def blocked_in(directory) -> set[str]:
     """SHA-256 of the originals of which a text version is blocked or deleted in the knowledge database of the
     partition stored in ``directory``: all of them, for whoever lists or filters the holdings."""
     return _read(directory, every)
+
+
+def deleted_in(directory) -> set[str]:
+    """``deleted`` for the knowledge database of the partition stored in ``directory`` (none there: none)."""
+    return _read(directory, deleted)
+
+
+def deleted_for(ctx) -> set[str]:
+    """The originals whose text is deleted for the scope ``ctx``: a text version of them is deleted in its own
+    knowledge database or, for a workspace, in the public area's (a public deletion reaches every workspace,
+    owner decision 3 of 19.12.2026). Block data that cannot be read refuses (fail closed)."""
+    found = deleted_in(ctx.directory)
+    if ctx.is_private:
+        found |= deleted_in(ctx.root)
+    return found
 
 
 def among_statements(sha256s) -> list[tuple]:

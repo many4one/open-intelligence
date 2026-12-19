@@ -281,7 +281,8 @@ Beim Löschen einer Textfassung mit `knowledge block text_version … --delete` 
 und Vektoren des Dokumentindexes entfernt. Die Verarbeitung legt sie nicht neu an
 (regel-loeschen-1). Reste einer öffentlichen Löschung in einem Arbeitsbereich werden gefunden und entfernt, auch
 ohne Wissensdatenbank dort (neue-fehler-5). Ordner eines neuen Originals werden gegen Stromausfall gesichert
-(datenschicht-1). Das Löschen fragt nur noch nach den betroffenen Textfassungen (wert-listen-10).
+(datenschicht-1). Das Löschen fragt die öffentliche Datenbank einmal statt je Textfassung; das Aufräumen eines
+Originals fragt nur dessen Textfassungen (wert-listen-10).
 
 **Bedingung:** Vorher wird mit Dokumenten üblicher Länge gemessen, wie lange das Leeren Suche und Abruf aufhält.
 Geschätzt sind es bei großen Beständen mehrere zehn Sekunden, andere Programme warten nur fünf. Ist es zu lang, gilt
@@ -595,6 +596,28 @@ Passage geprüft worden.
 - Ein verschobener oder nicht erreichbarer Exportordner eines Artikels oder einer Sammlung heißt „Ordner nicht
   gefunden oder nicht erreichbar (verschoben?) – Dateien nicht geprüft“, weder „gilt“ noch „betroffen“.
 - Auftragsdatei und Abdeckungsseite werden nicht aufgezeichnet; das steht als Grenze im README.
+
+**Zu Paket 11 angenommen am 19.12.2026** („Paket 11 alles wie empfohlen“):
+
+- **Verarbeitung:** Ein gesperrtes oder gelöschtes Original wird nicht für die Suche aufbereitet (Entscheidung 8
+  vom 17.12.; eine festgehaltene Erlaubnis gibt es noch nicht). Geprüft wird einmal zu Beginn; wer die Sperrdaten
+  nicht lesen kann, lehnt ab. An den drei Schreibstellen wird nur dann noch einmal gefragt, wenn seit dem Beginn
+  gelöscht wurde. Das gilt für `documents process`, `rebuild-index --reprocess` und den Auftrag der Redaktion.
+  Freigegeben sind dazu genau 14 Änderungen bestehender Tests in drei Dateien (Liste in der Vorbereitung von
+  Paket 11).
+- **Suchindex:** Er löscht Zeile für Zeile und überschreibt dabei sofort (`secure-delete`), in kleinen Schritten.
+  Jeder vorhandene Suchindex wird einmal umgestellt, bei der ersten Löschung und mit Meldung, nicht still beim
+  Öffnen. Dieselbe Regel gilt beim Löschen eines Originals und beim Neuaufbau. ADR-080 bekommt dazu eine kurze
+  Ergänzung.
+- **Öffentliche Löschung:** Wird die Textfassung eines öffentlichen Dokuments gelöscht, verschwindet sie sofort aus
+  dem öffentlichen Suchindex und aus den Suchindexen aller Arbeitsbereiche, auch dort, wo ein Arbeitsbereich keine
+  Wissensdatenbank hat. Die eigene Textdatei des Arbeitsbereichs zu diesem Dokument geht mit. Bricht ein Schritt ab,
+  steht das im Ergebnis; `originals purge-derived --confirm` führt ihn zu Ende.
+- **Arbeitsbereich löscht seine Kopie:** Hat der öffentliche Bereich dieselbe Datei, verschwindet das Dokument
+  trotzdem aus dem Suchindex des Arbeitsbereichs.
+- **Stromausfall:** Jetzt werden nur die Ordner neuer Originale fest auf die Platte geschrieben. Textfassungen,
+  Löschjournal und neue Arbeitsbereiche folgen im Aufräumpaket.
+- **Zwischenordner:** Auch das Löschen einer Textfassung räumt liegengebliebene Zwischenordner.
 
 | Nr. | Frage | Empfehlung | Für Paket |
 |---|---|---|---|

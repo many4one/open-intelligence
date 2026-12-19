@@ -305,6 +305,13 @@ def _report_deletion(done, args) -> int:
             if scope.case_members:
                 kept += f"; named as a member of case(s) {', '.join(scope.case_members)} (case metadata kept)"
             print(f"  {scope.scope}: removed " + ", ".join(parts) + kept)
+            if scope.deleted_text:
+                print(f"  {scope.scope}: removed what was still held of deleted text versions: document index "
+                      f"{scope.deleted_text.get('documents', 0)} original(s), text files "
+                      f"{scope.deleted_text.get('texts', 0)}")
+            if scope.document_index.get("converted") or scope.deleted_text.get("converted"):
+                print(f"  {scope.scope}: the document index was converted once; from now on a removal overwrites the "
+                      "deleted search entries at once (secure-delete), and no removal rewrites the whole index")
         reports = sum(len(scope.reports) for scope in done.scopes)
         if reports:
             print(f"Removed {reports} stored report(s) that used it")

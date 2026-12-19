@@ -84,6 +84,12 @@ def test_status_json_names_no_file_name_of_a_blocked_document(root, indexed, cap
     assert NAME_MARK not in after, "documents status --json names the file of a blocked document"
     assert OTHER_MARK in after, "the file name of a document that may be shown is gone"
     detail = {d["sha256"]: d for d in json.loads(after)["documents_detail"]}
+    if delete:
+        # Paket 11 (#207, owner approval of 19.12.2026): the deletion of its text version takes the document out
+        # of the index, so it is no longer listed and no longer stored there
+        assert hidden.sha256 not in detail and hidden.sha256 not in after
+        assert hidden.sha256 not in {d["sha256"] for d in service.own_index(context(root, "alpha")).documents()}
+        return
     row = detail[hidden.sha256]                                            # still listed, with what is no name
     assert [c["retrieval_id"] for c in row["captures"]] == [hidden.retrieval_id]
     assert [c["record_id"] for c in row["captures"]] == [None]

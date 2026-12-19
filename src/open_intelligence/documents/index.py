@@ -19,6 +19,7 @@ import json
 from pathlib import Path
 import re
 import sqlite3
+import time
 
 from open_intelligence.data import scope as scopes, sqlite_schema
 from open_intelligence.documents.embeddings import checked_profile, model_matches
@@ -88,6 +89,38 @@ PRAGMA user_version = 3;
 # The table as SQLite keeps it. An index of version 3 whose table is another one (the weaker CHECK of the
 # unreleased state before the correction, R5) is refused on opening, as an unknown format is: never written to.
 ABORT_TABLE = ABORT_SCHEMA.strip().split(";")[0]
+
+# Removing what the index holds of an original (Paket 11 of #207; ADR-080, content contract). The full-text table
+# overwrites the entries of a deleted row in its own segments at once (FTS5 'secure-delete'), so a removal needs no
+# rewrite of the whole full-text index ('optimize'), which held every reader and writer of a large index for
+# minutes. A new index has it from its creation. An index made before has deleted entries in its segments that
+# were never merged; it is converted once: 'secure-delete' on and one 'optimize', in one transaction, as a
+# reported step of the first removal (``make_secure``), never on opening. Without that one 'optimize' the old
+# entries would stay in the file and come back as phantom hits (measured, Paket 11 preparation).
+SECURE = "SELECT 1 FROM chunks_fts_config WHERE k = 'secure-delete' AND v = 1"
+SECURE_ON = "INSERT INTO chunks_fts(chunks_fts, rank) VALUES ('secure-delete', 1)"
+# The chunks of an original go in small transactions, each ending after about STEP_SECONDS, with a pause of
+# PAUSE_SECONDS between them, so a removal never holds the file for long; the rows that say the original is
+# indexed (its captures, its document row, its aborted runs) go last, in one transaction. Until then a stopped
+# removal is found again through them and finished (by the deletion journal or ``rebuild-index``).
+# FTS5 knows 'secure-delete' from SQLite 3.42.0 on; an older SQLite answers the setting with an error. Checked
+# before an index is made or converted, with a message that names the need (review of part A, finding B3): such a
+# library makes no document index and removes nothing from an older one (the deletion stays open).
+SECURE_SINCE = (3, 42, 0)
+
+
+def sqlite_version() -> tuple:
+    return sqlite3.sqlite_version_info
+
+
+def _secure_needed() -> None:
+    if tuple(sqlite_version()) < SECURE_SINCE:
+        raise RuntimeError("the document index needs SQLite 3.42 or newer (FTS5 'secure-delete'); this Python uses "
+                           f"SQLite {'.'.join(map(str, sqlite_version()))}. Nothing was made or removed")
+
+
+STEP_SECONDS = 0.1
+PAUSE_SECONDS = 0.02
 
 
 # Function words dropped from any-term queries (otherwise "und", "the", ... match almost
@@ -178,6 +211,8 @@ class DocumentIndex:
             raise scopes.ScopeError("the document index must not be a symbolic link")
         if not self.path.exists() and not create:
             raise FileNotFoundError("no document index in this scope yet")
+        if not self.path.exists():
+            _secure_needed()            # a new index is made secure from the start: only with a SQLite that can do it
         for folder in scopes.new_folders(self.path.parent):
             folder.mkdir(mode=0o700, exist_ok=True)
         db = sqlite3.connect(self.path, timeout=5, isolation_level=None)
@@ -192,6 +227,7 @@ class DocumentIndex:
             # private:<32 hex>), so it is safe inside the script.
             sqlite_schema.upgrade(db, FORMAT_VERSION, {
                 0: SCHEMA.replace("PRAGMA user_version = 1;", f"INSERT INTO partition VALUES (1, '{self.scope}');\n"
+                                                              f"{SECURE_ON};\n"   # a new index: secure from the start
                                                               "PRAGMA user_version = 1;"),
                 1: EMBEDDING_SCHEMA, 2: ABORT_SCHEMA},
                 unknown=lambda version: ValueError("unsupported document index format"))
@@ -283,26 +319,150 @@ class DocumentIndex:
                 db.execute("ROLLBACK")
                 raise
 
-    def remove_capture(self, retrieval_id: str) -> dict:
-        """Forget one retrieval; a document with no remaining capture is removed with its chunks."""
+    def secure(self) -> bool:
+        """Whether a removal overwrites the full-text entries of what it removes at once (``SECURE``): from the
+        creation of the index, or since its one conversion (``make_secure``)."""
         if not self.exists():
-            return {"captures": 0, "documents": 0}
+            return True
         with self._db() as db:
-            db.execute("BEGIN IMMEDIATE")
-            shas = [r[0] for r in db.execute("SELECT sha256 FROM captures WHERE retrieval_id = ?", (retrieval_id,))]
-            removed = db.execute("DELETE FROM captures WHERE retrieval_id = ?", (retrieval_id,)).rowcount
-            db.execute("DELETE FROM aborted WHERE retrieval_id = ?", (retrieval_id,))
-            documents = 0
-            for sha in shas:
-                if not db.execute("SELECT 1 FROM captures WHERE sha256 = ?", (sha,)).fetchone():
-                    db.execute("DELETE FROM chunks WHERE sha256 = ?", (sha,))
-                    documents += db.execute("DELETE FROM documents WHERE sha256 = ?", (sha,)).rowcount
-            if documents:
-                # FTS5 keeps deleted entries in its segments until they are merged: merge them now, so the
-                # removed text is gone from the full-text tables too (secure_delete overwrites the freed pages).
-                db.execute("INSERT INTO chunks_fts(chunks_fts) VALUES ('optimize')")
+            return db.execute(SECURE).fetchone() is not None
+
+    def make_secure(self) -> bool:
+        """The one conversion of an index made before Paket 11: 'secure-delete' on and one 'optimize', in one write
+        transaction, so the entries deleted before are merged out of the file. As long as an index is not
+        converted, no indexed original is removed from it (``remove_capture``, ``remove_documents`` call this first
+        when they remove one, and report it). It takes as long as one rewrite of the whole full-text index (about
+        three minutes at 100,000 documents); the caller holds the exclusive deletion lock (it is a step of a
+        deletion). Returns whether it converted the index now."""
+        if not self.exists():
+            return False
+        with self._db() as db:
+            return self._make_secure(db)
+
+    @staticmethod
+    def _make_secure(db) -> bool:
+        if db.execute(SECURE).fetchone() is not None:
+            return False
+        _secure_needed()
+        db.execute("BEGIN IMMEDIATE")       # (run twice by two removals at once, it would only cost the time again)
+        try:
+            db.execute(SECURE_ON)
+            db.execute("INSERT INTO chunks_fts(chunks_fts) VALUES ('optimize')")
             db.execute("COMMIT")
-        return {"captures": removed, "documents": documents}
+        except BaseException:
+            if db.in_transaction:
+                db.execute("ROLLBACK")
+            raise
+        return True
+
+    @staticmethod
+    def _indexed(db, sha256s) -> bool:
+        """Whether any of these originals has a document row here: then its text is or was in the full-text table,
+        and the index is converted before anything of it is removed. An index that holds none of them is left as
+        it is (a public deletion does not convert every workspace's index)."""
+        return any(db.execute("SELECT 1 FROM documents WHERE sha256 = ?", (sha,)).fetchone() for sha in sha256s)
+
+    @staticmethod
+    def _remove_chunks(db, sha256_hex: str) -> int:
+        """Every chunk of one original (its full-text entries and vectors with it), in transactions of about
+        ``STEP_SECONDS`` each. Only on a secure index (``SECURE``): there a deleted row leaves nothing behind."""
+        if db.execute(SECURE).fetchone() is None and \
+                db.execute("SELECT 1 FROM chunks WHERE sha256 = ? LIMIT 1", (sha256_hex,)).fetchone():
+            raise RuntimeError("the document index is not converted; nothing is removed from it before")
+        removed = 0
+        # The pages a step changes stay in memory until its COMMIT instead of being written out early once they
+        # outgrow the page cache: writing out early takes the exclusive lock, and from then on no reader of the file
+        # gets in until the step ends (one row of a large full-text index on a cold cache can take seconds; review
+        # of part A, finding B2). A step changes few pages, so its memory stays small.
+        db.execute("PRAGMA cache_spill = OFF")
+        while True:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                began = time.monotonic()
+                while True:     # at least one row per transaction, then until the step's time is up
+                    row = db.execute("SELECT id FROM chunks WHERE sha256 = ? LIMIT 1", (sha256_hex,)).fetchone()
+                    if row is None:
+                        break
+                    removed += db.execute("DELETE FROM chunks WHERE id = ?", (row[0],)).rowcount
+                    if time.monotonic() - began >= STEP_SECONDS:
+                        break
+                db.execute("COMMIT")
+            except BaseException:
+                if db.in_transaction:
+                    db.execute("ROLLBACK")
+                raise
+            if row is None:
+                return removed
+            time.sleep(PAUSE_SECONDS)   # whoever waits for the file gets it now
+
+    def remove_capture(self, retrieval_id: str) -> dict:
+        """Forget one retrieval; a document with no remaining capture is removed with its chunks (chunks first,
+        in small transactions; then the capture, its aborted runs and the document row in one). ``converted``:
+        whether this call converted the index first (``make_secure``)."""
+        if not self.exists():
+            return {"captures": 0, "documents": 0, "converted": False}
+        with self._db() as db:
+            # The documents this retrieval alone holds. Their chunks go first: while the capture is still there a
+            # stopped removal is found again by the same retrieval.
+            alone = [r[0] for r in db.execute(
+                "SELECT DISTINCT sha256 FROM captures c WHERE retrieval_id = ? AND NOT EXISTS (SELECT 1 FROM captures "
+                "o WHERE o.sha256 = c.sha256 AND o.retrieval_id <> c.retrieval_id) ORDER BY sha256", (retrieval_id,))]
+            converted = self._make_secure(db) if self._indexed(db, alone) else False
+            for sha in alone:
+                self._remove_chunks(db, sha)
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                removed = db.execute("DELETE FROM captures WHERE retrieval_id = ?", (retrieval_id,)).rowcount
+                db.execute("DELETE FROM aborted WHERE retrieval_id = ?", (retrieval_id,))
+                documents = 0
+                for sha in alone:
+                    # The whole row goes even if a capture came meanwhile (only possible for a writer without the
+                    # deletion lock): its chunks are gone, so it must not stay as an indexed document.
+                    documents += db.execute("DELETE FROM documents WHERE sha256 = ?", (sha,)).rowcount
+                db.execute("COMMIT")
+            except BaseException:
+                if db.in_transaction:
+                    db.execute("ROLLBACK")
+                raise
+        return {"captures": removed, "documents": documents, "converted": converted}
+
+    def remove_documents(self, sha256s) -> dict:
+        """Forget originals whole, whatever retrieval holds them: their chunks (full-text entries and vectors
+        with them) in small transactions, then per original its aborted runs, captures and document row in one.
+        ``converted``: whether this call converted the index first (``make_secure``). The caller holds the
+        exclusive deletion lock."""
+        shas = sorted(set(sha256s))
+        if not self.exists():
+            return {"documents": 0, "captures": 0, "chunks": 0, "converted": False}
+        documents = captures = chunks = 0
+        with self._db() as db:
+            converted = self._make_secure(db) if self._indexed(db, shas) else False
+            for sha in shas:
+                chunks += self._remove_chunks(db, sha)
+                db.execute("BEGIN IMMEDIATE")
+                try:
+                    db.execute("DELETE FROM aborted WHERE sha256 = ?", (sha,))
+                    captures += db.execute("DELETE FROM captures WHERE sha256 = ?", (sha,)).rowcount
+                    documents += db.execute("DELETE FROM documents WHERE sha256 = ?", (sha,)).rowcount
+                    db.execute("COMMIT")
+                except BaseException:
+                    if db.in_transaction:
+                        db.execute("ROLLBACK")
+                    raise
+        return {"documents": documents, "captures": captures, "chunks": chunks, "converted": converted}
+
+    def holds_any(self, sha256s) -> list[str]:
+        """Which of these originals the index still holds anything of (a document row, a capture, a chunk or an
+        aborted run), asked by key."""
+        if not self.exists():
+            return []
+        found = []
+        with self._db() as db:
+            for sha in sorted(set(sha256s)):
+                if any(db.execute(f"SELECT 1 FROM {table} WHERE sha256 = ? LIMIT 1", (sha,)).fetchone()
+                       for table in ("documents", "captures", "chunks", "aborted")):
+                    found.append(sha)
+        return found
 
     def rebuild_fts(self) -> str:
         with self._db() as db:

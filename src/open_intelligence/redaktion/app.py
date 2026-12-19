@@ -57,8 +57,8 @@ from open_intelligence.knowledge import library, marks, texts
 from open_intelligence.knowledge.export import FOLDER_NOT_FOUND
 from open_intelligence.knowledge.labels import (SUPERSESSION_END_REASONS as END_REASON_NAMES, supersession_end_line,
                                                 supersession_ended)
-from open_intelligence.knowledge.labels import (passing_on_note, state_name, supersede_warning, superseded_now,
-                                               ways_text)
+from open_intelligence.knowledge.labels import (deletion_notes, passing_on_note, state_name, supersede_warning,
+                                               superseded_now, ways_text)
 from open_intelligence.knowledge.store import (CLAIM_KINDS, PERSON_RENDERINGS, READ_OPERATIONS, REASONS, FassungChanged,
                                               KnowledgeError, KnowledgeStore)
 from open_intelligence.redaktion.jobs import Jobs
@@ -842,7 +842,7 @@ async def block_item(request: Request):
              "history_ref": f"Verlaufsreferenz {target}"}
     return _back(f"/aussage/{claim}", f"{names[kind]} {'gesperrt und gelöscht' if delete else 'gesperrt'} "
                  f"({REASONS[reason]})" + (f"; erneut zu prüfen: {', '.join(f'A{c}' for c in again)}" if again else "")
-                 + f". {ways_text(result['ways'])}")
+                 + f". {ways_text(result['ways'])}" + "".join(f" {note}" for note in deletion_notes(result)))
 
 
 @_guarded

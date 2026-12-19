@@ -218,7 +218,10 @@ uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
      before any deletion can run, so nothing of a deleted original is stored again.
   3. *Physical destruction* is kept apart, in two parts:
      - inside the database files, SQLite `secure_delete` overwrites deleted rows (original store, document
-       index, knowledge layer, entity store), and the full-text index merges its segments after a removal;
+       index, knowledge layer, entity store). The full-text table of the document index overwrites the
+       entries of a removed original at once (FTS5 `secure-delete`) and removes it in small transactions, so
+       a deletion holds no other program for long; an index made before 19.12.2026 is converted once, at its
+       first removal, and the command says so (it needs SQLite 3.42 or newer, docs/deployment.md);
      - on the storage medium (journal files that were already deleted, file-system copies, SSD cells,
        backups) nothing is guaranteed.
 
@@ -360,7 +363,11 @@ uv run --group embeddings open-intelligence documents search 'Wer ist verantwort
 Local extraction (HTML/XML/text/JSON deterministic; PDF and DOCX with the optional Docling
 group), structure-aware chunks and a SQLite FTS5 index per scope; optional semantic and
 hybrid search with a local embedding model. Results are shown only
-if their originals are still stored and permitted. Details, formats and the offline
+if their originals are still stored and permitted. An original whose text version is blocked or deleted in the
+knowledge layer (in the scope, or for a workspace in the public area) is not processed: `documents process`,
+`documents rebuild-index --reprocess` and the Redaktion refuse it (`REFUSED`, without its wording), because the
+owner's decision of 17.12.2026 allows it only with a recorded permission and none can be recorded yet. A deletion
+while an original is extracted leaves nothing of it in the index. Details, formats and the offline
 Docling installation: [docs/documents.md](docs/documents.md).
 
 Embedding compatibility checks the model files and the full profile (including prefixes
@@ -1217,7 +1224,13 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   own use; the other places of the document), on the command line and in the Redaktion, whose block form says
   the same per reason before; `--json` gives the codes under `ways`.
   `--delete` also removes that content from the database (with SQLite `secure_delete`) and the text
-  files; the block row stays as a tombstone with the code. **Limit:** this does not reach copies outside
+  files; the block row stays as a tombstone with the code. Deleting a text version also takes its original
+  out of the document index of the scope at once and, for a deletion in the public area, out of every
+  workspace's index together with the workspace's own text files of it; ended stagings of outputs are
+  swept. If one of these steps fails, the deletion still stands: the answer says what is left (numbers and
+  scope names, never wording or paths), `knowledge verify` reports it, and `originals purge-derived --confirm`
+  finishes it (`documents rebuild-index` too, for the index). What deletions before 19.12.2026 left in an
+  index is reported once by `knowledge verify` and removed the same way. **Limit:** this does not reach copies outside
   the database file (backups, Time Machine, file-system or SSD remnants); complete physical deletion
   and tenant isolation follow in the later security work.
   `prune` lists text versions and history references whose original is gone or no longer permitted
@@ -1619,9 +1632,9 @@ without a case (uploads and what the connectors fetched into it); the public are
   number, kind and relation, but names the original by nothing (`knowledge show --json`, `entry show --json`, the
   Redaktion); the topic's list of originals leaves it out. The inventory listings for the operator are the
   exception (`originals list`, `show`, `legacy-list` and `verify`, and the document lines of `documents status`;
-  see „Names of a blocked original“ above): they keep its SHA-256 and retrieval id, never its names. One exception
-  stands until a later package of the simplification plan: a
-  blocked, not deleted original is still processed into the document index (nothing of it is shown). A block set in the public area holds for every workspace that reads it; a
+  see „Names of a blocked original“ above): they keep its SHA-256 and retrieval id, never its names. A blocked or
+  deleted original is not processed into the document index (Paket 11; a row written before the block stays and
+  is withheld; a block set while one run extracts the original does not stop that run, the next is refused). A block set in the public area holds for every workspace that reads it; a
   workspace's own block holds in that workspace. If block data cannot be read, nothing is shown. Every
   question about blocks is read twice, through the indexes and from the tables alone; if the two readings
   differ for what is asked, the block data counts as damaged and the question is refused instead of

@@ -57,7 +57,8 @@ uv run open-intelligence documents rebuild-index --actor NAME [--workspace W] [-
 - `status`: lists processed documents with extraction status and warnings, embedding coverage, and stale entries (original deleted or no longer permitted).
 - `rebuild-index`
   - Rebuilds the full-text table from the stored chunks.
-  - Removes entries whose originals are gone or no longer permit processing.
+  - Removes entries whose originals are gone or no longer permit processing, as a deletion does: under the
+    exclusive deletion lock, in small transactions (about 0.1 s each), the full-text entries overwritten at once.
   - With `--reprocess`, re-extracts every indexed original.
   - Originals are only read, never changed.
 - Exit codes: 0 success, 1 nothing found, 2 usage or authorization error, 3 partial (some originals not extractable), 4 failed.
@@ -252,7 +253,27 @@ uv run --group documents --group embeddings python scripts/measure_devices.py \
 - `documents.sqlite3` lives next to `index.sqlite3` in the partition directory: the store root for the public area, `workspaces/<id>/` for a workspace.
 - It records its scope when created; opening it with another scope fails.
 - Processing a public original inside a workspace writes the workspace index; the derived data stays private.
-- Deleting an original with `originals delete` removes it from the document index of every affected scope at once: the scope it was stored in and, for an original of the public area, every workspace (`acquisition/deletion.py`). Nothing is indexed again after a deletion.
+- Deleting an original with `originals delete` removes it from the document index of every affected scope at once: the scope it was stored in and, for an original of the public area, every workspace (`acquisition/deletion.py`). Where no copy backs it (ADR-080: a public copy never backs a workspace's deletion), the original goes from that index whole, whatever capture still holds it there; where a copy backs it, only the deleted capture goes. Processing refuses a blocked or deleted original (see "Blocked and deleted originals are not processed" below), so nothing of a deleted original's text is indexed again.
+- Deleting a text version (`knowledge block text_version ID --reason … --delete`, also in the Redaktion and by `knowledge prune --apply`) takes its original out of the scope's document index at once, after the deletion has committed. A deletion in the public area also takes it out of every workspace's index, with or without a knowledge database there, and removes the workspace's own text files of that original (owner decision 3 of 19.12.2026); ended stagings of outputs are swept as well (decision 6). A step that fails does not undo the deletion: the command says what is left (numbers and scope names only), `knowledge verify` reports it, and `originals purge-derived --confirm` finishes it; so does `documents rebuild-index` for the index. The same finder reports and removes what deletions before Paket 11 left in an index: after the update `knowledge verify` names it once.
+- A removal from the index (`DocumentIndex.remove_capture`, `remove_documents`) deletes the chunks of an original in
+  small transactions of about 0.1 s with a short pause between them, then its captures, aborted runs and document
+  row in one, so a stopped removal is found again and finished. The full-text table overwrites the entries of a
+  deleted chunk at once (FTS5 `secure-delete`, ADR-080 amendment of Paket 11): the removed text is in no chunk, hit,
+  vector or byte of the file afterwards, and no removal rewrites the whole index. A new index has this from its
+  creation. An index made before is converted once (`secure-delete` on and one `optimize`, as long as one rewrite of
+  the whole full-text table: about three minutes at 100,000 documents, during which other programs on that index
+  fail after their 5 s wait) at the first removal of an indexed original from it, under the exclusive deletion
+  lock; `originals delete` and `rebuild-index` say so. Opening or reading an index never converts it.
+- Measured on a synthetic index of 100,000 documents (49 GB, about 100 chunks each; Paket 11): removing one
+  original took 188 s and 222 s in one transaction before, and every search, retrieval and write on the index
+  failed meanwhile; after the conversion it takes 6 s to 14 s in 17 or 18 transactions. Each chunk takes 20 ms to
+  40 ms, but the first chunk of a removal can take 3 s to 5 s while the file is not in the memory cache (the index
+  is larger than the memory), so a program that waits its 5 s for the file can still fail once then. The removing
+  connection keeps the pages of a step in memory until its commit (`cache_spill` off), so readers are not shut out
+  early while that first chunk is being removed. Measured again with it (three removals): no program failed, the
+  longest transaction was 4 s, but a reader still waited up to 4.99 s; staying under 5 s is not shown at this size.
+- The document index needs SQLite 3.42 or newer (FTS5 `secure-delete`). With an older library no index is made
+  and nothing is removed from an index made before; the command says so, and a deletion stays open.
 
 ## Limitations
 
@@ -335,12 +356,25 @@ uv run --group documents --group embeddings python scripts/measure_devices.py \
     its file name; the document stays listed with SHA-256, retrieval ids, status and counts; the index keeps the
     record id; a record whose decision cannot be made, for example because block data cannot be read, is withheld
     the same way and listed as not permitted, and the report goes on), and
-    `documents process` prints that note for an original whose text version is blocked or deleted in the
-    knowledge layer. The index keeps the warnings with the row, as it keeps the chunks; a block does not remove
-    them, `originals delete` does. A blocked, not deleted original is still processed when asked; the owner's
-    decision of 17.12.2026 (decision 8 of the simplification plan) is that it may be processed for search only with
-    a documented permission by block reason and source rules, otherwise processing is suspended. That rule is built
-    in package 8; until then this sentence describes the code.
+    `documents process` prints that note for an original that is blocked while that run extracts it (see below).
+    The index keeps the warnings with the row, as it keeps the chunks; a block does not remove them, deleting the
+    text version or `originals delete` does.
+  - **Blocked and deleted originals are not processed** (owner decision 8 of 17.12.2026, built in Paket 11 of
+    #207): an original whose text version is blocked or deleted in the knowledge layer of the scope (for a
+    workspace also in the public area) may be processed for search only with a recorded permission by block
+    reason and source rules. No such permission can be recorded yet, so `documents process` (also `--force`),
+    `documents rebuild-index --reprocess` and the job of the Redaktion refuse it (`refused`, a fixed message
+    without wording or path): nothing is extracted, no row, capture or aborted run is written. Block data that
+    cannot be read refuses as well (fail closed). The blocks are asked once at the start under the shared deletion
+    lock; at each write (a capture added, an aborted run kept, the index written) they are asked again under the
+    same lock only if the deletion identifier changed since the start, that is, if a deletion ran meanwhile (or
+    the identifier cannot be read). So a deletion during the extraction leaves nothing in the index. **Limit:** a
+    block alone does not change the identifier: a block set while one run extracts the original does not stop
+    that run; its row is written and withheld wherever it is read, and the next run is refused.
+    Because `documents process --all` takes every stored original, each blocked or deleted original is refused
+    on every such run: as long as one is stored, the run does not end with success but as partial (or as failed
+    if nothing else is processed). A regular run (cron, monitoring) cannot tell a new failure from the exit code
+    alone and should read the list of outcomes.
   - A document index of format 3 cannot be opened by a program from before F6 (“unsupported document index
     format”); it can be rebuilt from the originals (`rebuild-index --reprocess`).
 - Separation of scopes is for one local operator, as everywhere in the store. It is not access control between users.

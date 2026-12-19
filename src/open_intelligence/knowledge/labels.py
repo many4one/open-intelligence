@@ -56,6 +56,20 @@ def ways_text(ways: dict) -> str:
     return text + (f" {hint}" if hint else "")
 
 
+def deletion_notes(result: dict) -> list[str]:
+    """After the deletion of a text version (Paket 11 of #207): what of its text derived data still holds because
+    a step failed (``unfinished``), and the scopes whose document index was converted once on the way. Numbers and
+    scope names only."""
+    notes = []
+    if result.get("document_index_converted"):
+        notes.append("Der Dokumentindex von " + ", ".join(result["document_index_converted"]) + " wurde einmal "
+                     "umgestellt: Löschungen überschreiben die gelöschten Sucheinträge von nun an sofort.")
+    if result.get("unfinished"):
+        notes.append("Noch nicht abgeschlossen (die Löschung selbst gilt; 'originals purge-derived --confirm' "
+                     "beendet den Rest): " + "; ".join(result["unfinished"]))
+    return notes
+
+
 def passing_on_note(reasons: dict, barring) -> str:
     """Before a claim, a quote or a history comparison is blocked: which reasons also keep the whole document
     from going out, and which leave it open. ``reasons``: code → German name; ``barring``: the codes that bar

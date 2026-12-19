@@ -325,12 +325,14 @@ Zitat oder einem Verlaufsvergleich ist das die gesperrte Stelle; das ganze Dokum
 Rechtliche Anforderung, Berechtigung entzogen, Quellbedingungen geändert und Quelle zurückgezogen nicht mehr in
 Fallpakete, Kopien für Dritte und Anfragen an Modelle außerhalb dieses Rechners, sonst erst mit der Sperre seiner
 Textfassung. Die Sperre sagt, welche Wege danach geschlossen sind und welche offen bleiben, nach dem Stand des
-Dokuments (auch frühere Sperren und solche des öffentlichen Bereichs zählen). Ein gesperrtes, nicht
-gelöschtes Original wird für die Suche nur mit festgehaltener Erlaubnis nach Sperrgrund und Quellregeln
-verarbeitet, sonst ruht die Verarbeitung (Entscheidung vom 17.12.2026; gebaut in Paket 8 des
-Vereinfachungsplans, bis dahin verarbeitet `documents process` es noch, ohne etwas davon zu zeigen). Bei einer
-**Löschung** wird er entfernt; ein Grabstein ohne geschützten Inhalt bleibt, und nach der Löschung wird nichts
-neu indexiert. Nur anhängen hindert beides nicht. Was jede Art genau erreicht, steht im README
+Dokuments (auch frühere Sperren und solche des öffentlichen Bereichs zählen). Ein gesperrtes oder gelöschtes
+Original wird für die Suche nur mit festgehaltener Erlaubnis nach Sperrgrund und Quellregeln verarbeitet, sonst
+ruht die Verarbeitung (Entscheidung vom 17.12.2026, gebaut in Paket 11 des Vereinfachungsplans). Eine solche
+Erlaubnis lässt sich noch nicht festhalten; `documents process`, `rebuild-index --reprocess` und die Redaktion
+lehnen es also ab. Eine Sperre allein hält einen Lauf, der das Original gerade aufbereitet, nicht auf; erst
+der nächste wird abgelehnt. Bei einer **Löschung** wird er entfernt; ein Grabstein ohne geschützten Inhalt bleibt,
+und nach der Löschung wird nichts neu indexiert. Nur anhängen hindert beides nicht. Was jede Art genau erreicht,
+steht im README
 („Deleting an original“ unter „Search and download sources“ und „Knowledge: claims, evidence and
 reviews“).
 
