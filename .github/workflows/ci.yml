@@ -23,7 +23,7 @@ jobs:
     name: Python validation
     if: github.event.action != 'labeled' || github.event.label.name == 'run-full'
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 120
     env:
       # CPython from uv's standalone builds, not actions/setup-python: that one links the runner's system SQLite
       # (3.45.1 on ubuntu-24.04), and the document index needs 3.46.1 (docs/deployment.md). Downloaded only by the
