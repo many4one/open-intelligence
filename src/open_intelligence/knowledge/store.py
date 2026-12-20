@@ -1466,11 +1466,33 @@ def database_opener(ctx, authority):
     return opener
 
 
-def wholeness(ctx, actor_authority):
+def wholeness(ctx, actor_authority, *, documents_index: bool = False):
     """``store_check.examine_scope`` for ``ctx``, restoring interrupted writes through the stores' own connections
-    (#207 Paket 12): what ``knowledge verify`` and ``originals verify`` check first."""
+    (#207 Paket 12): what ``knowledge verify`` and ``originals verify`` check first. The content of the document
+    index only with ``documents_index`` (#207 Paket 13, stage D)."""
     from open_intelligence.data import store_check
-    return store_check.examine_scope(ctx, database_opener(ctx, actor_authority))
+    return store_check.examine_scope(ctx, database_opener(ctx, actor_authority), documents_index=documents_index)
+
+
+def compact(ctx, actor_authority):
+    """``knowledge compact`` (#207 Paket 13, E1 way B, owner decision of 20.12.2026): every database of ``ctx``'s own
+    partition, and for the public area of every workspace too, written anew (``data.compaction.compact``), each
+    through its store's own connection. Refused while the deletion lock is held (it is taken exclusively, without
+    waiting) or a deletion is open."""
+    from open_intelligence.acquisition import deletion
+    from open_intelligence.data import compaction, store_check
+
+    def own(partition):
+        opener = database_opener(partition, actor_authority)
+        return lambda name: opener("", partition.directory, partition.scope, name)
+    partitions = [("", ctx.directory, own(ctx))]
+    if not ctx.is_private:
+        for where, directory, _scope, _names, _restore in store_check.areas(ctx)[1:]:
+            workspace = scopes.ScopeContext.workspace(ctx.root, directory.name, rules=ctx.rules,
+                                                      public_providers=ctx.public_providers)
+            partitions.append((where, directory, own(workspace)))
+    return compaction.compact(partitions, open_deletions=len(deletion.pending(ctx.root)),
+                              lock=lambda: scopes.deletion_lock(ctx.root, exclusive=True, wait=False))
 
 
 class KnowledgeStore:
@@ -1616,7 +1638,7 @@ class KnowledgeStore:
         return {"path": str(self.path), "exists": True, "from": before["version"], "to": after["version"],
                 "rows": sum(t["rows"] for t in after["tables"].values()), "problems": problems}
 
-    def verify_store(self) -> dict:
+    def verify_store(self, *, documents_index: bool = False) -> dict:
         """What ``knowledge verify`` reports (K2, ADR-080 section 2, amendment E-2): the triggers of the erasure
         records present and unchanged, no open record, every erased hash by its table's rule
         (``erasure.check``). Read under the shared deletion lock, so no erasure is seen half done.
@@ -1644,9 +1666,13 @@ class KnowledgeStore:
         (``store_check.compare``, owner decisions 1 and 2 of 19.12.2026): this knowledge database after it is opened
         (its erasure triggers stay with ``erasure.check``), the others read only, none that was named above. A
         missing, changed or unknown table, index or trigger is a problem line; a database of an older schema
-        version is not compared (a note), one of a newer version is a problem."""
+        version is not compared (a note), one of a newer version is a problem.
+
+        The content of the document index (``documents.sqlite3``) is checked only with ``documents_index``: at
+        100,000 documents that check takes minutes (#207 Paket 13, stage D, owner decision of 20.12.2026). Without,
+        ``not_checked`` says so and how to check it."""
         from open_intelligence.data import store_check
-        whole = wholeness(self.ctx, self.authority)
+        whole = wholeness(self.ctx, self.authority, documents_index=documents_index)
         report = {"path": str(self.path), "erasures": 0, "problems": []}
         # The further checks read these databases (the blocks and originals of the public area too). They do not
         # run while one of them was not checked (another program writes it, or its interrupted write is not
@@ -1676,7 +1702,7 @@ class KnowledgeStore:
                 notes += found[1]
         report["problems"] = sorted(report["problems"] + whole.problem_lines() + structure)
         report.update(notes=whole.note_lines() + report.pop("notes", []) + notes, damaged=whole.damaged,
-                      unsettled=whole.unsettled)
+                      unsettled=whole.unsettled, not_checked=list(whole.not_checked))
         return report
 
     def _said(self, error: BaseException) -> str:
@@ -5371,7 +5397,7 @@ class KnowledgeStore:
                 if pair not in contradictions:
                     contradictions.append(pair)
                     noted.append({"link": link["id"], "claims": pair, "note": link["note"], "at": link["at"],
-                                  "actor": link["actor"]})
+                                  "actor": link["actor"], "hidden": link["hidden"]})   # an end is hidden
         # ``originals`` are SHA-256 as assigned: whoever shows them asks the library's gate for each.
         # ``case_names`` of the claims count as cases of the entry while that case is present; ``removed``: the notes of
         # removed assignments (reason, who, when), without their own notes.
@@ -5392,6 +5418,20 @@ class KnowledgeStore:
         return {"entry": entry, "claims": claims, "cases": sorted(cases), "contradictions": contradictions,
                 "contradiction_links": noted, "originals": originals, "assignments": assignments,
                 "removed": removed}
+
+    @staticmethod
+    def entry_counts(view: dict) -> dict:
+        """What a list of entries counts of one ``entry_view``: only what may be shown now (Paket 13, wert-listen-2).
+        A claim counts if it is neither blocked nor deleted and its text is not hidden; ``disputed`` among those; a
+        contradiction if neither of its claims is hidden (in the entry or not); a case if it is assigned to the entry
+        or is the case of a claim that counts. Originals are counted by whoever shows them, through the library's
+        gate. Nothing here names or counts what is hidden."""
+        shown = [c for c in view["claims"] if not (c["hidden"] or c["text_hidden"] or c["text"] is None)]
+        cases = {a["ident"] for a in view["assignments"] if a["kind"] == "case"}
+        cases |= {c["case_name"] for c in shown if c["case_present"]}
+        return {"claims": len(shown), "cases": len(cases),
+                "contradictions": sum(1 for link in view["contradiction_links"] if not link["hidden"]),
+                "disputed": sum(1 for c in shown if c["status"]["support"] == "disputed")}
 
     # -- blocking and deletion ------------------------------------------------------------------
 
@@ -5633,14 +5673,16 @@ class KnowledgeStore:
         result = {"kind": kind, "id": target, "mode": "deleted" if delete else "blocked", "claims": affected,
                   "ways": self._ways(kind, reason, originals)}
         if kind == "text_version" and delete:
-            unfinished, converted = self._remove_derived_of(row["original_sha256"], swept=original is None)
+            unfinished, converted, cleaned = self._remove_derived_of(row["original_sha256"], swept=original is None)
             if unfinished:
                 result["unfinished"] = unfinished
             if converted:
                 result["document_index_converted"] = converted
+            if cleaned:
+                result["document_index_cleaned"] = cleaned
         return result
 
-    def _remove_derived_of(self, original: str, *, swept: bool) -> tuple[list[str], list[str]]:
+    def _remove_derived_of(self, original: str, *, swept: bool) -> tuple[list[str], list[str], list[str]]:
         """After the commit of the deletion of a text version of ``original`` (Paket 11 of #207): what was derived
         from its text goes at once. Its rows in this scope's document index; for a deletion in the public area also
         in the document index of every workspace (with or without a knowledge database there) and the workspace's
@@ -5648,8 +5690,9 @@ class KnowledgeStore:
         the deletion of an original, which does it itself) also every ended staging of outputs (decision 6). Nothing
         raises here: the deletion is committed. What failed is returned (numbers and scope labels only), stays
         visible in ``knowledge verify`` and is finished by ``originals purge-derived --confirm``. Returns what is
-        unfinished and the scopes whose document index was converted once on the way."""
-        unfinished, converted, contexts = [], [], [self.ctx]
+        unfinished and the scopes whose document index was converted, and cleaned of the keys of earlier removals,
+        once on the way."""
+        unfinished, converted, cleaned, contexts = [], [], [], [self.ctx]
         if not self.ctx.is_private:
             try:
                 workspaces, invalid = scopes.WorkspaceRegistry(self.ctx.root).list()
@@ -5677,6 +5720,8 @@ class KnowledgeStore:
                 continue
             if done["converted"]:
                 converted.append(ctx.label)
+            if done["cleaned"]:
+                cleaned.append(ctx.label)
         if swept:
             from open_intelligence.data import output
             try:
@@ -5688,7 +5733,7 @@ class KnowledgeStore:
                     unfinished.append(f"{len(left.left)} part(s) of ended outputs' staging could not be removed")
             except Exception as error:  # noqa: BLE001 - reported
                 unfinished.append(f"the staging of outputs could not be swept ({type(error).__name__})")
-        return unfinished, converted
+        return unfinished, converted, cleaned
 
     def texts_deleted_in_public(self, originals) -> list[str]:
         """For a workspace: the names of its own text files of these originals (whose text version the public area

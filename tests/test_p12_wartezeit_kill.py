@@ -5,7 +5,8 @@ In the child a read in progress (an open cursor of a second connection, started 
 lock) holds the first commit up past its short wait, so that commit is refused and the step rolled back. The child
 ends itself right after the refused COMMIT (it still holds the lock that stops new readers, and its journal is on
 disk), right before or right after that ROLLBACK. Every case: the file stays whole, the writer never fails, the removal run again finishes it, and the
-marker word is nowhere in the file. Each child has a time limit. Synthetic data only.
+marker word is nowhere in the file in these cases (a check of these cases, no promise for every file: pieces can
+remain in the unused space of pages until the store is compacted, ADR-080 section 5). Each child has a time limit. Synthetic data only.
 """
 
 from __future__ import annotations

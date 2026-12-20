@@ -48,6 +48,8 @@ COMMANDS = {"process": "extract and index stored originals of this scope",
 DOCLING = None  # replaced in tests
 CONVERTED = ("The document index was converted once: from now on a removal overwrites the deleted search entries at "
              "once (secure-delete), and no removal rewrites the whole index any more.")
+CLEANED = ("The document index was cleaned once: search keys holding words of removed originals, left by removals "
+           "before, are gone (Paket 13).")
 ENCODER = None  # replaced in tests: callable(model_dir) -> encoder
 
 
@@ -233,6 +235,11 @@ def main(argv) -> int:
                   f"re-extracted {len(report['reprocessed'])}; full-text index {report['fts']}. Originals unchanged.")
             if report.get("index_converted"):
                 print(CONVERTED)
+            if report.get("index_cleaned"):
+                print(CLEANED)
+            if report["removed_captures"] or report["removed_documents"]:
+                from open_intelligence.data.compaction import FREE_SPACE
+                print(FREE_SPACE)       # E1 (#207 Paket 13): what it removed, until the store is compacted
         return OK
     except ModelError as error:
         print(f"Embedding model: {error}", file=sys.stderr)

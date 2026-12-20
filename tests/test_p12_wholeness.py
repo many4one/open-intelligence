@@ -180,9 +180,9 @@ def own(root: Path) -> Path:
     return registry.path(registry.resolve("fall").workspace_id)
 
 
-def knowledge(root, capsys, *workspace):
+def knowledge(root, capsys, *workspace, options=()):
     code = knowledge_cli.main(["verify", "--actor", ACTOR, "--store", str(root),
-                               *(("--workspace", *workspace) if workspace else ())])
+                               *(("--workspace", *workspace) if workspace else ()), *options])
     said = capsys.readouterr()
     return code, said.out, said.err
 
@@ -235,16 +235,27 @@ def test_every_damage_of_every_database_is_named_with_its_file_and_nothing_is_re
         clean(root, out, err)
         return
     before = digest(path)
-    code, out, err = knowledge(root, capsys, "fall")
+    # Damage inside the pages of the document index is found only on request (#207 Paket 13, stage D, owner
+    # decision of 20.12.2026): without the option both commands say that it was not checked and end without it.
+    inside = name == store_check.DOCUMENTS and kind in ("page", "index", "fts")
+    if inside:
+        code, out, err = knowledge(root, capsys, "fall")
+        assert code == OK and "keine Probleme" in out and "--documents-index" in out, out
+        clean(root, out, err)
+        code, out, err = originals(root, capsys, "fall")
+        assert code == OK and "DAMAGED" not in out and "NOTE    Der Dokumentindex" in out, out
+        clean(root, out, err)
+    code, out, err = knowledge(root, capsys, "fall", options=("--documents-index",) if inside else ())
     assert code == INTEGRITY, out
     assert f"database {name} is damaged" in out and "the way back is the last full backup" in out
     clean(root, out, err)
-    code, out, err = originals(root, capsys, "fall")
-    assert code == INTEGRITY, out
-    assert f"DAMAGED  database {name} is damaged" in out
-    clean(root, out, err)
+    if not inside:
+        code, out, err = originals(root, capsys, "fall")
+        assert code == INTEGRITY, out
+        assert f"DAMAGED  database {name} is damaged" in out
+        clean(root, out, err)
     assert digest(path) == before                 # named, never repaired or written
-    report = KnowledgeStore(context(root, "fall"), EVERYTHING).verify_store()
+    report = KnowledgeStore(context(root, "fall"), EVERYTHING).verify_store(documents_index=inside)
     assert report["damaged"] and store_check.examine(path).line() in report["problems"], report["problems"]
     if name == "wissen.sqlite3":            # not opened: no further check runs
         assert report["problems"] == sorted([store_check.examine(path).line(), "the further checks did not run: "
@@ -260,6 +271,10 @@ def test_originals_verify_finds_it_too_and_restores_an_interrupted_write(root, c
     damage(path, kind)
     code, out, err = originals(root, capsys, "fall")
     clean(root, out, err)
+    if kind == "page" and name == store_check.DOCUMENTS:   # its pages only on request (stage D, 20.12.2026)
+        assert code == OK and "DAMAGED" not in out, out
+        assert "„knowledge verify --documents-index“ (mit demselben --workspace) prüft ihn mit" in out, out
+        return
     if kind == "page":
         assert code == INTEGRITY and f"database {name} is damaged" in out, out
         if name == "index.sqlite3":    # the index of originals is not opened

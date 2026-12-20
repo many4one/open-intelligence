@@ -18,7 +18,7 @@
     open-intelligence knowledge claim end-supersession --claim OLD --successor NEW --reason CODE
     open-intelligence knowledge block claim|evidence|text_version|history_ref|entry ID --reason CODE [--delete]
     open-intelligence knowledge prune [--apply]
-    open-intelligence knowledge migrate | verify
+    open-intelligence knowledge migrate | verify [--documents-index] | compact
     open-intelligence knowledge text list SHA256 | prepare SHA256 [--pointer /p]
     open-intelligence knowledge text check (SHA256 | --all)
     open-intelligence knowledge text repair TEXT-VERSION
@@ -322,6 +322,19 @@ def build_parser() -> argparse.ArgumentParser:
                                       "and the file of every text version (missing, a link, another SHA-256). "
                                       "Reports only, repairs nothing ('knowledge text repair' writes a "
                                       "text file again)")
+    p.add_argument("--documents-index", action="store_true", dest="documents_index",
+                   help="also check the content of the document index (documents.sqlite3) for damage; takes minutes "
+                        "at many documents, and writers of the index wait meanwhile")
+    _common(p)
+    p = sub.add_parser("compact", help="Verdichten: schreibt jede Datenbank des Bereichs neu (VACUUM), damit nichts "
+                                       "Gelöschtes im freien Platz der Dateien bleibt; im öffentlichen Bereich auch "
+                                       "die der Arbeitsbereiche, mit --workspace nur dessen eigene",
+                       description="Schreibt jede Datenbank des Bereichs neu (VACUUM), damit keine Teile "
+                                   "gelöschter Texte im freien Platz der Dateien bleiben. Ändert keinen Inhalt. Lehnt "
+                                   "ab, solange eine Löschung läuft oder offen ist oder ein anderes Programm schreibt, "
+                                   "und wenn der freie Platz fehlt (etwa zweimal die Größe der Datei). Sperrt jede "
+                                   "Datenbank, solange sie neu geschrieben wird (beim Dokumentindex mit vielen "
+                                   "Dokumenten Minuten).")
     _common(p)
     text = sub.add_parser("text", help="text versions: the stored text a quote from an original is checked in") \
         .add_subparsers(dest="what", required=True)
@@ -1025,6 +1038,24 @@ def _article(articles: Articles, what: str, args) -> int:
     return cli_common.OK
 
 
+def free_space_sentence() -> str:
+    from open_intelligence.data.compaction import FREE_SPACE
+    return FREE_SPACE
+
+
+def compaction_code(report) -> int:
+    """Refused before anything was written: 4; a database not compacted, compacted while another program wrote it
+    and its row count differs (the count is then not comparable; a write that leaves the count as it was is not
+    told apart, the database counts as compacted), or compacted but its check after could not run: 3; a count that
+    differs without such a write, or a finding of the check after: 5."""
+    from open_intelligence.data import compaction
+    if report.refused:
+        return cli_common.FAILED
+    if any(d.state == compaction.REFUSED and d.detail.startswith("verdichtet, aber") for d in report.databases):
+        return cli_common.INTEGRITY
+    return cli_common.OK if report.complete else cli_common.PARTIAL
+
+
 def main(argv=None) -> int:
     return cli_common.run(_main, argv)
 
@@ -1063,16 +1094,23 @@ def _main(argv) -> int:
         if args.action == "collection":
             return _collection(Collections(Articles(store)), action.split()[1], args)
         if action == "verify":
-            report = store.verify_store()
+            report = store.verify_store(documents_index=args.documents_index)
             lines = [f"{ctx.label}: {report['erasures']} Bereinigungsvermerke, "
                      + ("keine Probleme" if not report["problems"] else "PROBLEME:")]
             lines += [f"  {p}" for p in report["problems"]]
-            lines += [f"  Hinweis: {n}" for n in report["notes"]]
+            lines += [f"  Hinweis: {n}" for n in report["notes"] + report["not_checked"]]
             _print(args, report, lines)
             # a damaged database is 5; a database not checked (interrupted and not restored, or written by another
             # program now) or any other problem is 3; a restored write is a note only (owner decision 5, 19.12.2026)
             return cli_common.INTEGRITY if report["damaged"] else cli_common.PARTIAL if report["problems"] \
                 else cli_common.OK
+        if action == "compact":
+            from open_intelligence.data import compaction
+            from open_intelligence.knowledge.store import compact
+            report = compact(ctx, authority)
+            _print(args, report.as_dict(), [f"{ctx.label}: Verdichten"] + [f"  {line}" for line in
+                                                                         compaction.lines(report)])
+            return compaction_code(report)
         if action == "migrate":
             report = store.migrate()
             if not report["exists"]:
@@ -1195,7 +1233,8 @@ def _main(argv) -> int:
             found = store.prune(actor=args.actor, apply=args.apply)
             _print(args, found, [f"{f['kind']} {f['id']}: {f['reason']}" for f in found]
                    + [("gelöscht" if args.apply else "nur aufgelistet; mit --apply löschen") if found
-                      else "nichts zu entfernen"])
+                      else "nichts zu entfernen"]
+                   + ([free_space_sentence()] if args.apply and found else []))
     except (KnowledgeError, CaseError, source_text.OriginalError, ScopeError, QueryError) as error:
         print(f"error: {error}", file=sys.stderr)
         return cli_common.USAGE

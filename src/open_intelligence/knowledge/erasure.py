@@ -1521,15 +1521,17 @@ def remove_deleted(ctx, authority, *, index_originals, text_originals=()) -> dic
     """Remove from this scope what derived data holds of these originals: their rows in the document index
     (``DocumentIndex.remove_documents``) and, for a workspace, its own text files of ``text_originals`` (originals
     whose text version the public area deleted; ``KnowledgeStore.remove_texts_deleted_in_public``). Only under the
-    exclusive deletion lock. Returns the numbers removed and whether the index was converted once on the way."""
+    exclusive deletion lock. Returns the numbers removed and whether the index was converted or cleaned once on the
+    way (Paket 11; the keys of earlier removals, Paket 13)."""
     if not holds_deletion_lock(ctx.root, exclusive=True):
         raise ErasureRefused("what is left of a deleted text version is removed only under the exclusive deletion "
                              "lock")
-    done = {"documents": 0, "texts": 0, "converted": False}
+    done = {"documents": 0, "texts": 0, "converted": False, "cleaned": False}
     held = ctx.document_index().holds_any(index_originals) if index_originals else []
     if held:            # an index that holds none of them is not written to (nor converted)
         removed = ctx.document_index().remove_documents(held)
         done["documents"], done["converted"] = removed["documents"], removed["converted"]
+        done["cleaned"] = removed["cleaned"]
     if text_originals and ctx.is_private and (ctx.directory / "wissen.sqlite3").is_file():
         done["texts"] = len(_knowledge(ctx, authority).remove_texts_deleted_in_public(
             set(text_originals)))

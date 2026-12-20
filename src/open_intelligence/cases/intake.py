@@ -96,6 +96,9 @@ class Intake:
             for part in outcome.parts:
                 if part.get("status") == "stored":
                     self.report.stored += 1
+                if part.get("repaired"):   # no title: the original may be blocked here (Paket 8)
+                    self.report.notes.append("a stored copy that had failed verification was replaced by the "
+                                             "fresh download")
                 if part.get("status") == "failed" and failures:
                     self.report.problems.append(f"{outcome.item.title[:80]}: {part['error']}")
                 if part.get("sha256"):

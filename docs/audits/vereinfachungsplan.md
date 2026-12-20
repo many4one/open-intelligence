@@ -652,6 +652,80 @@ Passage geprüft worden.
 - **Rückfall:** Hat ein Weg die Prüfung vor dem Export an Dritte nicht ausgeführt, führt die Freigabe sie selbst aus.
   Sie lehnt nie nur deshalb ab, weil die Prüfung nicht lief.
 
+**Zu Paket 13 angenommen am 20.12.2026** („Alles wie empfohlen“):
+
+- **Entscheidung 14, ja zu allen drei Teilen:**
+  - Der NeuRIS-Abruf endet nach 20 Seiten oder wenn der Dienst eine Seite nennt, die er schon geschickt hat. Die
+    Ausgabe sagt es in einer Notiz.
+  - `/themen` zählt nur, was gezeigt werden darf: keine gesperrten oder gelöschten Aussagen, keine mit verborgenem
+    Text, keine Widersprüche mit solchen Aussagen und keinen Fall, den nur eine solche Aussage einbringt. Die Seite
+    des Themas selbst bleibt, wie sie ist; dort können also mehr Kästen stehen, als `/themen` zählt.
+  - Die Vorschau überschreibt keine fremden Dateien in `kern/`. Liegt dort etwas anderes als die Dateien dieser
+    Software, lehnt sie ab, bevor die Seite entsteht. Fehlende Dateien legt sie nur neu an und ersetzt nie etwas.
+    Nach einem Update mit geänderten KERN-Dateien braucht eine neue Vorschau deshalb einen neuen Ordner.
+- **Eine Teständerung:** In `tests/test_ways_out.py` (`INVENTORY`) steigt die Zahl für `comparison/pages.py` von 11
+  auf 18. Die sieben neuen Stellen dienen nur dem sicheren Ablegen der KERN-Dateien neben der Vorschau; keine
+  Stelle fällt weg.
+- **Ein neuer Eintrag** in der Befehlsliste der Tests (`tests/cli_contract.json`) für die neue Prüfoption der
+  Stufe D ist freigegeben und eingetragen (`knowledge verify --documents-index`).
+- **Stufe D, `verify` ohne Dokumentindex (entschieden und gebaut am 20.12.2026):** `knowledge verify` prüft den
+  Inhalt des Dokumentindex (`documents.sqlite3`) ohne Option nicht mehr auf Schäden und sagt das in einer deutschen
+  Zeile. Mit `--documents-index` prüft es ihn mit (Exit 5 bei Schaden). Bei 100.000 Dokumenten dauert diese
+  Prüfung etwa 8 bis 9 Minuten, und das Einlesen wartet so lange. Nur `knowledge verify` bekommt die Option.
+  `originals verify` lässt die Prüfung auch aus und verweist auf `knowledge verify --documents-index` (mit demselben
+  `--workspace`). Weiter ohne Option gefunden werden: eine Datei, die keine Datenbank ist, eine abgeschnittene Datei,
+  ein unterbrochenes Schreiben und ein anderes Programm, das gerade schreibt.
+- **Vier freigegebene Teständerungen** in `tests/test_p12_wholeness.py`: die Fälle `[documents.sqlite3-page]`,
+  `[documents.sqlite3-index]` und `[documents.sqlite3-fts]` von
+  `test_every_damage_of_every_database_is_named_with_its_file_and_nothing_is_repaired` sowie
+  `[documents.sqlite3-page]` von `test_originals_verify_finds_it_too_and_restores_an_interrupted_write`. Sie
+  erwarteten Exit 5 ohne Option; jetzt erwarten sie ohne Option Exit 0 mit der Zeile und Exit 5 mit der Option.
+  Andere bestehende Tests ändern sich nicht.
+- **W3, Wörter gelöschter Dokumente im Volltextindex:** wird vor der Abnahme behoben. Gebaut: Nach einer Löschung
+  steht kein Wort des gelöschten Dokuments mehr als Trennschlüssel oder in einem verbrauchten Segment des
+  Volltextindex.
+- **E1, Reste im freien Platz der Seiten (entschieden am 20.12.2026, Weg B, gebaut):** SQLite kann beim Umbau seiner
+  Seiten ältere Kopien von Zeilen im ungenutzten Platz einer Seite lassen; die erreicht `secure_delete` nicht. Das
+  steht jetzt in ADR-080 Abschnitt 5 als Grenze auf Dateiebene, für jede Datenbank; jedes Versprechen über die Bytes
+  ist darauf eingeengt (Nachtrag Paket 11, Stufe E, docs/documents.md, README, Beschreibungen der Tests dieses
+  Zweigs). Jede Löschung sagt es in einem deutschen Satz (`originals delete` und `purge-derived`,
+  `knowledge block … --delete`, `knowledge prune --apply`, `documents rebuild-index`, wenn es etwas entfernt,
+  `case delete`, die Redaktion). Der neue Befehl `knowledge compact` schreibt jede Datenbank des Bereichs neu
+  (`VACUUM`; im öffentlichen Bereich auch die der Arbeitsbereiche): unter der exklusiven Löschsperre, ohne zu warten;
+  er lehnt ab, ohne etwas zu ändern, solange eine Löschung läuft oder offen ist, ein anderes Programm schreibt oder
+  der freie Platz fehlt; er ändert keinen Inhalt und nennt Größe vorher und nachher und Zeit je Datenbank.
+  docs/deployment.md sagt, wann man verdichtet.
+  Nach dem Abschluss-Prüfbericht (20.12.2026): Hat ein anderes Programm eine Datenbank zwischen dem Zählen und dem
+  `VACUUM` beschrieben (SQLite meldet das, `PRAGMA data_version`), ist eine andere Zeilenzahl kein Schaden; das
+  Verdichten sagt es in einem eigenen Satz und endet mit Exit 3. Exit 5 bleibt für eine andere Zeilenzahl ohne
+  solches Schreiben und für einen Befund der Prüfung danach (vorläufig so gebaut; Frage 5 an die Eigentümerin).
+  Bleibt die Zeilenzahl trotz eines solchen Schreibens gleich, gilt die Datenbank als verdichtet.
+  Eine Tabelle gilt auch dann als neu nummeriert, wenn eine Zeilennummer 0 oder kleiner ist.
+  Nach dem Prüfbericht zur Abschluss-Korrektur 1 (20.12.2026): Scheitert ein Schritt erst nach dem `VACUUM` (meist
+  hält ein anderes Programm die Datei länger als 5 Sekunden), sagt das Verdichten „verdichtet, doch die Prüfung danach
+  ließ sich nicht ausführen; nicht geprüft“ mit Größe vorher und nachher, nie „nichts geändert“, und endet mit Exit 3
+  ohne Schlusssatz (vorläufig so gebaut; Frage 6 an die Eigentümerin: Exit 3 oder 5).
+  Nach dem Prüfbericht zur Abschluss-Korrektur 2 (20.12.2026): Scheitert das `VACUUM` selbst, weil ein anderes
+  Programm die Datei hält, heißt es bei jeder Datenbank „nicht verdichtet: ein anderes Programm benutzt die Datei;
+  nichts geändert“, auch bei `index.sqlite3`, dessen Speicher SQLites Fehler einpackt. Der Hinweis auf „knowledge
+  verify --documents-index“ sagt jetzt, dass es nur den Aufbau prüft und die Zahl der Zeilen vorher nicht kennt. In
+  der JSON-Ausgabe sagt `rewritten`, ob die Datei neu geschrieben wurde, auch wenn `state` „refused“ ist (die Form
+  der JSON-Ausgabe bleibt eine spätere Frage).
+- **Ein neuer Eintrag** in `tests/cli_contract.json` für `knowledge compact` ist freigegeben und eingetragen.
+- **Alte Trennschlüssel (entschieden und gebaut am 20.12.2026):** Was Löschungen vor diesem Schritt im Volltextindex
+  an Trennschlüsseln und verbrauchten Segmenten hinterlassen haben, wird einmal automatisch bereinigt: als
+  gemeldeter Schritt der nächsten Löschung eines indexierten Originals aus diesem Index, unter der exklusiven
+  Löschsperre, nie beim Öffnen, wie die Umstellung von Paket 11. Die Bereinigung läuft in kurzen Schritten mit
+  Pausen, sodass Leser nicht länger warten als bei einer Löschung; abgebrochen beginnt sie bei der nächsten Löschung
+  neu. Sieht eine Seite nicht so aus, wie FTS5 sie schreibt, wird der Volltextindex aus den Abschnitten neu
+  abgeleitet. `originals delete`, `documents rebuild-index`, das Löschen einer Textfassung und die Redaktion sagen
+  einmal, dass sie lief.
+- **Geänderte Tests nur in Dateien dieses Zweigs** (keine Freigabe nötig, T12): `tests/test_p11_index_removal.py`
+  (sechs Vergleiche des Ergebnisses einer Entfernung bekommen den Schlüssel `cleaned`) und
+  `tests/test_p11_text_deletion.py` (vier Ersatzfunktionen geben drei statt zwei Listen zurück, ein Vergleich bekommt
+  `cleaned`) und `tests/test_p11_index_kill.py` (ein alter Index hat jetzt einen Commit mehr, die Bereinigung; die
+  Abbruchfälle reichen bis zu ihm).
+
 | Nr. | Frage | Empfehlung | Für Paket |
 |---|---|---|---|
 | 1 | Dürfen Freigaben, Exporte und Teilungen abgelehnt werden, wenn eine zitierte Aussage gesperrten Wortlaut wiederholt, auch wenn derselbe Satz aus einer anderen, erlaubten Quelle stammt? Die Alternative wäre, nur zu warnen; dann bleibt das Leck bekannt offen. | ja, ablehnen, mit einer Liste der betroffenen Artikel vorab | 2 |

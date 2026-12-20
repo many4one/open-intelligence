@@ -63,6 +63,25 @@ FTS_CONTENT_NOTE = ("the content of the search indexes was not compared with the
 FTS_VERSION_NOTE = (f"SQLite {sqlite3.sqlite_version} is older than 3.44: the search indexes of "
                     f"{' and '.join(FTS_FILES)} were not checked")
 
+# The document index is the one database whose full check grows with the holdings: at 100,000 documents
+# ``integrity_check`` of it takes minutes, and writers of the index wait meanwhile (#207 Paket 13, stage D, owner
+# decision of 20.12.2026). By default ``examine_scope`` therefore only opens it and reads its catalog (an interrupted
+# write, another program writing it, no permission, a file that is no database are found as before); its content is
+# checked only on request (``documents_index``), and the report says what was left out (``Report.not_checked``).
+DOCUMENTS = "documents.sqlite3"
+DOCUMENTS_NOT_CHECKED = ("Der Dokumentindex (documents.sqlite3{also}) wurde nicht auf Schäden geprüft, nur ob er "
+                         "sich lesen lässt; bei vielen Dokumenten dauert diese Prüfung Minuten. "
+                         "„knowledge verify --documents-index“{same} prüft ihn mit.")
+
+
+def documents_not_checked(ctx, wheres=("",)) -> str:
+    """The line that says the document index was not checked, and how to check it, for ``ctx``. ``wheres``: the
+    places (as in ``areas``) whose document index was left out; the workspaces' are named only when one of them has
+    one (p13-befunde-D.md)."""
+    workspaces = any(where.startswith("workspace ") for where in wheres)
+    also = (", auch der der Arbeitsbereiche" if "" in wheres else " der Arbeitsbereiche") if workspaces else ""
+    return DOCUMENTS_NOT_CHECKED.format(also=also, same=" (mit demselben --workspace)" if ctx.is_private else "")
+
 
 @dataclass(frozen=True)
 class Finding:
@@ -111,9 +130,10 @@ def _classified(name: str, error: sqlite3.Error, where: str) -> Finding:
                                    f"({getattr(error, 'sqlite_errorname', None) or type(error).__name__})",), 1, where)
 
 
-def examine(path, *, timeout: float = 0, where: str = "") -> Finding | None:
+def examine(path, *, timeout: float = 0, where: str = "", content: bool = True) -> Finding | None:
     """None if the database at ``path`` is whole or not there; else what it is. Reads only. ``timeout``: how long
-    to wait for a writer that holds the file (0: not at all)."""
+    to wait for a writer that holds the file (0: not at all). ``content`` False: its catalog is read in place of
+    ``integrity_check`` (its state is found as always, damage inside its pages is not)."""
     path = Path(path)
     name = path.name
     try:
@@ -132,7 +152,11 @@ def examine(path, *, timeout: float = 0, where: str = "") -> Finding | None:
         return _classified(name, error, where)
     try:
         # its first read takes the shared lock: a hot journal or a writer is found before anything is checked
-        rows = [str(row[0]) for row in db.execute(f"PRAGMA integrity_check({LIMIT})").fetchall()]
+        if content:
+            rows = [str(row[0]) for row in db.execute(f"PRAGMA integrity_check({LIMIT})").fetchall()]
+        else:       # its catalog only: a file that is no database, a hot journal, a writer are found all the same
+            db.execute("SELECT count(*) FROM sqlite_master").fetchone()
+            rows = ["ok"]
     except sqlite3.Error as error:
         return _classified(name, error, where)
     finally:
@@ -150,10 +174,12 @@ def notes() -> list[str]:
 @dataclass
 class Report:
     """What ``examine_scope`` found: ``findings`` (damaged, interrupted and not restored, busy), ``restored``
-    (interrupted writes rolled back to the last saved state; a note, not damage) and ``notes``."""
+    (interrupted writes rolled back to the last saved state; a note, not damage), ``notes`` and ``not_checked``
+    (what was left out on purpose: the content of the document index, ``DOCUMENTS_NOT_CHECKED``)."""
     findings: list[Finding] = field(default_factory=list)
     restored: list[Finding] = field(default_factory=list)
     notes: list[str] = field(default_factory=notes)
+    not_checked: list[str] = field(default_factory=list)
 
     @property
     def damaged(self) -> bool:
@@ -216,7 +242,7 @@ def areas(ctx) -> list[tuple[str, Path, str, tuple[str, ...], bool]]:
     return found
 
 
-def restore(opener, where: str, directory: Path, scope: str, name: str) -> Finding | None:
+def restore(opener, where: str, directory: Path, scope: str, name: str, *, content: bool = True) -> Finding | None:
     """Roll an interrupted write of this database back through its store's own connection function (``opener``,
     given by the layer that knows the stores), then examine it again: None if it is whole now. Whatever opening the
     store raises (a schema it does not know, a scope that is not its own …) is not this check's to report; the
@@ -231,13 +257,14 @@ def restore(opener, where: str, directory: Path, scope: str, name: str) -> Findi
             db.execute("SELECT count(*) FROM sqlite_master").fetchone()
     except Exception:       # noqa: BLE001 - judged by the examination that follows
         pass
-    return examine(directory / name, where=where)
+    return examine(directory / name, where=where, content=content)
 
 
-def examine_scope(ctx, opener=None) -> Report:
+def examine_scope(ctx, opener=None, *, documents_index: bool = False) -> Report:
     """Every database ``ctx`` reads (``areas``), each examined before any store opens it. With ``opener`` (``where,
     directory, scope, name`` -> the store's own connection, a context manager) an interrupted write is restored
-    where that is allowed; without, none is. Nothing waits for a writer."""
+    where that is allowed; without, none is. Nothing waits for a writer. The content of the document index is
+    checked only with ``documents_index`` (``DOCUMENTS``); without, ``not_checked`` says so whenever one is there."""
     report = Report()
     if workspaces_folder_linked(ctx):
         report.findings.append(Finding("", UNREADABLE, ("it is a link, which is not followed; no workspace in it "
@@ -245,17 +272,23 @@ def examine_scope(ctx, opener=None) -> Report:
     for linked in linked_workspaces(ctx):
         report.findings.append(Finding("", UNREADABLE, ("its folder is a link, which is not followed",), 1,
                                        f"workspace {linked[:8]}"))
+    left_out = []           # the places whose document index was opened only (stage D)
     for where, directory, scope, names, may_restore in areas(ctx):
         for name in names:
-            found = examine(directory / name, where=where)
+            content = documents_index or name != DOCUMENTS
+            if not content and os.path.lexists(directory / name):
+                left_out.append(where)
+            found = examine(directory / name, where=where, content=content)
             if found is not None and found.state == INTERRUPTED and may_restore and opener is not None:
-                again = restore(opener, where, directory, scope, name)
+                again = restore(opener, where, directory, scope, name, content=content)
                 if again is None:
                     report.restored.append(found)
                     continue
                 found = again
             if found is not None:
                 report.findings.append(found)
+    if left_out:
+        report.not_checked.append(documents_not_checked(ctx, left_out))
     return report
 
 

@@ -258,12 +258,57 @@ uv run --group documents --group embeddings python scripts/measure_devices.py \
 - A removal from the index (`DocumentIndex.remove_capture`, `remove_documents`) deletes the chunks of an original in
   small transactions of about 0.1 s with a short pause between them, then its captures, aborted runs and document
   row in one, so a stopped removal is found again and finished. The full-text table overwrites the entries of a
-  deleted chunk at once (FTS5 `secure-delete`, ADR-080 amendment of Paket 11): the removed text is in no chunk, hit,
-  vector or byte of the file afterwards, and no removal rewrites the whole index. A new index has this from its
+  deleted chunk at once (FTS5 `secure-delete`, ADR-080 amendment of Paket 11): the removed text is in no chunk, hit
+  or vector afterwards (pieces can remain in unused page space until `knowledge compact`, see below), and no removal
+  rewrites the whole index. A new index has this from its
   creation. An index made before is converted once (`secure-delete` on and one `optimize`, as long as one rewrite of
   the whole full-text table: about three minutes at 100,000 documents, during which other programs on that index
   fail after their 5 s wait) at the first removal of an indexed original from it, under the exclusive deletion
   lock; `originals delete` and `rebuild-index` say so. Opening or reading an index never converts it.
+- Separator keys (Paket 13, stage E; ADR-080 amendment of Paket 13). FTS5 keeps for every page of a segment a key
+  in `chunks_fts_idx`: the beginning of the page's first term, often the whole word. `secure-delete` removes a
+  deleted term from its page but not that key, and FTS5 keeps the keys of pages an incremental merge has dropped
+  from the front of a segment, so a word found only in a removed original could stay in plain text in the file (on
+  the index of 100,000 documents one of three removed documents' marker words did). Every step of a removal now,
+  before its commit, writes its deletions into the segments (`flush`), takes the terms of what it deleted from
+  FTS5's own tokenizer in a database in memory, and replaces every key that begins such a term but not its page's
+  present first term by that first term; a key of a dropped page goes. It is part of the step's transaction, so a
+  stopped removal leaves no such key committed and stays open until it is run again. A page that does not look as
+  FTS5 writes it makes the step derive the whole full-text table again (`rebuild`: slow on a large index, and it
+  runs inside the step, whose changed pages stay in memory until its COMMIT, so at 100,000 documents it would need
+  memory for the whole new table and hold the file for the whole rewrite; it did not happen in any test or
+  measurement, because FTS5 does not write such pages). The claim index has no such keys (it is removed whole by
+  every block or deletion). An index from which originals were removed before 20.12.2026 can still hold such
+  keys. They are cleaned once, automatically (owner decision of 20.12.2026), like the conversion above: at the next
+  removal of an indexed original from that index, under the exclusive deletion lock, never on opening. Every key is
+  looked at in the steps of that removal (each about 0.1 s, a pause between, so readers wait no longer than behind a
+  removal); a key that is not the beginning of its page's present first term is replaced by it, a key of a dropped
+  page goes, and consumed segments go with the removal's own steps. A page that does not look as FTS5 writes it makes
+  it derive the full-text table again (`rebuild`, as above). The mark that it is done (`oi-separators` in FTS5's
+  configuration table) is set by its last step, so a cleanup that is ended starts again at the next removal. A new
+  index has the mark from its creation, and `documents rebuild-index` sets it (a table derived again holds no such
+  key). `originals delete`, `rebuild-index`, `knowledge block … --delete` and the Redaktion say once that it ran.
+- Consumed segments (correction 1 of Paket 13; ADR-080 amendment of Paket 13). An incremental merge marks an input
+  segment it has taken over whole as empty, but its pages and keys stay until the merge ends; they still held the
+  words of a removed original in plain text, since `secure-delete` overwrites the row where the merge put it. Every
+  step of a removal now deletes the pages and keys of such segments as well, a portion of 64 at a time within the
+  step's time, and the removal ends only when none is left (until then the original's document row stays and the
+  removal is open). A structure record that does not look as FTS5 writes it makes the step derive the table again.
+- Unused page space (finding E1 of the review of stage E; owner decision of 20.12.2026, ADR-080 section 5): SQLite
+  can leave older copies of cells in the unused space of a page when it rebuilds a page of a table; `secure_delete`
+  does not reach them, so a piece of a removed text can stay in the bytes of this file (and of any other database)
+  although no row holds it. It is a limit at file level: every deletion says so in one German sentence, and
+  `knowledge compact` writes the files anew, after which none is left (docs/deployment.md, "When to compact").
+- Measured for the separator keys on the same index of 100,000 documents (Paket 13, stage E): after removing the three
+  documents of finding W3 the byte search over the whole file finds the marker word once before (as a key) and not
+  at all after. Without other programs the removal of the three took 15.7 s and 13.9 s before and 14.3 s and 14.3 s
+  after. With a search, a retrieval and a writer running beside it (cold cache, one original each, few runs): the
+  longest commit, so the longest time the removal shut readers out, was 0.31 s to 1.16 s before and 0.65 s to
+  1.16 s after; one search overlapped commits of the removal for up to 1.17 s before and 2.25 s after; a removal
+  took 9.5 s to 50 s before and 26 s to 62 s after, with more refused commits (2 to 7 before, 4 to 11 after): the
+  step now does FTS5's work before its commit and is therefore longer. Two of the runs after failed with "database
+  is locked" while opening the index, 5 s to 7 s in, before any step; that comes from the writer beside it and
+  happened to the code before as well.
 - Measured on a synthetic index of 100,000 documents (49 GB, about 100 chunks each; Paket 11): removing one
   original took 188 s and 222 s in one transaction before, and every search, retrieval and write on the index
   failed meanwhile; after the conversion it takes 6 s to 14 s in 17 or 18 transactions. Each chunk takes 20 ms to

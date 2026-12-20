@@ -12,8 +12,10 @@
 - The deletion of a text version sweeps ended stagings of outputs too (decision 6).
 - wert-listen-10: the deletion asks only about the affected text versions; the public database is opened once.
 
-Afterwards the marker word is in no byte of any document index (with its journal), in no hit, chunk or text file,
-also after ``rebuild-index`` and ``rebuild-index --reprocess``. Synthetic data only, no network.
+Afterwards the marker word is in no byte of any document index (with its journal) in these small cases, in no hit,
+chunk or text file, also after ``rebuild-index`` and ``rebuild-index --reprocess``. For the bytes that is no promise
+for every file: unused page space is a limit at file level until ``knowledge compact`` (ADR-080 section 5, E1 of
+Paket 13). Synthetic data only, no network.
 """
 
 from __future__ import annotations
@@ -73,7 +75,8 @@ def texts(root, workspace=None) -> list:
 
 
 def nowhere(root, workspaces=(None, "alpha", "beta")) -> None:
-    """The marker word in no byte of any index that exists, and in no text file of any scope."""
+    """The marker word in no byte of any index that exists (in these small cases; ADR-080 section 5), and in no text
+    file of any scope."""
     for workspace in workspaces:
         path = index_path(root, workspace)
         if path.exists():
@@ -228,7 +231,7 @@ def test_a_failed_removal_is_in_the_result_reported_by_verify_and_finished_by_pu
 def test_leftovers_of_deletions_before_paket_11_are_reported_once_and_removed(root, three, monkeypatch, capsys):
     """A deletion as it was before Paket 11 (nothing outside the knowledge database): after the update verify
     reports what it left once, purge-derived removes it."""
-    monkeypatch.setattr(KnowledgeStore, "_remove_derived_of", lambda self, original, swept: ([], []))
+    monkeypatch.setattr(KnowledgeStore, "_remove_derived_of", lambda self, original, swept: ([], [], []))
     delete(root, text_version(root, three))
     monkeypatch.undo()
     assert all(marked(index_path(root, w))["hits"] for w in (None, "alpha", "beta"))
@@ -240,7 +243,7 @@ def test_leftovers_of_deletions_before_paket_11_are_reported_once_and_removed(ro
 
 @pytest.mark.parametrize("workspace", [None, "alpha", "beta"], ids=["public", "alpha", "beta"])
 def test_rebuild_index_removes_what_a_deletion_left_in_the_index(root, three, monkeypatch, capsys, workspace):
-    monkeypatch.setattr(KnowledgeStore, "_remove_derived_of", lambda self, original, swept: ([], []))
+    monkeypatch.setattr(KnowledgeStore, "_remove_derived_of", lambda self, original, swept: ([], [], []))
     delete(root, text_version(root, three))
     monkeypatch.undo()
     held = []
@@ -519,7 +522,7 @@ def test_the_deletion_of_an_original_finishes_what_its_text_version_deletion_lef
     """Within ``originals delete`` the knowledge step deletes the text versions; if their own removal from the
     indexes did not run, the deletion's step "document index of deleted text versions" does it in each scope."""
     text_version(root, three)
-    monkeypatch.setattr(KnowledgeStore, "_remove_derived_of", lambda self, original, swept: ([], []))
+    monkeypatch.setattr(KnowledgeStore, "_remove_derived_of", lambda self, original, swept: ([], [], []))
     done = deletion.delete_original(context(root, None), AUTHORITY, three.retrieval_id, actor="tester")
     assert done.complete, done.as_dict()
     monkeypatch.undo()
@@ -558,10 +561,11 @@ def test_a_workspace_whose_own_copy_backs_the_original_loses_what_the_public_del
     assert own.sha256 == three.sha256
     assert process(root, own.retrieval_id, "alpha").status == "capture_added"
     text_version(root, three)
-    monkeypatch.setattr(KnowledgeStore, "_remove_derived_of", lambda self, original, swept: ([], []))
+    monkeypatch.setattr(KnowledgeStore, "_remove_derived_of", lambda self, original, swept: ([], [], []))
     done = deletion.delete_original(context(root, None), AUTHORITY, three.retrieval_id, actor="tester")
     monkeypatch.undo()
     assert done.complete, done.as_dict()
     alpha = next(s for s in done.scopes if s.scope == context(root, "alpha").label)
-    assert alpha.still_stored is True and alpha.deleted_text == {"documents": 1, "texts": 1, "converted": False}
+    assert alpha.still_stored is True and alpha.deleted_text == {"documents": 1, "texts": 1, "converted": False,
+                                                                "cleaned": False}
     nowhere(root)

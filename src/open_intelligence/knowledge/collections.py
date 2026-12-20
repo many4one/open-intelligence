@@ -492,8 +492,7 @@ class Collections:
         and nothing is written. Written into a hidden folder and moved into place only when complete and
         recorded, with the checks repeated inside the recording transaction: whole or not at all."""
         out_dir = Path(out_dir).resolve()
-        store_root = Path(self.k.ctx.root).resolve()
-        if out_dir == store_root or store_root in out_dir.parents:
+        if output.in_store(out_dir, self.k.ctx.root):     # also another spelling of the store (#207 Paket 13)
             raise KnowledgeError("the export folder must lie outside the store")
         if out_dir.exists() and (not out_dir.is_dir() or any(out_dir.iterdir())):
             raise KnowledgeError(f"{out_dir} exists and is not an empty folder")

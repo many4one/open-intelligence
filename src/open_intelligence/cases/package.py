@@ -225,6 +225,12 @@ def build(store, name: str, out: Path, *, recipient: str, purpose: str, actor: s
         raise PackageError("--full-text needs KEY=REASON (the permission, e.g. who allowed it and when; one line "
                            "of at most 500 characters)")
     out = Path(out)
+    # checked before any folder is made (datenschicht-2): a target in the store leaves nothing there
+    if output.in_store(out.resolve(), store.ctx.root):
+        raise PackageError("the folder of a package must lie outside the store")
+    if out.exists() and not out.is_dir():
+        raise PackageError("the target of a package is a file, it is not a folder; a package is always written "
+                           "into a new folder")
     if out.exists() and any(out.iterdir()):
         raise PackageError(f"{out} is not empty; a package is always written into a new folder")
     # the operator's command, with recipient and purpose, is the consent to hand the package on (REFERENCE)
@@ -319,8 +325,7 @@ def _report_bytes(ctx, authority, path: Path) -> bytes:
       shared wording are refused (``knowledge.articles.foreign_text_obstacles``).
 
     The limit: what a person wrote in their own words about protected content is not recognized."""
-    resolved, root = Path(os.path.realpath(path)), Path(os.path.realpath(ctx.root))
-    if resolved == root or root in resolved.parents:
+    if output.in_store(path, ctx.root):     # also another spelling of the store (#207 Paket 13)
         raise PackageError(f"--report {path.name}: a file inside the store is no report")
     raw = path.read_bytes()
     try:

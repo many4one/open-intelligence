@@ -130,6 +130,19 @@ version by it. The public area's verify checks every workspace too, but restores
 restores its own databases and the two of the public area it reads (`index.sqlite3`, `wissen.sqlite3`). An output to
 third parties never restores anything itself. Do not restore a backup for an interrupted write.
 
+The content of the document index (`documents.sqlite3`) is checked only on request, because at 100,000 documents
+that check takes minutes and writers of the index wait meanwhile (#207 Paket 13, stage D): without the option the
+output says so in one line („Der Dokumentindex … wurde nicht auf Schäden geprüft, nur ob er sich lesen lässt“), and
+an interrupted write, another program writing it or a file that is no database are still found. After a crash or a
+disk fault, check it too, with the Redaktion closed:
+
+```sh
+uv run open-intelligence knowledge verify --documents-index --actor "your-name"                  # the public area
+uv run open-intelligence knowledge verify --documents-index --workspace NAME --actor "your-name"  # a workspace
+```
+
+`originals verify` never checks the document index's content; it points to this command.
+
 What the exit code says: 0 whole (perhaps with a note that a write was restored), 5 a database is **damaged** (named
 with its file; nothing is repaired, the way back is the last complete backup below), 3 a database was **not checked**
 (another program writes it now, an interrupted write could not be restored, it cannot be opened for lack of
@@ -140,6 +153,45 @@ the store's files, and run it again.
 database it replaces lies beside it: SQLite would apply that journal to the restored file and damage it. Put a
 backup back only with the program closed and with no `-journal` file beside the restored database (move a leftover
 journal away together with the database it belongs to).
+
+## When to compact
+
+SQLite overwrites a deleted row in the file (`secure_delete`), but when it rebuilds a page it can leave an older copy
+of a row that is still there in the unused space of that page; if that row is deleted later, the older copy stays in
+the file although no row holds it (finding E1 of #207, ADR-080 section 5). Every deletion therefore says, in one
+sentence, that pieces of the deleted text may remain in the free space of the database files until the store is
+compacted. `knowledge compact` writes every database anew (`VACUUM`); afterwards none is left in the files:
+
+```sh
+uv run open-intelligence knowledge compact --actor "your-name"                       # the public area and every workspace
+uv run open-intelligence knowledge compact --workspace NAME --actor "your-name"      # one workspace's own databases
+```
+
+Compact after deletions that must not stay readable in the files (a revoked permission, a legal request), and before
+a store or a single database is passed on, copied off the machine or backed up for long. Close the Redaktion and
+other programs first: each database is locked while it is written anew (seconds for most, minutes for a large
+document index; at 100,000 documents see README), and readers of it wait or fail meanwhile. It refuses, changing
+nothing, while a deletion runs or is open (finish it with `originals purge-derived --confirm`), while another program
+writes a database, and when the free space is too small: it needs about twice the size of the largest database
+(the rollback journal beside it and SQLite's temporary copy in the folder for temporary files, `SQLITE_TMPDIR` or
+`TMPDIR`). It changes no content (every row and row id is kept, the row counts are compared and SQLite's full check
+runs after each database), and an ended run leaves each database either as it was or compacted: the next
+`knowledge verify` rolls an interrupted one back. What the file system, the disk or a backup kept earlier (also the
+deleted rollback journal) is not reached.
+
+Exit code: 0 every database compacted; 4 refused before anything was written; 3 a database was not compacted (too
+little space, another program, a table it would number anew): those before it are compacted, those after it are not
+run; also 3 when another program wrote a database while it was compacted and its row count differs (SQLite reports
+such a write, `PRAGMA data_version`): the count is then not comparable, which is no damage; close the other programs
+and compact again (a write that leaves the count as it was is not told apart: the database counts as compacted). Also
+3 when a database was written anew but the check after it could not run (mostly another program held the file
+longer than 5 seconds): the line says "verdichtet, doch … nicht geprüft"; `knowledge verify --documents-index`
+checks its structure afterwards, but cannot compare the row counts, which are gone (provisional, question to the
+owner). A failure of the `VACUUM` itself (another program holds the file) changes nothing: "nicht verdichtet: …;
+nichts geändert". 5 a row count differed although no other program wrote, or the check after it found something
+(run `knowledge verify --documents-index`). With `--json` every database has `rewritten`: true when its file was
+written anew, also when its `state` is `refused` because the check after it could not run, found something, or a
+count differed.
 
 ## Backups and restores
 

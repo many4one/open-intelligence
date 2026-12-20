@@ -2,7 +2,9 @@
 commits while a second process writes to the same index (K4 section 5.3).
 
 Every case: the file stays whole (SQLite's and FTS5's checks), the writer never fails, and the removal run again
-finds what is left and finishes it; afterwards the marker word is nowhere in the file. The removal runs in a child
+finds what is left and finishes it; afterwards the marker word is nowhere in the file in these cases (a check of
+these cases, no promise for every file: pieces can remain in the unused space of pages until the store is
+compacted, ADR-080 section 5). The removal runs in a child
 process that ends itself at the chosen commit; each child has a time limit. Synthetic data only.
 """
 
@@ -118,15 +120,16 @@ def commits(tmp_path: Path, older: bool, how: str) -> int:
     return int(done.stdout.split()[-1])
 
 
-# old index: the conversion, one commit per chunk, one that finds none left, the rows that find it; new: no conversion
+# old index: the conversion, the one cleanup of old separator keys (Paket 13, one step on this small index), one
+# commit per chunk, one that finds none left, the rows that find it; new: neither conversion nor cleanup
 CASES = [(older, how, nth, when) for older in (True, False) for how in ("capture", "documents")
-         for nth in range(1, CHUNKS + 4 if older else CHUNKS + 3) for when in ("before", "after")]
+         for nth in range(1, CHUNKS + 5 if older else CHUNKS + 3) for when in ("before", "after")]
 
 
 def test_the_cases_reach_every_commit_of_a_removal(tmp_path):
     for older in (True, False):
         for how in ("capture", "documents"):
-            assert commits(tmp_path, older, how) == CHUNKS + (3 if older else 2)
+            assert commits(tmp_path, older, how) == CHUNKS + (4 if older else 2)
 
 
 @pytest.mark.parametrize("older, how, nth, when", CASES,

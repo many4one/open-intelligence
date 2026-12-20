@@ -23,6 +23,7 @@ from open_intelligence.cli_common import (
 )
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data import blocks, output, protection
+from open_intelligence.data.compaction import FREE_SPACE
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import PROTECTION_LEVELS, ScopeContext, WorkspaceRegistry
 
@@ -219,7 +220,7 @@ def originals(args) -> int:
         whole = wholeness(ctx, operator_authority(args.actor, READ_OPERATIONS))   # opening the knowledge database too
         for found in whole.findings:
             print(f"{'DAMAGED' if found.state == store_check.DAMAGED else 'NOT CHECKED'}  {found.line()}")
-        for note in whole.note_lines():
+        for note in whole.note_lines() + whole.not_checked:   # the document index's content: by default not (stage D)
             print(f"NOTE    {note}")
         unsettled = PARTIAL if whole.unsettled else OK
         if whole.names("index.sqlite3"):
@@ -337,11 +338,15 @@ def _report_deletion(done, args) -> int:
             if scope.document_index.get("converted") or scope.deleted_text.get("converted"):
                 print(f"  {scope.scope}: the document index was converted once; from now on a removal overwrites the "
                       "deleted search entries at once (secure-delete), and no removal rewrites the whole index")
+            if scope.document_index.get("cleaned") or scope.deleted_text.get("cleaned"):
+                print(f"  {scope.scope}: the document index was cleaned once: search keys holding words of removed "
+                      "originals, left by removals before, are gone")
         reports = sum(len(scope.reports) for scope in done.scopes)
         if reports:
             print(f"Removed {reports} stored report(s) that used it")
         print("Kept: " + "; ".join(done.kept))
         print("Not reached: " + "; ".join(done.not_covered))
+        print(FREE_SPACE)               # E1 (#207 Paket 13): until the store is compacted
     if done.complete:
         return OK
     for error in done.errors + [f"{s.scope}: {e}" for s in done.scopes for e in s.errors]:

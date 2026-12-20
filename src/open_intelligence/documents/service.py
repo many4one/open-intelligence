@@ -592,9 +592,9 @@ def rebuild(ctx: ScopeContext, *, authority, reprocess: bool, extraction: Extrac
     with _deleting(ctx):
         deleted = blocks.deleted_for(ctx)           # block data that cannot be read refuses (fail closed)
         held = index.holds_any(deleted) if deleted else []
-        removed = index.remove_documents(held) if held else {"documents": 0, "converted": False}
+        removed = index.remove_documents(held) if held else {"documents": 0, "converted": False, "cleaned": False}
     removed_documents += removed["documents"]
-    converted = removed["converted"]
+    converted, cleaned = removed["converted"], removed["cleaned"]
     for document in index.documents():
         for capture in document["captures"]:
             try:
@@ -609,6 +609,7 @@ def rebuild(ctx: ScopeContext, *, authority, reprocess: bool, extraction: Extrac
                 removed_captures += removed["captures"]
                 removed_documents += removed["documents"]
                 converted = converted or removed["converted"]
+                cleaned = cleaned or removed["cleaned"]
     # A kept abort of a retrieval that is gone or no longer permitted goes as its captures go (K2 before keeping).
     for sha256_hex, retrieval_id in index.aborted_retrievals():
         try:
@@ -619,7 +620,8 @@ def rebuild(ctx: ScopeContext, *, authority, reprocess: bool, extraction: Extrac
                 holder.check(retrieval, operation, authority=authority, configured=True)
         except StoreError:
             with _deleting(ctx):
-                converted = index.remove_capture(retrieval_id)["converted"] or converted
+                removed = index.remove_capture(retrieval_id)
+                converted, cleaned = converted or removed["converted"], cleaned or removed["cleaned"]
     reprocessed = []
     if reprocess:
         for document in index.documents():
@@ -628,7 +630,7 @@ def rebuild(ctx: ScopeContext, *, authority, reprocess: bool, extraction: Extrac
                                        chunking=chunking, force=True, docling=docling))
     return {"scope": ctx.scope, "removed_captures": removed_captures, "removed_documents": removed_documents,
             "reprocessed": [o.__dict__ for o in reprocessed], "fts": index.rebuild_fts(),
-            "embeddings": index.embedding_model(), "index_converted": converted}
+            "embeddings": index.embedding_model(), "index_converted": converted, "index_cleaned": cleaned}
 
 
 @contextmanager

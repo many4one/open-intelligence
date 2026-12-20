@@ -577,19 +577,39 @@ class Exporter:
         the KERN files next to it; not recorded, not a release. An internal working output (ADR-079): decided
         for the workspace's level and its blocks, and put out by the writer, which overwrites nothing."""
         out = Path(out)
-        out.parent.mkdir(parents=True, exist_ok=True)
+        folder = out.parent.resolve()
+        if output.in_store(folder, self.k.ctx.root):   # before any folder is made (datenschicht-2)
+            raise KnowledgeError("no preview: the target of an output must lie outside the store")
+        if out.name.casefold() == "kern":   # the KERN files go into kern/ beside the page (p13-befunde-C.md 3)
+            raise KnowledgeError("no preview: a page named kern would stand where its KERN files belong "
+                                 "(choose another name)")
         try:
-            with output.staging(self.k.ctx) as stage:   # before the first read of what goes out (E-3)
-                subject = self.articles.output_subject(slug, number)
-                page = self._preview_page(subject, slug, number, "kern/")
-                (stage.path / out.name).write_text(page, encoding="utf-8")
-                stage.release(self.k.authority, subject, Output.INTERNAL, "preview (not released)", out,
-                              single=out.name)
+            folder.mkdir(parents=True, exist_ok=True)
+        except (FileExistsError, NotADirectoryError):   # a file where the folder of the page belongs: it stays
+            raise KnowledgeError("no preview: the folder of the page is a file; a preview overwrites nothing "
+                                 "(choose a new folder)") from None
+        try:
+            # the KERN files beside the page are this software's, never anything of the person's: refused
+            # before the page is made if something else stands at their place (ADR-079: nothing is overwritten)
+            with pages.assets_beside(folder) as add_assets:
+                with output.staging(self.k.ctx) as stage:   # before the first read of what goes out (E-3)
+                    subject = self.articles.output_subject(slug, number)
+                    page = self._preview_page(subject, slug, number, "kern/")
+                    (stage.path / out.name).write_text(page, encoding="utf-8")
+                    stage.release(self.k.authority, subject, Output.INTERNAL, "preview (not released)", out,
+                                  single=out.name)
+                try:
+                    add_assets()   # the stylesheet and fonts of the software, no content of the workspace
+                except pages.AssetsInTheWay as error:
+                    raise KnowledgeError(f"the preview was written to {out.name}, but its KERN files were not: "
+                                         f"{error}; nothing there was overwritten") from None
+        except pages.AssetsInTheWay as error:
+            raise KnowledgeError(f"no preview: {error}; a preview overwrites nothing "
+                                 "(choose a new folder)") from None
         except StoreError as error:
             if error.code != "protection":
                 raise
             raise KnowledgeError(f"no preview: {error.detail or error}") from None
-        pages.write_assets(out.parent)   # the stylesheet and fonts of the software, no content of the workspace
         return out
 
     def preview_html(self, slug: str, *, number: int | None = None, assets: str = "kern/") -> str:
@@ -643,8 +663,7 @@ class Exporter:
         ``out_dir`` (``data/output``), then the commit. A refusal moves nothing; a commit that fails after the
         move removes the folder again."""
         out_dir = Path(out_dir).resolve()
-        store_root = Path(self.k.ctx.root).resolve()
-        if out_dir == store_root or store_root in out_dir.parents:
+        if output.in_store(out_dir, self.k.ctx.root):
             raise KnowledgeError("the export folder must lie outside the store")
         if out_dir.exists() and (not out_dir.is_dir() or any(out_dir.iterdir())):
             raise KnowledgeError(f"{out_dir} exists and is not an empty folder")

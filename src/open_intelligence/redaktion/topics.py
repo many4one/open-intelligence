@@ -60,10 +60,9 @@ async def topics_page(request: Request):
         if entry["hidden"]:
             continue
         view = knowledge.entry_view(entry["id"])
-        rows.append({"entry": entry, "claims": len(view["claims"]), "cases": len(view["cases"]),
-                     "documents": sum(1 for sha in view["originals"] if library.of_sha(knowledge, sha, blocked)),
-                     "contradictions": len(view["contradictions"]),
-                     "disputed": sum(1 for c in view["claims"] if c["status"]["support"] == "disputed")})
+        # only what may be shown now, as the page says (``KnowledgeStore.entry_counts``, Paket 13, wert-listen-2)
+        rows.append({"entry": entry, **knowledge.entry_counts(view),
+                     "documents": sum(1 for sha in view["originals"] if library.of_sha(knowledge, sha, blocked))})
     return _page(request, "topics.html.j2", label=ctx.label,
                  topics=[r for r in rows if r["entry"]["kind"] == "thema"],
                  others=[r for r in rows if r["entry"]["kind"] != "thema"])

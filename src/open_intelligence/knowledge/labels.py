@@ -56,17 +56,28 @@ def ways_text(ways: dict) -> str:
     return text + (f" {hint}" if hint else "")
 
 
+# The one cleanup of the keys earlier removals left in the document index (#207 Paket 13, owner decision 20.12.2026).
+CLEANED_NOTE = ("Der Dokumentindex von {} wurde einmal bereinigt: Suchschlüssel mit Wörtern gelöschter Originale, die "
+                "frühere Löschungen hinterlassen hatten, sind entfernt.")
+
+
 def deletion_notes(result: dict) -> list[str]:
-    """After the deletion of a text version (Paket 11 of #207): what of its text derived data still holds because
-    a step failed (``unfinished``), and the scopes whose document index was converted once on the way. Numbers and
-    scope names only."""
+    """After a block or deletion (Paket 11 of #207): what of a deleted text version's text derived data still holds
+    because a step failed (``unfinished``), the scopes whose document index was converted or cleaned once on the way,
+    and after every deletion that pieces may remain in the free space of the files until ``knowledge compact``
+    (``FREE_SPACE``). Numbers and scope names only."""
     notes = []
     if result.get("document_index_converted"):
         notes.append("Der Dokumentindex von " + ", ".join(result["document_index_converted"]) + " wurde einmal "
                      "umgestellt: Löschungen überschreiben die gelöschten Sucheinträge von nun an sofort.")
+    if result.get("document_index_cleaned"):
+        notes.append(CLEANED_NOTE.format(", ".join(result["document_index_cleaned"])))
     if result.get("unfinished"):
         notes.append("Noch nicht abgeschlossen (die Löschung selbst gilt; 'originals purge-derived --confirm' "
                      "beendet den Rest): " + "; ".join(result["unfinished"]))
+    if result.get("mode") == "deleted":         # E1 (#207 Paket 13, owner decision of 20.12.2026)
+        from open_intelligence.data.compaction import FREE_SPACE
+        notes.append(FREE_SPACE)
     return notes
 
 

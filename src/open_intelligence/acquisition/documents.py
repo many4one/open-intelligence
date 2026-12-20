@@ -160,7 +160,8 @@ def print_acquire(report):
                 print(f"      not stored: {p['error']}")
             else:
                 print(f"      {p['record_kind']:<22} {p['status']:<15} id {p['retrieval_id'][:12]}  "
-                      f"{p['byte_length']:>10,} bytes  sha256 {p['sha256'][:16]}...")
+                      f"{p['byte_length']:>10,} bytes  sha256 {p['sha256'][:16]}..."
+                      + ("  [replaced a stored copy that had failed verification]" if p.get("repaired") else ""))
         for limitation in item["limitations"]:
             print(f"      limitation: {limitation}")
     d, p = report["documents"], report["parts"]

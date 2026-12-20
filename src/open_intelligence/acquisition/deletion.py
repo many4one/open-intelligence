@@ -325,7 +325,7 @@ def _document_index(scope_ctx: ScopeContext, sha256: str, retrieval_id: str, bac
     if backed is False and index.holds_any([sha256]):
         more = index.remove_documents([sha256])
         done = {"captures": done["captures"] + more["captures"], "documents": done["documents"] + more["documents"],
-                "converted": done["converted"] or more["converted"]}
+                "converted": done["converted"] or more["converted"], "cleaned": done["cleaned"] or more["cleaned"]}
     return done
 
 
@@ -334,7 +334,7 @@ def _deleted_text(scope_ctx: ScopeContext, authority) -> dict:
     empty dict when there was nothing."""
     from open_intelligence.knowledge import erasure
     done = erasure.remove_deleted_leftovers(scope_ctx, authority)
-    return done if done["documents"] or done["texts"] or done["converted"] else {}
+    return done if done["documents"] or done["texts"] or done["converted"] or done["cleaned"] else {}
 
 
 def _graph(scope_ctx: ScopeContext, sha256: str, retrieval_id: str, backed: bool) -> dict:

@@ -105,10 +105,11 @@ _HELD: contextvars.ContextVar[tuple] = contextvars.ContextVar("deletion_locks_he
 
 
 @contextmanager
-def deletion_lock(root, *, exclusive: bool):
+def deletion_lock(root, *, exclusive: bool, wait: bool = True):
     """Across processes of one store: a deletion and its cleanup hold it exclusively, a write of content
     derived from an original holds it shared from the check that its original is still stored until the
     write is committed. So no write can store anything of an original whose deletion already ran (#163).
+    ``wait`` False: ``BlockingIOError`` at once when another holds it (``knowledge compact`` refuses then).
 
     While it is held, ``holds_deletion_lock`` answers for this thread and this store (K2, A5)."""
     import fcntl
@@ -117,7 +118,7 @@ def deletion_lock(root, *, exclusive: bool):
     path = Path(os.path.realpath(Path(root) / DELETION_LOCK))
     fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
+        fcntl.flock(fd, (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | (0 if wait else fcntl.LOCK_NB))
         hold = _Hold(path, fd, exclusive)
         token = _HELD.set(_HELD.get() + (hold,))
         try:

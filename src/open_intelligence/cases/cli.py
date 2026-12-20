@@ -400,6 +400,8 @@ def _hearing(store: CaseStore, args, authority) -> int:
     from open_intelligence.cases import hearings
     store.get(args.name)
     report = Report()
+    if args.match_only and args.url:
+        print("case hearing: note: --match-only: the page is not fetched", file=sys.stderr)
     if not args.match_only:
         if not args.url:
             raise CaseError("name the hearing page (URL) or use --match-only")
@@ -446,7 +448,9 @@ def _consultation(store: CaseStore, args, authority) -> int:
             if found:
                 print(f"Collect with: open-intelligence case consultation {args.name} URL")
         return cli_common.PARTIAL if report.problems else cli_common.OK
-    if args.url:
+    if args.match_only and args.url:
+        print("case consultation: note: --match-only: the page is not fetched", file=sys.stderr)
+    if args.url and not args.match_only:   # --match-only never goes to the network (#207, Paket 13)
         keeper = cli_common.operator_authority(args.actor, {Operation.READ, Operation.PERSIST, Operation.PROCESS})
         connector = ministry_consultation.ConsultationConnector(_fetcher(ministry_consultation.policy()))
         intake = None
@@ -531,6 +535,8 @@ def main(argv=None) -> int:
             count = store.delete(args.name, authority=cli_common.operator_authority(args.actor, set(READ_OPERATIONS)),
                                  actor=args.actor)
             print(f"case {args.name} deleted ({count} member(s)); the stored originals are kept")
+            from open_intelligence.data.compaction import FREE_SPACE
+            print(FREE_SPACE)           # E1 (#207 Paket 13): until the store is compacted
         elif args.action == "collect":
             return _collect(store, args, authority)
         elif args.action == "hearing":

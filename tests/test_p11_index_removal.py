@@ -3,8 +3,11 @@
 The full-text table overwrites the entries of a deleted row at once (FTS5 'secure-delete'); a new index has it from
 its creation, an older one is converted once, as a reported step of its first removal, never on opening. Chunks go
 in small transactions, then the rows that say the original is indexed (captures, aborted runs, document row) in
-one. A marker word of the removed original is nowhere in the bytes of the index file afterwards, also not after
-``rebuild-index``, ``rebuild-index --reprocess`` or ``process --force``. Synthetic data only, no network.
+one. A marker word of the removed original is nowhere in the bytes of the index file afterwards in these small cases,
+also not after ``rebuild-index``, ``rebuild-index --reprocess`` or ``process --force``. That is no promise for every
+file: SQLite can leave older copies of cells in unused page space when it rebuilds a page, which no deletion reaches
+until ``knowledge compact`` (ADR-080 section 5, E1 of Paket 13; test_p13_verdichten). Synthetic data only, no
+network.
 """
 
 from __future__ import annotations
@@ -121,7 +124,7 @@ def test_a_new_index_overwrites_deleted_entries_from_its_creation(tmp_path):
     put(index, 1, marked=True)
     assert index.secure() and index.make_secure() is False
     removed = index.remove_documents([sha(1)])
-    assert removed == {"documents": 1, "captures": 1, "chunks": 6, "converted": False}
+    assert removed == {"documents": 1, "captures": 1, "chunks": 6, "converted": False, "cleaned": False}
     assert marked(index.path) == NONE
     checked(index.path)
 
@@ -173,7 +176,8 @@ def test_an_original_processed_again_without_chunks_is_still_removed_from_a_conv
     put(index, 1, marked=True)
     put(index, 1, chunks=0, version="b")
     assert marked(index.path)["end"]
-    assert index.remove_documents([sha(1)]) == {"documents": 1, "captures": 1, "chunks": 0, "converted": True}
+    assert index.remove_documents([sha(1)]) == {"documents": 1, "captures": 1, "chunks": 0, "converted": True,
+                                                "cleaned": True}
     assert marked(index.path) == NONE
     checked(index.path)
 
@@ -221,7 +225,7 @@ def test_removing_an_original_takes_its_chunks_vectors_captures_aborts_and_row_a
         db.execute("INSERT INTO embeddings SELECT id, x'0000803f00000000' FROM chunks")
     assert index.holds_any([sha(1), sha(2), sha(3)]) == [sha(1), sha(2)]
     removed = index.remove_documents([sha(1), sha(1)])
-    assert removed == {"documents": 1, "captures": 2, "chunks": 6, "converted": False}
+    assert removed == {"documents": 1, "captures": 2, "chunks": 6, "converted": False, "cleaned": False}
     assert index.holds_any([sha(1)]) == [] and index.aborted(sha(1)) is None
     with index._db() as db:
         assert db.execute("SELECT count(*) FROM embeddings").fetchone()[0] == 6     # those of the other original
@@ -235,15 +239,16 @@ def test_a_capture_that_another_retrieval_shares_keeps_the_document(tmp_path):
     put(index, 1, marked=True)
     index.add_capture(sha(1), {"retrieval_id": "r1b", "provider": "local-file", "record_kind": "file",
                                "record_id": "copy.txt"})
-    assert index.remove_capture("r1") == {"captures": 1, "documents": 0, "converted": False}
+    assert index.remove_capture("r1") == {"captures": 1, "documents": 0, "converted": False, "cleaned": False}
     assert index.current(sha(1))["chunk_count"] == 6 and len(index.chunks(sha(1))) == 6
-    assert index.remove_capture("r1b") == {"captures": 1, "documents": 1, "converted": False}
+    assert index.remove_capture("r1b") == {"captures": 1, "documents": 1, "converted": False, "cleaned": False}
     assert index.holds_any([sha(1)]) == [] and marked(index.path) == NONE
 
 
 def test_an_index_that_does_not_exist_is_not_created_by_a_removal(tmp_path):
     index = DocumentIndex(tmp_path / "nichts", scope="public")
-    assert index.remove_documents([sha(1)]) == {"documents": 0, "captures": 0, "chunks": 0, "converted": False}
+    assert index.remove_documents([sha(1)]) == {"documents": 0, "captures": 0, "chunks": 0, "converted": False,
+                                                "cleaned": False}
     assert index.remove_capture("r1")["documents"] == 0 and index.holds_any([sha(1)]) == []
     assert not index.exists() and index.make_secure() is False
 

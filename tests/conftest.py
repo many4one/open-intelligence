@@ -46,7 +46,10 @@ HEAVY = frozenset({
     # new on this branch (#207, Paket 11), 5 seconds or more
     "test_p11_index_kill", "test_p11_text_deletion_kill",
     # new on this branch (#207, Paket 12), 5 seconds or more
-    "test_p12_wartezeit", "test_p12_wholeness", "test_p12_wholeness_kill", "test_p12_passing_on"})
+    "test_p12_wartezeit", "test_p12_wholeness", "test_p12_wholeness_kill", "test_p12_passing_on",
+    # new on this branch (#207, Paket 13), 5 seconds or more
+    "test_p13_claim_search_full", "test_p13_fts_trennschluessel_kill", "test_p13_fts_restsegmente_kill",
+    "test_p13_alte_trennschluessel_kill", "test_p13_verdichten_kill"})
 
 
 def pytest_collection_modifyitems(items):

@@ -41,7 +41,10 @@ from open_intelligence.knowledge import library
 from open_intelligence.knowledge.store import KnowledgeError, KnowledgeStore
 
 DOCUMENT_LIMIT = 50   # passages evaluated per scope
-CLAIM_LIMIT = 200     # candidate claims per scope
+CLAIM_LIMIT = 200     # claims shown per scope
+# Said with a scope that has more usable claims than it shows (Paket 13, wert-listen-1), in the words of the search in
+# documents. Only usable claims lead to it: a search ends no earlier, so it says nothing of claims not shown.
+MORE = "weitere Treffer möglich; die Suche enger fassen"
 UNREADABLE = (StoreError, KnowledgeError, CaseError, ScopeError, sqlite_schema.Behind, sqlite3.Error, OSError)
 # kept apart for whoever shows a result: which of the three kinds of scope a part is
 OWN, PUBLIC_AREA, RELEASED = "own", "public", "released"
@@ -157,7 +160,7 @@ def documents(ctx: ScopeContext, authority, query: str, *, person: str, mode: st
                                  "passages": [{"snippet": p["snippet"], "pages": p["pages"]}
                                               for p in hit["passages"]]})
                 if any(hit["more"] or hit["incomplete"] for hit in found):
-                    part.notes.append("weitere Treffer möglich; die Suche enger fassen")
+                    part.notes.append(MORE)
         except UNREADABLE:
             part.problem = "kann gerade nicht gelesen werden"
             continue
@@ -194,6 +197,27 @@ def _usable(knowledge: KnowledgeStore, part: Part, ids: list[int], blocked_here)
             if part.kind == OWN or not knowledge.claim_sources(claim["id"]) & blocked_here]
 
 
+def _walk(knowledge: KnowledgeStore, part: Part, candidates: list[int], blocked_here, want: int, *,
+          tell_more: bool = True) -> tuple[list[dict], bool]:
+    """The first ``want`` claims among ``candidates`` (in their order) that ``_usable`` lets through, and whether
+    there are more (Paket 13, wert-listen-1). With ``tell_more`` the walk goes on until a usable claim beyond
+    ``want`` is found or the candidates end, so ``more`` is true only if a further claim **would be shown**: never
+    because of claims that are not usable (no count and no hint of them, docs/c1-plan.md §6). Judged in portions of
+    what is still needed, at most ``CLAIM_LIMIT``; a portion without a usable claim doubles the next one. There is
+    no other limit: the walk ends only at the candidates' end, so a topic the view lists is always found
+    (``topics``)."""
+    goal = want + 1 if tell_more else want
+    found, judged, step = [], 0, 1
+    while judged < len(candidates) and len(found) < goal:
+        size = min(CLAIM_LIMIT, max(goal - len(found), step))
+        portion = candidates[judged:judged + size]
+        judged += len(portion)
+        usable = _usable(knowledge, part, portion, blocked_here)
+        found += usable
+        step = 1 if usable else min(2 * size, CLAIM_LIMIT)
+    return found[:want], len(found) > want
+
+
 def _topics(ctx: ScopeContext, authority, searched: list[Part], gain_text: bool = True) -> list[dict]:
     """Per scope of ``searched`` the topics that have at least one claim the search would show now
     (``_usable``): identity, title and the scope they were read in (``scope_key``). Not yet checked against
@@ -210,7 +234,9 @@ def _topics(ctx: ScopeContext, authority, searched: list[Part], gain_text: bool 
                 for entry in knowledge.entries():
                     if entry["kind"] != "thema" or entry["hidden"]:
                         continue
-                    if _usable(knowledge, part, _claims_of_topic(knowledge, entry["identity"]), blocked_here):
+                    # the same walk as the search, ending at the first claim it would show
+                    if _walk(knowledge, part, _claims_of_topic(knowledge, entry["identity"]), blocked_here, 1,
+                             tell_more=False)[0]:
                         listed.append({"identity": entry["identity"], "title": entry["title"],
                                        "scope_key": part.key})
         except UNREADABLE:
@@ -322,8 +348,11 @@ def claims(ctx: ScopeContext, authority, query: str = "", *, person: str, topic:
     and the topics it is assigned to.
 
     Every candidate is checked in its own scope now (``KnowledgeStore.usable_claims``); the index only
-    proposes. This scope's own index is brought up to date first; another scope's index is used as it is, and
-    a missing or outdated one is reported (``parts``).
+    proposes. The topic is applied before any limit, and the candidates are checked in their order until one
+    usable claim more than ``limit`` is found or they end (``_walk``): at most ``limit`` hits per scope, and if more
+    would be shown, that scope carries the sentence ``MORE``. Claims that are not usable never lead to it. This
+    scope's own index is brought up to date first; another scope's index is used as it is, and a missing or
+    outdated one is reported (``parts``).
 
     Raises ``QueryError`` (a ``ValueError``) for a query that cannot be searched."""
     authority.require(Operation.REFERENCE)  # claims come with the quotes they rest on
@@ -353,14 +382,18 @@ def claims(ctx: ScopeContext, authority, query: str = "", *, person: str, topic:
                     if not state["current"]:
                         part.notes.append(f"Aussagenindex vom {state['meta'].get('built_at', '')[:10]} ist nicht "
                                           "aktuell; neuere Aussagen fehlen, bis er dort neu aufgebaut wird")
-                    ids = part.ctx.claim_index().search(expression, limit)
-                if topic:
+                    ids = part.ctx.claim_index().search(expression, -1)   # every candidate; judged in ``_walk``
+                if topic:   # before any limit: a claim of the topic ranked low is still a candidate
                     of_topic = _claims_of_topic(knowledge, topic)
-                    ids = of_topic if ids is None else [i for i in ids if i in set(of_topic)]
+                    assigned = set(of_topic)
+                    ids = of_topic if ids is None else [i for i in ids if i in assigned]
+                shown, more = _walk(knowledge, part, list(dict.fromkeys(ids)), blocked_here, limit)
+                if more:
+                    part.notes.append(MORE)
                 cases = {c["name"]: c["title"] for c in CaseStore(part.ctx).list()} \
                     if CaseStore(part.ctx).path.exists() else {}
                 hits = []
-                for claim in _usable(knowledge, part, ids[:limit], blocked_here):
+                for claim in shown:
                     status = claim["status"]
                     hits.append({
                         "scope": part.kind, "scope_key": part.key, "scope_label": part.label,

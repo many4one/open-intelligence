@@ -107,6 +107,28 @@ def deletion_identity(root) -> tuple:
         raise refused(str(error)) from None
 
 
+def in_store(target, root) -> bool:
+    """Whether ``target`` is the store at ``root`` or lies in it: by its resolved path, and by the device and inode
+    of every folder of its path that exists, so that another spelling of the same folder is found too (on a file
+    system that does not tell upper from lower case, ``…/STORE`` is ``…/store``; #207 Paket 13,
+    p13-befunde-C.md 1). Reads only; a folder that cannot be looked at is passed over (its text was compared)."""
+    target, store = Path(os.path.realpath(target)), Path(os.path.realpath(root))
+    if target == store or store in target.parents:
+        return True
+    try:
+        want = os.stat(store)
+    except OSError:
+        return False
+    for folder in (target, *target.parents):
+        try:
+            info = os.stat(folder)
+        except OSError:
+            continue
+        if (info.st_dev, info.st_ino) == (want.st_dev, want.st_ino):
+            return True
+    return False
+
+
 def _root(ctx) -> Path:
     root = Path(ctx.root) / STAGING
     for folder in new_folders(root):        # the store root too, if this is the first command (#207, Paket 5)
@@ -351,8 +373,7 @@ class Staging:
             raise refused("an output needs a target with a name")
         parent = Path(os.path.realpath(target.parent))
         resolved = parent / target.name
-        store = Path(os.path.realpath(self.ctx.root))
-        if resolved == store or store in resolved.parents:
+        if in_store(resolved, self.ctx.root):
             raise refused("the target of an output must lie outside the store")
         if not parent.is_dir():
             raise refused(f"the folder {parent} for the output does not exist")

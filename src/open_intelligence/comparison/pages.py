@@ -10,8 +10,13 @@ are listed, not hidden from view).
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+import errno
 import html
 import json
+import os
+import stat
+import uuid
 from difflib import SequenceMatcher
 from pathlib import Path
 
@@ -427,6 +432,137 @@ def write_assets(out_dir: Path) -> None:
         target.write_bytes((KERN_DIR / name).read_bytes())
 
 
+class AssetsInTheWay(Exception):
+    """Something other than this software's KERN files stands where one belongs; nothing of it was changed."""
+
+
+_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+_DIR = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | _NOFOLLOW
+
+
+def _subfolder(folder_fd: int, name: str, *, create: bool) -> int | None:
+    """The sub-folder ``name`` of an open folder, opened without following a link (None: missing, and not
+    to be made). A link or a file at its place refuses."""
+    if create:
+        try:
+            os.mkdir(name, 0o755, dir_fd=folder_fd)
+        except FileExistsError:
+            pass
+    try:
+        return os.open(name, _DIR, dir_fd=folder_fd)
+    except FileNotFoundError:
+        if create:
+            raise AssetsInTheWay(f"{name} vanished while the KERN files were put beside the page") from None
+        return None
+    except OSError:          # ELOOP (a link), ENOTDIR (a file)
+        raise AssetsInTheWay(f"{name} is not a folder of this software's KERN files") from None
+
+
+def _same_file(folder_fd: int, name: str, expected: bytes) -> bool | None:
+    """True: a regular file with exactly these bytes; False: anything else (a link, a folder, another file);
+    None: nothing there. Opened without following a link and without waiting (a pipe)."""
+    try:
+        fd = os.open(name, os.O_RDONLY | _NOFOLLOW | getattr(os, "O_NONBLOCK", 0), dir_fd=folder_fd)
+    except FileNotFoundError:
+        return None
+    except OSError:          # ELOOP: a link, also one that points nowhere
+        return False
+    try:
+        regular = stat.S_ISREG(os.fstat(fd).st_mode)
+    except BaseException:
+        os.close(fd)
+        raise
+    if not regular:
+        os.close(fd)
+        return False
+    with os.fdopen(fd, "rb") as handle:
+        return handle.read(len(expected) + 1) == expected
+
+
+def _kern_folders(folder_fd: int, *, create: bool):
+    """{"": fd of kern/, "fonts": fd of kern/fonts/} as far as they exist (or are made)."""
+    kern = _subfolder(folder_fd, "kern", create=create)
+    if kern is None:
+        return {}
+    folders = {"": kern}
+    try:
+        for sub in sorted({str(Path(n).parent) for n in KERN_FILES} - {"."}):
+            fd = _subfolder(kern, sub, create=create)
+            if fd is not None:
+                folders[sub] = fd
+    except BaseException:
+        for fd in folders.values():
+            os.close(fd)
+        raise
+    return folders
+
+
+def check_assets(folder_fd: int) -> None:
+    """Refuse (``AssetsInTheWay``) if ``kern/`` in the open folder holds, at the place of a KERN file, anything
+    but that file with this software's bytes: another file, a link or a folder. Reads only."""
+    folders = _kern_folders(folder_fd, create=False)
+    try:
+        for name in KERN_FILES:
+            sub, base = str(Path(name).parent), Path(name).name
+            fd = folders.get("" if sub == "." else sub)
+            if fd is not None and _same_file(fd, base, (KERN_DIR / name).read_bytes()) is False:
+                raise AssetsInTheWay(f"kern/{name} exists and is not this software's file")
+    finally:
+        for fd in folders.values():
+            os.close(fd)
+
+
+def _new_file(folder_fd: int, name: str, data: bytes) -> None:
+    """Create ``name`` in the open folder, only if nothing stands there (no link followed), with ``data``."""
+    written = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _NOFOLLOW, 0o644, dir_fd=folder_fd)
+    with os.fdopen(written, "wb") as handle:
+        handle.write(data)
+
+
+def _in_the_way(fd: int, name: str, data: bytes) -> None:
+    if not _same_file(fd, Path(name).name, data):   # made meanwhile, by another preview or by someone else
+        raise AssetsInTheWay(f"kern/{name} exists and is not this software's file")
+
+
+def add_assets(folder_fd: int) -> list[str]:
+    """Put the KERN files into ``kern/`` of the open folder, which may hold other things: a missing file is
+    made under a temporary name and linked into place, so it never replaces anything and is never seen half
+    written (on a file system without hard links it is created in place, exclusively); a file that is already
+    there with the same bytes stays as it is; anything else refuses (``AssetsInTheWay``) and is left
+    untouched. No link is followed. Returns the files it made."""
+    folders, made = _kern_folders(folder_fd, create=True), []
+    try:
+        for name in KERN_FILES:
+            sub, base = str(Path(name).parent), Path(name).name
+            fd, data = folders["" if sub == "." else sub], (KERN_DIR / name).read_bytes()
+            if _same_file(fd, base, data):
+                continue
+            temporary = f".oi-kern-{uuid.uuid4().hex}"
+            try:
+                _new_file(fd, temporary, data)
+                os.link(temporary, base, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
+                made.append(name)
+            except FileExistsError:
+                _in_the_way(fd, name, data)
+            except OSError as error:
+                if error.errno not in (errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EMLINK):
+                    raise
+                try:                               # no hard links here (FAT, exFAT, some network shares)
+                    _new_file(fd, base, data)
+                    made.append(name)
+                except FileExistsError:
+                    _in_the_way(fd, name, data)
+            finally:
+                try:
+                    os.unlink(temporary, dir_fd=fd)
+                except FileNotFoundError:
+                    pass
+    finally:
+        for fd in folders.values():
+            os.close(fd)
+    return made
+
+
 def render(result, out_dir: Path, excerpts: frozenset[str] = frozenset(), cited: dict | None = None) -> list[Path]:
     """Write the pages of a comparison (``run.Result``): ``index.html``, ``ergebnis.json``, one page
     per pair with matches, one page per document with its full stored text (``text-S1.html`` …),
@@ -506,3 +642,28 @@ def put_out(ctx, authority, result, out, *, purpose: str, stage, subject=None,
         "<main>", f'<main><p class="note">{_e(INTERNAL_NOTE)}</p>', 1), encoding="utf-8")
     stage.release(authority, subject, protection.Output.INTERNAL, purpose, out)
     return [out / path for path in written]
+
+
+@contextmanager
+def assets_beside(folder: Path):
+    """For a page that goes into ``folder`` (outside the store, may hold other things): checks now that
+    ``kern/`` there holds nothing in the way (``check_assets``), and yields the function that adds the KERN
+    files after the page was placed. The folder is held open in between: the files go into the folder that
+    was checked, and only while it still stands at its name (else ``AssetsInTheWay``)."""
+    folder = Path(folder)
+    fd = os.open(folder, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        check_assets(fd)
+
+        def add() -> list[str]:
+            try:
+                held, now = os.fstat(fd), os.stat(folder.resolve())
+            except OSError:   # the folder was removed (or cannot be looked at): no KERN files, nothing replaced
+                raise AssetsInTheWay("the folder of the page was removed or exchanged while the page was made") \
+                    from None
+            if (held.st_dev, held.st_ino) != (now.st_dev, now.st_ino):
+                raise AssetsInTheWay("the folder of the page was exchanged while the page was made")
+            return add_assets(fd)
+        yield add
+    finally:
+        os.close(fd)

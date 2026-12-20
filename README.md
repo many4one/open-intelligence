@@ -48,7 +48,15 @@ python scripts/source_pilot.py examples/pilot-cum-cum.json STORE OUT   # query f
   search API; candidates come from its official table of contents
   (court, date, file number), terms are matched locally in the downloaded
   XML, and only matching decisions are stored. That site refuses many cloud
-  networks.
+  networks. A NeuRIS search ends after 20 pages, or when the service names a
+  page it already sent; the output then says so in a note („stopped after 20
+  pages, the search may have more results“). A field of a result in an
+  unexpected format is passed over, not read as something else.
+- Every fetch ends: an attempt that takes longer than 15 minutes is broken off
+  and not retried, and a body cut short is never stored as complete. When a
+  stored copy had failed verification and the fetched bytes replace it, the
+  output says „replaced a stored copy that had failed verification“; in a case
+  collection the note names no title.
 - Decision date, document date, distribution date, record update and retrieval
   time are kept as separate fields.
 - Repeated acquisition does not fetch a document part again while its source
@@ -165,7 +173,12 @@ uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
 - **Is the store whole?** (#207, Paket 12) `knowledge verify` and `originals verify` first check, read only and before
   anything opens them, every database the area reads: its own six (`index`, `documents`, `wissen`, `cases`, `graph`,
   `aussagenindex`), for a workspace also the public `index.sqlite3` and `wissen.sqlite3`, for the public area also
-  every workspace's (for wholeness only, each named by its id). Each database gets SQLite's full `integrity_check`.
+  every workspace's (for wholeness only, each named by its id). Each database gets SQLite's full `integrity_check`,
+  except the document index (`documents.sqlite3`): by default it is only opened and its catalog read (a header that
+  is no database, a file cut short, an interrupted write, another program writing it are found), and one line says
+  „Der Dokumentindex … wurde nicht auf Schäden geprüft“; `knowledge verify --documents-index` checks its content too
+  (exit 5 on damage; minutes at 100,000 documents). `originals verify` never checks its content and points to
+  `knowledge verify --documents-index` (with the same `--workspace`) (#207 Paket 13, stage D).
   A damaged one is named with its file and not opened (exit 5; nothing is repaired, the way back is the last full
   backup); an interrupted write (a program that wrote was ended) is rolled back to the last saved state through the
   store's own connection, only while no other program writes, and said in a note; a database another program writes
@@ -187,8 +200,8 @@ uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
   does not check the public `documents.sqlite3`, although the workspace's search reads it; the check before an export
   does not check the knowledge database of another workspace whose share it reads (one that cannot be read refuses
   the export as "unavailable"). The full check reads
-  every page: with 100,000 documents `knowledge verify` takes minutes because of the document index; the check before
-  an export reads only the smaller databases. What to do after a killed program: `docs/deployment.md`.
+  every page: with 100,000 documents `knowledge verify --documents-index` takes minutes because of the document
+  index (without the option a fraction of a second); the check before an export reads only the smaller databases. What to do after a killed program: `docs/deployment.md`.
 - **Names of a blocked original** (Paket 8): `originals list` (also `--json`) and `originals show ID` list an
   original whose text is blocked here in the knowledge layer (its own block or the public area's) by retrieval id,
   SHA-256, length, kind, times and restrictions only; its names (record id, for an imported file the file name, the
@@ -248,7 +261,19 @@ uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
        index, knowledge layer, entity store). The full-text table of the document index overwrites the
        entries of a removed original at once (FTS5 `secure-delete`) and removes it in small transactions, so
        a deletion holds no other program for long; an index made before 19.12.2026 is converted once, at its
-       first removal, and the command says so (it needs SQLite 3.42 or newer, docs/deployment.md);
+       first removal, and the command says so (it needs SQLite 3.42 or newer, docs/deployment.md). Each
+       step also replaces the separator keys FTS5 keeps per page of the index, so no word of the removed
+       original stays there as a key, and deletes the segments a running merge has already copied (since
+       20.12.2026; what removals before left is cleaned once, at the next removal from that index, and the
+       command says so, docs/documents.md).
+       A limit at file level (ADR-080 section 5): older copies of cells that SQLite leaves in the unused
+       space of its pages when it rebuilds them are not overwritten, so pieces of a deleted text can stay in
+       the bytes of a database file although no row holds them. Every deletion says so in one German
+       sentence; `knowledge compact` writes every database of the scope anew (`VACUUM`), after which none
+       is left (docs/deployment.md, "When to compact"). It refuses, changing nothing, while a deletion runs
+       or is open, another program writes or the free space is too small (about twice the largest
+       database), and changes no content. At 100,000 documents the document index (49 GB) took 16 minutes,
+       during which nothing else can use it, and needed about 100 GB of free space;
      - on the storage medium (journal files that were already deleted, file-system copies, SSD cells,
        backups) nothing is guaranteed.
 
@@ -743,7 +768,8 @@ addresses. A page with several hearings is split into blocks (agenda, record, ex
 `--block` takes one of them. The document's `resource/blob` id is its version marker, so a repeated
 run downloads and adds nothing twice. Then every hearing statement is matched with the case's other
 sources (5-word shingles): *already in the case* (Jaccard ≥ 0.8), *another version of a paper in the
-case* (≥ 50 % of the shorter), or *new to the case*; `--match-only` repeats the match without network.
+case* (≥ 50 % of the shorter), or *new to the case*; `--match-only` repeats the match without network (the
+page is not fetched, and a note says so).
 Terms of bundestag.de (checked 23.11.2026): content may be downloaded for private use only; written
 statements are works of their authors, analysed in a private workspace (text and data mining, § 44b
 UrhG), quoted within § 51 UrhG and never passed on in full (packages show excerpts). The terms do not
@@ -757,7 +783,8 @@ or links to other sites. Each statement is stored with ministry, bill, date of t
 the link names; the `v=` marker of the download link is its version, so a repeated run downloads and
 adds nothing twice and a new version on the site is downloaded again. The statements are matched with
 the case's other sources as hearing statements are (*already in the case*, *another version*, *new to
-the case*; `--match-only` without network). `case consultation NAME` without URL lists the ministry
+the case*; `--match-only` without network: also with a URL the page is not fetched, and a note says so).
+`case consultation NAME` without URL lists the ministry
 pages that the case's register entries name for their draft bills (no request). The connector reads
 each site's robots.txt first, also that of a site a link redirects to (bmj.de now redirects to
 bmjv.de), fetches nothing it excludes (bmas.de excludes every address with a query, so its download
@@ -1564,7 +1591,12 @@ uv run open-intelligence knowledge article exports --workspace fall-altersvorsor
 
 - **Preview**: the page as it would look, marked *Vorschau – nicht freigegeben, nicht zur Weitergabe*,
   with the review as it stands (*3 von 7 Passagen gültig fachlich geprüft, 4 offen*); any version,
-  hidden passages as `[gesperrt]`, source marks not checked, not recorded.
+  hidden passages as `[gesperrt]`, source marks not checked, not recorded. The page needs the software's
+  `kern/` folder beside it: files already there with the same content stay, missing ones are only added, and
+  anything else at their place (another file, a link, a folder) stops the preview before the page is written;
+  after an update with changed KERN files, use a new folder; a page named `kern` is refused. A target in the
+  store leaves no folder there, also when it is spelled otherwise (`…/STORE/…` for `…/store/…` on a Mac): every
+  output, the preview, the export and the case package compare the folders themselves, not only the path.
 - **Approval binds the source marks**: `article status SLUG approved --purpose … [--case NAME]`
   records what each mark means then – the case, the document's SHA-256 (and text field), the quote's
   place and the SHA-256 of its text, for a Vorschrift the SHA-256 of every Fassung and a digest of the
@@ -1741,6 +1773,10 @@ without a case (uploads and what the connectors fetched into it); the public are
   case member): it is shown only while what it is about may be shown, by the one check of every reader
   (`ScopeContext.may_show` for originals). When an original, a claim or an entry is deleted, the notes and
   removal reasons of its relationships are erased; who removed what and when stays.
+- The list of topics („Themen“, `/themen`) counts only what may be shown: claims that are not blocked, not
+  deleted and whose text is not hidden („strittig“ only among them), contradictions only between such claims,
+  and cases only when they are assigned to the topic or are the case of a counted claim. A topic's page can
+  therefore show more claims (a blocked one as a box without text) than the list counts.
 - Deleting a case ends its assignments to topics with a note, so a new case of the same name inherits none.
 - Rules live in `KnowledgeStore` (`add_topic`, `assign`, `contradict`, `unlink`) and `CaseStore.remove`; the
   Redaktion (`redaktion/topics.py`) and the command line (`knowledge entry add`, `knowledge link`, `knowledge
@@ -1766,6 +1802,9 @@ and of the public area.
 - Each workspace is asked with its own rules: a document that is blocked or may not be read there now, and a
   claim that is not usable there now (not evidenced, not decided, superseded, text hidden), is no hit and is
   not counted, in any number, facet or topic. What this workspace blocked is no hit from another one either.
+- At most 200 claims are shown per workspace (and for the public area), in the order of the claim index; the
+  topic filter is applied before that limit. If more usable claims match, the area says „weitere Treffer
+  möglich; die Suche enger fassen“, as the document search does. Claims that are not usable never lead to it.
 - Claims are found through a claim index per workspace (derived data, `knowledge claim-index` rebuilds it);
   every hit is checked again in its workspace at the moment of the search, so a block or a new decision
   takes effect without rebuilding. A hit names workspace, case, the checks, the evidence with its place and
