@@ -97,7 +97,7 @@ jobs:
       - name: Install the optional documents group (CPU-only PyTorch)
         run: |
           mkdir -p work
-          /usr/bin/time -v uv sync --locked --managed-python --group documents 2> work/install-time.txt
+          /usr/bin/time -v uv sync --locked --group documents 2> work/install-time.txt
           uv run --locked --group documents python -c "import torch, docling; from importlib.metadata import version; print('docling', version('docling'), 'torch', torch.__version__, 'cuda', torch.cuda.is_available())" | tee work/versions.txt
 
       - name: Check the SQLite of this Python (the document index needs 3.46.1)
