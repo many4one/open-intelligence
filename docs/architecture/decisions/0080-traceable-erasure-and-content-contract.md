@@ -270,6 +270,9 @@ for Paket 11). It is replaced there, without weakening what a deletion leaves:
   words, see the amendment of Paket 13, and not for unused page space, the limit at file level in section 5.)
 - FTS5 knows `secure-delete` from SQLite 3.42.0 on. With an older library no document index is made and nothing is
   removed from an older one (the deletion stays unfinished); the command says why.
+  *Note of 20.12.2026:* the minimum is now SQLite 3.46.1. Up to 3.46.0 deleting from an FTS5 index in
+  `secure-delete` mode can damage the index (found on Linux with SQLite 3.45.1; the boundary was measured with
+  3.45.1 to 3.47.0). The rule is the same, only the version is higher; see `docs/documents.md`.
 
 The other full-text tables keep the rule of section 4.
 

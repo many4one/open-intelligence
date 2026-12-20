@@ -31,7 +31,7 @@ from open_intelligence.data.scope import ScopeContext, ScopeError, deletion_iden
 from open_intelligence.documents.chunking import CHUNKER_VERSION, ChunkConfig, chunk, digest
 from open_intelligence.documents.embeddings import document_text, model_matches, pack, similarities
 from open_intelligence.documents.extract import EXTRACTOR_VERSION, ExtractionConfig, docling_version, extract
-from open_intelligence.documents.index import DocumentIndex, fts_query
+from open_intelligence.documents.index import DocumentIndex, fts_query, secure_delete_refusal
 
 PROCESS = (Operation.READ, Operation.PROCESS)
 SCAN_LIMIT = 2000   # ranked rows examined per index and search
@@ -189,6 +189,12 @@ def process(ctx: ScopeContext, retrieval_id: str, *, authority, extraction: Extr
             added = index.add_capture(retrieval.sha256, _capture(retrieval))
         return ProcessOutcome(retrieval.retrieval_id, "capture_added" if added else "unchanged", sha256=retrieval.sha256,
                               chunks=previous["chunk_count"])
+    if previous and previous["chunk_count"]:
+        # Processing it again deletes its earlier chunks from the full-text table, which needs SQLite 3.46.1:
+        # refused at once, not after a long extraction (``DocumentIndex.replace`` checks it again, bindingly).
+        refusal = secure_delete_refusal()
+        if refusal:
+            return ProcessOutcome(retrieval.retrieval_id, "refused", refusal, sha256=retrieval.sha256)
     started = time.monotonic()
     try:
         # Docling works in a staging of this store and one run at a time per store (``docling_run``).

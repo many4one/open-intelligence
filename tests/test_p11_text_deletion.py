@@ -486,7 +486,7 @@ def test_rebuild_index_removes_a_kept_abort_of_a_gone_retrieval_under_the_exclus
     assert index.aborted_retrievals() == [] and index.holds_any([original.sha256]) == [original.sha256]
 
 
-# -- finding B3 of the review of part A: SQLite older than 3.42 ---------------------------------------------------
+# -- finding B3 of the review of part A: SQLite older than 3.46.1 -------------------------------------------------
 
 def test_an_sqlite_without_secure_delete_makes_no_index_and_converts_none_and_says_why(tmp_path, monkeypatch):
     from open_intelligence.documents import index as index_module
@@ -494,13 +494,13 @@ def test_an_sqlite_without_secure_delete_makes_no_index_and_converts_none_and_sa
     older = older_index(tmp_path / "alt")
     put(older, 1, marked=True)
     monkeypatch.setattr(index_module, "sqlite_version", lambda: (3, 40, 1))
-    with pytest.raises(RuntimeError, match=r"SQLite 3\.42 or newer.*3\.40\.1"):
+    with pytest.raises(RuntimeError, match=r"SQLite 3\.46\.1 or newer.*3\.40\.1"):
         put(DocumentIndex(tmp_path / "neu", scope="public"), 1)
     assert not (tmp_path / "neu" / DocumentIndex.FILENAME).exists()
-    with pytest.raises(RuntimeError, match=r"SQLite 3\.42 or newer"):
+    with pytest.raises(RuntimeError, match=r"SQLite 3\.46\.1 or newer"):
         older.remove_documents([sha(1)])
     assert older.holds_any([sha(1)]) == [sha(1)] and not older.secure()      # nothing removed, not converted
-    monkeypatch.setattr(index_module, "sqlite_version", lambda: (3, 42, 0))
+    monkeypatch.setattr(index_module, "sqlite_version", lambda: (3, 46, 1))
     assert older.remove_documents([sha(1)])["converted"] is True and marked(older.path) == NONE
 
 

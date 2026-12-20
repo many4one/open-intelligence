@@ -261,7 +261,7 @@ uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
        index, knowledge layer, entity store). The full-text table of the document index overwrites the
        entries of a removed original at once (FTS5 `secure-delete`) and removes it in small transactions, so
        a deletion holds no other program for long; an index made before 19.12.2026 is converted once, at its
-       first removal, and the command says so (it needs SQLite 3.42 or newer, docs/deployment.md). Each
+       first removal, and the command says so (it needs SQLite 3.46.1 or newer, docs/deployment.md). Each
        step also replaces the separator keys FTS5 keeps per page of the index, so no word of the removed
        original stays there as a key, and deletes the segments a running merge has already copied (since
        20.12.2026; what removals before left is cleaned once, at the next removal from that index, and the

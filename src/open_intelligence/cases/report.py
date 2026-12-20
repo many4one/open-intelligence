@@ -59,6 +59,8 @@ _ITEM = re.compile(r"^(\s*)(?:[-*]|(\d+)\.)\s+(.*)$")
 # ⹂ and the double comma ornaments (❝ ❞ ❠ 🙶 🙷 🙸). Single quotation marks (‚ ‘ ’ ‹ › ') are not read as quotation marks.
 QUOTATION_MARKS = frozenset('"\u00ab\u00bb\u201c\u201d\u201e\u201f\u275d\u275e\u2760\u2e42\u301d\u301e\u301f'
                             '\uff02\U0001f676\U0001f677\U0001f678')
+# The same characters as one search (``quotation_marks_seen``): read in C, not character by character in Python.
+_QUOTATION_MARK = re.compile("[" + "".join(re.escape(c) for c in sorted(QUOTATION_MARKS)) + "]")
 SHOWN_QUOTE = "the passage holds quotation marks, and the shown text of this mark is not part of its verified quote"
 SHOWN_QUOTE_BLOCK = "the passage is a block quote, and the shown text of this mark is not part of its verified quote"
 # The key of a mark in a message (``mark_place``): a document key, a Vorschrift or the like, never a sentence.
@@ -136,21 +138,24 @@ def quotation_marks_seen(text: str) -> bool:
     and may pair with the next one (``[[S1 > "sagte „"]] [[S1|x]] [[S1 > "“ hieß"]]`` shows x between quotation
     marks). The two marks the page draws around every quote are not counted: a quote of a source mark stands next
     to a shown text of another mark in ordinary reports (``[[S1 > "…"]] und der [[T1|Gesetzentwurf]]``), and the
-    shown text is outside them (README, named limit). Linear in ``len(text)``."""
+    shown text is outside them (README, named limit). Linear in ``len(text)``. Every place read is a part of
+    ``text``: a text without any such mark holds none in them either, and is not read in tokens."""
+    if not _QUOTATION_MARK.search(text):
+        return False
     last = 0
     for start, end in token_spans(text):
         token = text[start:end]
-        if any(c in QUOTATION_MARKS for c in text[last:start]):
+        if _QUOTATION_MARK.search(text, last, start):
             return True
         if token_kind(token) == "mark":
             spec, _, token = token[2:-2].partition("|")
             quote = _QUOTE.match(spec.strip())
-            if not token.strip() and quote and any(c in QUOTATION_MARKS for c in quote.group(2)):
+            if not token.strip() and quote and _QUOTATION_MARK.search(quote.group(2)):
                 return True
-        if any(c in QUOTATION_MARKS for c in token):
+        if _QUOTATION_MARK.search(token):
             return True
         last = end
-    return any(c in QUOTATION_MARKS for c in text[last:])
+    return _QUOTATION_MARK.search(text, last) is not None
 
 
 def shown_quote_problems(text: str, block_quote: bool = False) -> set[int]:

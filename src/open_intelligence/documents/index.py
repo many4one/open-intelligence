@@ -103,10 +103,14 @@ SECURE_ON = "INSERT INTO chunks_fts(chunks_fts, rank) VALUES ('secure-delete', 1
 # PAUSE_SECONDS between them, so a removal never holds the file for long; the rows that say the original is
 # indexed (its captures, its document row, its aborted runs) go last, in one transaction. Until then a stopped
 # removal is found again through them and finished (by the deletion journal or ``rebuild-index``).
-# FTS5 knows 'secure-delete' from SQLite 3.42.0 on; an older SQLite answers the setting with an error. Checked
-# before an index is made or converted, with a message that names the need (review of part A, finding B3): such a
-# library makes no document index and removes nothing from an older one (the deletion stays open).
-SECURE_SINCE = (3, 42, 0)
+# FTS5 knows 'secure-delete' from SQLite 3.42.0 on, but up to 3.46.0 deleting rows from an index of several segments
+# in that mode damages the index (PRAGMA integrity_check: "malformed inverted index"; measured with the SQL of 34
+# tests: 49 of 58 databases damaged with 3.45.1 to 3.46.0, none with 3.46.1, 3.47.0 or 3.55.0; fixed in 3.46.1,
+# 2024-08-13). Owner decision of 20.12.2026: the document index needs 3.46.1. Checked before an index is made,
+# converted, cleaned or anything is removed from it, also from an index made with a newer SQLite, with a message that
+# names the need (review of part A, finding B3): an older library makes no document index, changes none and removes
+# nothing from one (the deletion stays open). Reading and searching need no such version.
+SECURE_SINCE = (3, 46, 1)
 
 # Separator keys (#207 Paket 13, stage E; finding W3 of the review of the wait step). FTS5 keeps, for every leaf page of
 # a segment, a separator key in ``chunks_fts_idx``: the shortest beginning of the page's first term that sorts after
@@ -171,8 +175,19 @@ def _varint(data: bytes, at: int) -> tuple[int, int]:
 
 def _secure_needed() -> None:
     if tuple(sqlite_version()) < SECURE_SINCE:
-        raise RuntimeError("the document index needs SQLite 3.42 or newer (FTS5 'secure-delete'); this Python uses "
+        raise RuntimeError("the document index needs SQLite 3.46.1 or newer (FTS5 'secure-delete': an older SQLite "
+                           "can damage the index when it deletes from it); this Python uses "
                            f"SQLite {'.'.join(map(str, sqlite_version()))}. Nothing was made or removed")
+
+
+def secure_delete_refusal() -> str | None:
+    """Why this SQLite may not delete from the document index (``SECURE_SINCE``), or None. Lets a caller refuse
+    early, before long work; the checks inside the index stay the binding ones."""
+    try:
+        _secure_needed()
+    except RuntimeError as error:
+        return str(error)
+    return None
 
 
 # How a step of a removal (``_step``) shares the file (Paket 12, wait step; review of Paket 11, finding B2). In the
@@ -366,6 +381,8 @@ class DocumentIndex:
         with self._db(create=True) as db:
             db.execute("BEGIN IMMEDIATE")
             try:
+                if db.execute("SELECT 1 FROM chunks WHERE sha256 = ? LIMIT 1", (sha256_hex,)).fetchone():
+                    _secure_needed()    # its earlier chunks go from the full-text table: only with a safe SQLite
                 known = [r[0] for r in db.execute("SELECT retrieval_id FROM captures WHERE sha256 = ?", (sha256_hex,))]
                 kept = db.execute("SELECT retrieval_id, provider, record_kind, record_id FROM captures "
                                   "WHERE sha256 = ?", (sha256_hex,)).fetchall()
@@ -417,9 +434,9 @@ class DocumentIndex:
 
     @staticmethod
     def _make_secure(db) -> bool:
+        _secure_needed()        # also for an index converted before: what follows removes from it
         if db.execute(SECURE).fetchone() is not None:
             return False
-        _secure_needed()
         db.execute("BEGIN IMMEDIATE")       # (run twice by two removals at once, it would only cost the time again)
         try:
             db.execute(SECURE_ON)
@@ -485,6 +502,7 @@ class DocumentIndex:
         if db.execute(SECURE).fetchone() is None and \
                 db.execute("SELECT 1 FROM chunks WHERE sha256 = ? LIMIT 1", (sha256_hex,)).fetchone():
             raise RuntimeError("the document index is not converted; nothing is removed from it before")
+        _secure_needed()        # it writes to the full-text table ('flush', separator keys, consumed segments)
         removed = 0
         # The pages a step changes stay in memory until its COMMIT instead of being written out early once they
         # outgrow the page cache: writing out early takes the exclusive lock, and from then on no reader of the file
@@ -706,6 +724,7 @@ class DocumentIndex:
         segment and key, in steps (``_step``); a step that is rolled back runs again from the same key. A key put in
         place of a stale one sorts after it (the page's first term after the removed one) and is looked at again
         later; then it is the beginning of its page's first term and stays."""
+        _secure_needed()
         if db.execute(CLEANED).fetchone() is not None:
             return False
         db.execute("PRAGMA cache_spill = OFF")      # as in a removal: no exclusive lock before the COMMIT

@@ -12,7 +12,6 @@ import json
 import multiprocessing
 import os
 import sqlite3
-import time
 from pathlib import Path
 
 import pytest
@@ -22,12 +21,12 @@ from open_intelligence.cases.store import CaseError, CaseStore, FoundBy, Method
 from open_intelligence.cli_common import context, operator_authority
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.scope import DELETION_LOCK, holds_deletion_lock
+from p9_case_correct_children import CHILD_LIMIT, WRITES, child_correct_and_die, child_writer
 from test_case_package import AUTHORITY, case, cli, no_network, package, put, root  # noqa: F401 - fixtures
 from test_p7_gesperrt_sammeln import block
 
 SPAWN = multiprocessing.get_context("spawn")
 READ = operator_authority("tester", {Operation.READ})
-CHILD_LIMIT = 60        # seconds per child process
 
 
 def cases(root) -> CaseStore:
@@ -302,52 +301,6 @@ def test_a_member_changed_between_the_check_and_the_transaction_is_not_corrected
 
 # -- ended dead before and after its commit while a second process writes (K4 §5.3) --------------------------------
 
-WRITES = 40
-
-
-def _child_writer(root, started, inside):
-    """The second process: records ``WRITES`` searches one by one, each in its own transaction; after the first half
-    it waits until the correction is inside its transaction, so the rest wait for its write lock."""
-    store = CaseStore(context(root, "fall"))
-    for number in range(WRITES):
-        if number == WRITES // 2:
-            started.set()
-            inside.wait(CHILD_LIMIT)
-        store.record_search("f", source="zweiter", query=f"q{number}", found=None, taken=0, actor="other")
-
-
-def _child_correct_and_die(root, when, started, inside):
-    """``case correct`` of member 1, ended dead right before or right after its COMMIT."""
-    real = CaseStore._db
-
-    class Dying:
-        def __init__(self, connection):
-            self._connection = connection
-
-        def execute(self, sql, *args):
-            if sql == "COMMIT" and when == "before":
-                os._exit(9)
-            result = self._connection.execute(sql, *args)
-            if sql == "BEGIN IMMEDIATE":
-                inside.set()
-                time.sleep(0.5)                 # the writer now waits for this transaction's lock
-            if sql == "COMMIT":
-                os._exit(9)
-            return result
-
-        def __getattr__(self, name):
-            return getattr(self._connection, name)
-
-    @contextlib.contextmanager
-    def db(store, **kwargs):
-        with real(store, **kwargs) as connection:
-            yield Dying(connection)
-    CaseStore._db = db
-    started.wait(CHILD_LIMIT)
-    CaseStore(context(root, "fall")).correct("f", member=1, label="Abgebrochen", actor="tester",
-                                             authority=operator_authority("tester", {Operation.READ}))
-
-
 def _finish(process, code):
     process.join(CHILD_LIMIT)
     if process.is_alive():
@@ -373,8 +326,8 @@ def _lock_is_free(root) -> bool:
 def test_a_correction_ended_dead_at_its_commit_while_another_process_writes_leaves_one_state(root, case, when):
     before = member(root, 1)
     started, inside = SPAWN.Event(), SPAWN.Event()
-    writer = SPAWN.Process(target=_child_writer, args=(root, started, inside), name="writer")
-    dying = SPAWN.Process(target=_child_correct_and_die, args=(root, when, started, inside), name="correct")
+    writer = SPAWN.Process(target=child_writer, args=(root, started, inside), name="writer")
+    dying = SPAWN.Process(target=child_correct_and_die, args=(root, when, started, inside), name="correct")
     writer.start()
     dying.start()
     _finish(dying, 9)

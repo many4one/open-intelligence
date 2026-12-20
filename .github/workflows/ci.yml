@@ -25,7 +25,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
-      UV_PYTHON_DOWNLOADS: never
+      # CPython from uv's standalone builds, not actions/setup-python: that one links the runner's system SQLite
+      # (3.45.1 on ubuntu-24.04), and the document index needs 3.46.1 (docs/deployment.md). Downloaded only by the
+      # explicit "uv python install" below; every uv command then uses only that managed Python.
+      UV_PYTHON_DOWNLOADS: manual
+      UV_PYTHON_PREFERENCE: only-managed
     defaults:
       run:
         shell: bash
@@ -35,11 +39,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up CPython
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12.14'
-
       - name: Set up uv
         uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
         with:
@@ -47,8 +46,15 @@ jobs:
           enable-cache: false
           download-from-astral-mirror: false
 
+      - name: Set up CPython (uv-managed, the version of .python-version)
+        run: uv python install
+
       - name: Install locked dependencies
-        run: uv sync --locked
+        run: uv sync --locked --managed-python
+
+      - name: Check the SQLite of this Python (the document index needs 3.46.1)
+        run: |
+          uv run --locked python -c "import sqlite3, sys; print('SQLite', sqlite3.sqlite_version); sys.exit(0 if sqlite3.sqlite_version_info >= (3, 46, 1) else 'SQLite older than 3.46.1: FTS5 secure-delete can damage the document index')"
 
       - name: Install poppler (PDF tests)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils > /dev/null

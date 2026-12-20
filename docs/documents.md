@@ -357,8 +357,17 @@ uv run --group documents --group embeddings python scripts/measure_devices.py \
 - Not changed by this: a reader still waits up to 5 s or more behind the commit of another writer of the index
   (processing, a new capture), which waits for the same long searches in the same way; and a removal whose first
   read cannot get the file within 5 s fails as before.
-- The document index needs SQLite 3.42 or newer (FTS5 `secure-delete`). With an older library no index is made
-  and nothing is removed from an index made before; the command says so, and a deletion stays open.
+- The document index needs SQLite 3.46.1 or newer (FTS5 `secure-delete`; up to 3.46.0 deleting from the full-text
+  index in that mode can damage it, fixed in 3.46.1). With an older library no index is made, none is converted,
+  no original is processed again into an existing index, and nothing is removed from any index, also not from one
+  made with a newer SQLite; the command says so, and a deletion stays open. Removing an original whole
+  (`remove_documents`: the deletion of an original, the leftovers of deleted text versions, `rebuild-index`) is
+  refused even when it has no chunks, and that deletion stays open. Removing a single capture or kept abort that
+  deletes no chunk still works below 3.46.1, because it does not touch the full-text table. Processing an original again
+  that has chunks is refused before its extraction. `documents rebuild-index` re-derives the full-text table from the
+  stored chunks first and refuses only then, when it would remove something. Searching still works with SQLite 3.42
+  to 3.46.0. With an SQLite older than 3.42 an index from which anything was ever removed cannot be read at all: the
+  first removal raises the format version of the full-text table (from 4 to 5), which FTS5 before 3.42 refuses.
 
 ## Limitations
 

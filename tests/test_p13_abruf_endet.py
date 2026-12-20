@@ -389,7 +389,10 @@ def test_the_https_path_of_the_real_transport_is_watched_too(monkeypatch):
 
 
 def test_a_socket_attached_after_the_deadline_is_shut_at_once():
-    """The deadline can pass while the name is resolved or TLS is set up: the socket is shut as soon as it comes."""
+    """The deadline can pass while the name is resolved or TLS is set up: the socket is shut as soon as it comes, in
+    both directions. No read waits: what had already arrived may still be read (Linux hands it out, macOS drops it),
+    then the read ends with the end of the stream, never with a timeout; writing fails and the other side reads
+    the end."""
     watch = http._Watch(1000)
     try:
         watch._expire()
@@ -397,8 +400,20 @@ def test_a_socket_attached_after_the_deadline_is_shut_at_once():
         try:
             theirs.sendall(b"noch etwas")
             watch.attach(ours)
-            ours.settimeout(2.0)
-            assert ours.recv(100) == b""
+            ours.settimeout(0.5)
+            read = b""
+            for _ in range(len(b"noch etwas") + 1):     # at most one read per byte, then the end must have come
+                part = ours.recv(100)                   # socket.timeout here would be a read that waits
+                if part == b"":
+                    break
+                read += part
+            else:
+                pytest.fail("the shut socket did not end its stream")
+            assert b"noch etwas".startswith(read)       # only what had arrived before, nothing after
+            with pytest.raises(OSError):
+                ours.sendall(b"x")                      # shut for writing too
+            theirs.settimeout(0.5)
+            assert theirs.recv(100) == b""              # and the other side reads the end
         finally:
             ours.close()
             theirs.close()

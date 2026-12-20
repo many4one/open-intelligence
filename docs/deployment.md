@@ -36,14 +36,22 @@ docker compose run --rm oi originals verify --actor "$USER"
   model").
 - The image builds for linux/amd64 (and arm64). Dependencies are installed from
   `uv.lock`.
-- The document index needs SQLite 3.42 or newer (FTS5 `secure-delete`, ADR-080
-  amendment of Paket 11). Python takes SQLite from the system library; check it
-  with `python -c "import sqlite3; print(sqlite3.sqlite_version)"` in the image.
-  The base image `python:3.12-slim-bookworm` brings Debian's SQLite 3.40, which
-  is too old: `documents process` then refuses to make an index, and a deletion
-  that has to remove an indexed original stays open, each with a message that
-  names the need. A base image on Debian trixie (SQLite 3.46) meets it; that
-  change of the image is still open (not built or tested here).
+- The document index needs SQLite 3.46.1 or newer (FTS5 `secure-delete`, ADR-080
+  amendment of Paket 11). Up to 3.46.0, `secure-delete` can damage the full-text
+  index when rows are deleted from it; 3.46.1 fixed that. Python takes SQLite
+  from the system library; check it with
+  `python -c "import sqlite3; print(sqlite3.sqlite_version)"` in the image.
+- **The current image cannot hold a document index.** Its base image
+  `python:3.12.14-slim-bookworm` brings Debian bookworm's SQLite 3.40, which is
+  too old: `documents process` refuses to make an index, nothing is removed from
+  an index made elsewhere, and a deletion that has to remove an indexed original
+  stays open, each with a message that names the need. Nor can it search an
+  index made elsewhere from which anything was ever removed: the first removal
+  raises the format version of the full-text table to one that SQLite before
+  3.42 refuses to read. (SQLite 3.42 to 3.46.0 can still search such an index.)
+  A base image whose SQLite is 3.46.1 or newer (for example
+  on Debian trixie) would meet it; that change of the image is still open (not
+  built or tested here).
 
 Removing or rebuilding the container does not touch the data directory.
 

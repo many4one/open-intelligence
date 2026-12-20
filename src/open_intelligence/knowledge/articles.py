@@ -766,15 +766,16 @@ class Articles:
                 return self._hidden_claim(claim)
             return f"cites claim A{claim} ({now[claim]['hidden']})" if now[claim]["hidden"] else None
         whole = _text(body)
-        texts.look_up([whole, *(_text(p["text"]) for p in passages)])    # one search for all of them (#204)
-        for p in passages:
+        normed = [_text(p["text"]) for p in passages]       # each passage's text in both forms, made once per call
+        texts.look_up([whole, *normed])                     # one search for all of them (#204)
+        for p, text in zip(passages, normed):
             reason = next((r for r in (hidden_claim(c) for c in p["claims"]) if r), None)
             if reason is None:
-                reason = next((f"repeats {what}" for what, _ in texts.within(_text(p["text"]))), None)
+                reason = next((f"repeats {what}" for what, _ in texts.within(text)), None)
             if reason:
                 hidden[p["position"]] = reason
         across = next((f"repeats {what}" for what, text in texts.within(whole)
-                       if not any(repeats(text, _text(p["text"])) for p in passages)), None)
+                       if not any(repeats(text, shown) for shown in normed)), None)
         return hidden, across
 
     def _protect(self, body: str, passages: list[dict]) -> None:

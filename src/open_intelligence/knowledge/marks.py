@@ -35,7 +35,10 @@ def seen(text: str | None) -> str:
     NFC, without the invisible format characters (Unicode category Cf: zero width space and joiners, soft
     hyphen, word joiner, byte order mark …), which a page does not show between two ``[``. Not how wordings are
     compared (``knowledge.store.wording_norm``, Paket 2c: NFC and markup only); look-alike brackets (U+FF3B,
-    U+27E6) stay what they are, as a page never reads them as a mark."""
+    U+27E6) stay what they are, as a page never reads them as a mark. An ASCII text is its own NFC and holds no
+    character of category Cf: it is returned as it is, without reading it character by character."""
+    if text is None or text.isascii():
+        return text or ""
     return "".join(c for c in unicodedata.normalize("NFC", text or "") if unicodedata.category(c) != "Cf")
 
 
@@ -64,7 +67,10 @@ def source_mark(token: str) -> str | None:
 def specs_in(part: str) -> list[str]:
     """The source marks of one part of a text that a page shows on its own (a paragraph with its lines joined,
     a list item, a heading, one cell of a table), in order: its tokens are read as the page reads them, so a
-    link or a code span that begins first takes its characters, and a mark may run over the joined lines."""
+    link or a code span that begins first takes its characters, and a mark may run over the joined lines. A part
+    without ``]]`` holds no mark (every mark token ends with it) and is not read in tokens."""
+    if "]]" not in part:
+        return []
     found = (source_mark(part[start:end]) for start, end in token_spans(part))
     return [spec for spec in found if spec is not None]
 
