@@ -55,7 +55,7 @@ class ClaimIndex:
         else:
             if not self.path.is_file():
                 raise FileNotFoundError("no claim index in this scope yet")
-            db = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, timeout=5, isolation_level=None)
+            db = sqlite3.connect(sqlite_schema.read_only_uri(self.path), uri=True, timeout=5, isolation_level=None)
         try:
             db.execute("PRAGMA secure_delete=ON")       # every connection, reading ones too (ADR-080 section 5)
             if write:

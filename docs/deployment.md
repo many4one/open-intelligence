@@ -111,16 +111,35 @@ originals are hidden and not usable; nothing is withdrawn or deleted for that
 alone (#207, Paket 3). Do not run `knowledge prune --apply` until the check
 passes again.
 
-**A program ended in the middle of writing in the public area:** afterwards every
-workspace refuses with "the blocks of store cannot be read". No data is lost. Close
-every other program and run once, **without** `--workspace`:
+**A program ended in the middle of writing** (killed, a crash, the power gone): it leaves its rollback journal
+(`<name>.sqlite3-journal`) beside the database. That is the last saved state, not damage, and nothing is lost that
+was saved. Until the journal is rolled back, workspaces may refuse with "the blocks of store cannot be read", and
+every output to third parties that reads that database refuses with "a write was interrupted … 'knowledge verify'
+restores the last saved state" (no output reads `documents.sqlite3` or `aussagenindex.sqlite3` for this check, and
+only the FtM export reads `graph.sqlite3`). Close every other program and run:
 
 ```sh
-uv run open-intelligence knowledge verify --actor "your-name"
+uv run open-intelligence knowledge verify --actor "your-name"                       # the public area
+uv run open-intelligence knowledge verify --workspace NAME --actor "your-name"      # a workspace
 ```
 
-That opens the public knowledge database for writing, which restores its last
-committed state. Do not restore a backup for this.
+`knowledge verify` first checks every database it reads, read only, before anything opens one (#207, Paket 12). An
+interrupted write it rolls back through the store's own connection, only while no other program writes, and says
+so ("the last saved state is restored"); this changes nothing else, and no database is brought to a newer schema
+version by it. The public area's verify checks every workspace too, but restores none of them; a workspace's verify
+restores its own databases and the two of the public area it reads (`index.sqlite3`, `wissen.sqlite3`). An output to
+third parties never restores anything itself. Do not restore a backup for an interrupted write.
+
+What the exit code says: 0 whole (perhaps with a note that a write was restored), 5 a database is **damaged** (named
+with its file; nothing is repaired, the way back is the last complete backup below), 3 a database was **not checked**
+(another program writes it now, an interrupted write could not be restored, it cannot be opened for lack of
+permission, or a workspace's folder is a link). For exit 3 close the other programs, check owner and permissions of
+the store's files, and run it again.
+
+**Never delete a `-journal` file by hand,** and never put a backup of a database back while a journal of the
+database it replaces lies beside it: SQLite would apply that journal to the restored file and damage it. Put a
+backup back only with the program closed and with no `-journal` file beside the restored database (move a leftover
+journal away together with the database it belongs to).
 
 ## Backups and restores
 

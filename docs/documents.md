@@ -272,6 +272,46 @@ uv run --group documents --group embeddings python scripts/measure_devices.py \
   connection keeps the pages of a step in memory until its commit (`cache_spill` off), so readers are not shut out
   early while that first chunk is being removed. Measured again with it (three removals): no program failed, the
   longest transaction was 4 s, but a reader still waited up to 4.99 s; staying under 5 s is not shown at this size.
+- Readers wait only briefly behind a removal (Paket 12). A commit stops new readers and then waits for every read
+  already running; at 100,000 documents one search reads for seconds, so every reader waited that long behind each
+  commit of a removal, and the commit itself often failed after 5 s ("database is locked"). Each step's commit now
+  waits at most 0.25 s, then 0.5 s, then 1 s for the reads in progress; if they go on longer, the step is rolled back,
+  the readers get in, and after a pause of 0.12 s (longer than the 100 ms between two tries of SQLite's lock wait) it
+  runs again. The last transaction of a removal does the same. A write lock another writer holds past 5 s is waited
+  for again the same way. A step that cannot commit within 120 s fails as before; the deletion stays open and is
+  finished later. That happens whenever a single search reads longer than 120 s, also at low load: at 100,000
+  documents a search for a frequent word read 145 s and 150 s (second review of the wait step).
+- So a reader waits behind a removal at most the longest commit wait (1 s) plus the writing of one commit, and,
+  for a refused commit, its rollback. The writing is not bounded by the code; a step writes a few MB. A reader that
+  arrives at the start of a window waits as long as the window, so the bound for one reader is the window, not the
+  longest wait measured for a retrieval.
+- Measured on the same index with three to five programs searching (cold cache), retrieving and in part writing
+  (Paket 12 correction; 11 removals at a load of about 1.5 and 8 at a load of about 15, the second with the index
+  file read over and over beside it): the longest time one removal shut readers out was between 0.61 s and
+  1.24 s at low load (median of all windows 0.6 s) and at most 1.73 s under load (median 1.2 s); a retrieval
+  waited at most 1.29 s and 1.31 s behind a removal. A twelfth removal at low load, without the first write into
+  the cloned file paid beforehand (see below), shut readers out for 1.81 s. The writing of a commit was not measured
+  directly: the window minus its commit wait gives at least about 0.25 s and 0.4 s for the longest, and at most the
+  whole window. Before, with the same programs, a removal shut readers out for 3.1 s to 5.5 s, and 4 of 5 failed
+  after 7.8 s to 14 s ("database is locked").
+- Writing of other programs to the same disk makes the writing of a commit longer, and then the bound above does not
+  hold (second review of the wait step, few runs): with one program writing 1 GB with fsync over and over beside
+  it, a commit wrote at least 1.6 s and readers were shut out up to 2.6 s; with two such programs a commit wrote at
+  least 15 s and readers were shut out up to 16 s. The removal finished in both; before, it failed after 5.7 s to
+  6.2 s under the same load.
+- The first write into a freshly cloned file (an APFS copy, as made by `cp -c` or a copy in the Finder) costs
+  about 1.6 s to 4 s once, for whichever program writes first, independent of the removal (measured with plain
+  file writes). In the first measurement of this step it was counted as the writing of the removal's first
+  commit; up to 2.8 s were reported then. Whether a local APFS snapshot (Time Machine) brings this cost back after
+  every snapshot was not measured.
+- The price of the short waits: while searches keep running, most commits of a removal are refused and readers are
+  shut out about 70 % to 80 % of the time the removal runs, each new read up to about 1.2 s. Under heavy load
+  (load of 15, the index file read beside it) only 1 of 8 removals finished (in 192 s); in 5 a step found the
+  reads ended within 1 s in none of its tries for 120 s, so the removal failed and stayed open, one of them only
+  after 639 s in which it removed part of the chunks; 2 failed at their first read after 5 s, as before.
+- Not changed by this: a reader still waits up to 5 s or more behind the commit of another writer of the index
+  (processing, a new capture), which waits for the same long searches in the same way; and a removal whose first
+  read cannot get the file within 5 s fails as before.
 - The document index needs SQLite 3.42 or newer (FTS5 `secure-delete`). With an older library no index is made
   and nothing is removed from an index made before; the command says so, and a deletion stays open.
 

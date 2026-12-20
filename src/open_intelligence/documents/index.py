@@ -119,8 +119,27 @@ def _secure_needed() -> None:
                            f"SQLite {'.'.join(map(str, sqlite_version()))}. Nothing was made or removed")
 
 
+# How a step of a removal (``_step``) shares the file (Paket 12, wait step; review of Paket 11, finding B2). In the
+# rollback journal a COMMIT first stops new readers (PENDING) and then waits until every read already running has
+# ended; at 100,000 documents one search reads for seconds, so every reader waited that long behind each commit,
+# and the commit itself failed after the 5 s timeout ("database is locked"; measured, p12w-100k). A step's COMMIT
+# therefore waits only COMMIT_WAITS[attempt] (the last value repeats) for the reads in progress; if they have not
+# ended by then, the step is rolled back (that lets the readers in at once), PAUSE_SECONDS pass and it runs again.
+# So no reader waits behind a removal much longer than the largest of COMMIT_WAITS plus one commit's writing (and,
+# for a refused commit, its rollback). The writing is not bounded here: a step of STEP_SECONDS writes a few MB; at
+# 100,000 documents the longest windows give at least about 0.25 s (0.4 s under heavy load) for it, not measured
+# directly, and other programs writing to the same disk made it 1.6 s and 15 s (second review of the wait step);
+# the first write into a freshly cloned file (an APFS copy) costs about 1.6 to 4 s once, for any writer of the
+# file (p12w-100k/korrektur). The
+# pause is longer than the 100 ms between two tries of SQLite's busy handler, so a reader or writer waiting for the
+# file gets it in a pause (with a shorter one, a reader slept through the gaps between refused commits and waited
+# for all of them; measured in test_p12_wartezeit). A step whose write lock or commit was refused for
+# GIVE_UP_SECONDS fails as before ("database is locked"): the deletion stays open and is finished later.
 STEP_SECONDS = 0.1
-PAUSE_SECONDS = 0.02
+PAUSE_SECONDS = 0.12
+COMMIT_WAITS = (0.25, 0.5, 1.0)
+GIVE_UP_SECONDS = 120
+TIMEOUT_SECONDS = 5         # how long any statement of this index waits for a lock (SQLite's busy timeout)
 
 
 # Function words dropped from any-term queries (otherwise "und", "the", ... match almost
@@ -215,7 +234,7 @@ class DocumentIndex:
             _secure_needed()            # a new index is made secure from the start: only with a SQLite that can do it
         for folder in scopes.new_folders(self.path.parent):
             folder.mkdir(mode=0o700, exist_ok=True)
-        db = sqlite3.connect(self.path, timeout=5, isolation_level=None)
+        db = sqlite3.connect(self.path, timeout=TIMEOUT_SECONDS, isolation_level=None)
         try:
             db.execute("PRAGMA foreign_keys=ON")
             # Deleted rows are overwritten in the database file itself, not left in free pages (#163;
@@ -363,8 +382,46 @@ class DocumentIndex:
         return any(db.execute("SELECT 1 FROM documents WHERE sha256 = ?", (sha,)).fetchone() for sha in sha256s)
 
     @staticmethod
+    def _step(db, work):
+        """Run ``work()`` in one write transaction (BEGIN IMMEDIATE) whose COMMIT shuts readers out only briefly (see
+        ``COMMIT_WAITS``): a commit that the reads in progress hold up longer is rolled back and the whole step runs
+        again after ``PAUSE_SECONDS``, as is a write lock another writer holds longer than ``TIMEOUT_SECONDS``. Gives
+        up with SQLite's error once ``GIVE_UP_SECONDS`` have passed. ``work`` must do the same whenever it runs again
+        (a rolled-back step left nothing behind). Returns what the committed ``work()`` returned."""
+        attempt, first = 0, None
+        while True:
+            begun = committing = False
+            try:
+                db.execute("BEGIN IMMEDIATE")
+                begun = True
+                result = work()
+                committing = True
+                db.execute(f"PRAGMA busy_timeout = {round(COMMIT_WAITS[min(attempt, len(COMMIT_WAITS) - 1)] * 1000)}")
+                try:
+                    db.execute("COMMIT")
+                finally:
+                    db.execute(f"PRAGMA busy_timeout = {TIMEOUT_SECONDS * 1000}")
+                return result
+            except sqlite3.OperationalError as error:
+                if db.in_transaction:
+                    db.execute("ROLLBACK")      # also ends the PENDING lock a refused commit keeps
+                # Only a refused write lock or commit runs again; any other error (also a lock a statement of
+                # ``work`` could not get) is raised as before.
+                if getattr(error, "sqlite_errorcode", None) != sqlite3.SQLITE_BUSY or (begun and not committing):
+                    raise
+                first = time.monotonic() if first is None else first
+                if time.monotonic() - first >= GIVE_UP_SECONDS:
+                    raise
+                attempt += 1
+                time.sleep(PAUSE_SECONDS)       # the readers (and a waiting writer) get the file now
+            except BaseException:
+                if db.in_transaction:
+                    db.execute("ROLLBACK")
+                raise
+
+    @staticmethod
     def _remove_chunks(db, sha256_hex: str) -> int:
-        """Every chunk of one original (its full-text entries and vectors with it), in transactions of about
+        """Every chunk of one original (its full-text entries and vectors with it), in steps (``_step``) of about
         ``STEP_SECONDS`` each. Only on a secure index (``SECURE``): there a deleted row leaves nothing behind."""
         if db.execute(SECURE).fetchone() is None and \
                 db.execute("SELECT 1 FROM chunks WHERE sha256 = ? LIMIT 1", (sha256_hex,)).fetchone():
@@ -375,23 +432,20 @@ class DocumentIndex:
         # gets in until the step ends (one row of a large full-text index on a cold cache can take seconds; review
         # of part A, finding B2). A step changes few pages, so its memory stays small.
         db.execute("PRAGMA cache_spill = OFF")
+
+        def some_rows():        # at least one row per transaction, then until the step's time is up
+            began, count = time.monotonic(), 0
+            while True:
+                row = db.execute("SELECT id FROM chunks WHERE sha256 = ? LIMIT 1", (sha256_hex,)).fetchone()
+                if row is None:
+                    return count, True
+                count += db.execute("DELETE FROM chunks WHERE id = ?", (row[0],)).rowcount
+                if time.monotonic() - began >= STEP_SECONDS:
+                    return count, False
         while True:
-            db.execute("BEGIN IMMEDIATE")
-            try:
-                began = time.monotonic()
-                while True:     # at least one row per transaction, then until the step's time is up
-                    row = db.execute("SELECT id FROM chunks WHERE sha256 = ? LIMIT 1", (sha256_hex,)).fetchone()
-                    if row is None:
-                        break
-                    removed += db.execute("DELETE FROM chunks WHERE id = ?", (row[0],)).rowcount
-                    if time.monotonic() - began >= STEP_SECONDS:
-                        break
-                db.execute("COMMIT")
-            except BaseException:
-                if db.in_transaction:
-                    db.execute("ROLLBACK")
-                raise
-            if row is None:
+            count, done = DocumentIndex._step(db, some_rows)
+            removed += count
+            if done:
                 return removed
             time.sleep(PAUSE_SECONDS)   # whoever waits for the file gets it now
 
@@ -410,8 +464,8 @@ class DocumentIndex:
             converted = self._make_secure(db) if self._indexed(db, alone) else False
             for sha in alone:
                 self._remove_chunks(db, sha)
-            db.execute("BEGIN IMMEDIATE")
-            try:
+
+            def rows():
                 removed = db.execute("DELETE FROM captures WHERE retrieval_id = ?", (retrieval_id,)).rowcount
                 db.execute("DELETE FROM aborted WHERE retrieval_id = ?", (retrieval_id,))
                 documents = 0
@@ -419,11 +473,8 @@ class DocumentIndex:
                     # The whole row goes even if a capture came meanwhile (only possible for a writer without the
                     # deletion lock): its chunks are gone, so it must not stay as an indexed document.
                     documents += db.execute("DELETE FROM documents WHERE sha256 = ?", (sha,)).rowcount
-                db.execute("COMMIT")
-            except BaseException:
-                if db.in_transaction:
-                    db.execute("ROLLBACK")
-                raise
+                return removed, documents
+            removed, documents = self._step(db, rows)       # one transaction, its commit as short as a step's
         return {"captures": removed, "documents": documents, "converted": converted}
 
     def remove_documents(self, sha256s) -> dict:
@@ -439,16 +490,13 @@ class DocumentIndex:
             converted = self._make_secure(db) if self._indexed(db, shas) else False
             for sha in shas:
                 chunks += self._remove_chunks(db, sha)
-                db.execute("BEGIN IMMEDIATE")
-                try:
+
+                def rows(sha=sha):
                     db.execute("DELETE FROM aborted WHERE sha256 = ?", (sha,))
-                    captures += db.execute("DELETE FROM captures WHERE sha256 = ?", (sha,)).rowcount
-                    documents += db.execute("DELETE FROM documents WHERE sha256 = ?", (sha,)).rowcount
-                    db.execute("COMMIT")
-                except BaseException:
-                    if db.in_transaction:
-                        db.execute("ROLLBACK")
-                    raise
+                    return (db.execute("DELETE FROM captures WHERE sha256 = ?", (sha,)).rowcount,
+                            db.execute("DELETE FROM documents WHERE sha256 = ?", (sha,)).rowcount)
+                gone = self._step(db, rows)     # one transaction per original, its commit as short as a step's
+                captures, documents = captures + gone[0], documents + gone[1]
         return {"documents": documents, "captures": captures, "chunks": chunks, "converted": converted}
 
     def holds_any(self, sha256s) -> list[str]:

@@ -264,6 +264,9 @@ def put_out(store: CaseStore, name: str, out, *, authority) -> tuple[dict, dict]
     from open_intelligence.data.protection import Output
     out = Path(out)
     with output.staging(store.ctx) as stage:
+        from open_intelligence.knowledge import store as knowledge_store   # the marks of the wordings
+        # every database it reads is whole, before anything is read (#207 Paket 12)
+        stage.check_whole(also=knowledge_store.passing_on_marks)
         subject = store.output_subject(name)
         # what was typed into the case follows the one rule of typed fields, for the whole case as for a package
         # (Paket 10, owner decision 3 of 19.12.2026): asked here, on the reading, and once more by the decision

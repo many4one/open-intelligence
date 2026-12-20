@@ -9,6 +9,7 @@ with ``--allow-external-processing``, and refused if the stated website forbids 
 """
 
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -18,7 +19,7 @@ from open_intelligence.acquisition.deletion import (PURGE_OPERATIONS, delete_ori
 from open_intelligence.acquisition.imports import ImportRefused, import_original
 from open_intelligence.acquisition.sources import TERMS, TRUSTED_RESTRICTIONS
 from open_intelligence.cli_common import (
-    FAILED, INTEGRITY, NOTHING, OK, add_common, context, operator_authority,
+    FAILED, INTEGRITY, NOTHING, OK, PARTIAL, add_common, context, operator_authority,
 )
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data import blocks, output, protection
@@ -211,9 +212,24 @@ def originals(args) -> int:
             with deletion_lock(ctx.root, exclusive=True):
                 renew_deletion_identity(ctx.root)
             print("A new deletion identifier is written; outputs and model runs that began before have to be made again.")
+        # Every database this scope reads, before anything opens it (#207 Paket 12): a damaged one is named and not
+        # opened, an interrupted write is restored through its store's own connection and said so.
+        from open_intelligence.data import store_check
+        from open_intelligence.knowledge.store import READ_OPERATIONS, wholeness
+        whole = wholeness(ctx, operator_authority(args.actor, READ_OPERATIONS))   # opening the knowledge database too
+        for found in whole.findings:
+            print(f"{'DAMAGED' if found.state == store_check.DAMAGED else 'NOT CHECKED'}  {found.line()}")
+        for note in whole.note_lines():
+            print(f"NOTE    {note}")
+        unsettled = PARTIAL if whole.unsettled else OK
+        if whole.names("index.sqlite3"):
+            print(f"Verified no retrieval: the index of originals of {ctx.label} was not read")
+            return INTEGRITY if whole.damaged else unsettled
         results = store.verify(authority=authority, retrieval_id=args.id)
         bad = [(r, code) for r, code in results if code != "ok"]
         try:   # owner decision Q1: the line of an original blocked here is marked so; unreadable block data marks none
+            if whole.names("wissen.sqlite3") or whole.names("wissen.sqlite3", "public area"):
+                raise StoreError("store_unavailable")      # named above: not opened, so nothing waits for it
             blocked = ctx.blocked_among([r.sha256 for r, _ in results]) if results else frozenset()
         except StoreError:
             blocked = frozenset()
@@ -226,12 +242,18 @@ def originals(args) -> int:
         if not args.id:        # files of a kind the content contract does not know (L22): reported, never removed
             from open_intelligence.data import content_contract
             unknown = content_contract.unclassified_files(ctx.root)
+            if ctx.is_private:    # its own partition and the public area's files, never another workspace's
+                others = f"workspaces{os.sep}"
+                unknown = [p for p in unknown
+                           if not p.startswith(others) or p.startswith(f"{others}{ctx.directory.name}{os.sep}")]
             for path in unknown:
                 print(f"UNKNOWN {path}  (a kind of file the content contract does not know)")
             orphans = orphans + unknown
         print(f"Verified {len(results)} retrieval(s): {len(results) - len(bad)} ok, {len(bad)} failed"
               + (f"; {len(orphans)} file(s) without a retrieval" if orphans else ""))
-        return INTEGRITY if bad or orphans else OK if results else NOTHING
+        if bad or orphans or whole.damaged:
+            return INTEGRITY
+        return unsettled if whole.unsettled else OK if results else NOTHING
     if action == "export":
         if not args.output:
             raise SystemExit("originals export needs --output FILE")
@@ -251,6 +273,9 @@ def originals(args) -> int:
             asking, way = operator_authority(args.actor, {Operation.READ}), protection.Output.INTERNAL
             purpose = "personal working copy of a stored original (not for passing on)"
         with output.staging(ctx) as stage:             # before the original is read (E-3)
+            if args.for_third_parties:      # the index of originals and the blocks are whole (#207 Paket 12, decision 7)
+                from open_intelligence.knowledge import store as knowledge_store   # the marks of the wordings
+                stage.check_whole(("index.sqlite3", "wissen.sqlite3"), also=knowledge_store.passing_on_marks)
             holder, retrieval = ctx.find_original(args.id, authority=authority)
             retrieval, content = holder.read(retrieval.retrieval_id, authority=authority)
             (stage.path / target.name).write_bytes(content)

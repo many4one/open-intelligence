@@ -311,8 +311,17 @@ def triggers(db) -> dict[str, str]:
 
 
 def install(db) -> None:
-    """Schema version 13 to 14 (K2): the erasure records and their triggers. The triggers that kept a collection
-    table and a guarded table before are replaced by these (stricter, but erasable); the step can run again."""
+    """Schema version 13 to 14 (K2): the erasure records and their triggers (``make_triggers``), and the version
+    14. The step can run again; it sets the version back to 14, and the later steps follow at the next opening
+    (the tests of those steps rely on that)."""
+    make_triggers(db)
+    db.execute("PRAGMA user_version = 14")
+
+
+def make_triggers(db) -> None:
+    """The erasure records and their triggers as ``schema`` makes them for this database, without touching the
+    schema version (#207 Paket 12). The triggers that kept a collection table and a guarded table before are
+    replaced by these (stricter, but erasable); it can run again."""
     names = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type IN ('table', 'trigger', 'index')")}
     # every trigger of the schema is made again as it must be (the collection tables' own ``_fixed`` too)
     for name in sorted(set(triggers(db)) | {f"{t}_fixed" for t in PROTECTED}):
@@ -323,7 +332,6 @@ def install(db) -> None:
         name = re.match(r"CREATE (?:UNIQUE )?(?:TABLE|INDEX|TRIGGER) (\w+)", statement).group(1)
         if name not in names:
             db.execute(statement)
-    db.execute("PRAGMA user_version = 14")
 
 
 # What a page does not show of Markdown (#207, Paket 2c; owner decision of 17.12.2026): the address of a link or

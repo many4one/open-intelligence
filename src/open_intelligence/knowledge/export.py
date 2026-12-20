@@ -46,6 +46,7 @@ from open_intelligence.data import output, protection
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.protection import Output
 from open_intelligence.data.scope import PROTECTION_LEVELS
+from open_intelligence.knowledge import store as knowledge_store
 from open_intelligence.knowledge import erasure, marks as marks_module, texts
 from open_intelligence.knowledge import shared
 from open_intelligence.knowledge import articles as articles_module
@@ -652,6 +653,8 @@ class Exporter:
         # refuses the release; one deleted before is gone from everything read. A failure leaves neither a
         # folder nor a record.
         with output.staging(self.k.ctx) as stage:
+            # every database it reads is whole, before anything is read (#207 Paket 12)
+            stage.check_whole(also=knowledge_store.passing_on_marks)
             check = self.preflight(slug, purpose=purpose, number=number, case=case, progress=progress)
             if check["obstacles"]:
                 raise ExportError(check["obstacles"])

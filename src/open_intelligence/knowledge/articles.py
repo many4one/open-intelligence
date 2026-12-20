@@ -58,7 +58,8 @@ from open_intelligence.knowledge.history_refs import canonical
 from open_intelligence.knowledge import store as knowledge_store
 from open_intelligence.knowledge.store import (repeats, ARTICLE_LABELS, ARTICLE_STATUSES, BASIS_HOLDS, MIN_REUSE_CHARS,
                                               UID_PATTERN, KnowledgeError, superseded_note,
-                                              KnowledgeStore, marks_open, marks_within, row_number)
+                                              KnowledgeStore, marks_open, marks_wanting, marks_within,
+                                              row_number)
 
 PARSER = "article-passages-v2"
 KINDS = ("artikel", "dossier", "kapitel", "notiz")
@@ -2008,6 +2009,12 @@ class Articles:
                 raise KnowledgeError("an approval states its purpose, e.g. 'Weitergabe an …' or 'Veröffentlichung'")
             if any(a["purpose"] == purpose.strip() for a in version["approvals"]):
                 raise KnowledgeError(f"this version is already approved for {purpose.strip()!r}")
+            # Every wording has its mark (#207 Paket 12, owner decision 8 of 19.12.2026): a text without one would
+            # be overlooked by every look for hidden wording below, so nothing is approved while one is missing.
+            with self.k._db() as db:
+                wanting = marks_wanting(db)
+            if wanting:
+                raise StoreError("store_unavailable", wanting)
             # the purpose is a field beside the text (Paket 9): it goes out with every export for it
             obstacles = self.field_obstacles({"the purpose": purpose.strip()}, self._raw_passages(version),
                                              texts=self._hidden_texts())

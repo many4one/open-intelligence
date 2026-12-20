@@ -307,6 +307,7 @@ class Staging:
         self._modes: dict = {}
         self._identity = None       # the deletion identity this staging was made under (E-3)
         self._held = None           # the resolved target while ``locked`` holds its locks
+        self.whole = False          # the check before an output to third parties ran and found nothing (#207 P12)
         try:
             fcntl.flock(self._lock, fcntl.LOCK_EX)
             os.rename(pending, root / f"{self.uid}.lock")   # visible to ``sweep`` only once it is held
@@ -327,6 +328,19 @@ class Staging:
             pending.unlink(missing_ok=True)
             self.discard()
             raise
+
+    # -- the check before an output to third parties (#207 Paket 12, owner decisions 1, 7 and 8) ------
+
+    def check_whole(self, names=None, *, also=None) -> None:
+        """The check before an output to third parties (``store_check.before_passing_on``) for the databases
+        ``names`` this output reads (default ``store_check.PASSING_ON``); ``also``: the caller's further check of each
+        whole database of the own partition (the knowledge layer's marks of the wordings,
+        ``knowledge.store.passing_on_marks``; data imports nothing above it). Called by every way to third parties
+        right after its staging, outside any transaction; raises ``StoreError("store_unavailable", …)`` and nothing is
+        put out. A release to third parties whose caller did not call it runs the check of wholeness itself
+        (``_release``)."""
+        check_whole(self.ctx, names, also=also)
+        self.whole = True
 
     # -- the target ---------------------------------------------------------------------------------
 
@@ -416,6 +430,11 @@ class Staging:
     def _release(self, authority, subject, way: Output, purpose: str, target, single: str | None) -> dict:
         if self.released:
             raise refused("this staging was released already")
+        if way is Output.THIRD_PARTY and not self.whole:
+            # The fallback for a way to third parties that did not check before (#207 Paket 12): the check runs
+            # here, inside the locks and perhaps inside the caller's transaction, which it lengthens; never a
+            # refusal only because the caller did not run it.
+            self.check_whole()
         parent, name, identity = self._resolve(target, single is not None)
         if self._held != parent / name:
             raise refused("an output is released only for the target its locks are held for")
@@ -791,6 +810,14 @@ def undo(stage: Staging, error: BaseException) -> None:
             error.output = outcome      # it was in the target and is gone (or nothing of it stands there now)
         except AttributeError:
             pass
+
+
+def check_whole(ctx, names=None, *, also=None) -> None:
+    """The check before an output to third parties (``Staging.check_whole``), also for a way that must read something
+    before its staging (the package reads the fields of its case): every database ``names`` (default
+    ``store_check.PASSING_ON``) is whole, and ``also`` (the caller's) finds nothing wanting."""
+    from open_intelligence.data import store_check
+    store_check.before_passing_on(ctx, store_check.PASSING_ON if names is None else names, also=also)
 
 
 @contextmanager

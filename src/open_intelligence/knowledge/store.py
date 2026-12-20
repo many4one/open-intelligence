@@ -963,12 +963,60 @@ def _schema_17(db) -> None:
     db.execute("PRAGMA user_version = 17")
 
 
-def marks_open(db) -> bool:
-    """Whether the marks cannot be relied on now: one is not computed, or they were made by another procedure.
-    Two looks by an index and a primary key, so the cost does not depend on what is stored."""
-    found = db.execute("SELECT procedure FROM wording_marks_procedure WHERE id = 1").fetchone()
-    return (found is None or found[0] != MARK_PROCEDURE
-            or db.execute("SELECT 1 FROM wording_marks WHERE mark IS NULL LIMIT 1").fetchone() is not None)
+MARK_KINDS = (("claim", "text", "claims", ""), ("quote", "quote", "evidence", "AND t.kind = 'quote'"))
+
+
+def _marks_unreadable(error: sqlite3.Error) -> StoreError:
+    """The refusal for marks whose tables cannot be read (one dropped, say): ``store_unavailable``, never the raw
+    error of the database (#207 Paket 12, owner decision 8 of 19.12.2026). The name of the error, not its text."""
+    return StoreError("store_unavailable", f"the marks of the wordings cannot be read "
+                                           f"({getattr(error, 'sqlite_errorname', None) or type(error).__name__})")
+
+
+def marks_open(db) -> tuple[str, ...]:
+    """The kinds of wording (``claim``, ``quote``) whose marks cannot be relied on now: one is not computed, or they
+    were made by another procedure (then both); empty if none. Three looks by an index and a primary key, so the
+    cost does not depend on what is stored. Marks whose tables cannot be read are ``StoreError("store_unavailable")``
+    (#207 Paket 12)."""
+    try:
+        found = db.execute("SELECT procedure FROM wording_marks_procedure WHERE id = 1").fetchone()
+        if found is None or found[0] != MARK_PROCEDURE:
+            return tuple(kind for kind, *_ in MARK_KINDS)
+        return tuple(kind for kind, *_ in MARK_KINDS if db.execute(
+            "SELECT 1 FROM wording_marks WHERE kind = ? AND mark IS NULL LIMIT 1", (kind,)).fetchone() is not None)
+    except sqlite3.OperationalError as error:
+        raise _marks_unreadable(error) from None
+
+
+def marks_missing(db) -> tuple[str, ...]:
+    """The kinds of wording (``claim``, ``quote``) of which a text has no row among the marks at all; empty if none
+    (#207 Paket 12, owner decision 8 of 19.12.2026). ``marks_open`` does not see such a row, and a hidden wording
+    without its mark would be overlooked by every check that looks wordings up by their marks. Reads every text's
+    key once (up to the first one missing): asked before an approval and before every output to third parties,
+    never for a page. ``StoreError("store_unavailable")`` if the marks cannot be read."""
+    try:
+        return tuple(kind for kind, column, table, where in MARK_KINDS if db.execute(
+            f"SELECT 1 FROM {table} t WHERE COALESCE(t.{column}, '') != '' {where} AND NOT EXISTS "
+            f"(SELECT 1 FROM wording_marks m WHERE m.kind = '{kind}' AND m.id = t.id) LIMIT 1").fetchone())
+    except sqlite3.OperationalError as error:
+        raise _marks_unreadable(error) from None
+
+
+def marks_wanting(db) -> str | None:
+    """One line if the marks of the wordings of the knowledge database ``db`` cannot be relied on for an approval or
+    an output to third parties (``marks_missing``, then ``marks_open``), naming the kinds; else None. No wording."""
+    if SCHEMA_VERSION < 17 or sqlite_schema.version(db) < 17:
+        return None
+    wanting = dict.fromkeys(marks_missing(db) + marks_open(db))
+    if not wanting:
+        return None
+    named = " and ".join({"claim": "claims", "quote": "quotes"}[kind] for kind in wanting)
+    return f"the marks of the wordings of {named} are not complete ('knowledge migrate' makes them anew)"
+
+
+def passing_on_marks(name: str, db) -> str | None:
+    """For ``store_check.before_passing_on``: the marks of the own knowledge database (``marks_wanting``)."""
+    return marks_wanting(db) if name == "wissen.sqlite3" else None
 
 
 def _lacks_marks(db) -> bool:
@@ -1387,6 +1435,44 @@ def _fsync_directory(directory) -> None:
         os.close(fd)
 
 
+# an absolute path in the text of an error (POSIX and Windows spellings): ``_said`` keeps its last part only
+_ABSOLUTE_PATH = re.compile(r"(?<![\w.~-])(?:/|[A-Za-z]:\\)(?:[^\s/\\'\"]+[/\\])*[^\s/\\'\"]*")
+
+
+def database_opener(ctx, authority):
+    """For ``store_check.examine_scope``: (where, directory, scope, file name) -> the connection function of the store
+    of that database (a context manager). Opening a database as a store that may write rolls an interrupted write
+    back (SQLite does that under the exclusive lock, and only while no other program writes): the last saved state.
+    ``where`` is ``""`` for the partition of ``ctx`` and ``"public area"`` for the public area a workspace reads."""
+    def opener(where: str, directory: Path, scope: str, name: str):
+        if name == "wissen.sqlite3":
+            own = ctx if not where else scopes.ScopeContext.public(ctx.root, rules=ctx.rules,
+                                                                   public_providers=ctx.public_providers)
+            return KnowledgeStore(own, authority)._db()
+        if name == "index.sqlite3":
+            from open_intelligence.data.original_store import OriginalStore
+            return OriginalStore(directory, scope=scope, rules=ctx.rules)._db()
+        if name == "documents.sqlite3":
+            from open_intelligence.documents.index import DocumentIndex
+            return DocumentIndex(directory, scope=scope)._db()
+        if name == "cases.sqlite3":
+            from open_intelligence.cases.store import CaseStore
+            return CaseStore(ctx)._db()
+        if name == "graph.sqlite3":
+            from open_intelligence.graph.store import EntityStore
+            return EntityStore(directory / name, scope=scope)._db()
+        from open_intelligence.data.claim_index import ClaimIndex
+        return ClaimIndex(directory, scope=scope)._db(write=True)
+    return opener
+
+
+def wholeness(ctx, actor_authority):
+    """``store_check.examine_scope`` for ``ctx``, restoring interrupted writes through the stores' own connections
+    (#207 Paket 12): what ``knowledge verify`` and ``originals verify`` check first."""
+    from open_intelligence.data import store_check
+    return store_check.examine_scope(ctx, database_opener(ctx, actor_authority))
+
+
 class KnowledgeStore:
     """Knowledge of one scope context, read and written with one operator's authority. Every method
     opens the database for one operation; changes that belong together are one transaction.
@@ -1429,7 +1515,7 @@ class KnowledgeStore:
         if self.read_only:
             if self.path.is_symlink() or not self.path.is_file():
                 raise KnowledgeError(f"no knowledge database in {self.ctx.label}")
-            db = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, timeout=5, isolation_level=None)
+            db = sqlite3.connect(sqlite_schema.read_only_uri(self.path), uri=True, timeout=5, isolation_level=None)
         else:
             for folder in scopes.new_folders(self.path.parent):
                 folder.mkdir(mode=0o700, exist_ok=True)
@@ -1542,7 +1628,72 @@ class KnowledgeStore:
 
         Also every model run whose record of the takeover of its proposals contradicts itself or the run (K3a,
         ``_takeover_problems``): more accepted than received, a failed run with accepted proposals or without a
-        reason, a reason that is not a fixed code with its numbers. A run without the record is no problem."""
+        reason, a reason that is not a fixed code with its numbers. A run without the record is no problem.
+
+        First of all, before any store opens a database (#207 Paket 12, owner decisions of 19.12.2026): whether every
+        database this scope reads is whole (``store_check.examine_scope``: the six of its own partition, for a
+        workspace also the public area's knowledge database and index, for the public area every workspace's). A
+        damaged one is named (``damaged``); if it is this knowledge database, it is not opened and the further checks
+        do not run (one line says so). They do not run either while a database they read was not checked (another
+        program writes it, or its interrupted write could not be restored): they would wait for it. An interrupted
+        write is restored through the store's own connection and said in ``notes``; one that could not be restored,
+        or a database another program writes now, is named (``unsettled``). An error of a further check is one line
+        „not every check ran“, never a traceback.
+
+        Last, the whole structure of every database of this partition against the recorded catalog
+        (``store_check.compare``, owner decisions 1 and 2 of 19.12.2026): this knowledge database after it is opened
+        (its erasure triggers stay with ``erasure.check``), the others read only, none that was named above. A
+        missing, changed or unknown table, index or trigger is a problem line; a database of an older schema
+        version is not compared (a note), one of a newer version is a problem."""
+        from open_intelligence.data import store_check
+        whole = wholeness(self.ctx, self.authority)
+        report = {"path": str(self.path), "erasures": 0, "problems": []}
+        # The further checks read these databases (the blocks and originals of the public area too). They do not
+        # run while one of them was not checked (another program writes it, or its interrupted write is not
+        # restored): they would wait for it. A damaged one they read as before, each with its own answer for what
+        # cannot be read (fail closed); only this knowledge database, if damaged, is not opened at all.
+        reads = [(name, "") for name in ("index.sqlite3", "documents.sqlite3", "cases.sqlite3")]
+        reads += [(name, "public area") for name in store_check.PUBLIC_READ] if self.ctx.is_private else []
+        named = [f"database {f.name}" + (f" of the {f.where}" if f.where else "") for f in whole.findings
+                 if (f.name, f.where) == (self.path.name, "")
+                 or ((f.name, f.where) in reads and f.state != store_check.DAMAGED)]
+        if named:
+            report["problems"] = [f"the further checks did not run: they read {', '.join(named)} (see its line)"]
+        else:
+            try:
+                report = self._verify_store(claim_index=not whole.names(self.ctx.claim_index().path.name))
+            except (sqlite3.Error, StoreError, KnowledgeError, scopes.ScopeError, OSError) as error:
+                report["problems"] = [f"not every check ran: {self._said(error)}"]
+            except Exception as error:      # noqa: BLE001 - any other error (an index of an unknown format, a
+                # schema it may not change …): its type only, its text could carry anything; never a traceback
+                report["problems"] = [f"not every check ran: {type(error).__name__}"]
+        # the structure of every other database of this partition, read only, unless named above (#207 Paket 12)
+        structure, notes = [], []
+        for name in store_check.FILES:
+            if name != self.path.name and not whole.names(name):
+                found = store_check.structure(Path(self.ctx.directory) / name)
+                structure += found[0]
+                notes += found[1]
+        report["problems"] = sorted(report["problems"] + whole.problem_lines() + structure)
+        report.update(notes=whole.note_lines() + report.pop("notes", []) + notes, damaged=whole.damaged,
+                      unsettled=whole.unsettled)
+        return report
+
+    def _said(self, error: BaseException) -> str:
+        """The type and message of an error for a line of ``verify_store``, with the store's place taken out of it
+        (a message may name the path of a database; a line names files only by their name in the store). The
+        place is taken out as given and as resolved (a store reached through a link, ``/var`` and ``/private/var``);
+        any other absolute path left keeps only its last part."""
+        text = str(error)
+        for root in dict.fromkeys((str(self.ctx.root), os.path.realpath(self.ctx.root),
+                                   os.path.abspath(self.ctx.root))):
+            text = text.replace(root + os.sep, "").replace(root, "")
+        text = _ABSOLUTE_PATH.sub(lambda m: re.split(r"[/\\]", m.group(0).rstrip("/\\"))[-1], text)
+        text = " ".join(text.split())
+        return f"{type(error).__name__}: {text}" if text else type(error).__name__
+
+    def _verify_store(self, *, claim_index: bool = True) -> dict:
+        from open_intelligence.data import store_check
         if not self.path.exists():
             with self._shared_lock():
                 return {"path": str(self.path), "erasures": 0, "problems": sorted(
@@ -1554,11 +1705,16 @@ class KnowledgeStore:
             problems += self._text_failure_problems(db)
             problems += self._takeover_problems(db)
             problems += _mark_problems(db)
+            # the whole structure of this database against the recorded catalog (#207 Paket 12); the erasure
+            # triggers are compared by ``erasure.check`` above, with the same words
+            structure, notes = store_check.compare(self.path.name, sqlite_schema.version(db),
+                                                   store_check.objects_of(db), skip=frozenset(erasure.triggers(db)))
+            problems += structure
             # what the document index (and a workspace's text files) still hold of deleted text versions (Paket 11)
             problems += erasure.leftover_problems(self.ctx, self.authority)
         problems += [f"unfinished deletion: {item} ('originals purge-derived --confirm' finishes it)"
-                     for item in self.unfinished_deletions() if "proof of run" not in item]
-        return {"path": str(self.path), "erasures": count, "problems": sorted(problems)}
+                     for item in self.unfinished_deletions(index=claim_index) if "proof of run" not in item]
+        return {"path": str(self.path), "erasures": count, "problems": sorted(problems), "notes": notes}
 
     def _text_file_problems(self, db) -> list[str]:
         """One line for every text version whose file is not what the text version names: missing, a link, not

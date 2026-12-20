@@ -254,6 +254,9 @@ def build(store, name: str, out: Path, *, recipient: str, purpose: str, actor: s
     # Made in a staging inside the store (ADR-079): nothing lies in ``out`` before the decision. The staging comes
     # before anything of the case is read (E-3), the subject right after it, bound to the case as it is then.
     with output.staging(store.ctx) as stage:
+        from open_intelligence.knowledge import store as knowledge_store   # the marks of the wordings
+        # every database it reads is whole, before anything is read (#207 Paket 12)
+        stage.check_whole(also=knowledge_store.passing_on_marks)
         subject = store.output_subject(name)
         # made from the subject's reading of the case only (``CaseSubject.store``, Paket 9, owner decision 3)
         order_bytes = (json.dumps(subject.store.order(name, workspace=workspace), indent=1, ensure_ascii=False)
@@ -575,6 +578,9 @@ def put_out_order(store, name: str, out, *, workspace: str | None, authority) ->
     case's documents, their labels, notes and links), decided and put out by the writer."""
     out = Path(out)
     with output.staging(store.ctx) as stage:     # before anything of the case is read (E-3)
+        from open_intelligence.knowledge import store as knowledge_store   # the marks of the wordings
+        # every database it reads is whole, before anything is read (#207 Paket 12)
+        stage.check_whole(also=knowledge_store.passing_on_marks)
         subject = store.output_subject(name)     # before the order is read: bound to the case as it is now
         # made from the subject's reading of the case only (Paket 9, owner decision 3); refuses a hidden original
         # what was typed into the case follows the one rule of typed fields, for the whole case as for a package

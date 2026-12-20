@@ -158,6 +158,35 @@ _ONE_FIELD = (r"(?:the title of the collection|the title|the tools entry|the pur
 _FIELD = rf"({_ONE_FIELD}(?: and {_ONE_FIELD})*)"      # one or several fields as ``field_obstacles`` names them
 
 # (pattern, German wording); groups are inserted with \1 … and state words translated afterwards.
+def _passing_on_forms() -> list[tuple[str, str]]:
+    """The refusals of the check before an output to third parties (``store_check.refusal``), one German sentence
+    per state and place: the public area is named as such, damage points to the backup, not to a restoring
+    (#207 Paket 12, p12-befunde-C K4)."""
+    forms = []
+    for english, german_place in (("", ""), (" of the public area", " des öffentlichen Bereichs")):
+        head = rf"^store_unavailable: database (\S+\.sqlite3){re.escape(english)}"
+        forms += [
+            (head + r" is damaged; nothing is put out\b.*$",
+             f"Die Datenbank \\1{german_place} ist beschädigt; deshalb wird nichts weitergegeben. Repariert wird nichts; "
+             "der Weg zurück ist die letzte vollständige Sicherung. Auf der Kommandozeile zeigt „knowledge verify“, "
+             "was gefunden wurde."),
+            (head + r": a write was interrupted\b.*nothing is put out\b.*$",
+             f"Ein Schreibvorgang in der Datenbank \\1{german_place} wurde unterbrochen (ein schreibendes Programm "
+             "wurde beendet); deshalb wird nichts weitergegeben. Auf der Kommandozeile stellt „knowledge verify“ "
+             "(mit demselben --workspace) den zuletzt gespeicherten Stand wieder her."),
+            (head + r" cannot be opened \(no permission\?\); nothing is put out\b.*$",
+             f"Die Datenbank \\1{german_place} lässt sich nicht öffnen (fehlende Rechte?); deshalb wird nichts "
+             "weitergegeben. Bitte Eigentümer und Rechte der Dateien des Bestands prüfen."),
+            (head + r": another program still writes it\b.*nothing is put out\b.*$",
+             f"Die Datenbank \\1{german_place} wird noch von einem anderen Programm geschrieben; deshalb wird nichts "
+             "weitergegeben. Bitte später noch einmal versuchen."),
+            (head + r" cannot be checked \((\w+)\); nothing is put out\b.*$",
+             f"Die Datenbank \\1{german_place} lässt sich nicht prüfen (\\2); deshalb wird nichts weitergegeben. Auf "
+             "der Kommandozeile zeigt „knowledge verify“, was gefunden wurde."),
+        ]
+    return forms
+
+
 _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     # the one rule for the fields beside the text (Paket 9, ``articles.field_obstacles``): the field, never its wording
     (rf"^{_FIELD} holds \[\[ \(also with invisible characters between\), which a page would show as the opening "
@@ -226,6 +255,26 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^missing_original: stored bytes are missing$", "Die gespeicherten Bytes des Originals fehlen."),
     (r"^integrity_failed: stored bytes do not match the recorded SHA-256$",
      "Die gespeicherten Bytes des Originals stimmen nicht mit dem aufgezeichneten SHA-256 überein."),
+    # the data that says what is blocked cannot be read (``data.blocks``, fail closed): its own sentence, not the one
+    # of the originals' store (#207 Paket 12)
+    (r"^store_unavailable: the blocks (?:of .+? )?cannot be read\b.*$",
+     "Die Sperrdaten (was hier gesperrt ist) sind derzeit nicht lesbar; deshalb wird nichts davon gezeigt oder "
+     "weitergegeben. Auf der Kommandozeile zeigt „knowledge verify“, welche Datenbank betroffen ist."),
+    # the marks of the wordings, and the check before an output to third parties (#207 Paket 12, owner decisions 7
+    # and 8 of 19.12.2026): sentences of their own, not the one of the originals' store
+    (r"^store_unavailable: the marks of the wordings (?:of .+? )?are not complete\b.*$",
+     "Die Marken des Wortlauts sind nicht vollständig; ohne sie lässt sich verborgener Wortlaut nicht sicher finden, "
+     "deshalb wird nichts freigegeben oder weitergegeben. Auf der Kommandozeile legt „knowledge migrate“ sie neu an."),
+    # a marks table that cannot be read: „knowledge migrate“ cannot help there (it asks the marks first), the way is
+    # to look at the database (p12-befunde-C K4)
+    (r"^store_unavailable: the marks of the wordings (?:of .+? )?cannot be read\b.*$",
+     "Die Marken des Wortlauts sind nicht lesbar; ohne sie lässt sich verborgener Wortlaut nicht sicher finden, "
+     "deshalb wird nichts freigegeben oder weitergegeben. Auf der Kommandozeile zeigt „knowledge verify“, was der "
+     "Datenbank fehlt; repariert wird nichts, der Weg zurück ist die letzte vollständige Sicherung."),
+    *_passing_on_forms(),
+    (r"^store_unavailable: database (\S+\.sqlite3)(?: of the (?:public area|workspace \w+))?[ :].*nothing is put out.*$",
+     "Die Datenbank \\1 ist nicht in Ordnung oder wird gerade geschrieben; deshalb wird nichts weitergegeben. Auf der "
+     "Kommandozeile zeigt „knowledge verify“, was gefunden wurde."),
     (r"^store_unavailable(?:: .*)?$", "Der Speicher der Originale ist derzeit nicht lesbar."),
     (r"^restricted: (source restrictions do not permit .+)$", "{any:1}"),
     # a claim that is not usable because today's text version of an older HTML quote is not stored

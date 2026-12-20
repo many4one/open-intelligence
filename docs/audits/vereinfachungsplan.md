@@ -619,6 +619,39 @@ Passage geprüft worden.
   Löschjournal und neue Arbeitsbereiche folgen im Aufräumpaket.
 - **Zwischenordner:** Auch das Löschen einer Textfassung räumt liegengebliebene Zwischenordner.
 
+**Zu Paket 12 angenommen am 19.12.2026** („Alles wie empfohlen“, Fragen 1 bis 13 der Vorbereitung):
+
+- **Entscheidung 13:** `verify` vergleicht den ganzen Aufbau jeder Datenbank. Nach einem beendeten Programm stellt es
+  den letzten gespeicherten Stand wieder her, aber nur, wenn kein anderes Programm schreibt, und nur über die eigene
+  Verbindung des jeweiligen Speichers. Dieselbe Prüfung läuft vor jedem Export an Dritte.
+- **Woher der richtige Aufbau kommt:** Eine Liste liegt als Datei im Programm. Ein neuer Test hält sie gleich dem, was
+  das Programm frisch anlegt.
+- **Eine Teständerung:** In `test_k3a_text_failures.py` erwartet test_10 jetzt drei statt zwei Meldungen. Die dritte
+  nennt den fehlenden Schutzauslöser. Andere bestehende Tests ändern sich nicht.
+- **Alte Spalte im Register der Originale:** Die bekannte Abweichung bei `retrievals.scope` ist zugelassen und
+  benannt. Deine Kopie zeigte sie nicht; sie bleibt nur für alte Bestände.
+- **Ergebnis und Exit-Code:** Ein Schaden ergibt in beiden Kommandos Exit 5. Ein unterbrochener Schreibvorgang, der
+  wiederhergestellt wurde, ist nur ein Hinweis. Nicht wiederhergestellt, oder ein anderes Programm schreibt gerade:
+  Exit 3.
+- **Arbeitsbereich:** `verify --workspace` darf einen unterbrochenen Schreibvorgang in den öffentlichen Datenbanken
+  wiederherstellen, die er liest, und sagt es.
+- **Vor dem Export an Dritte:** Jeder der sieben Wege prüft die Datenbanken, die er liest, im eigenen Bereich und die
+  beiden des öffentlichen Bereichs, die ein Arbeitsbereich liest. Der FtM-Export prüft auch den Entitätsspeicher, die
+  Kopie nur das Register der Originale und die Sperrdaten. Den großen Dokumentindex prüft kein Export. Geprüft wird
+  vollständig, jede Datenbank für sich. Schreibt gerade ein anderes Programm, wartet die Prüfung bis 5 Sekunden.
+- **Unterbrochen beim Export:** Der Export lehnt ab und verweist auf `knowledge verify`; er stellt selbst nichts
+  wieder her. Fehlen Wortlautmarken, lehnen schon die Freigabe und jeder Export ab, je Art benannt (Aussagen,
+  Zitate). Eine nicht lesbare Markentabelle ergibt eine klare Ablehnung statt eines rohen Datenbankfehlers.
+- **Nicht geprüft:** Der Inhalt des Suchindex wird nicht mit den Texten abgeglichen. Die Ausgabe sagt das. Es gibt
+  keine zusätzliche Gegenlesung bei jeder Frage. Ist SQLite älter als 3.44 (etwa im Docker-Abbild), sagt die Ausgabe,
+  dass die Suchindizes nicht geprüft wurden; das Abbild wird im Aufräumpaket umgestellt.
+- **Nicht in Paket 12:** die handgeführten Tabellenlisten (wert-speicher-6); sie gehen ins Aufräumpaket.
+- **Umfang:** Das öffentliche `verify` prüft alle Arbeitsbereiche, nur auf Unversehrtheit und mit ihrer Kennung. Das
+  `verify` eines Arbeitsbereichs prüft ihn selbst und die öffentlichen Datenbanken, die er liest.
+  `originals verify --workspace` nennt keine unbekannten Dateien anderer Arbeitsbereiche.
+- **Rückfall:** Hat ein Weg die Prüfung vor dem Export an Dritte nicht ausgeführt, führt die Freigabe sie selbst aus.
+  Sie lehnt nie nur deshalb ab, weil die Prüfung nicht lief.
+
 | Nr. | Frage | Empfehlung | Für Paket |
 |---|---|---|---|
 | 1 | Dürfen Freigaben, Exporte und Teilungen abgelehnt werden, wenn eine zitierte Aussage gesperrten Wortlaut wiederholt, auch wenn derselbe Satz aus einer anderen, erlaubten Quelle stammt? Die Alternative wäre, nur zu warnen; dann bleibt das Leck bekannt offen. | ja, ablehnen, mit einer Liste der betroffenen Artikel vorab | 2 |

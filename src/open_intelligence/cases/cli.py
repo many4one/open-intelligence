@@ -40,6 +40,7 @@ from open_intelligence.comparison import cli as compare_cli, history, run as com
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeError
+from open_intelligence.data import output
 from open_intelligence.documents import source_text
 
 ACTIONS = (
@@ -591,6 +592,12 @@ def main(argv=None) -> int:
             return compare_cli.execute(read_order, Path(args.out), store=args.store, actor=args.actor,
                                        workspace=args.workspace, as_json=args.json)
         elif args.action == "package":
+            # The case, its members and the fields are read before the package's staging: the check before an
+            # output to third parties comes first, so that nothing is read from a database that is not whole, and
+            # an interrupted write is refused here, not rolled back by the first store that opens it (#207 Paket 12,
+            # owner decisions 7 and 8 of 19.12.2026). The staging checks once more.
+            from open_intelligence.knowledge import store as knowledge_store   # the marks of the wordings
+            output.check_whole(store.ctx, also=knowledge_store.passing_on_marks)
             full_text = {}
             for item in args.full_text:
                 key, sep, reason = item.partition("=")

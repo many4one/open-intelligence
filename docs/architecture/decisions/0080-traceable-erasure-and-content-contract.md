@@ -76,6 +76,18 @@ and cannot be reused to change a historical row again. A second deletion that to
 record with a new cause. The triggers protect against program errors, not against someone who can edit the database
 file; `knowledge verify` recomputes the current hash of every erased row and compares it with the last `after`.
 
+**What `knowledge verify` covers (Paket 12, owner decisions of 19 December 2026).** Because the triggers protect only
+against program errors, `knowledge verify` also says whether the store is whole: before anything opens them it checks
+every database its area reads with SQLite's full `integrity_check`, read only (`data/store_check.py`), names a damaged
+one with its file (nothing is repaired; the way back is the last full backup) and rolls an interrupted write back to
+the last saved state through the store's own connection, only while no other program writes and without bringing a
+database to a newer schema. It then compares the whole structure of every database of its area, every table, index
+and trigger (not only the erasure triggers), with a recorded catalog shipped in the package and held equal by a test
+to what the schema steps make. The same integrity check runs before every output to third parties for the databases
+that output reads (never the document index) and refuses the output on any finding; an interrupted write is refused
+there, not restored. Not covered: foreign keys, the content of the full-text indexes against their texts, the files
+that are not databases.
+
 **What the record does not store.** It never stores the deleted wording, and it never stores a new hash of a value
 that had no stored hash before. A hash of a short value (a title, a purpose, a note) would let anyone holding the
 database confirm a guessed text. Where a stored hash already existed (version, passage, manifest), recording it as

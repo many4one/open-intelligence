@@ -855,7 +855,8 @@ def test_10_verify_reports_a_row_without_its_original_and_a_failure_beside_a_tex
         db.execute("DROP TRIGGER text_failures_not_beside_a_text_version")     # with the operator's rights
         db.execute(insert, (document.sha256, "", "JSON field /text"))          # beside the text version
     problems = knowledge.verify_store()["problems"]
-    assert len(problems) == 2, problems
+    assert len(problems) == 3, problems
+    assert problems[2] == "trigger text_failures_not_beside_a_text_version is missing", problems
     assert any("dddddddddddd" in p and "no longer stored" in p for p in problems), problems
     assert any(document.sha256[:12] in p and "a text version of the same" in p for p in problems), problems
     assert all(JSON_TEXT[:20] not in p and str(root) not in p for p in problems)

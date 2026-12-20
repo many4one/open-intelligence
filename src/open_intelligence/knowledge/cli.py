@@ -1067,8 +1067,12 @@ def _main(argv) -> int:
             lines = [f"{ctx.label}: {report['erasures']} Bereinigungsvermerke, "
                      + ("keine Probleme" if not report["problems"] else "PROBLEME:")]
             lines += [f"  {p}" for p in report["problems"]]
+            lines += [f"  Hinweis: {n}" for n in report["notes"]]
             _print(args, report, lines)
-            return cli_common.OK if not report["problems"] else cli_common.PARTIAL
+            # a damaged database is 5; a database not checked (interrupted and not restored, or written by another
+            # program now) or any other problem is 3; a restored write is a note only (owner decision 5, 19.12.2026)
+            return cli_common.INTEGRITY if report["damaged"] else cli_common.PARTIAL if report["problems"] \
+                else cli_common.OK
         if action == "migrate":
             report = store.migrate()
             if not report["exists"]:

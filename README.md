@@ -162,6 +162,33 @@ uv run open-intelligence originals verify --actor "your-name"
 uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
 ```
 
+- **Is the store whole?** (#207, Paket 12) `knowledge verify` and `originals verify` first check, read only and before
+  anything opens them, every database the area reads: its own six (`index`, `documents`, `wissen`, `cases`, `graph`,
+  `aussagenindex`), for a workspace also the public `index.sqlite3` and `wissen.sqlite3`, for the public area also
+  every workspace's (for wholeness only, each named by its id). Each database gets SQLite's full `integrity_check`.
+  A damaged one is named with its file and not opened (exit 5; nothing is repaired, the way back is the last full
+  backup); an interrupted write (a program that wrote was ended) is rolled back to the last saved state through the
+  store's own connection, only while no other program writes, and said in a note; a database another program writes
+  now, or one that cannot be opened for lack of permission, is "not checked" without waiting (exit 3).
+  `originals verify --workspace NAME` names no file of another workspace. `knowledge verify` then compares the
+  whole structure of every database of its area (each table, index and trigger) with the list shipped in the
+  program (`data/schema_catalog.json`): a missing, changed or unknown object is a problem; a database of an older
+  schema version is not compared (a note). **Before every output to third parties** (article and collection
+  export, case package, comparison order, coverage page, FtM export, copy of an original to hand on) the same
+  integrity check runs for the databases that output reads (never the document index), waiting up to 5 s for a
+  writer, together with a check that every claim text and quote has the mark of its wording; anything found refuses
+  the output with the file named, and nothing is written. An article's approval is refused too while a mark is
+  missing (a collection's approval is not; its export is).
+  **Limits:** foreign keys are not checked; the content of the search indexes is not compared with their texts
+  (the output says „Inhaltsabgleich des Suchindex nicht geprüft“); with SQLite older than 3.44 (possibly in the
+  Docker image) the search indexes are not checked at all, and the output says so; the files that are not databases
+  (the deletion journal `deletions/*.json`, `workspace.json`, `research_releases/*.json`) are not checked; on a
+  network drive SQLite's locks may not hold, so "nobody writes now" cannot be relied on there. A workspace's verify
+  does not check the public `documents.sqlite3`, although the workspace's search reads it; the check before an export
+  does not check the knowledge database of another workspace whose share it reads (one that cannot be read refuses
+  the export as "unavailable"). The full check reads
+  every page: with 100,000 documents `knowledge verify` takes minutes because of the document index; the check before
+  an export reads only the smaller databases. What to do after a killed program: `docs/deployment.md`.
 - **Names of a blocked original** (Paket 8): `originals list` (also `--json`) and `originals show ID` list an
   original whose text is blocked here in the knowledge layer (its own block or the public area's) by retrieval id,
   SHA-256, length, kind, times and restrictions only; its names (record id, for an imported file the file name, the

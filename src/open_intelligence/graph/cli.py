@@ -37,7 +37,7 @@ from open_intelligence.cli_common import (
     FAILED, INTEGRITY, NOTHING, OK, USAGE, add_common, context, operator_authority,
 )
 from open_intelligence.core.foundation import Operation
-from open_intelligence.data import output, protection
+from open_intelligence.data import output, protection, store_check
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeContext, ScopeError, deletion_lock
 from open_intelligence.graph import disclosure, ftm
@@ -263,6 +263,14 @@ def main(argv) -> int:
             print(json.dumps(store.counts(), indent=2))
         else:
             with output.staging(ctx) as stage:          # before anything is read for the export (E-3)
+                # every database it reads is whole, the entities too (#207 Paket 12, owner decision 7)
+                from open_intelligence.knowledge import store as knowledge_store   # the marks of the wordings
+                try:
+                    stage.check_whole(store_check.PASSING_ON + ("graph.sqlite3",),
+                                      also=knowledge_store.passing_on_marks)
+                except StoreError as error:     # the store is not whole: exit 4, as every other way out says
+                    print(f"Store: {error}", file=sys.stderr)
+                    return FAILED
                 result = _put_out_ftm(store, ctx, authority, args, stage)
             if isinstance(result, int):
                 return result

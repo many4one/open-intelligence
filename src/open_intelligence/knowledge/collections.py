@@ -30,6 +30,7 @@ from open_intelligence.comparison import pages
 from open_intelligence.core.foundation import digest
 from open_intelligence.data import output
 from open_intelligence.data.scope import PROTECTION_LEVELS
+from open_intelligence.knowledge import store as knowledge_store
 from open_intelligence.knowledge import erasure, hash_rules, texts
 from open_intelligence.knowledge.articles import HIDDEN, _SLUG, Articles, VersionConflict, field_obstacles
 from open_intelligence.knowledge.export import (ExportError, Exporter, _e, affected_by_deletion, folder_found,
@@ -501,6 +502,8 @@ class Collections:
         # The staging comes first, before the preflight reads anything (E-3); a failure leaves neither a folder
         # nor a record.
         with output.staging(self.k.ctx) as stage:
+            # every database it reads is whole, before anything is read (#207 Paket 12)
+            stage.check_whole(also=knowledge_store.passing_on_marks)
             check = self.preflight(slug, purpose=purpose, number=number, progress=progress)
             if check["obstacles"]:
                 raise ExportError(check["obstacles"])
