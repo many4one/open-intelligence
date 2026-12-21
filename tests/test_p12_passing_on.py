@@ -328,18 +328,66 @@ def test_the_fallback_does_not_check_an_internal_output_or_once_more_after_the_c
 
 # -- what the check says, how long it waits ------------------------------------------------------------------------
 
-def test_the_check_waits_for_a_writer_as_long_as_the_stores_and_then_refuses(root, made, tmp_path):
+def _busy_waits(monkeypatch, name: str) -> list[tuple[float, float]]:
+    """(timeout, seconds) of every wait for a writer that gave up (``database is locked``) on a connection to the
+    database ``name`` opened through ``sqlite3.connect`` after this call; every connection of the package is opened
+    so. Counted are waits raised by the connection's ``execute``, ``executemany``, ``executescript`` and ``commit``,
+    not by a cursor of its own; the timeout is the busy timeout the connection has at the moment it gives up, not the
+    one given to ``connect``, so a later ``PRAGMA busy_timeout`` counts."""
+    waits, connect = [], sqlite3.connect
+
+    def counted(method):
+        def run(self, *args):
+            started = time.monotonic()
+            try:
+                return method(self, *args)
+            except sqlite3.OperationalError as error:
+                if "locked" in str(error) or "busy" in str(error):
+                    seconds = time.monotonic() - started
+                    milliseconds = sqlite3.Connection.execute(self, "PRAGMA busy_timeout").fetchone()[0]
+                    waits.append((milliseconds / 1000, seconds))
+                raise
+        return run
+
+    class Watched(sqlite3.Connection):
+        execute = counted(sqlite3.Connection.execute)
+        executemany = counted(sqlite3.Connection.executemany)
+        executescript = counted(sqlite3.Connection.executescript)
+        commit = counted(sqlite3.Connection.commit)
+
+    def watched(database, *args, **kwargs):
+        if Path(str(database).split("?")[0].removeprefix("file:")).name != name or "factory" in kwargs:
+            return connect(database, *args, **kwargs)
+        return connect(database, *args, factory=Watched, **kwargs)
+
+    monkeypatch.setattr(sqlite3, "connect", watched)
+    return waits
+
+
+def test_the_check_waits_for_a_writer_as_long_as_the_stores_and_then_refuses(root, made, tmp_path, monkeypatch):
     from test_p12_wholeness import _end, _hold
     held = _hold(own(root) / "cases.sqlite3", "exclusive")
     try:
+        waits = _busy_waits(monkeypatch, "cases.sqlite3")
         started = time.monotonic()
         error, out = _release(root, made, tmp_path, check=False)
         waited = time.monotonic() - started
     finally:
         _end(held)
     assert error is not None and "another program still writes it after 5 s" in str(error)
-    assert store_check.PASSING_ON_WAIT - 0.5 <= waited < store_check.PASSING_ON_WAIT + 5
     assert not os.path.lexists(out)
+    # Exactly one wait for the writer, as long as the stores wait; nothing else in the release waits for it. SQLite
+    # counts its timeout by the nominal length of its sleeps, and macOS stretches every sleep of a process it runs
+    # with low priority (measured: a wait of 5 s took 10 s on a CI runner, up to 13.5 s under "taskpolicy -c
+    # background"): the wall clock of the one wait is no measure of its length; the count of waits and the busy
+    # timeout each one had at the moment it gave up are.
+    assert [timeout for timeout, _ in waits] == [store_check.PASSING_ON_WAIT]
+    one = waits[0][1]
+    assert one >= store_check.PASSING_ON_WAIT - 0.5        # it waited, not 0
+    assert one < 6 * store_check.PASSING_ON_WAIT           # and gave up, long before the writer ends (60 s)
+    # The rest of the release waits for nobody. This is also the safety net for a wait the wrapper does not see (a
+    # cursor of its own, a connection opened before): each such wait of 5 s takes at least about 5 s of wall clock.
+    assert waited - one < 5
 
 
 def test_the_refusals_say_where_and_never_a_path():
