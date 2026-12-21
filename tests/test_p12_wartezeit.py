@@ -165,19 +165,31 @@ def test_a_write_lock_held_longer_than_the_timeout_is_waited_for_again(tmp_path,
 
 
 @pytest.mark.parametrize("write", [True, False], ids=["write-lock", "read-in-progress"])
-def test_a_removal_that_cannot_get_the_file_gives_up_and_stays_open(tmp_path, monkeypatch, write):
+def test_a_removal_that_cannot_get_the_file_gives_up_and_stays_open(tmp_path, monkeypatch, traced, write):
     monkeypatch.setattr(index_module, "TIMEOUT_SECONDS", 0.1)
     monkeypatch.setattr(index_module, "GIVE_UP_SECONDS", 0.6)
     index = DocumentIndex(tmp_path, scope="public")
     put(index, 1, chunks=6, marked=True)
     put(index, 2)
-    holder, release = holding(index, write=write, seconds=4.0)
+    # The file is held until the removal has ended, so it can only end by giving up, however slow the machine.
+    holder, release = holding(index, write=write, seconds=60.0)
     remover, outcome = removing(index)
     remover.join(30)
+    assert not remover.is_alive()
     release.set()
     holder.join(10)
     assert isinstance(outcome.get("error"), sqlite3.OperationalError), outcome
-    assert "locked" in str(outcome["error"]) and outcome["seconds"] < 3.0
+    assert "locked" in str(outcome["error"])
+    if write:
+        assert outcome["seconds"] < 3.0
+    else:
+        # It gives up at the first refused commit once GIVE_UP_SECONDS have passed since the first refusal: the
+        # second commit (after 0.25 s, a pause and 0.5 s) or at the latest the third (it alone waits 1.0 s); every
+        # refused commit is rolled back. Counted, not timed: a slow machine takes longer for the steps in between.
+        commits = [i for i, statement in enumerate(traced) if statement == "COMMIT"]
+        assert 2 <= len(commits) <= 3, traced
+        assert [traced[i - 1] for i in commits] == [f"PRAGMA busy_timeout = {ms}" for ms in (250, 500, 1000)][:len(commits)]
+        assert all(traced[i + 1:i + 3] == ["PRAGMA busy_timeout = 100.0", "ROLLBACK"] for i in commits), traced
     assert index.holds_any([sha(1), sha(2)]) == [sha(1), sha(2)]          # still found, so finished later
     assert index.remove_documents([sha(1)])["documents"] == 1
     assert index.holds_any([sha(1), sha(2)]) == [sha(2)] and marked(index.path) == NONE
