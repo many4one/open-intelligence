@@ -18,7 +18,8 @@ import pytest
 from open_intelligence.documents import index as index_module
 from open_intelligence.documents.index import DocumentIndex
 
-from test_p13_fts_trennschluessel import GONE, KEPT, keys_of, leaks, left_over, put, sha, small_pages, stale, whole
+from test_p13_fts_trennschluessel import (GONE, KEPT, compacted_holds, keys_of, leaks, outside_unused_space, put,
+                                          sha, small_pages, stale, whole)
 
 
 def marked(path) -> bool:
@@ -71,7 +72,8 @@ def test_the_next_removal_cleans_the_old_keys_once_and_says_so(tmp_path, monkeyp
     done = index.remove_documents([sha(12)]) if how == "remove_documents" else index.remove_capture("r12")
     assert done["cleaned"] is True and done["documents"] == 1
     assert stale(index.path) == [] and leaks(index.path, GONE) == [] and keys_of(index.path, GONE) == []
-    assert left_over(index.path, GONE) == []
+    assert outside_unused_space(index.path, GONE) == []
+    assert compacted_holds(index.path, GONE) == []
     assert marked(index.path)
     whole(index.path)
     assert {h.sha256 for h in index.search(f'"{KEPT[55]}"', limit=50)} and \
@@ -188,7 +190,8 @@ def test_a_page_not_as_fts5_writes_it_falls_back_to_one_rebuild(tmp_path, monkey
     else:                                                 # the first key looked at: nothing changed before
         assert changed == []
     monkeypatch.undo()
-    assert stale(index.path) == [] and leaks(index.path, GONE) == [] and left_over(index.path, GONE) == []
+    assert stale(index.path) == [] and leaks(index.path, GONE) == [] and outside_unused_space(index.path, GONE) == []
+    assert compacted_holds(index.path, GONE) == []
     whole(index.path)
     assert {h.sha256 for h in index.search(f'"{KEPT[55]}"', limit=50)}
 
@@ -200,9 +203,10 @@ def test_the_old_consumed_segments_go_with_the_cleanup(tmp_path, monkeypatch):
     index = filled(tmp_path)
     unmark(index.path)
     removed_before(index, TARGETS, monkeypatch)
-    assert left_over(index.path, WORDS), "no consumed segment holds a removed word: the test proves nothing"
+    assert outside_unused_space(index.path, WORDS), "no consumed segment holds a removed word: the test proves nothing"
     assert index.remove_documents([sha(4)])["cleaned"] is True
-    assert left_over(index.path, WORDS) == [] and leaks(index.path, WORDS) == []
+    assert outside_unused_space(index.path, WORDS) == [] and leaks(index.path, WORDS) == []
+    assert compacted_holds(index.path, WORDS) == []
     whole(index.path)
 
 

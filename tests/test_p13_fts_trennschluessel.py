@@ -22,7 +22,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import re
+import shutil
 import sqlite3
+import tempfile
 
 import pytest
 
@@ -137,6 +139,137 @@ def left_over(path: Path, words: list[str]) -> list[str]:
     return [word for word in words if word.encode() in data]
 
 
+def _u32(data: bytes, at: int) -> int:
+    return int.from_bytes(data[at:at + 4], "big")
+
+
+def _u16(data: bytes, at: int) -> int:
+    return int.from_bytes(data[at:at + 2], "big")
+
+
+def pages_of(path: Path) -> tuple[int, dict[int, str], dict[int, list[tuple[int, int]]]]:
+    """The database file read here on its own (SQLite's file format), not with the code under test: the page size,
+    what each page is ('b-tree', 'overflow', 'freelist trunk', 'freelist leaf') and the unused space of each b-tree
+    page as file offsets [a, b): the gap between its cell pointer array and its cell content area, and its
+    freeblocks. Every page of the file is one of these, exactly once, or the reading fails."""
+    data = path.read_bytes()
+    assert data[:16] == b"SQLite format 3\x00", path
+    size = _u16(data, 16)
+    size = 65536 if size == 1 else size                 # the value 1 stands for 65536
+    usable = size - data[20]                            # less the reserved space at the end of every page
+    count = len(data) // size
+    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        roots = [r for (r,) in db.execute("SELECT rootpage FROM sqlite_schema WHERE rootpage > 0")]
+    finally:
+        db.close()
+    kind_of: dict[int, str] = {}
+    unused: dict[int, list[tuple[int, int]]] = {}
+
+    def mark(page: int, kind: str) -> None:
+        assert 1 <= page <= count, (page, count, kind)
+        assert page not in kind_of, (page, kind_of[page], kind)
+        kind_of[page] = kind
+
+    def overflow(first: int) -> None:
+        while first:
+            mark(first, "overflow")
+            first = _u32(data, (first - 1) * size)
+
+    def payload(cell: int, length: int, table: bool) -> None:
+        """The overflow chain of a cell whose payload of ``length`` bytes starts at ``cell`` (SQLite's rules)."""
+        most = usable - 35 if table else (usable - 12) * 64 // 255 - 23
+        if length <= most:
+            return
+        least = (usable - 12) * 32 // 255 - 23
+        local = least + (length - least) % (usable - 4)
+        local = local if local <= most else least
+        overflow(_u32(data, cell + local))
+
+    pending = [1, *roots]
+    while pending:
+        page = pending.pop()
+        mark(page, "b-tree")
+        base = (page - 1) * size
+        head = base + (100 if page == 1 else 0)
+        kind = data[head]
+        assert kind in (2, 5, 10, 13), (page, kind)
+        cells = _u16(data, head + 3)
+        start = _u16(data, head + 5) or 65536
+        pointers = head + (12 if kind in (2, 5) else 8)
+        ranges = [(pointers + 2 * cells, base + start)]
+        block = _u16(data, head + 1)
+        while block:
+            ranges.append((base + block, base + block + _u16(data, base + block + 2)))
+            block = _u16(data, base + block)
+        unused[page] = ranges
+        for i in range(cells):
+            cell = base + _u16(data, pointers + 2 * i)
+            if kind in (2, 5):                          # interior page: its children are b-tree pages too
+                pending.append(_u32(data, cell))
+                cell += 4
+            if kind == 5:                               # table interior: a child and a row id, no payload
+                continue
+            length, at = _varint(data, cell)
+            if kind == 13:
+                _, at = _varint(data, at)               # the row id
+            payload(at, length, kind == 13)
+        if kind in (2, 5):
+            pending.append(_u32(data, head + 8))        # the right-most child
+    trunk, free = _u32(data, 32), 0
+    while trunk:
+        mark(trunk, "freelist trunk")
+        leaves = _u32(data, (trunk - 1) * size + 4)
+        for i in range(leaves):
+            mark(_u32(data, (trunk - 1) * size + 8 + 4 * i), "freelist leaf")
+        free += 1 + leaves
+        trunk = _u32(data, (trunk - 1) * size)
+    assert free == _u32(data, 36), (free, _u32(data, 36))
+    assert sorted(kind_of) == list(range(1, count + 1)), "a page of the file is none of the kinds read here"
+    return size, kind_of, unused
+
+
+def outside_unused_space(path: Path, words: list[str]) -> list[tuple[str, int, str]]:
+    """Every place where a word of ``words`` stands in the bytes of the database file or its journal, other than the
+    unused space of a b-tree page (between its cell pointers and its cell content, or a freeblock; E1, ADR-080
+    section 5): (word, offset, what holds it). A cell, a page header, an overflow or free page and the journal are no
+    unused space; a word that reaches out of the unused space counts as well."""
+    found = []
+    for suffix in ("-journal", "-wal"):
+        extra = path.parent / (path.name + suffix)
+        if extra.exists():
+            content = extra.read_bytes()
+            found += [(w, content.find(w.encode()), suffix[1:]) for w in words if w.encode() in content]
+    size, kind_of, unused = pages_of(path)
+    data = path.read_bytes()
+    for word in words:
+        needle = word.encode()
+        at = data.find(needle)
+        while at >= 0:
+            page = at // size + 1
+            if not any(a <= at and at + len(needle) <= b for a, b in unused.get(page, [])):
+                found.append((word, at, kind_of.get(page, "beyond the pages")))
+            at = data.find(needle, at + 1)
+    return found
+
+
+def compacted_holds(path: Path, words: list[str]) -> list[str]:
+    """The words of ``words`` that a copy of the database written anew with ``VACUUM`` (what ``knowledge compact``
+    does to the file) still holds anywhere in its bytes."""
+    with tempfile.TemporaryDirectory() as folder:
+        copy = Path(folder) / path.name
+        shutil.copy(path, copy)
+        db = sqlite3.connect(copy, isolation_level=None)
+        try:
+            db.execute("PRAGMA secure_delete=ON")
+            db.execute("VACUUM")
+        finally:
+            db.close()
+        data = raw(copy)
+        return [w for w in words if w.encode() in data]
+
+
+
 def keys_of(path: Path, words: list[str]) -> list[str]:
     """The words that stand whole as a separator key."""
     wanted = {b"0" + word.encode() for word in words}
@@ -184,7 +317,8 @@ def test_a_removal_leaves_no_word_of_the_removed_originals_as_a_separator_key(tm
     assert index.holds_any([sha(n) for n in (1, 2, 3)]) == []
     assert keys_of(index.path, GONE) == []
     assert stale(index.path) == [] and leaks(index.path, GONE) == []
-    assert left_over(index.path, GONE) == []
+    assert outside_unused_space(index.path, GONE) == []
+    assert compacted_holds(index.path, GONE) == []
     whole(index.path)
     # what stays is found as before, by full word and by beginning
     for word in (KEPT[0], KEPT[55], KEPT[239]):
@@ -200,7 +334,8 @@ def test_removing_one_chunk_at_a_time_leaves_no_such_key_either(tmp_path, monkey
     index = three_removed(tmp_path, "public")
     index.remove_documents([sha(2)])
     index.remove_documents([sha(1), sha(3)])
-    assert stale(index.path) == [] and leaks(index.path, GONE) == [] and left_over(index.path, GONE) == []
+    assert stale(index.path) == [] and leaks(index.path, GONE) == [] and outside_unused_space(index.path, GONE) == []
+    assert compacted_holds(index.path, GONE) == []
     whole(index.path)
 
 
@@ -236,7 +371,8 @@ def test_a_key_of_a_page_an_incremental_merge_has_dropped_goes_too(tmp_path, mon
     if real is not None:
         monkeypatch.setattr(DocumentIndex, "_clean_separators", staticmethod(watched))
     index.remove_documents([sha(1), sha(2), sha(3)])
-    assert leaks(index.path, GONE) == [] and left_over(index.path, GONE) == []
+    assert leaks(index.path, GONE) == [] and outside_unused_space(index.path, GONE) == []
+    assert compacted_holds(index.path, GONE) == []
     assert results and -1 not in results and sum(results) >= len(dropped)       # no rewrite of the whole table
     assert not {k for _, k, _ in separators(index.path)} & set(dropped)
     whole(index.path)
@@ -259,7 +395,8 @@ def test_a_word_only_in_the_heading_path_of_a_removed_chunk_is_no_key_either(tmp
                                "record_id": f"f{n}.txt"})
     assert keys_of(index.path, GONE)
     index.remove_documents([sha(1), sha(2), sha(3)])
-    assert stale(index.path) == [] and leaks(index.path, GONE) == [] and left_over(index.path, GONE) == []
+    assert stale(index.path) == [] and leaks(index.path, GONE) == [] and outside_unused_space(index.path, GONE) == []
+    assert compacted_holds(index.path, GONE) == []
     whole(index.path)
 
 
@@ -275,7 +412,8 @@ def test_a_page_that_does_not_look_as_fts5_writes_it_falls_back_to_one_rebuild(t
     monkeypatch.setattr(DocumentIndex, "_clean_separators", staticmethod(watched))
     index.remove_documents([sha(1), sha(2), sha(3)])
     assert -1 in results
-    assert stale(index.path) == [] and left_over(index.path, GONE) == []
+    assert stale(index.path) == [] and outside_unused_space(index.path, GONE) == []
+    assert compacted_holds(index.path, GONE) == []
     whole(index.path)
     assert finds(index, KEPT[55])
 
@@ -301,7 +439,8 @@ def test_a_key_whose_page_is_missing_and_not_dropped_by_a_merge_means_the_table_
     monkeypatch.setattr(DocumentIndex, "_clean_separators", staticmethod(watched))
     index.remove_documents([sha(1), sha(2), sha(3)])
     assert -1 in results
-    assert stale(index.path) == [] and leaks(index.path, GONE) == [] and left_over(index.path, GONE) == []
+    assert stale(index.path) == [] and leaks(index.path, GONE) == [] and outside_unused_space(index.path, GONE) == []
+    assert compacted_holds(index.path, GONE) == []
     whole(index.path)
 
 
@@ -320,7 +459,8 @@ def test_a_first_term_that_is_a_key_already_means_the_table_is_derived_again(tmp
     monkeypatch.setattr(DocumentIndex, "_clean_separators", staticmethod(watched))
     index.remove_documents([sha(1), sha(2), sha(3)])
     assert -1 in results and index.holds_any([sha(1), sha(2), sha(3)]) == []
-    assert leaks(index.path, GONE) == [] and left_over(index.path, GONE) == []
+    assert leaks(index.path, GONE) == [] and outside_unused_space(index.path, GONE) == []
+    assert compacted_holds(index.path, GONE) == []
     whole(index.path)
 
 
@@ -372,6 +512,208 @@ def test_the_in_memory_terms_are_gone_after_a_removal_and_after_a_failed_one(tmp
     assert stale(index.path) == []
 
 
+# -- the byte check of a removal: unused page space only (E1, ADR-080 section 5) -----------------------------------
+
+def test_the_byte_check_finds_the_words_of_the_originals_before_their_removal(tmp_path):
+    """Before the removal every word of the removed originals stands in a cell, and a copy written anew by
+    ``VACUUM`` holds every one: the checks after a removal can fail."""
+    index = three_removed(tmp_path, "public")
+    found = outside_unused_space(index.path, GONE)
+    assert {w for w, _, _ in found} == set(GONE)
+    assert {holder for _, _, holder in found} <= {"b-tree", "overflow"}
+    assert set(compacted_holds(index.path, GONE)) == set(GONE)
+
+
+def _planted(tmp_path: Path, page_size: int) -> Path:
+    path = tmp_path / "planted.sqlite3"
+    db = sqlite3.connect(path, isolation_level=None)
+    try:
+        db.execute(f"PRAGMA page_size={page_size}")
+        db.execute("PRAGMA secure_delete=OFF")          # a freed page keeps its bytes here
+        db.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, body BLOB)")
+        db.execute("CREATE INDEX t_body ON t (substr(body, 1, 8))")
+        for n in range(30):
+            db.execute("INSERT INTO t (body) VALUES (?)", (f"filler{n:04d} ".encode() * 3,))
+    finally:
+        db.close()
+    return path
+
+
+@pytest.mark.parametrize("page_size", [4096, 65536])
+def test_the_byte_check_reports_a_word_in_a_cell_an_overflow_page_and_a_free_page(tmp_path, page_size):
+    path = _planted(tmp_path, page_size)
+    db = sqlite3.connect(path, isolation_level=None)
+    try:
+        db.execute("PRAGMA secure_delete=OFF")
+        db.execute("INSERT INTO t (body) VALUES (?)", (b"qzvcell01",))
+        db.execute("INSERT INTO t (body) VALUES (?)", (b"x" * (2 * page_size) + b"qzvover01",))
+        db.execute("INSERT INTO t (id, body) VALUES (999, ?)", (b"y" * (3 * page_size) + b"qzvfree01",))
+        db.execute("DELETE FROM t WHERE id = 999")
+    finally:
+        db.close()
+    _, kind_of, _ = pages_of(path)
+    assert {"b-tree", "overflow"} <= set(kind_of.values()) and any(k.startswith("freelist") for k in
+                                                                   kind_of.values())
+    found = {w: holder for w, _, holder in outside_unused_space(path, ["qzvcell01", "qzvover01", "qzvfree01"])}
+    assert found["qzvcell01"] == "b-tree" and found["qzvover01"] == "overflow"
+    assert found["qzvfree01"].startswith("freelist")
+    assert compacted_holds(path, ["qzvcell01", "qzvover01", "qzvfree01"]) == ["qzvcell01", "qzvover01"]
+
+
+@pytest.mark.parametrize("page_size", [4096, 65536])
+def test_the_byte_check_lets_a_word_only_in_the_unused_space_of_a_page_pass(tmp_path, page_size):
+    """A word between the cell pointers and the cell content of a page (as SQLite's rebuild of a page can leave one,
+    E1) is no finding of the byte check; it is in the bytes of the file, and a copy written anew holds it no more."""
+    path = _planted(tmp_path, page_size)
+    _, kind_of, unused = pages_of(path)
+    page, (a, b) = next((p, r[0]) for p, r in sorted(unused.items()) if r[0][1] - r[0][0] >= 40)
+    data = bytearray(path.read_bytes())
+    data[a + 10:a + 19] = b"qzvgap001"
+    path.write_bytes(bytes(data))
+    whole_file = sqlite3.connect(path)
+    try:
+        assert whole_file.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    finally:
+        whole_file.close()
+    assert left_over(path, ["qzvgap001"]) == ["qzvgap001"] and kind_of[page] == "b-tree"
+    assert outside_unused_space(path, ["qzvgap001"]) == []
+    assert compacted_holds(path, ["qzvgap001"]) == []
+    # a word that begins in the unused space and ends in the first byte of the cell content is a finding
+    assert data[b] < 0x80
+    span = "qzvspan0" + chr(data[b])
+    data[b - 8:b] = b"qzvspan0"
+    path.write_bytes(bytes(data))
+    assert [(w, at) for w, at, _ in outside_unused_space(path, [span, "qzvgap001"])] == [(span, b - 8)]
+
+
+def test_the_byte_check_reports_a_word_in_the_journal(tmp_path):
+    path = _planted(tmp_path, 4096)
+    (tmp_path / "planted.sqlite3-journal").write_bytes(b"\x00" * 100 + b"qzvjour01")
+    assert outside_unused_space(path, ["qzvjour01"]) == [("qzvjour01", 100, "journal")]
+
+
+@pytest.mark.parametrize("page_size", [4096, 65536])
+def test_the_byte_check_lets_a_word_in_a_freeblock_pass_but_not_one_in_the_cell_behind_it(tmp_path, page_size):
+    """A row deleted from the middle of a page leaves a freeblock (unused space), and the cell right behind it is no
+    unused space."""
+    path = _planted(tmp_path, page_size)
+    db = sqlite3.connect(path, isolation_level=None)
+    try:
+        db.execute("PRAGMA secure_delete=OFF")          # the freed cell keeps its bytes
+        # cells are written downwards: the row inserted first stands right behind the one inserted after it
+        db.execute("INSERT INTO t (id, body) VALUES (500, ?)", (b"qzvbehind" + b"b" * 40,))
+        db.execute("INSERT INTO t (id, body) VALUES (501, ?)", (b"f" * 40 + b"qzvfblock",))
+        db.execute("INSERT INTO t (id, body) VALUES (502, ?)", (b"after" * 8,))
+        db.execute("DELETE FROM t WHERE id = 501")
+    finally:
+        db.close()
+    whole_file = sqlite3.connect(path)
+    try:
+        assert whole_file.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    finally:
+        whole_file.close()
+    size, _, unused = pages_of(path)
+    data = path.read_bytes()
+    at = data.find(b"qzvfblock")
+    behind = data.find(b"qzvbehind")
+    page = at // size + 1
+    assert behind // size + 1 == page and len(unused[page]) >= 2       # the gap and at least one freeblock
+    block = next((a, b) for a, b in unused[page][1:] if a <= at < b)   # the word stands in a freeblock
+    assert block[1] <= behind
+    assert outside_unused_space(path, ["qzvfblock"]) == []
+    assert [(w, holder) for w, _, holder in outside_unused_space(path, ["qzvbehind"])] == [("qzvbehind", "b-tree")]
+
+
+def _as_sqlite_counts(path: Path) -> None:
+    """The kinds and the unused space read by ``pages_of`` agree with SQLite's own count (the ``dbstat`` table): every
+    b-tree and overflow page, and per b-tree page the bytes of its gap and freeblocks plus its fragmented bytes
+    (header byte 7, too small to be read as a range) are the unused bytes SQLite counts."""
+    size, kind_of, unused = pages_of(path)
+    data = path.read_bytes()
+    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        rows = db.execute("SELECT pageno, pagetype, unused FROM dbstat").fetchall()
+    finally:
+        db.close()
+    assert {p for p, _, _ in rows} == {p for p, k in kind_of.items() if k in ("b-tree", "overflow")}
+    for page, kind, count in rows:
+        if kind == "overflow":
+            assert kind_of[page] == "overflow", page
+            continue
+        assert kind_of[page] == "b-tree", page
+        fragments = data[(page - 1) * size + (100 if page == 1 else 0) + 7]
+        assert sum(b - a for a, b in unused[page]) + fragments == count, (page, unused[page], fragments, count)
+
+
+@pytest.mark.parametrize("page_size", [4096, 65536])
+def test_the_unused_space_read_here_is_what_sqlite_counts_as_unused(tmp_path, page_size):
+    path = _planted(tmp_path, page_size)
+    db = sqlite3.connect(path, isolation_level=None)
+    try:
+        db.execute("PRAGMA secure_delete=OFF")
+        db.execute("CREATE INDEX t_whole ON t (body)")
+        for n in range(400):                            # interior pages of the table and of both indexes
+            db.execute("INSERT INTO t (body) VALUES (?)", (f"row{n:05d} ".encode() * (page_size // 400 + 3),))
+        db.execute("INSERT INTO t (body) VALUES (?)", (b"o" * (3 * page_size),))
+        db.execute("DELETE FROM t WHERE id % 7 = 3")    # freeblocks in the middle of pages
+    finally:
+        db.close()
+    _as_sqlite_counts(path)
+    _, kind_of, unused = pages_of(path)
+    assert any(len(r) >= 2 for r in unused.values())
+    db = sqlite3.connect(path)
+    try:
+        assert {t for (t,) in db.execute("SELECT pagetype FROM dbstat")} == {"internal", "leaf", "overflow"}
+    finally:
+        db.close()
+
+
+def test_the_unused_space_of_the_full_text_index_is_what_sqlite_counts_as_unused(tmp_path):
+    index = three_removed(tmp_path, "public")
+    _as_sqlite_counts(index.path)
+    index.remove_documents([sha(n) for n in (1, 2, 3)])
+    _as_sqlite_counts(index.path)
+
+
+@pytest.mark.parametrize("page_size", [4096, 65536])
+def test_the_byte_check_reports_a_word_on_a_freelist_trunk_page_and_on_a_freelist_leaf_page(tmp_path, page_size):
+    """The first page freed into an empty freelist becomes its trunk page; it keeps its old bytes behind its list of
+    leaf pages, as every leaf page keeps them. A word on any freed page is a finding."""
+    path = _planted(tmp_path, page_size)
+    piece = b"y" * (page_size // 4) + b"qzvfreeall"
+    db = sqlite3.connect(path, isolation_level=None)
+    try:
+        db.execute("PRAGMA secure_delete=OFF")
+        assert db.execute("PRAGMA freelist_count").fetchone()[0] == 0
+        db.execute("INSERT INTO t (id, body) VALUES (999, ?)", (piece * 16,))      # four overflow pages and more
+        db.execute("DELETE FROM t WHERE id = 999")
+    finally:
+        db.close()
+    _, kind_of, _ = pages_of(path)
+    free = {p for p, k in kind_of.items() if k.startswith("freelist")}
+    assert sorted(kind_of[p] for p in free).count("freelist trunk") == 1 and len(free) >= 4
+    size = pages_of(path)[0]
+    found = outside_unused_space(path, ["qzvfreeall"])
+    assert {holder for _, _, holder in found} == {"freelist trunk", "freelist leaf"}
+    assert {at // size + 1 for _, at, _ in found} == free             # every freed page, the trunk among them
+    assert compacted_holds(path, ["qzvfreeall"]) == []
+
+
+@pytest.mark.parametrize("page_size", [4096, 65536])
+def test_the_byte_check_follows_the_overflow_chain_of_an_index_cell(tmp_path, page_size):
+    """An index cell spills over sooner than a table cell (SQLite's smaller local maximum for index pages): a key
+    longer than that maximum but short enough for the table cell has its tail on an overflow page of the index."""
+    path = _planted(tmp_path, page_size)
+    db = sqlite3.connect(path, isolation_level=None)
+    try:
+        db.execute("CREATE INDEX t_whole ON t (body)")
+        db.execute("INSERT INTO t (body) VALUES (?)", (b"k" * (page_size // 2) + b"qzvindex1",))
+    finally:
+        db.close()
+    found = outside_unused_space(path, ["qzvindex1"])
+    assert sorted(holder for _, _, holder in found) == ["b-tree", "overflow"]   # the table cell, the index tail
+
+
 # -- the command: originals delete, public area and workspace ----------------------------------------------------
 
 HTML_WORDS = GONE[:120]
@@ -405,7 +747,8 @@ def test_originals_delete_leaves_no_word_of_the_original_as_a_separator_key_in_a
     report = json.loads(capsys.readouterr().out)
     assert [s["document_index"]["documents"] for s in report["scopes"]] == [1, 1]
     for path in paths:
-        assert stale(path) == [] and leaks(path, HTML_WORDS) == [] and left_over(path, HTML_WORDS) == []
+        assert stale(path) == [] and leaks(path, HTML_WORDS) == [] and outside_unused_space(path, HTML_WORDS) == []
+        assert compacted_holds(path, HTML_WORDS) == []
         whole(path)
 
 

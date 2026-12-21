@@ -23,7 +23,8 @@ from open_intelligence.documents import index as index_module
 from open_intelligence.documents.index import DocumentIndex
 
 from test_p11_index_removal import Piece, document, sha
-from test_p13_fts_trennschluessel import leaks, left_over, separators, small_pages, whole
+from test_p13_fts_trennschluessel import (compacted_holds, leaks, outside_unused_space, separators, small_pages,
+                                          whole)
 
 LETTERS = "abcdefghijklmnopqrstuvwx"
 
@@ -187,7 +188,8 @@ def test_a_removal_leaves_no_word_in_a_segment_a_running_merge_has_consumed(tmp_
             assert index.remove_capture(f"r{n}")["documents"] == 1
     assert index.holds_any(TARGETS) == []
     assert consumed_with_words(index.path, GONE) == []
-    assert left_over(index.path, GONE) == [] and key_leaks(index.path) == []
+    assert outside_unused_space(index.path, GONE) == [] and key_leaks(index.path) == []
+    assert compacted_holds(index.path, GONE) == []
     assert results and -1 not in results
     db = sqlite3.connect(index.path)
     try:
@@ -218,7 +220,8 @@ def test_the_index_goes_on_after_its_consumed_segments_were_dropped(tmp_path):
         db.close()
     whole(index.path)
     assert finds(index, KEPT[30]) >= {sha(21)} and finds(index, GONE[3]) == set()
-    assert left_over(index.path, GONE) == []
+    assert outside_unused_space(index.path, GONE) == []
+    assert compacted_holds(index.path, GONE) == []
 
 
 def test_a_removal_drops_consumed_segments_a_portion_per_step_and_is_open_until_none_is_left(tmp_path, monkeypatch):
@@ -245,7 +248,8 @@ def test_a_removal_drops_consumed_segments_a_portion_per_step_and_is_open_until_
     monkeypatch.setattr(DocumentIndex, "_drop_consumed", staticmethod(real))
     index.remove_documents(TARGETS)
     assert index.holds_any(TARGETS) == [] and consumed_with_words(index.path, GONE) == []
-    assert left_over(index.path, GONE) == []
+    assert outside_unused_space(index.path, GONE) == []
+    assert compacted_holds(index.path, GONE) == []
     whole(index.path)
 
 
@@ -331,7 +335,8 @@ def test_a_structure_record_that_cannot_be_read_makes_the_step_derive_the_table_
     monkeypatch.setattr(DocumentIndex, "_drop_consumed", staticmethod(watched))
     index.remove_documents(TARGETS)
     assert rebuilt and all(n > 0 for n in rebuilt)
-    assert consumed_with_words(index.path, GONE) == [] and left_over(index.path, GONE) == []
+    assert consumed_with_words(index.path, GONE) == [] and outside_unused_space(index.path, GONE) == []
+    assert compacted_holds(index.path, GONE) == []
     whole(index.path)
     assert finds(index, KEPT[100])
 
@@ -369,6 +374,7 @@ def test_a_page_whose_first_term_sorts_before_its_key_means_the_table_is_derived
     monkeypatch.setattr(DocumentIndex, "_clean_separators", staticmethod(watched))
     index.remove_documents(TARGETS)
     assert -1 in results
-    assert key_leaks(index.path) == [] and left_over(index.path, GONE3) == []
+    assert key_leaks(index.path) == [] and outside_unused_space(index.path, GONE3) == []
+    assert compacted_holds(index.path, GONE3) == []
     whole(index.path)
     assert finds(index, KEPT3[100])

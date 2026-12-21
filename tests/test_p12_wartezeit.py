@@ -111,10 +111,16 @@ def test_a_long_read_does_not_hold_other_readers_up_behind_a_removal(tmp_path):
 
 
 def test_a_refused_commit_is_rolled_back_and_the_step_runs_again_with_a_longer_wait(tmp_path, traced):
+    """The read goes on until the removal has sent its third COMMIT, not for a fixed time: on a slow machine the
+    removal reaches its first COMMIT late, and a read of fixed length ended during the second wait."""
     index = DocumentIndex(tmp_path, scope="public")
     put(index, 1, chunks=8, marked=True)
-    holder, release = holding(index, write=False, seconds=2.2)
+    holder, release = holding(index, write=False, seconds=60.0)
     remover, outcome = removing(index)
+    deadline = time.monotonic() + 30
+    while traced.count("COMMIT") < 3 and remover.is_alive() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    release.set()
     remover.join(30)
     holder.join(10)
     assert "error" not in outcome and outcome["result"]["chunks"] == 8
