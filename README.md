@@ -115,6 +115,10 @@ python scripts/lobby_pilot.py examples/pilot-lobby-registers.json STORE OUT
 - **Knowledge layer**: claims with quote or history evidence, evidence states, reviews, blocking and
   deletion; **articles** with passage review, versions, approval per purpose and a checked export; the
   **Redaktion** in the browser (127.0.0.1 only). The command line and the Redaktion use the same rules.
+  On macOS `scripts/redaktion-starten.sh STORE_DIR` starts it without typing: a dialog offers the public area,
+  the store's private workspaces or a new workspace with its protection level.
+  `scripts/uebungsbestand-anlegen.sh NEW_DIR` makes a practice store with three invented documents and a case;
+  a short guide in German is [docs/redaktion-kurzanleitung.md](docs/redaktion-kurzanleitung.md).
 - **Entity store** (SQLite) with FollowTheMoney export; equal names are never merged (kept, no active
   user today).
 - **Docker** setup with a mounted data directory: [docs/deployment.md](docs/deployment.md).

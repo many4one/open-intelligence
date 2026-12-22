@@ -65,7 +65,11 @@ def test_the_practice_store_holds_the_workspace_the_case_and_the_three_processed
     assert shown.count(" source ") == 2 and shown.count(" target ") == 1
     assert "3 document(s)" in oi(practice, "documents", "status", "--workspace", "uebung")
     assert "Garantie" in oi(practice, "documents", "search", "Beitragsgarantie", "--workspace", "uebung")
-
+    shas = [o["sha256"] for o in json.loads(oi(practice, "originals", "list", "--workspace", "uebung", "--json"))]
+    assert len(shas) == 3
+    for sha in shas:                                  # each has the text version a quote is checked against
+        versions = json.loads(oi(practice, "knowledge", "text", "list", sha, "--workspace", "uebung", "--json"))
+        assert [v["superseded"] for v in versions] == [False] and versions[0]["chars"] > 500
 
 def test_the_practice_store_is_never_made_in_a_folder_that_exists(tmp_path):
     (tmp_path / "da").mkdir()

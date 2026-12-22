@@ -24,6 +24,7 @@ add() {  # file, title, author, date, role, label
     sha="$(oi originals import "$here/examples/uebung/$1" --workspace uebung --title "$2" --author "$3" --date "$4" \
            --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha256"])')"
     oi case add musterrente "$sha" --workspace uebung --role "$5" --label "$6" >/dev/null
+    oi knowledge text prepare "$sha" --workspace uebung >/dev/null      # the text version quotes are checked against
 }
 oi case create musterrente --workspace uebung --title "Übung: Musterrente" \
     --question "Welche Forderungen der Verbände finden sich im Entwurf wieder?" >/dev/null
