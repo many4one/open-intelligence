@@ -30,6 +30,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 import html
 import json
+import os
 from pathlib import Path
 import re
 
@@ -37,7 +38,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
 
 from open_intelligence.acquisition.common import LOCAL_FILE
-from open_intelligence.cases.report import emphasis, markdown_blocks, replace_tokens, token_kind
+from open_intelligence.cases.report import inline_html, mark_place, markdown_blocks, token_kind
 from open_intelligence.cases.store import CaseError
 from open_intelligence.comparison import pages
 from open_intelligence.core.foundation import Operation, digest
@@ -45,17 +46,18 @@ from open_intelligence.data import output, protection
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.protection import Output
 from open_intelligence.data.scope import PROTECTION_LEVELS
+from open_intelligence.knowledge import store as knowledge_store
 from open_intelligence.knowledge import erasure, marks as marks_module, texts
 from open_intelligence.knowledge import shared
 from open_intelligence.knowledge import articles as articles_module
-from open_intelligence.knowledge.articles import (HIDDEN, LABEL, Articles, claim_mark, claim_marks, malformed_marks,
-                                                  share_mark, share_marks)
+from open_intelligence.knowledge.articles import (HIDDEN, LABEL, Articles, claim_mark, claim_marks, field_obstacles,
+                                                  malformed_marks, share_mark, share_marks)
 from open_intelligence.knowledge.store import BASIS_HOLDS, KnowledgeError, row_number
 
 DISCLOSE = (Operation.READ, Operation.REFERENCE)  # what passing excerpts on needs (documents/service.py)
 
 FORMAT = "open-intelligence/article-export/v2"  # v2: durable uids (ADR-070); v1 exports stay valid
-NO_TOOLS = frozenset({"keine", "kein", "ohne", "nichts", "none", "-", "–"})  # "Hilfsmittel: keine" means none
+NO_TOOLS = frozenset({"keine", "kein", "ohne", "nichts", "none", "-", "–", "keine angegeben"})  # "Hilfsmittel: keine" means none
 LABEL_NAMES = {"tatsache": "Tatsache", "quellenaussage": "Quellenaussage", "hypothese": "Hypothese",
                "meinung": "Meinung", "einordnung": "Einordnung", "ueberleitung": "Überleitung"}
 KIND_NAMES = {"registerangabe": "Registerangabe (Selbstangabe)", "quellenaussage": "Quellenaussage",
@@ -90,6 +92,36 @@ def _e(value) -> str:
 
 def _date(iso: str) -> str:
     return f"{iso[8:10]}.{iso[5:7]}.{iso[:4]}" if iso and len(iso) >= 10 else iso or ""
+
+
+def _origin(source: dict) -> str:
+    """How a cited source came into the store, for readers of the released page. A file the person uploaded was
+    not retrieved by the program: its date is the day it was taken in, and the address beside it was stated at
+    import and never checked (``acquisition.imports``). The internal provider code is not shown for it. („nicht
+    überprüft“, not „nicht geprüft“: that note marks a source mark the preflight did not verify, #201.)"""
+    when = _e(_date(source.get("retrieved_at", "")))
+    if source.get("provider") == LOCAL_FILE:
+        return f"als Datei aufgenommen am {when}; Adresse wie angegeben, nicht überprüft"
+    return f"{_e(source.get('provider', ''))}, abgerufen {when}"
+
+
+APPROVAL_LAPSED = "the approval for this purpose no longer holds"
+
+
+def _verlauf_labels(ref: dict, wordings) -> tuple[str | None, str | None]:
+    """The label and the Fassung of a stored Verlauf finding (``history_ref``) as a page and a manifest name them
+    (Paket 9, plan step 6): as stored, or neutrally while one repeats hidden wording or this cannot be checked now
+    (the unit key for the label; the kind of the Fassung or the beginning of its SHA-256). They were written into
+    the snapshot when the finding was taken; the stored snapshot is never changed."""
+    label, fassung = ref["label"], ((ref["snapshot"] or {}).get("version") or {}).get("label")
+
+    def hidden(text) -> bool:
+        return bool(field_obstacles({"it": text}, wordings, own=False))
+    if hidden(label):
+        label = ref.get("unit") or ref.get("key")
+    if hidden(fassung):
+        fassung = ref.get("version_kind") or f"Fassung {(ref.get('version_sha256') or '')[:12]}"
+    return label, fassung
 
 
 def _link(url: str | None, label: str, page: int | None = None) -> str:
@@ -141,7 +173,7 @@ class Exporter:
             for holder, retrieval in copies:
                 for operation in DISCLOSE:
                     holder.check(retrieval, operation, authority=self.k.authority, configured=True)
-                if retrieval.provider == LOCAL_FILE and not retrieval.metadata.get("public_url"):
+                if protection.internal_upload(retrieval):
                     return (f"original {sha[:12]} is an internal upload without a public origin; passing it on "
                             "is not settled"), None
             disclosure = self.k.ctx.disclosure(sha, authority=self.k.authority)
@@ -185,26 +217,37 @@ class Exporter:
                 # (which also records checks); there is nothing an export could be built on.
                 return {"version": raw, "approval": None, "claims": [], "marks": {}, "sources": [], "shares": [],
                         "notices": [], "obstacles": list(dict.fromkeys(obstacles + [error.detail]))}
+        # The fields that go out beside the text (Paket 9): the purpose first, so no message below repeats a purpose
+        # that repeats hidden wording; read only, as the last check reads them.
+        # Against the hidden wordings and the wording of the shares the version cites or rests on (``Articles.
+        # field_obstacles``), as at approval.
+        wordings = self.articles._hidden_texts(record=False)
+        field_shares = self.articles._shares_of(self.articles._raw_passages(raw))
+        compared = self.articles.share_wordings(field_shares)
+        fields, own = {"the purpose": purpose}, {"the purpose"}
+        purpose_obstacles = field_obstacles(fields, wordings, compared, own=own)
+        obstacles += purpose_obstacles
+        named = purpose if not purpose_obstacles else HIDDEN    # how the purpose is named in the messages below
         claims = sorted({row_number(c) for c in claim_marks(raw["body"])})
         with self._one_computation():
             for done, claim in enumerate(claims):  # verify first: a changed finding must reach the approval check
                 report(f"Belege von A{claim} prüfen", done, len(claims))
                 try:
                     for outcome in self.k.verify(claim, actor=self.k.authority.actor):
-                        if outcome["result"] != "ok":
-                            obstacles.append(f"claim A{claim}: evidence {outcome['evidence']} {outcome['result']} "
-                                             f"({outcome['detail']})")
+                        if outcome["result"] != "ok":   # no detail while the evidence is hidden (Paket 8)
+                            obstacles.append(f"claim A{claim}: evidence {outcome['evidence']} {outcome['result']}"
+                                             + (f" ({outcome['detail']})" if outcome["detail"] is not None else ""))
                 except KnowledgeError as error:
                     obstacles.append(f"claim A{claim}: {error}")
             report("Freigabe, Quellenmarken und Weitergaberechte prüfen", len(claims), len(claims))
             approval = self.articles.approval(slug, raw["number"])
             granted = next((a for a in approval["approvals"] if a["purpose"] == purpose), None)
             if granted is None:
-                obstacles.append(f"version {raw['number']} is not approved for {purpose!r}"
+                obstacles.append(f"version {raw['number']} is not approved for {named!r}"
                                  + (f" (approved for: {', '.join(a['purpose'] for a in approval['approvals'])})"
                                     if approval["approvals"] else ""))
             elif not granted["holds"]:
-                obstacles.append(f"the approval of version {raw['number']} for {purpose!r} no longer holds")
+                obstacles.append(f"the approval of version {raw['number']} for {named!r} no longer holds")
             if granted and granted["version_sha256"] != raw["sha256"]:
                 obstacles.append("the approval names another text than the stored version")
             obstacles += [f"passage {p['position'] or '–'}: {p['problem']}" for p in approval["problems"]]
@@ -237,11 +280,14 @@ class Exporter:
                         sources.setdefault(version["original_sha256"], set()).add(f"A{claim}")
                     else:
                         ref = self.k.history_ref(evidence["history_ref"])
+                        label, fassung = _verlauf_labels(ref, wordings)
+                        fields[f"the label of Verlauf finding {evidence['id']} of claim A{claim}"] = label
+                        fields[f"the Fassung of Verlauf finding {evidence['id']} of claim A{claim}"] = fassung
                         items.append({"kind": "history", "evidence": evidence["id"], "evidence_uid": evidence["uid"],
                                       "history_ref_uid": ref["uid"], "key": ref["key"],
-                                      "label": ref["label"],
+                                      "label": label,
                                       "finding": (ref["snapshot"] or {}).get("step", {}).get("state"),
-                                      "fassung": (ref["snapshot"] or {}).get("version", {}).get("label"),
+                                      "fassung": fassung,
                                       "version_sha256": ref["version_sha256"], "inputs_sha256": ref["inputs_sha256"],
                                       "processing": ref["processing"], "snapshot_sha256": ref["snapshot_sha256"]})
                         for item in ref["inputs"]:
@@ -277,11 +323,14 @@ class Exporter:
         for spec, entry in resolved.items():
             for sha in [entry["sha256"]] if entry.get("sha256") else entry.get("inputs", []):
                 sources.setdefault(sha, set()).add(f"[[{spec}]]")
-        labels = {}  # the case's own label of each document, for the list of sources
+        labels, keys, by_person = {}, {}, set()  # the case's own label of each document, for the list of sources
         label_case = bound.get("case") or self.articles.case_of(raw["body"], case)
         if label_case:
             try:
-                labels = {d["sha256"]: d["label"] for d in marks_module.documents(self.k.ctx, label_case).values()}
+                docs = marks_module.documents(self.k.ctx, label_case)
+                labels = {d["sha256"]: d["label"] for d in docs.values()}
+                keys = {d["sha256"]: key for key, d in docs.items()}
+                by_person = marks_module.labels_by_a_person(self.k.ctx, label_case)
             except CaseError:
                 labels = {}
         described = []
@@ -291,6 +340,27 @@ class Exporter:
                 obstacles.append(obstacle)
                 continue
             described.append({**description, "label": labels.get(sha, ""), "used_by": sorted(sources[sha])})
+        # The labels the page and the manifest name (Paket 9, plan step 6): the case's label of every source listed
+        # and of every document a mark names, and the label of a Vorschrift a mark names. One a person typed (``case
+        # correct``) is held to every rule of a field; one a source gave, to the hidden and shared wordings. A label
+        # that repeats hidden wording holds the export until it is corrected with ``case correct``.
+        for source in described:
+            if source["label"]:
+                where = keys.get(source["sha256"]) or source["sha256"][:12]
+                fields[f"the label of case document {where}"] = source["label"]
+                if source["sha256"] in by_person:
+                    own.add(f"the label of case document {where}")
+        # (a document a mark names is among the sources listed, under the same label)
+        for spec, entry in resolved.items():
+            if entry["kind"] == "provision":     # by the mark that names it: several Vorschriften, several labels
+                name, count = f"the label of the Vorschrift {mark_place(spec)}", 1
+                while name in fields:            # two marks named alike in a message (``[[…]]``) keep two fields
+                    count += 1
+                    name = f"the label of the Vorschrift {mark_place(spec)} ({count})"
+                fields[name] = entry["label"]
+        obstacles += [f"{o}; correct it with 'case correct'" if o.startswith("the label of case document ") else o
+                      for o in field_obstacles({k: v for k, v in fields.items() if k != "the purpose"}, wordings,
+                                               compared, own=own)]
         # The shares the version cites, read last (ADR-077): each must be usable here now. What is recorded of
         # a share is that it was cited and in which evidence state, never the shared claim or its quotes: the
         # export carries the author's own words and no content of another workspace.
@@ -304,7 +374,9 @@ class Exporter:
             shares.append({"share": uid, "claim_uid": state["claim_uid"], "state_uid": state["state_uid"],
                            "protection": state["protection"]})
         return {"version": raw, "approval": granted, "claims": cited, "marks": resolved, "sources": described,
-                "shares": shares, "notices": notices, "obstacles": list(dict.fromkeys(obstacles))}
+                "shares": shares, "notices": notices, "obstacles": list(dict.fromkeys(obstacles)),
+                # the fields beside the text this export carries, asked again by the last check (``_final_check``)
+                "fields": fields, "own_fields": sorted(own), "field_shares": field_shares}
 
     # -- rendering ------------------------------------------------------------------------------
 
@@ -318,8 +390,7 @@ class Exporter:
             source = sources.get(sha, {})
             label = (doc or {}).get("label") or source.get("label") or source.get("record_kind") or "Dokument"
             return (f"{_link(source.get('source_url') or (doc or {}).get('link'), label)} "
-                    f'<span class="muted">({_e(source.get("provider", ""))}, abgerufen '
-                    f"{_e(_date(source.get('retrieved_at', '')))}, SHA-256 {_e(sha[:16])}…)</span>")
+                    f'<span class="muted">({_origin(source)}, SHA-256 {_e(sha[:16])}…)</span>')
 
         def note_for(key: str, make) -> int:
             if key not in numbers:
@@ -357,7 +428,7 @@ class Exporter:
                 return f'<span class="zitat">„{_e(entry["quote"])}“</span>{_e(page)} – ' + source_label(entry["sha256"])
             return source_label(entry["sha256"])
 
-        rendered = {"claims": set(), "shares": set(), "marks": set()}   # what this page refers to (#201)
+        rendered = {"claims": set(), "shares": set(), "marks": set(), "malformed": 0}   # what this page refers to (#201)
 
         def token(text: str) -> str:
             # What a token is, the pages decide as the checks do (``malformed_marks``, ``claim_mark``,
@@ -381,11 +452,10 @@ class Exporter:
                 elif share is not None:
                     rendered["shares"].add(share)
                     # a shared claim: the note names the share, never the claim's words or its quotes
-                    usable = spec[2:] in {s["share"] for s in check.get("shares", [])}
+                    # (a share the preflight did not find usable is never on a released page: the last guard below)
                     number = note_for(spec, lambda: (
                         f"Gestützt auf eine geteilte Aussage eines anderen Arbeitsbereichs (Teilung "
-                        f"{_e(spec[2:])})" + ("" if usable or preview else " <strong>(nicht verwendbar)</strong>")
-                        + ". Wortlaut und Belege liegen dort und werden hier nicht wiedergegeben."))
+                        f"{_e(spec[2:])}). Wortlaut und Belege liegen dort und werden hier nicht wiedergegeben."))
                     shown_label = _e(shown_text.strip()) if shown_text.strip() else ""
                 else:
                     rendered["marks"].add(spec)
@@ -400,19 +470,14 @@ class Exporter:
             label, url = re.match(r"\[([^\]]+)\]\(([^)]+)\)", text).groups()
             return _link(url, label) if url.startswith(("https://", "http://")) else _e(label)
 
-        def inline(text: str) -> str:
+        def inline(text: str, block_quote: bool = False) -> str:
             label = None
             if m := LABEL.search(text):
                 label, text = m.group(1), text[:m.start()].rstrip()
-            stash = []
-
-            def keep(found):
-                stash.append(token(found))
-                return f"\x00{len(stash) - 1}\x00"
-            escaped = html.escape(replace_tokens(text, keep), quote=False)
-            escaped = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", escaped)
-            escaped = emphasis(escaped)
-            escaped = re.sub(r"\x00(\d+)\x00", lambda m: stash[int(m.group(1))], escaped)
+            # counted for the last guard of a released page (Paket 9); a block quote is read as quoted
+            if (malformed_marks(text, True) if block_quote else malformed_marks(text)):
+                rendered["malformed"] += 1
+            escaped = inline_html(text, token)   # the one renderer of formatted text (``cases.report``)
             if label:
                 escaped += f' <span class="kennung kennung-{_e(label)}">{_e(LABEL_NAMES.get(label, label))}</span>'
             return escaped
@@ -430,7 +495,7 @@ class Exporter:
             elif kind == "p":
                 blocks.append(Markup(f"<p>{inline(block[1])}</p>"))
             elif kind == "quote":
-                blocks.append(Markup(f"<blockquote><p>{inline(block[1])}</p></blockquote>"))
+                blocks.append(Markup(f"<blockquote><p>{inline(block[1], block_quote=True)}</p></blockquote>"))
             elif kind in ("ul", "ol"):
                 items = "".join(f"<li>{inline(' '.join([t] + [s[0] for s in subs]))}</li>" for t, _, subs in block[1])
                 blocks.append(Markup(f"<{kind}>{items}</{kind}>"))
@@ -454,11 +519,17 @@ class Exporter:
             if unverified:
                 raise ExportError([f"the page would show {len(unverified)} source mark(s) not checked by the "
                                    "preflight (a quote or a document that was not verified)"])
+            # Nor a part the checks would read otherwise than the page (``malformed_marks``: ``[[`` kept apart by
+            # invisible characters or in the label of a link, a shown text in quotation marks outside the quote of
+            # its mark …): saving refuses it and a stored version holding one has a problem; this guard does not
+            # rest on that (Paket 9). Counted, never named.
+            if rendered["malformed"]:
+                raise ExportError([f"the page would show {rendered['malformed']} part(s) with a malformed mark, "
+                                   "which the checks do not read as the page shows it"])
         title = shown["title"]
         if not preview and articles_module.title_marks(title):
             # the title is plain text outside the tokens above: no released page with a source mark in it
             raise ExportError([f"the page would show {articles_module.TITLE_MARK}"])
-        title_label = ""
         if m := LABEL.search(title or ""):
             title = title[:m.start()].rstrip()
         def used(item: str) -> str:
@@ -469,10 +540,12 @@ class Exporter:
                          f"{_e(', '.join(dict.fromkeys(used(i) for i in s['used_by'])))}</span>")
                   for s in check["sources"]]
         approval = check.get("approval")
+        # the tools entry as the subject shows it: ``[gesperrt]`` while it repeats hidden wording (Paket 9)
+        given = shown["tools"]
         facts = {"date": _date(raw["created_at"]), "version": raw["number"], "author": raw["created_by"],
-                 "tools": raw["tools"] or "keine angegeben",
+                 "tools": given or "keine angegeben",
                  "approved": _date(approval["at"]) if approval and not preview else ""}
-        tools = raw["tools"].strip() if raw["tools"] and raw["tools"].strip().lower() not in NO_TOOLS else ""
+        tools = given.strip() if given and given.strip().lower() not in NO_TOOLS else ""
         written = f"Geschrieben von {raw['created_by']}" + (f" mit Hilfe von {tools}" if tools else " ohne Hilfsmittel")
         if preview:
             # The preview says what is reviewed now, never more.
@@ -480,13 +553,21 @@ class Exporter:
             origin = (f"{written}. Prüfstand dieser Vorschau: {state['valid']} von {state['total']} Passagen gültig "
                       f"fachlich geprüft, {state['open']} offen; Belegmarken und Quellen sind hier nicht geprüft. "
                       "Diese Vorschau ist nicht freigegeben.")
-        else:
+        elif articles_module.read(raw["body"])[0] is not None:
             origin = (f"{written}. Jede Passage, auch Titel und Überschriften, wurde vor der Freigabe einzeln fachlich "
                       "geprüft; Zitate und berechnete Befunde wurden unmittelbar vor diesem Export erneut gegen die "
                       "gespeicherten Originale geprüft. Die Fassung ist für einen bestimmten Zweck freigegeben; das "
                       "Manifest (manifest.json) nennt die Prüfsummen aller Dateien und Quellen.")
+        else:
+            # The title is no passage of the text (given beside it; owner decision 17): it was checked for hidden
+            # wording, not reviewed as a passage, and the page does not claim more.
+            origin = (f"{written}. Jede Passage, auch die Überschriften, wurde vor der Freigabe einzeln fachlich "
+                      "geprüft; der Titel steht neben dem Text und wurde auf gesperrten Wortlaut geprüft, nicht als "
+                      "Passage. Zitate und berechnete Befunde wurden unmittelbar vor diesem Export erneut gegen die "
+                      "gespeicherten Originale geprüft. Die Fassung ist für einen bestimmten Zweck freigegeben; das "
+                      "Manifest (manifest.json) nennt die Prüfsummen aller Dateien und Quellen.")
         return _ENV.get_template("article.html.j2").render(
-            title=title, title_label=Markup(title_label), style=Markup(pages.STYLE), preview=preview, facts=facts,
+            title=title, style=Markup(pages.STYLE), preview=preview, facts=facts,
             blocks=blocks, notes=notes, sources=listed, origin=origin, assets=assets)
 
     # -- preview and export ---------------------------------------------------------------------
@@ -496,19 +577,39 @@ class Exporter:
         the KERN files next to it; not recorded, not a release. An internal working output (ADR-079): decided
         for the workspace's level and its blocks, and put out by the writer, which overwrites nothing."""
         out = Path(out)
-        out.parent.mkdir(parents=True, exist_ok=True)
+        folder = out.parent.resolve()
+        if output.in_store(folder, self.k.ctx.root):   # before any folder is made (datenschicht-2)
+            raise KnowledgeError("no preview: the target of an output must lie outside the store")
+        if out.name.casefold() == "kern":   # the KERN files go into kern/ beside the page (p13-befunde-C.md 3)
+            raise KnowledgeError("no preview: a page named kern would stand where its KERN files belong "
+                                 "(choose another name)")
         try:
-            with output.staging(self.k.ctx) as stage:   # before the first read of what goes out (E-3)
-                subject = self.articles.output_subject(slug, number)
-                page = self._preview_page(subject, slug, number, "kern/")
-                (stage.path / out.name).write_text(page, encoding="utf-8")
-                stage.release(self.k.authority, subject, Output.INTERNAL, "preview (not released)", out,
-                              single=out.name)
+            folder.mkdir(parents=True, exist_ok=True)
+        except (FileExistsError, NotADirectoryError):   # a file where the folder of the page belongs: it stays
+            raise KnowledgeError("no preview: the folder of the page is a file; a preview overwrites nothing "
+                                 "(choose a new folder)") from None
+        try:
+            # the KERN files beside the page are this software's, never anything of the person's: refused
+            # before the page is made if something else stands at their place (ADR-079: nothing is overwritten)
+            with pages.assets_beside(folder) as add_assets:
+                with output.staging(self.k.ctx) as stage:   # before the first read of what goes out (E-3)
+                    subject = self.articles.output_subject(slug, number)
+                    page = self._preview_page(subject, slug, number, "kern/")
+                    (stage.path / out.name).write_text(page, encoding="utf-8")
+                    stage.release(self.k.authority, subject, Output.INTERNAL, "preview (not released)", out,
+                                  single=out.name)
+                try:
+                    add_assets()   # the stylesheet and fonts of the software, no content of the workspace
+                except pages.AssetsInTheWay as error:
+                    raise KnowledgeError(f"the preview was written to {out.name}, but its KERN files were not: "
+                                         f"{error}; nothing there was overwritten") from None
+        except pages.AssetsInTheWay as error:
+            raise KnowledgeError(f"no preview: {error}; a preview overwrites nothing "
+                                 "(choose a new folder)") from None
         except StoreError as error:
             if error.code != "protection":
                 raise
             raise KnowledgeError(f"no preview: {error.detail or error}") from None
-        pages.write_assets(out.parent)   # the stylesheet and fonts of the software, no content of the workspace
         return out
 
     def preview_html(self, slug: str, *, number: int | None = None, assets: str = "kern/") -> str:
@@ -562,8 +663,7 @@ class Exporter:
         ``out_dir`` (``data/output``), then the commit. A refusal moves nothing; a commit that fails after the
         move removes the folder again."""
         out_dir = Path(out_dir).resolve()
-        store_root = Path(self.k.ctx.root).resolve()
-        if out_dir == store_root or store_root in out_dir.parents:
+        if output.in_store(out_dir, self.k.ctx.root):
             raise KnowledgeError("the export folder must lie outside the store")
         if out_dir.exists() and (not out_dir.is_dir() or any(out_dir.iterdir())):
             raise KnowledgeError(f"{out_dir} exists and is not an empty folder")
@@ -572,6 +672,8 @@ class Exporter:
         # refuses the release; one deleted before is gone from everything read. A failure leaves neither a
         # folder nor a record.
         with output.staging(self.k.ctx) as stage:
+            # every database it reads is whole, before anything is read (#207 Paket 12)
+            stage.check_whole(also=knowledge_store.passing_on_marks)
             check = self.preflight(slug, purpose=purpose, number=number, case=case, progress=progress)
             if check["obstacles"]:
                 raise ExportError(check["obstacles"])
@@ -607,7 +709,9 @@ class Exporter:
         approval = check["approval"]
         return {
             "format": FORMAT, "kind": "released export (not a publication)",
-            "article": {"slug": slug, "uid": article["uid"], "title": raw["title"], "kind": article["kind"]},
+            # the title as it may be shown now: never a hidden wording (the decision refuses such a version anyway)
+            "article": {"slug": slug, "uid": article["uid"], "title": self.articles.shown_title(raw["title"]),
+                        "kind": article["kind"]},
             "version": {"number": raw["number"], "uid": raw["uid"], "sha256": raw["sha256"], "created_at": raw["created_at"],
                         "author": raw["created_by"], "tools": raw["tools"], "parser": raw["parser"]},
             "approval": {"purpose": purpose, "uid": approval["uid"], "at": approval["at"],
@@ -699,6 +803,14 @@ class Exporter:
         hidden_marks = marks_module.hidden_places(self.k, check["marks"])
         if hidden_marks:
             raise ExportError(hidden_marks)
+        # And the fields that go out beside the text (Paket 9): the purpose and the labels the page and the manifest
+        # name, against the hidden wordings and the wording of the shares the version cites or rests on, read now.
+        # What cannot be checked now refuses.
+        fields = field_obstacles(check.get("fields") or {}, self.articles._hidden_texts(record=False),
+                                 self.articles.share_wordings(check.get("field_shares")),
+                                 own=set(check.get("own_fields") or ()))
+        if fields:
+            raise ExportError(fields)
         # The level the manifest states was read when the manifest was written. Read once more now: if it is
         # another one (made stricter meanwhile, here or where a cited share comes from), the manifest would
         # hand the version on under a level that does not hold. Nothing is exported; the person exports again.
@@ -717,7 +829,9 @@ class Exporter:
         if not claims and not marks and not shares:
             return []
         try:
-            return _passages_hit(self.articles.passages(slug, number), claims, marks, shares)
+            raw = self.articles._raw_version(slug, number)
+            return _passages_hit(self.articles.passages(slug, number), claims, marks, shares,
+                                 articles_module.passage_parts(raw["body"]) if raw and raw["body"] else None)
         except KnowledgeError:
             return []
 
@@ -753,9 +867,20 @@ class Exporter:
             affected, row["passages"] = self._affected(manifest, row["slug"], row["number"], row["purpose"])
             if row["erased_by"]:
                 affected.insert(0, affected_by_deletion(row["erased_by"]))
-            affected += verify_files(Path(row["out_dir"]), manifest, row["manifest_sha256"])
+            # a folder that is not found (moved, or not reachable now) is not checked: neither "gilt" nor, for its files
+            # alone, "betroffen" (Paket 10, owner decision 8 of 19.12.2026, B-12); only then the row says so, so a
+            # row with its folder in place stays as it was
+            found = folder_found(row["out_dir"])
+            if found:
+                affected += verify_files(Path(row["out_dir"]), manifest, row["manifest_sha256"])
+            else:
+                row["folder_not_found"] = True
             row["affected"] = affected
-            row["holds"] = not affected
+            row["holds"] = not affected and found
+            # the purpose as it may be shown now (Paket 9): ``[gesperrt]`` while it repeats hidden wording or this
+            # cannot be checked. Its approval no longer holds then, so only such an export is asked (and read anew).
+            if APPROVAL_LAPSED in affected:
+                row["purpose"] = self.articles.shown_field(row["purpose"])
         return rows
 
     def _affected(self, manifest: dict, slug: str, number: int, purpose: str) -> tuple[list[str], list[dict]]:
@@ -768,7 +893,7 @@ class Exporter:
         approval = self.articles.approval(slug, number)
         granted = next((a for a in approval["approvals"] if a["purpose"] == purpose), None)
         if not granted or not granted["holds"]:
-            affected.append("the approval for this purpose no longer holds")
+            affected.append(APPROVAL_LAPSED)
         # The level the export was handed on under, against the level that holds now. Stricter now (this
         # workspace's level, or one that goes with a cited share or the basis of a cited claim), or no level
         # at all: what was handed on is out under a level that no longer holds.
@@ -863,24 +988,65 @@ def not_recorded(stage, error: BaseException) -> None:
         raise refusal from error
 
 
-def _passages_hit(passages: list[dict], claims: set[int], marks: set[str], shares=frozenset()) -> list[dict]:
+def _passages_hit(passages: list[dict], claims: set[int], marks: set[str], shares=frozenset(),
+                  parts: list[list[str]] | None = None) -> list[dict]:
     """The passages of an exported version that cite an affected claim or share or carry an affected source
-    mark."""
+    mark. ``marks`` are written as the manifest names them (``[[S1]]``, ``[[S1 > "…"]]``). A passage carries one
+    when its text holds it as written, or when one of its parts (``parts``: ``articles.passage_parts`` of the
+    version's body, a table line cell by cell) holds a source mark that reads the same up to white space:
+    ``[[S1|das Papier]]``, ``[[ S1 ]]`` or a quote with doubled spaces. A passage whose text is hidden is never
+    read."""
     found = []
+    wanted: dict[str, set[str]] = {}
+    for m in marks:
+        wanted.setdefault(" ".join(m.split()), set()).add(m)
     for p in passages:
         cited = sorted(c for c in p["claims"] if c in claims)
-        carried = sorted(m for m in marks if p["text"] is not None and m in p["text"])
+        carried = {m for m in marks if p["text"] is not None and m in p["text"]}
+        index = p["position"] - 1
+        if p["text"] is not None and parts is not None and 0 <= index < len(parts):
+            for part in parts[index]:
+                for spec in marks_module.specs_in(part):
+                    carried |= wanted.get(" ".join(f"[[{spec}]]".split()), set())
+        carried = sorted(carried)
         shared_ = sorted(s for s in p.get("shares", []) if s in shares)
         if cited or carried or shared_:
             found.append({"position": p["position"], "claims": cited, "marks": carried, "shares": shared_})
     return found
 
 
+# What a list of exports says of one whose folder is not found where it was written (Paket 10, owner decision 8 of
+# 19.12.2026, B-12): its files are not checked, so it neither holds nor is it affected by them.
+FOLDER_NOT_FOUND = "Ordner nicht gefunden oder nicht erreichbar (verschoben?) – Dateien nicht geprüft"
+
+
+def folder_found(out_dir) -> bool:
+    """Whether the folder an export was written to is there and can be read now, so its files can be checked."""
+    try:
+        path = Path(out_dir)
+        return path.is_dir() and os.access(path, os.R_OK | os.X_OK)
+    except (OSError, ValueError):
+        return False
+
+
+def export_state(row: dict) -> str:
+    """The one line of a list of exports (articles and collections) on whether a recorded export still holds:
+    ``gilt``; ``betroffen – <reasons>``; and, where the folder is not found, ``FOLDER_NOT_FOUND`` (alone, or after
+    the reasons the content gives; ``folder_not_found`` is set only on such a row)."""
+    if row["holds"]:
+        return "gilt"
+    said = ["betroffen – " + "; ".join(row["affected"])] if row["affected"] else []
+    if row.get("folder_not_found"):
+        said.append(FOLDER_NOT_FOUND)
+    return "; ".join(said)
+
+
 def verify_files(out_dir: Path, manifest: dict, manifest_sha256: str | None = None) -> list[str]:
     """Differences between an export folder and its manifest: the manifest file itself against the
-    SHA-256 recorded with the export, and every file it lists (missing, changed or extra files)."""
+    SHA-256 recorded with the export, and every file it lists (missing, changed or extra files). Asked only for a
+    folder that is found (``folder_found``); one gone meanwhile is named without its path."""
     if not out_dir.is_dir():
-        return [f"the export folder {out_dir} is gone"]
+        return ["the export folder is gone"]
     problems, listed = [], {f["path"] for f in manifest["files"]}
     written = out_dir / "manifest.json"
     if manifest_sha256 is not None:

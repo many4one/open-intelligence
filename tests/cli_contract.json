@@ -2154,6 +2154,140 @@
      "type": null
     }
    },
+   "correct": {
+    "--actor": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "actor",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    "--json": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "json",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--label": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "label",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--member": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "member",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": "int"
+    },
+    "--note": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "note",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--query": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "query",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--question": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "question",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--search": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "search",
+     "metavar": "N",
+     "nargs": null,
+     "required": false,
+     "type": "int"
+    },
+    "--store": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "open-intelligence-store",
+     "dest": "store",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--title": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "title",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--workspace": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "workspace",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "<name>": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "name",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    }
+   },
    "coverage": {
     "--actor": {
      "action": "_StoreAction",
@@ -6724,6 +6858,90 @@
        "type": null
       }
      },
+     "end-supersession": {
+      "--actor": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "actor",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      },
+      "--claim": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "claim",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": "int"
+      },
+      "--json": {
+       "action": "_StoreTrueAction",
+       "choices": null,
+       "const": true,
+       "default": false,
+       "dest": "json",
+       "metavar": null,
+       "nargs": 0,
+       "required": false,
+       "type": null
+      },
+      "--reason": {
+       "action": "_StoreAction",
+       "choices": [
+        "korrektur_irrtuemlich",
+        "falsche_aussage_ersetzt",
+        "korrektur_verworfen",
+        "eigenstaendige_aussage"
+       ],
+       "const": null,
+       "default": null,
+       "dest": "reason",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      },
+      "--store": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": "open-intelligence-store",
+       "dest": "store",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      },
+      "--successor": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "successor",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": "int"
+      },
+      "--workspace": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "workspace",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      }
+     },
      "list": {
       "--actor": {
        "action": "_StoreAction",
@@ -6847,6 +7065,52 @@
        "nargs": null,
        "required": true,
        "type": "int"
+      }
+     },
+     "typed-sources": {
+      "--actor": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "actor",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      },
+      "--json": {
+       "action": "_StoreTrueAction",
+       "choices": null,
+       "const": true,
+       "default": false,
+       "dest": "json",
+       "metavar": null,
+       "nargs": 0,
+       "required": false,
+       "type": null
+      },
+      "--store": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": "open-intelligence-store",
+       "dest": "store",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      },
+      "--workspace": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "workspace",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
       }
      }
     }
@@ -7728,6 +7992,52 @@
        "type": null
       }
      }
+    }
+   },
+   "compact": {
+    "--actor": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "actor",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    "--json": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "json",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--store": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "open-intelligence-store",
+     "dest": "store",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--workspace": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "workspace",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
     }
    },
    "entry": {
@@ -9520,6 +9830,17 @@
      "metavar": null,
      "nargs": null,
      "required": true,
+     "type": null
+    },
+    "--documents-index": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "documents_index",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
      "type": null
     },
     "--json": {

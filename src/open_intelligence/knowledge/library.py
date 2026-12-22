@@ -60,6 +60,24 @@ def visible(knowledge: KnowledgeStore, store, copies: list, blocked) -> bool:
     return True
 
 
+def shown_copies(knowledge: KnowledgeStore, copies) -> list:
+    """Of ``copies`` (copies of one original's bytes with ``store``, ``scope`` and ``retrieval``, e.g. the
+    ``EarlierCopy`` of an import) those a person may be told of now: the gate passes for every copy of these
+    bytes in their partition. What does not pass is not named (#207, Paket 6)."""
+    if not copies:
+        return []
+    blocked = knowledge.ctx.blocked_among([copies[0].retrieval.sha256])   # by key (#198, 4.3)
+    passes: dict[str, bool] = {}
+    for copy in copies:
+        if copy.scope not in passes:
+            try:
+                same = copy.store.list(authority=knowledge.authority, sha256=copy.retrieval.sha256)
+            except StoreError:
+                same = []
+            passes[copy.scope] = visible(knowledge, copy.store, same, blocked)
+    return [copy for copy in copies if passes[copy.scope]]
+
+
 def _own(knowledge: KnowledgeStore) -> tuple[object, list, set[str]]:
     """(own store, its retrievals that pass the gate newest first, SHA-256 of the originals that do not)."""
     store = knowledge.ctx.originals()

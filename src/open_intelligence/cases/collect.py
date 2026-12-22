@@ -24,8 +24,8 @@ from open_intelligence.acquisition import lobbyregister
 from open_intelligence.acquisition.collect import Discovered, Part, collect
 from open_intelligence.acquisition.common import InvalidResponse, public_restrictions
 from open_intelligence.acquisition.http import Fetched, FetchError, FetchPolicy
-from open_intelligence.cases.intake import Intake
-from open_intelligence.cases.store import POSITION_KINDS, CaseStore, FoundBy, Method, Unreadable
+from open_intelligence.cases.intake import Intake, Refused
+from open_intelligence.cases.store import POSITION_KINDS, CaseStore, FoundBy, Method, NotReadableHere, Unreadable
 
 # Positions (Vorgangspositionen) whose document is a version of the bill text.
 BILL_VERSIONS = set(POSITION_KINDS)
@@ -149,16 +149,18 @@ def collect_lobbyregister(intake: Intake, connector, store, *, printed_matters: 
         if stored is None:
             report.problems.append(f"{number}: register entry not stored")
             continue
-        drafts += draft_bills(entry, {p["number"] for p in projects})
         org = lobbyregister.entry_name(entry)
         strongest = next(m for m in ("printed-matter", "title", "topic") if any(p["match"] == m for p in projects))
         project_text = "; ".join(f"{p['number']} {p['title'][:100]} ({p['evidence']})" for p in projects)
         base = FoundBy.of(Method.LOBBYREGISTER, register_number=number, match=strongest,
                           regulatory_projects=[p["number"] for p in projects])
         link = entry.get("registerEntryDetails", {}).get("detailsPageUrl") or ""
-        intake.propose(stored, key=f"lobbyregister:{number}", role="hint", label=f"Lobbyregister {number}: {org}",
-                       note=ENTRY_NOTE, link=link if link.startswith("https://") else "",
-                       found_by=base.with_(detail=project_text))
+        entered = intake.propose(stored, key=f"lobbyregister:{number}", role="hint",
+                                 label=f"Lobbyregister {number}: {org}", note=ENTRY_NOTE,
+                                 link=link if link.startswith("https://") else "", found_by=base.with_(detail=project_text))
+        if isinstance(entered, Refused):
+            continue  # the entry may not be read here: none of its statements, and no draft bill it names
+        drafts += draft_bills(entry, {p["number"] for p in projects})
         for index, statement in lobbyregister.statements_for(entry, {p["number"] for p in projects}):
             text = (statement.get("text") or {}).get("text") if isinstance(statement.get("text"), dict) else None
             dates = sorted(g.get("sendingDate") for g in statement.get("recipientGroups") or []
@@ -289,18 +291,49 @@ class DraftBillConnector:
         return []
 
 
-def stored_draft_bills(cases: CaseStore, name: str, authority) -> list[dict]:
-    """Draft bills named by the register entries already stored for this case (no request). An entry
-    that cannot be read, or is not JSON, ends it with ``Unreadable``."""
-    drafts = []
+class Drafts(list):
+    """The draft bills ``stored_draft_bills`` found, and in ``problems`` one line per register entry of the case that
+    may not be read here now (by its state alone: no label, no SHA-256; Paket 8)."""
+
+    def __init__(self):
+        super().__init__()
+        self.problems: list[str] = []
+        self.about: list = []   # what each problem is about (its original and state), for ``Intake.problem``
+
+
+def stored_draft_bills(cases: CaseStore, name: str, authority) -> Drafts:
+    """Draft bills named by the register entries already stored for this case (no request). Whether an entry may be
+    read here now is checked first (``CaseStore.check_readable``, the rule of every collection): one that may not
+    (blocked, withdrawn, refused by its rules) gives no draft bill and is named in ``Drafts.problems``; the rest go
+    on. An open answer (``unavailable``) ends it with ``CaseError``; an entry that cannot be read otherwise ends it
+    with ``Unreadable`` as it is, and only an entry that was read and is not JSON is said to be so."""
+    drafts = Drafts()
     for member in cases.members(name):
         if member.found_by.method is not Method.LOBBYREGISTER or member.pointer or member.role != "hint":
             continue
         try:
-            entry = json.loads(cases.content(member, authority=authority))
+            cases.check_readable(member.sha256, authority)
+        except NotReadableHere as error:
+            drafts.problems.append("a register entry of the case is blocked here; no draft bill is taken from it"
+                                   if error.state == "blocked" else f"a register entry of the case may not be read "
+                                   f"here now ({error.state}); no draft bill is taken from it")
+            drafts.about.append((error.sha256, error.state))
+            continue
+        content = cases.content(member, authority=authority)   # Unreadable stays what it is
+        try:
+            entry = json.loads(content)
         except ValueError:
             raise Unreadable(member, "the stored register entry is not valid JSON") from None
         drafts += draft_bills(entry, set(member.found_by.get("regulatory_projects") or []))
+    return drafts
+
+
+def drafts_of_case(intake: Intake) -> Drafts:
+    """``stored_draft_bills`` for a collection run: a register entry that may not be read here now is a problem of
+    this one document in the run's report, and the run goes on."""
+    drafts = stored_draft_bills(intake.cases, intake.name, intake.authority)
+    for problem, about in zip(drafts.problems, drafts.about):
+        intake.problem(problem, about=("draft bills", *about))
     return drafts
 
 
@@ -358,12 +391,23 @@ def collect_draft_bills(intake: Intake, drafts: list[dict], fetcher_factory, sto
                        found_by=FoundBy.of(Method.DRAFT_BILL, date=draft["date"], detail=detail))
 
 
-def printed_matters_of(cases: CaseStore, name: str) -> set[str]:
-    """Printed-matter numbers of the bill versions collected from DIP for this case."""
+def printed_matters_of(cases: CaseStore, name: str, authority) -> set[str]:
+    """Printed-matter numbers of the bill versions collected from DIP for this case (``found_by["printed_matter"]``
+    first, kept when a person corrected the label; else the number in a label a source gave, never one a person
+    typed). Only a target that may be read here now counts (``CaseStore.check_readable``): a blocked, withdrawn or
+    refused original drives no search and so fetches nothing further. An open answer (``unavailable``) ends it with ``CaseError``."""
     numbers = set()
     for member in cases.members(name):
         if member.found_by.method is Method.DIP and member.role == "target":
-            match = re.search(r"Drs\. (\S+)", member.label)
-            if match:
-                numbers.add(match.group(1))
+            try:
+                cases.check_readable(member.sha256, authority)
+            except NotReadableHere:
+                continue
+            # the number kept when a person corrected the label (``CaseStore.correct``), else the one in the label
+            # a source gave: a number a person typed into a label never drives a search
+            match = re.search(r"Drs\. (\S+)", member.label) if member.found_by.get("label_origin") != "person" \
+                else None
+            number = member.found_by.get("printed_matter") or (match.group(1) if match else None)
+            if number:
+                numbers.add(number)
     return numbers

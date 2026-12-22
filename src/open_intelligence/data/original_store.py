@@ -270,7 +270,8 @@ class OriginalStore:
             raise StoreError("missing_store", "no store at this location")
         if create:
             new_store = self.scope == scopes.PUBLIC and not self.directory.exists()
-            self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+            for folder in scopes.new_folders(self.directory):
+                folder.mkdir(mode=0o700, exist_ok=True)
             self.objects.mkdir(mode=0o700, exist_ok=True)
             if new_store:              # the store's root is created now: its first deletion identifier (E-3)
                 scopes.initialize_deletion_identity(self.directory)
@@ -377,7 +378,8 @@ class OriginalStore:
                 repaired = True
         else:
             repaired = False
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        for folder in scopes.new_folders(path.parent):
+            folder.mkdir(mode=0o700, exist_ok=True)
         temp = path.parent / f".tmp-{uuid.uuid4().hex}"
         fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         try:
@@ -388,7 +390,12 @@ class OriginalStore:
             if sha256(temp.read_bytes()).hexdigest() != digest:
                 raise StoreError("integrity_failed", "written bytes do not match")
             os.replace(temp, path)
-            self._fsync_dir(path.parent)
+            # The file's entry, then the entries of its two folders down from ``objects/`` (datenschicht-1, owner
+            # decision 5 of 19.12.2026): a new original keeps its path after a power failure, also where this
+            # write made the folders. Every level, every time: a folder made by a run that stopped before its
+            # synchronisation is made durable now, before any metadata names the bytes.
+            for folder in (path.parent, path.parent.parent, self.objects):
+                self._fsync_dir(folder)
         finally:
             if temp.exists():
                 temp.unlink()
@@ -478,11 +485,14 @@ class OriginalStore:
         authority.require(Operation.READ)
         if not re.fullmatch(r"[0-9a-f]{6,32}", prefix or ""):
             raise StoreError("invalid_id", "use at least 6 hex characters of a retrieval id")
+        # GLOB, not LIKE: GLOB compares bytes as the primary key does, so SQLite searches the key for the prefix
+        # instead of reading every retrieval (LIKE ignores case). The prefix was checked above: lower-case hex,
+        # no GLOB character; ids are lower-case uuid4 hex.
         with self._db() as db:
-            rows = db.execute(self._SELECT + " WHERE r.scope = ? AND r.retrieval_id LIKE ? LIMIT 2",
-                              (self.scope, prefix + "%")).fetchall()
+            rows = db.execute(self._SELECT + " WHERE r.scope = ? AND r.retrieval_id GLOB ? LIMIT 2",
+                              (self.scope, prefix + "*")).fetchall()
             legacy = not rows and db.execute("SELECT 1 FROM retrievals WHERE scope = 'unclassified' AND "
-                                             "retrieval_id LIKE ? LIMIT 1", (prefix + "%",)).fetchone()
+                                             "retrieval_id GLOB ? LIMIT 1", (prefix + "*",)).fetchone()
         if legacy:
             raise StoreError("unclassified", "this retrieval was stored before scopes existed and is not "
                                              "classified yet; see 'originals legacy-list'")

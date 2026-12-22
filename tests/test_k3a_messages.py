@@ -172,8 +172,8 @@ def test_other_reasons_of_todays_check_have_a_german_form():
                 "'research'") == "Grund: Die Quellregeln dieses Originals erlauben das nicht (persist-derived)."
     assert said("StoreError: store_unavailable: OperationalError") == \
         "Grund: Der Speicher der Originale ist derzeit nicht lesbar."
-    assert said("OriginalError: the text of original 0123456789ab is blocked here") == \
-        "Grund: Der Text von Original 0123456789ab ist hier gesperrt."
+    assert said("OriginalError: the text of this original is blocked here") == \
+        "Grund: Der Text dieses Originals ist hier gesperrt."
     assert said("KnowledgeError: text version 7 of this original is blocked") == \
         "Grund: Die Textfassung 7 dieses Originals ist gesperrt."
     assert said("OperationalError: disk I/O error") == "Grund: Fehler vom Typ OperationalError: disk I/O error"
@@ -208,7 +208,7 @@ def test_a_quote_mark_of_a_document_without_a_text_version_names_the_job(world, 
     app, client = redaktion(world, tmp_path)
     answer = send(app, client, "POST", "/artikel/neu/status", STATUS)
     assert answer.status_code == 400
-    assert told(answer) == (f'Freigabe nicht möglich: [[{world.s2} > "{SECOND_QUOTE}"]]: Dokument {world.s2}: '
+    assert told(answer) == (f'Freigabe nicht möglich: [[{world.s2} > …]]: Dokument {world.s2}: '
                             + way(world.fresh.sha256))
     assert f'<a href="/quelle/{world.fresh.retrieval_id}">' in answer.text
 

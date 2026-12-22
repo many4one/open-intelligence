@@ -6,6 +6,8 @@ dist/
 build/
 work/
 open-intelligence-store/
+# released exports of the Redaktion: by default 'exporte' next to the store (redaktion/app.py)
+exporte/
 .env
 # the local data folder at the repository root (mounted as /data in Docker); anchored, so that
 # source folders named data (src/open_intelligence/data/) are not ignored

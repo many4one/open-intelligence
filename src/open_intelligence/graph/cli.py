@@ -6,6 +6,13 @@ only that workspace's graph; it may use public originals as inputs, and what it
 derives stays in the workspace. Analysis files are imported only from the same
 scope's ``analyses`` directory.
 
+Blocks and disclosure are decided in ``graph.disclosure`` (one place for every command). An original whose text
+version is blocked in the knowledge layer (here or, for a workspace, in the public area) is neither imported
+(``import``, ``import-analysis``: asked before its bytes are read and again under the deletion lock before anything
+is written) nor disclosed (``show``, ``export-ftm``). A refusal does not name a blocked original, not even by
+digest. A block deletes nothing from the entity store: what was imported earlier stays stored until
+``graph revoke-source``; ``stats`` and ``revoke-source`` keep working. Block data that cannot be read refuses.
+
 Disclosure (``show``, ``export-ftm``) is checked per contributing original, for every
 recorded capture of it, with the original store's existing permission check: the
 operator authority must permit READ and REFERENCE, and both the restrictions stored
@@ -30,10 +37,10 @@ from open_intelligence.cli_common import (
     FAILED, INTEGRITY, NOTHING, OK, USAGE, add_common, context, operator_authority,
 )
 from open_intelligence.core.foundation import Operation
-from open_intelligence.data import output, protection
+from open_intelligence.data import output, protection, store_check
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeContext, ScopeError, deletion_lock
-from open_intelligence.graph import ftm
+from open_intelligence.graph import disclosure, ftm
 from open_intelligence.graph.importers import ImportError_, import_analysis, import_original
 from open_intelligence.graph.store import EntityStore, Source
 
@@ -51,42 +58,10 @@ def source_of(retrieval) -> Source:
 
 def _read(ctx: ScopeContext, retrieval_id: str, authority):
     holder, retrieval = ctx.find_original(retrieval_id, authority=authority)
+    disclosure.refuse_blocked(ctx, retrieval.sha256)      # before its bytes are read
     retrieval, content = holder.read(retrieval.retrieval_id, authority=authority)
     holder.check(retrieval, Operation.PROCESS, authority=authority)
     return retrieval, content
-
-
-DISCLOSE = (Operation.READ, Operation.REFERENCE)
-
-
-def disclosure_problems(store: EntityStore, ctx: ScopeContext, authority, shas) -> list[str]:
-    """Reasons why data derived from these originals may not be shown or exported (empty = permitted).
-    Every capture of every original must be readable in this scope and permit disclosure."""
-    known = {row[0]: row for row in store.dump()["sources"]}
-    problems = []
-    for sha in sorted(shas):
-        row = known.get(sha)
-        label = f"{row[2]} {row[4]} (sha256 {sha[:16]}...)" if row else f"sha256 {sha[:16]}..."
-        captures = store.captures(sha) if row else []
-        if not captures:
-            problems.append(f"{label}: source not recorded in the entity store")
-            continue
-        for retrieval_id, _ in captures:
-            try:
-                if not isinstance(retrieval_id, str) or len(retrieval_id) != 32:
-                    raise StoreError("not_found", "invalid capture reference")
-                holder, retrieval = ctx.find_original(retrieval_id, authority=authority)
-                if retrieval.retrieval_id != retrieval_id or retrieval.sha256 != sha:
-                    raise StoreError("not_found", "retrieval does not hold this original")
-                for operation in DISCLOSE:
-                    holder.check(retrieval, operation, authority=authority, configured=True)
-            except StoreError as error:
-                hint = {"not_found": "; the original is not stored in a scope readable here - run "
-                                     "'graph revoke-source' if it was deleted",
-                        "missing_store": "; the original is not stored here - run 'graph revoke-source'",
-                        "unclassified": "; classify it with 'originals classify-public'"}.get(error.code, "")
-                problems.append(f"{label}: {error}{hint}")
-    return problems
 
 
 def _refuse(problems: list[str], what: str) -> int:
@@ -118,20 +93,16 @@ def describe_assertion(a: dict) -> str:
 
 
 def show(store: EntityStore, text: str, as_json: bool, *, ctx: ScopeContext, authority) -> int:
-    entities = store.find(text)
+    entities = disclosure.search(ctx, store, text)    # a match resting on blocked originals only is none
     if not entities:
         print(f"No entity matches {text!r}.")
         return NOTHING
-    report, shas = [], set()
+    report = []
     for entity in entities:
         entity["relationships"] = store.relationships(entity["entity_id"])
         entity["name_candidates"] = store.name_candidates(entity["entity_id"])
         report.append(entity)
-        shas.update(a["source"]["sha256"] for a in entity["assertions"])
-        shas.update(a["source"]["sha256"] for r in entity["relationships"] for a in r["assertions"])
-        shas.update(a["source"]["sha256"] for c in entity["name_candidates"]
-                    for a in store.entity(c["entity_id"])["assertions"])
-    problems = disclosure_problems(store, ctx, authority, shas)
+    problems = disclosure.problems(store, ctx, authority, disclosure.shown_sources(store, report))
     if problems:
         return _refuse(problems, "shown")
     if as_json:
@@ -208,7 +179,7 @@ def build_parser() -> argparse.ArgumentParser:
 def _put_out_ftm(store, ctx, authority, args, stage):
     """The FtM export as an output to third parties, read and written inside ``stage`` (made before anything
     was read, E-3). Returns (entities, problems, target), or an exit code if it is refused."""
-    problems = disclosure_problems(store, ctx, authority, {row[0] for row in store.dump()["sources"]})
+    problems = disclosure.problems(store, ctx, authority, {row[0] for row in store.dump()["sources"]})
     if problems:
         return _refuse(problems, "exported")
     entities, sidecar = ftm.export(store)
@@ -252,6 +223,7 @@ def main(argv) -> int:
                         print(f"{retrieval.retrieval_id[:12]}: deleted while it was imported; nothing of it was kept",
                               file=sys.stderr)
                         return FAILED
+                    disclosure.refuse_blocked(ctx, retrieval.sha256)     # blocked while it was read: nothing is kept
                     with store.transaction() as writer:
                         writer.source(source_of(retrieval))
                         importer = import_original(writer, source_of(retrieval), content)
@@ -270,6 +242,7 @@ def main(argv) -> int:
                         print(f"{Path(path).name}: its original was deleted while it was imported; nothing was kept",
                               file=sys.stderr)
                         return FAILED
+                    disclosure.refuse_blocked(ctx, retrieval.sha256)     # blocked while it was read: nothing is kept
                     with store.transaction() as writer:
                         writer.source(source_of(retrieval))
                         skipped = import_analysis(writer, source_of(retrieval), record, content,
@@ -290,6 +263,14 @@ def main(argv) -> int:
             print(json.dumps(store.counts(), indent=2))
         else:
             with output.staging(ctx) as stage:          # before anything is read for the export (E-3)
+                # every database it reads is whole, the entities too (#207 Paket 12, owner decision 7)
+                from open_intelligence.knowledge import store as knowledge_store   # the marks of the wordings
+                try:
+                    stage.check_whole(store_check.PASSING_ON + ("graph.sqlite3",),
+                                      also=knowledge_store.passing_on_marks)
+                except StoreError as error:     # the store is not whole: exit 4, as every other way out says
+                    print(f"Store: {error}", file=sys.stderr)
+                    return FAILED
                 result = _put_out_ftm(store, ctx, authority, args, stage)
             if isinstance(result, int):
                 return result

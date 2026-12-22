@@ -49,12 +49,13 @@ class ClaimIndex:
         if self.path.is_symlink():
             raise scopes.ScopeError("the claim index must not be a symbolic link")
         if write:
-            self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            for folder in scopes.new_folders(self.path.parent):
+                folder.mkdir(mode=0o700, exist_ok=True)
             db = sqlite3.connect(self.path, timeout=5, isolation_level=None)
         else:
             if not self.path.is_file():
                 raise FileNotFoundError("no claim index in this scope yet")
-            db = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, timeout=5, isolation_level=None)
+            db = sqlite3.connect(sqlite_schema.read_only_uri(self.path), uri=True, timeout=5, isolation_level=None)
         try:
             db.execute("PRAGMA secure_delete=ON")       # every connection, reading ones too (ADR-080 section 5)
             if write:

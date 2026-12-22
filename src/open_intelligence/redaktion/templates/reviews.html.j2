@@ -14,6 +14,6 @@
 </table>
 {% else %}<p>Keine Aussage wartet auf eine Prüfung.</p>{% endif %}
 <h2>Artikel mit Hindernissen</h2>
-{% for a in articles %}<p><a href="/artikel/{{ a.slug }}">{{ a.title }}</a> <span class="muted">Version {{ a.latest.number }}, {{ status_names[a.latest.status] }}, {{ a.problems }} Hindernisse</span></p>
-{% else %}<p>Kein Artikel im Entwurf oder in Prüfung hat Hindernisse.</p>{% endfor %}
+{% for a in articles %}<p><a href="/artikel/{{ a.slug }}">{{ a.title }}</a> <span class="muted">{{ a.slug }}, Version {{ a.latest.number }}, {% if a.lapsed %}</span><span class="status status-nein">Freigabe gilt nicht mehr</span> <a href="/artikel/{{ a.slug }}/export">Exporte dieses Artikels</a><span class="muted">{% else %}{{ status_names[a.latest.status] }}{% endif %}{% if a.problems %}, {{ a.problems }} Hindernisse{% endif %}</span></p>
+{% else %}<p>Kein Artikel im Entwurf oder in Prüfung hat Hindernisse, und jede Freigabe gilt.</p>{% endfor %}
 {% endblock %}

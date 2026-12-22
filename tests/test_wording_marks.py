@@ -195,7 +195,7 @@ def test_a_database_of_schema_16_gets_a_mark_for_every_text(root, monkeypatch):
             assert db.execute("PRAGMA user_version").fetchone()[0] == 16
             assert db.execute("SELECT 1 FROM sqlite_master WHERE name = 'wording_marks'").fetchone() is None
     report = knowledge(root).migrate()
-    assert report["problems"] == [] and (report["from"], report["to"]) == (16, 17)
+    assert report["problems"] == [] and (report["from"], report["to"]) == (16, knowledge_store.SCHEMA_VERSION)
     store = knowledge(root)
     found, texts = marks(store), texts_of(store)
     assert set(found) == {key for key, text in texts.items() if text} and len(found) == 4

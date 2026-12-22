@@ -11,6 +11,8 @@
     open-intelligence case projects NAME [--all]
     open-intelligence case project NAME RV… [--confirm | --reject] [--except SG… ...] [--note TEXT] [--yes]
     open-intelligence case list | show NAME | remove NAME ID --reason TEXT | delete NAME
+    open-intelligence case correct NAME [--member ID | --search N] [--title TEXT] [--question TEXT] [--label TEXT]
+                                      [--query TEXT] [--note TEXT]
     open-intelligence case confirm NAME (ID ... | --role ROLE [--match printed-matter|title|topic])
     open-intelligence case order NAME [--output FILE]
     open-intelligence case compare NAME --out NEW_DIR
@@ -30,13 +32,15 @@ import re
 import sys
 
 from open_intelligence import cli_common
-from open_intelligence.cases import coverage, package, projects, report
+from open_intelligence.cases import coverage, package, projects, report, versions
 from open_intelligence.cases.intake import Intake, Report, describe
-from open_intelligence.cases.store import ROLES, CaseError, CaseStore, FoundBy, Method, Unreadable, version_kind
+from open_intelligence.cases.store import (FILES_NOT_CHECKED, ROLES, CaseError, CaseStore, FoundBy, Method, Unreadable,
+                                           left_out_note, member_state, version_kind)
 from open_intelligence.comparison import cli as compare_cli, history, run as comparison
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeError
+from open_intelligence.data import output
 from open_intelligence.documents import source_text
 
 ACTIONS = (
@@ -55,6 +59,8 @@ ACTIONS = (
     ("show", "show a case and its members"),
     ("confirm", "confirm proposed members (recorded with who, when and an optional note)"),
     ("remove", "remove a member from a case"),
+    ("correct", "correct the title or question of a case, the label or note of a member, or the query or note of a "
+                "recorded search, in place (numbers and decisions stay)"),
     ("delete", "delete a case and its member list (stored originals are kept)"),
     ("order", "print or write the comparison order generated from a case"),
     ("compare", "generate the order, compare and write the HTML pages"),
@@ -94,9 +100,20 @@ def build_parser() -> argparse.ArgumentParser:
     commands["import"].add_argument("order", help=f"comparison order (JSON, format {comparison.ORDER_FORMAT})")
     commands["remove"].add_argument("member", type=int, help="member id (see 'case show')")
     commands["remove"].add_argument("--reason", required=True, help="why the member is removed (kept as a note)")
+    correct = commands["correct"]
+    which = correct.add_mutually_exclusive_group()
+    which.add_argument("--member", type=int, help="the member to correct (its id, see 'case show')")
+    which.add_argument("--search", type=int, metavar="N",
+                       help="the recorded search to correct (its number, from 1, as 'case coverage' lists them)")
+    correct.add_argument("--title", help="the case's new title")
+    correct.add_argument("--question", help="the case's new research question")
+    correct.add_argument("--label", help="with --member: its new label")
+    correct.add_argument("--query", help="with --search: what was searched, corrected")
+    correct.add_argument("--note", help="with --member or --search: its new note (empty removes it)")
     confirm = commands["confirm"]
     confirm.add_argument("members", type=int, nargs="*", help="member ids (see 'case show')")
-    confirm.add_argument("--role", choices=ROLES, help="confirm every proposed member with this role")
+    confirm.add_argument("--role", choices=ROLES, help="confirm every member with this role that nobody has decided "
+                                                       "yet (rejected ones are left out)")
     confirm.add_argument("--match", choices=("printed-matter", "title", "topic"),
                          help="with --role: only Lobbyregister members found by this kind of match")
     confirm.add_argument("--note", default="", help="why they are confirmed, recorded with the decision")
@@ -242,21 +259,48 @@ def _match(store: CaseStore, args) -> int:
     return cli_common.OK
 
 
-def _show(store: CaseStore, name: str, as_json: bool) -> None:
-    case, members = store.get(name), store.members(name)
+def _show(store: CaseStore, name: str, as_json: bool, authority) -> None:
+    case, members, reviews = store.get(name), store.members(name), store.reviews(name)
+    # a member whose original may not be shown here now names nothing of it (CaseStore.members_shown), nor a newer
+    # version of it
+    shown = store.members_shown(name, authority=authority, members=members)
+    newer = versions.newer_shown(store, shown, authority=authority)
+    # the packages given to a recipient and whether each still holds (CaseStore.released, Paket 10); named only where
+    # there are any, so what a case without a package shows stays as it was
+    released = store.released(name, authority)
     if as_json:
-        print(json.dumps({"case": case, "members": [m.as_dict() for m in members]}, indent=1, ensure_ascii=False))
+        print(json.dumps({"case": case, "members": [{**s.as_dict(), "state": member_state(s.member,
+                                                                                       reviews.get(s.member.id))}
+                                                    for s in shown],
+                          "newer_versions": [n.as_dict() for n in newer.values()],
+                          **({"releases": released} if released else {})},
+                         indent=1, ensure_ascii=False))
         return
     print(f"{case['name']}: {case['title']}")
     for key in ("question", "anchor"):
         if case[key]:
             print(f"  {key}: {case[key]}")
-    for m in members:
-        flag = "" if m.status == "confirmed" else "  [proposed]"
+    for s in shown:
+        m = s.member
+        flag = {"confirmed": "", "proposed": "  [proposed]", "rejected": "  [verworfen]"}[
+            member_state(m, reviews.get(m.id))]
+        if s.hidden:
+            print(f"  {m.id:>3} {m.role:<6} {s.mark}" + flag)
+            print(f"      found by: {m.found_by.method} ({m.added_by}, {m.added_at[:10]})")
+            continue
         kind = version_kind(m.found_by) if m.role == "target" else None
         print(f"  {m.id:>3} {m.role:<6} {m.sha256[:12]}  {m.label}" + (f"  [{kind}]" if kind else "") + flag)
         print(f"      found by: {m.found_by.method}" + (f" – {m.found_by.detail}" if m.found_by.detail
                                                                else "") + f" ({m.added_by}, {m.added_at[:10]})")
+        if m.id in newer:
+            print("      note: " + versions.describe(newer[m.id], name))
+    if released:
+        print(f"  Freigegebene Pakete ({FILES_NOT_CHECKED}):")
+    for r in released:
+        print(f"    Paket {r['id']}, {r['created_at'][:10]}, für {r['recipient']}, Zweck {r['purpose']}: "
+              + ("gilt" if r["holds"] else "betroffen – " + "; ".join(r["affected"])))
+        for notice in r["notices"]:
+            print(f"      Hinweis: {notice}")
 
 
 def _import(store: CaseStore, args, authority) -> int:
@@ -294,6 +338,17 @@ def _fetcher(policy):
     return Fetcher(policy) if TRANSPORT is None else Fetcher(policy, transport=TRANSPORT, sleep=lambda s: None)
 
 
+def _report(intake: Intake) -> None:
+    """The end of a collection run: name the members with a newer version not named yet (``Intake.finish``), then
+    print the run's notes, its problems (on stderr) and what it added; also when a source ended it half way."""
+    intake.finish()
+    for note in intake.report.notes:
+        print(note)
+    for problem in intake.report.problems:
+        print(f"  problem: {problem}", file=sys.stderr)
+    print(describe(intake.report))
+
+
 def _collect(store: CaseStore, args, authority) -> int:
     from open_intelligence.acquisition import dip, lobbyregister
     from open_intelligence.cases import collect
@@ -315,13 +370,13 @@ def _collect(store: CaseStore, args, authority) -> int:
         procedure = collect.collect_dip(intake, dip_connector, originals, procedure_id=args.dip_vorgang)
         print(f"DIP-Vorgang {args.dip_vorgang}: {' '.join(str(procedure.get('titel') or '').split())}")
         if lobby is not None:
-            numbers = collect.printed_matters_of(store, args.name)
+            numbers = collect.printed_matters_of(store, args.name, keeper)
             terms = tuple(dict.fromkeys([*collect.law_terms(procedure), *args.lobby_term]))
             drafts = collect.collect_lobbyregister(intake, lobby, originals, printed_matters=numbers, terms=terms,
                                                    max_entries=args.max_entries,
                                                    topics=tuple(dict.fromkeys(args.topic_term)))
         else:
-            drafts = collect.stored_draft_bills(store, args.name, keeper) if args.draft_bill else []
+            drafts = collect.drafts_of_case(intake) if args.draft_bill else []
         if args.draft_bill:
             collect.collect_draft_bills(intake, drafts, _fetcher, originals,
                                         procedure_title=str(procedure.get("titel") or ""))
@@ -331,13 +386,9 @@ def _collect(store: CaseStore, args, authority) -> int:
                                 f"(use --draft-bill): " + " ".join(urls))
     except (FetchError, InvalidResponse) as error:
         print(f"case collect: source not reachable or invalid: {error}", file=sys.stderr)
-        print(describe(report))
+        _report(intake)
         return cli_common.PARTIAL if report.added else cli_common.FAILED
-    for note in report.notes:
-        print(note)
-    for problem in report.problems:
-        print(f"  problem: {problem}", file=sys.stderr)
-    print(describe(report))
+    _report(intake)
     print(f"Review with: open-intelligence case show {args.name}; confirm with: case confirm {args.name} …")
     return cli_common.PARTIAL if report.problems else cli_common.OK
 
@@ -349,24 +400,27 @@ def _hearing(store: CaseStore, args, authority) -> int:
     from open_intelligence.cases import hearings
     store.get(args.name)
     report = Report()
+    if args.match_only and args.url:
+        print("case hearing: note: --match-only: the page is not fetched", file=sys.stderr)
     if not args.match_only:
         if not args.url:
             raise CaseError("name the hearing page (URL) or use --match-only")
         keeper = cli_common.operator_authority(args.actor, {Operation.READ, Operation.PERSIST, Operation.PROCESS})
         connector = bundestag_hearings.HearingConnector(_fetcher(bundestag_hearings.policy()))
+        intake = None
         try:
             intake = Intake(store, args.name, authority=keeper, actor=args.actor)
             report = intake.report
             hearings.collect_hearing(intake, connector, store.ctx.originals(), args.url, block=args.block)
         except (FetchError, InvalidResponse, ValueError) as error:
             print(f"case hearing: page not reachable or not a hearing page: {error}", file=sys.stderr)
+            if intake is not None:
+                _report(intake)   # what the run found before it ended is still named (#207, Paket 7)
             return cli_common.FAILED
-        for note in report.notes:
-            print(note)
-        for problem in report.problems:
-            print(f"  problem: {problem}", file=sys.stderr)
-        print(describe(report))
-    rows = hearings.match(store, args.name, authority)
+        _report(intake)
+    rows, left_out = hearings.shown_match(store, args.name, authority)
+    if left_out:
+        print(f"case hearing: note: {left_out_note(left_out, 'rows')}", file=sys.stderr)
     if args.json:
         print(json.dumps(rows, indent=1, ensure_ascii=False))
     else:
@@ -382,7 +436,9 @@ def _consultation(store: CaseStore, args, authority) -> int:
     store.get(args.name)
     report = Report()
     if not args.url and not args.match_only:
-        found = consultations.pages(store, args.name, authority)
+        found = consultations.pages(store, args.name, authority, problems=report.problems)
+        for problem in report.problems:
+            print(f"  problem: {problem}", file=sys.stderr)
         if args.json:
             print(json.dumps(found, indent=1, ensure_ascii=False))
         else:
@@ -391,23 +447,26 @@ def _consultation(store: CaseStore, args, authority) -> int:
                   or "the case's register entries name no ministry page of a draft bill")
             if found:
                 print(f"Collect with: open-intelligence case consultation {args.name} URL")
-        return cli_common.OK
-    if args.url:
+        return cli_common.PARTIAL if report.problems else cli_common.OK
+    if args.match_only and args.url:
+        print("case consultation: note: --match-only: the page is not fetched", file=sys.stderr)
+    if args.url and not args.match_only:   # --match-only never goes to the network (#207, Paket 13)
         keeper = cli_common.operator_authority(args.actor, {Operation.READ, Operation.PERSIST, Operation.PROCESS})
         connector = ministry_consultation.ConsultationConnector(_fetcher(ministry_consultation.policy()))
+        intake = None
         try:
             intake = Intake(store, args.name, authority=keeper, actor=args.actor)
             report = intake.report
             consultations.collect_consultation(intake, connector, store.ctx.originals(), args.url)
         except (FetchError, InvalidResponse, ValueError) as error:
             print(f"case consultation: page not reachable or not a ministry page of a bill: {error}", file=sys.stderr)
+            if intake is not None:
+                _report(intake)   # what the run found before it ended is still named (#207, Paket 7)
             return cli_common.FAILED
-        for note in report.notes:
-            print(note)
-        for problem in report.problems:
-            print(f"  problem: {problem}", file=sys.stderr)
-        print(describe(report))
-    rows = consultations.match(store, args.name, authority)
+        _report(intake)
+    rows, left_out = hearings.shown_match(store, args.name, authority, consultations.METHOD)
+    if left_out:
+        print(f"case consultation: note: {left_out_note(left_out, 'rows')}", file=sys.stderr)
     if args.json:
         print(json.dumps(rows, indent=1, ensure_ascii=False))
     else:
@@ -447,30 +506,37 @@ def main(argv=None) -> int:
             for name in [] if args.json else store.unfinished_deletions():
                 print(f"{name}: deletion not finished; repeat it (case delete {name})")
         elif args.action == "show":
-            _show(store, args.name, args.json)
+            _show(store, args.name, args.json, authority)
         elif args.action == "confirm":
-            ids = list(args.members)
-            if args.role:
-                ids += [m.id for m in store.members(args.name) if m.status == "proposed" and m.role == args.role
-                        and (not args.match or m.found_by.get("match") == args.match)]
-            elif args.match:
-                raise CaseError("--match needs --role")
-            if not ids:
-                raise CaseError("name member ids or --role")
-            ids = list(dict.fromkeys(ids))
-            # One transaction for all of them, each with a Prüfvermerk (who, when, the note).
-            store.review(args.name, ids, "confirmed", actor=args.actor, note=args.note)
-            print(f"{args.name}: {len(ids)} member(s) confirmed")
+            # One transaction for all of them, each with a Prüfvermerk (who, when, the note); --role never
+            # takes a member whose latest decision is a rejection (CaseStore.confirm).
+            done = store.confirm(args.name, list(args.members), role=args.role or "", match=args.match or "",
+                                 actor=args.actor, note=args.note)
+            left_out = done["rejected_left_out"]
+            print(f"{args.name}: {len(done['confirmed'])} member(s) confirmed"
+                  + (f"; {left_out} rejected left out (confirm one by its member id or with case project --confirm)"
+                     if left_out else ""))
         elif args.action == "remove":
             store.remove(args.name, args.member, reason=args.reason, actor=args.actor,
                          authority=cli_common.operator_authority(args.actor, {Operation.READ}))
             print(f"member {args.member} of {args.name}: removed")
+        elif args.action == "correct":
+            # the check that the original may be shown here now reads like ``remove`` (CaseStore.correct)
+            done = store.correct(args.name, member=args.member, search=args.search, title=args.title,
+                                 question=args.question, label=args.label, query=args.query, note=args.note,
+                                 actor=args.actor, authority=cli_common.operator_authority(args.actor, {Operation.READ}))
+            where = (f"member {args.member}" if args.member is not None
+                     else f"search {args.search}" if args.search is not None else "case")
+            print(json.dumps({"case": args.name, "corrected": sorted(done)}, ensure_ascii=False) if args.json
+                  else f"{args.name}, {where}: {', '.join(sorted(done))} corrected")
         elif args.action == "delete":
             # ending the case's relationships in the knowledge layer needs that layer's permissions
             from open_intelligence.knowledge.store import READ_OPERATIONS
             count = store.delete(args.name, authority=cli_common.operator_authority(args.actor, set(READ_OPERATIONS)),
                                  actor=args.actor)
             print(f"case {args.name} deleted ({count} member(s)); the stored originals are kept")
+            from open_intelligence.data.compaction import FREE_SPACE
+            print(FREE_SPACE)           # E1 (#207 Paket 13): until the store is compacted
         elif args.action == "collect":
             return _collect(store, args, authority)
         elif args.action == "hearing":
@@ -478,8 +544,11 @@ def main(argv=None) -> int:
         elif args.action == "consultation":
             return _consultation(store, args, authority)
         elif args.action == "projects":
-            items = projects.groups(store, args.name, authority)
+            items, left_out = projects.overview(store, args.name, authority)
             items = items if args.all else [g for g in items if g["state"] in ("open", "mixed")]
+            note = left_out_note(sum(1 for state in left_out if args.all or state in ("open", "mixed")), "projects")
+            if note:
+                print(f"case projects: note: {note}", file=sys.stderr)
             if args.json:
                 print(json.dumps(items, indent=1, ensure_ascii=False))
             else:
@@ -517,22 +586,36 @@ def main(argv=None) -> int:
                                       authority=_handing_on(args))
                 print(f"order written to {args.output}")
             else:
-                print(json.dumps(store.order(args.name, workspace=args.workspace), indent=1, ensure_ascii=False))
+                print(json.dumps(store.shown_order(args.name, workspace=args.workspace, authority=authority),
+                                 indent=1, ensure_ascii=False))
         elif args.action == "compare":
             def read_order():   # called once the staging exists (E-3)
                 subject = store.output_subject(args.name)   # made before the order: bound to the case as it is now
-                raw = (json.dumps(store.order(args.name, workspace=args.workspace), indent=1, ensure_ascii=False)
-                       + "\n").encode("utf-8")
+                # from the subject's reading of the case only (Paket 9, owner decision 3)
+                raw = (json.dumps(subject.store.order(args.name, workspace=args.workspace), indent=1,
+                                  ensure_ascii=False) + "\n").encode("utf-8")
                 return comparison.load_order_bytes(raw, "auftrag.json"), raw, subject
             return compare_cli.execute(read_order, Path(args.out), store=args.store, actor=args.actor,
                                        workspace=args.workspace, as_json=args.json)
         elif args.action == "package":
+            # The case, its members and the fields are read before the package's staging: the check before an
+            # output to third parties comes first, so that nothing is read from a database that is not whole, and
+            # an interrupted write is refused here, not rolled back by the first store that opens it (#207 Paket 12,
+            # owner decisions 7 and 8 of 19.12.2026). The staging checks once more.
+            from open_intelligence.knowledge import store as knowledge_store   # the marks of the wordings
+            output.check_whole(store.ctx, also=knowledge_store.passing_on_marks)
             full_text = {}
             for item in args.full_text:
                 key, sep, reason = item.partition("=")
                 if not sep or not key.strip():
                     raise CaseError("--full-text needs KEY=REASON")
                 full_text[key.strip()] = reason
+            # said before the package is made (and recorded in its release note): a compared document whose source
+            # has a newer stored version goes out in the version the case uses; a member whose original may not be
+            # shown here now is named by none (CaseStore.members_shown, versions.newer_shown; Paket 8)
+            shown = store.members_shown(args.name, authority=authority, members=store.compared(args.name))
+            for item in versions.newer_shown(store, shown, authority=authority).values():
+                print(f"case package: note: {versions.describe(item, args.name)}", file=sys.stderr)
             note = package.build(store, args.name, Path(args.out), recipient=args.recipient, purpose=args.purpose,
                                  actor=args.actor, store_root=args.store, workspace=args.workspace,
                                  full_text=full_text, hosting=args.hosting, reports=args.report,

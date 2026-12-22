@@ -62,6 +62,7 @@ import sqlite3
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import (ScopeContext, ScopeError, WorkspaceRegistry, deletion_lock, fsync_directory,
+                                         new_folders,
                                          renew_deletion_identity, validate)
 
 KEPT = ("claims a person wrote in their own words on it: quoted wording erased, hidden until a person releases "
@@ -86,6 +87,9 @@ class ScopeCleanup:
     analyses: list = field(default_factory=list)
     temporaries: list = field(default_factory=list)
     run_proofs: list = field(default_factory=list)      # proofs found damaged (reported; no proof any more)
+    # what derived data still held of deleted text versions and was removed now (Paket 11): the originals taken
+    # from the document index, the workspace's text files of originals the public area deleted
+    deleted_text: dict = field(default_factory=dict)
     decision: str = "recorded"          # the decision on backing copies this run used (journal format 2)
     errors: list = field(default_factory=list)
 
@@ -313,6 +317,26 @@ def _claim_index(scope_ctx: ScopeContext) -> None:
         index.clear()
 
 
+def _document_index(scope_ctx: ScopeContext, sha256: str, retrieval_id: str, backed: bool | None) -> dict:
+    """The deleted capture goes; where no copy backs the original here (``backed`` is False), then whatever the
+    index still holds of it, under any other capture (Paket 11, decision 4)."""
+    index = scope_ctx.document_index()
+    done = index.remove_capture(retrieval_id)
+    if backed is False and index.holds_any([sha256]):
+        more = index.remove_documents([sha256])
+        done = {"captures": done["captures"] + more["captures"], "documents": done["documents"] + more["documents"],
+                "converted": done["converted"] or more["converted"], "cleaned": done["cleaned"] or more["cleaned"]}
+    return done
+
+
+def _deleted_text(scope_ctx: ScopeContext, authority) -> dict:
+    """What this scope still holds of deleted text versions, removed (``erasure.remove_deleted_leftovers``); an
+    empty dict when there was nothing."""
+    from open_intelligence.knowledge import erasure
+    done = erasure.remove_deleted_leftovers(scope_ctx, authority)
+    return done if done["documents"] or done["texts"] or done["converted"] or done["cleaned"] else {}
+
+
 def _graph(scope_ctx: ScopeContext, sha256: str, retrieval_id: str, backed: bool) -> dict:
     if not scope_ctx.graph_path.is_file():
         return {}
@@ -341,8 +365,11 @@ def _clean(scope_ctx: ScopeContext, authority, actor: str, sha256: str, retrieva
     backed = _step(cleanup, "original store", lambda: _backed(scope_ctx, authority, sha256, retrieval_id,
                                                               deleted_scope, recorded))
     cleanup.still_stored = bool(backed)
+    # Not backed here: the original goes from this scope's document index whole, whatever capture holds it there
+    # (a copy that no longer permits it, or, in a workspace, the public area's copy: a public copy never backs a
+    # workspace's deletion; Paket 11, owner decision 4 of 19.12.2026). Backed, or not yet known: only this capture.
     cleanup.document_index = _step(cleanup, "document index",
-                                   lambda: scope_ctx.document_index().remove_capture(retrieval_id)) or {}
+                                   lambda: _document_index(scope_ctx, sha256, retrieval_id, backed)) or {}
     if backed is None:  # whether a copy backs it is unknown: nothing else is decided, the deletion stays pending
         return cleanup
     cleanup.case_members = _step(cleanup, "case members", lambda: _case_members(scope_ctx, sha256)) or []
@@ -365,6 +392,11 @@ def _clean(scope_ctx: ScopeContext, authority, actor: str, sha256: str, retrieva
         cleanup.run_proofs = _step(cleanup, "proofs of model runs", lambda: [
             f"the proof of run {run} carried the mark of D3; it was erased and is no proof any more"
             for run in _marked_run_proofs(scope_ctx)]) or []
+    # The text versions the knowledge step deleted, here or (for a workspace) in the public area before it: whatever
+    # the document index or the workspace's text files still hold of them goes, also where a copy backs the original
+    # here (a public deletion of its text reaches every workspace, owner decision 3 of 19.12.2026; Paket 11).
+    cleanup.deleted_text = _step(cleanup, "document index of deleted text versions",
+                                 lambda: _deleted_text(scope_ctx, authority)) or {}
     cleanup.graph = _step(cleanup, "entity store", lambda: _graph(scope_ctx, sha256, retrieval_id, backed)) or {}
     cleanup.reports = _step(cleanup, "reports", lambda: _reports(scope_ctx, cleanup, actor, sha256,
                                                                  retrieval_id)) or []
@@ -490,7 +522,8 @@ def _record(ctx: ScopeContext, retrieval, actor: str, identifier: str, backing: 
     ids only): the file and its directory entry are synced, so the entry survives a crash right after the
     deletion."""
     directory = _journal(ctx.root)
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for folder in new_folders(directory):
+        folder.mkdir(mode=0o700, exist_ok=True)
     entry = {"retrieval_id": retrieval.retrieval_id, "sha256": retrieval.sha256, "scope": ctx.scope,
              "at": datetime.now(timezone.utc).isoformat(), "actor": actor, "identifier": identifier, "steps": [],
              "format": JOURNAL_FORMAT, "backing": backing}
@@ -643,7 +676,12 @@ def _finish_knowledge_deletions(ctx: ScopeContext, authority) -> Deletion:
         if (scope_ctx.directory / "wissen.sqlite3").is_file():
             found += _step(cleanup, "unfinished deletions of knowledge objects",
                            lambda: KnowledgeStore(scope_ctx, authority).finish_deletions()) or []
-        if found or cleanup.errors:
+        # What a deletion of a text version left in the document index (and a workspace's text files): in every
+        # scope, with or without a knowledge database there (a public deletion reaches every workspace; Paket 11),
+        # also what deletions before Paket 11 left.
+        cleanup.deleted_text = _step(cleanup, "document index of deleted text versions",
+                                     lambda: _deleted_text(scope_ctx, authority)) or {}
+        if found or cleanup.errors or cleanup.deleted_text:
             cleanup.knowledge = found
             result.scopes.append(cleanup)
     return result

@@ -86,8 +86,10 @@ def problem_text(problem: dict) -> str:
             basis = "; ihre Grundlage, die Teilung " + ", ".join(problem.get("shares") or []) + \
                 ", ist hier nicht mehr verwendbar"
         missing = f": {german(problem['text_missing'])}" if problem.get("text_missing") else ""
+        successors = problem.get("superseded_by") or []
+        replaced = f", ersetzt durch {', '.join(f'A{c}' for c in successors)}" if successors else ""
         return (f"A{problem['claim']} nicht verwendbar (Stützung {_state(problem['support'])}, Zitat "
-                f"{_state(problem['quote'])}, Verlaufsbefund {_state(problem['finding'])}{basis}){missing}")
+                f"{_state(problem['quote'])}, Verlaufsbefund {_state(problem['finding'])}{replaced}{basis}){missing}")
     if code == "change_requested":
         finding = problem.get("finding")
         return "Änderung verlangt" + (f": {FINDINGS.get(finding, finding)}" if finding else "")
@@ -123,8 +125,98 @@ MARK_FORMS_DE = ("Eine Aussage wird als [[A<Nummer>]] oder [[A<Nummer>|angezeigt
                  "auch in einem Code-Abschnitt; statt dessen [ [ mit Leerzeichen schreiben (die Seite zeigt dann [ [, "
                  "nicht [[)")
 
+# The fields beside the text of an article as the one rule of Paket 9 names them (``articles.field_obstacles``), in
+# German; several are joined with „and“. A name of no known form stays as it is.
+_FIELD_NAMES: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
+    (r"^the title$", "der Titel"),
+    (r"^the tools entry$", "die Angabe der Hilfsmittel"),
+    (r"^the purpose$", "der Zweck"),
+    (r"^the title of the collection$", "der Titel der Sammlung"),
+    (r"^the label of case document (\S+)$", "die Bezeichnung des Falldokuments \\1"),
+    (r"^the label of the Vorschrift (\[\[.+?\]\](?: \(\d+\))?)$", "die Bezeichnung der Vorschrift \\1"),
+    (r"^the label of Verlauf finding (\d+) of claim A(\d+)$", "die Bezeichnung des Verlaufsbefunds \\1 von A\\2"),
+    (r"^the Fassung of Verlauf finding (\d+) of claim A(\d+)$", "die Fassung des Verlaufsbefunds \\1 von A\\2"),
+    (r"^the purpose of the share$", "der Zweck der Teilung"),
+    (r"^it$", "der Text"),
+)]
+
+
+def _field_name(name: str) -> str:
+    """The German name of one or several fields (``the title and the tools entry``), first letter upper case."""
+    found = []
+    for part in name.split(" and "):
+        match = next((m for m in (pattern.match(part) for pattern, _ in _FIELD_NAMES) if m), None)
+        found.append(match.expand(dict(_FIELD_NAMES)[match.re]) if match else part)
+    text = " und ".join(found)
+    return text[:1].upper() + text[1:]
+
+
+_ONE_FIELD = (r"(?:the title of the collection|the title|the tools entry|the purpose of the share|the purpose|"
+              r"the label of case document \S+|"
+              r"the label of the Vorschrift \[\[.+?\]\](?: \(\d+\))?|the label of Verlauf finding \d+ of claim A\d+|"
+              r"the Fassung of Verlauf finding \d+ of claim A\d+)")
+_FIELD = rf"({_ONE_FIELD}(?: and {_ONE_FIELD})*)"      # one or several fields as ``field_obstacles`` names them
+
 # (pattern, German wording); groups are inserted with \1 … and state words translated afterwards.
+def _passing_on_forms() -> list[tuple[str, str]]:
+    """The refusals of the check before an output to third parties (``store_check.refusal``), one German sentence
+    per state and place: the public area is named as such, damage points to the backup, not to a restoring
+    (#207 Paket 12, p12-befunde-C K4)."""
+    forms = []
+    for english, german_place in (("", ""), (" of the public area", " des öffentlichen Bereichs")):
+        head = rf"^store_unavailable: database (\S+\.sqlite3){re.escape(english)}"
+        forms += [
+            (head + r" is damaged; nothing is put out\b.*$",
+             f"Die Datenbank \\1{german_place} ist beschädigt; deshalb wird nichts weitergegeben. Repariert wird nichts; "
+             "der Weg zurück ist die letzte vollständige Sicherung. Auf der Kommandozeile zeigt „knowledge verify“, "
+             "was gefunden wurde."),
+            (head + r": a write was interrupted\b.*nothing is put out\b.*$",
+             f"Ein Schreibvorgang in der Datenbank \\1{german_place} wurde unterbrochen (ein schreibendes Programm "
+             "wurde beendet); deshalb wird nichts weitergegeben. Auf der Kommandozeile stellt „knowledge verify“ "
+             "(mit demselben --workspace) den zuletzt gespeicherten Stand wieder her."),
+            (head + r" cannot be opened \(no permission\?\); nothing is put out\b.*$",
+             f"Die Datenbank \\1{german_place} lässt sich nicht öffnen (fehlende Rechte?); deshalb wird nichts "
+             "weitergegeben. Bitte Eigentümer und Rechte der Dateien des Bestands prüfen."),
+            (head + r": another program still writes it\b.*nothing is put out\b.*$",
+             f"Die Datenbank \\1{german_place} wird noch von einem anderen Programm geschrieben; deshalb wird nichts "
+             "weitergegeben. Bitte später noch einmal versuchen."),
+            (head + r" cannot be checked \((\w+)\); nothing is put out\b.*$",
+             f"Die Datenbank \\1{german_place} lässt sich nicht prüfen (\\2); deshalb wird nichts weitergegeben. Auf "
+             "der Kommandozeile zeigt „knowledge verify“, was gefunden wurde."),
+        ]
+    return forms
+
+
 _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
+    # the one rule for the fields beside the text (Paket 9, ``articles.field_obstacles``): the field, never its wording
+    (rf"^{_FIELD} holds \[\[ \(also with invisible characters between\), which a page would show as the opening "
+     r"of a mark; write \[ \[ with a space$",
+     "{field:1} enthält [[ (auch mit unsichtbaren Zeichen dazwischen), eine Seite zeigte das als Beginn einer Marke; "
+     "statt dessen [ [ mit Leerzeichen schreiben"),
+    (rf"^{_FIELD} repeats the wording of hidden claim A(\d+)$",
+     "{field:1} wiederholt den Wortlaut der gesperrten Aussage A\\2."),
+    (rf"^{_FIELD} repeats the quote of hidden evidence (\d+)$",
+     "{field:1} wiederholt das Zitat des gesperrten Belegs \\2."),
+    (rf"^{_FIELD} repeats the wording of the shared claim of share (\S+)$",
+     "{field:1} wiederholt den Wortlaut der geteilten Aussage (Teilung \\2); bitte in eigenen Worten."),
+    (rf"^{_FIELD} cannot be checked against hidden wording now \(the marks of the wordings are not complete\); "
+     r"try again later$",
+     "{field:1}: derzeit nicht auf gesperrten Wortlaut prüfbar (die Marken der Wortlaute sind nicht vollständig); "
+     "nichts wurde entschieden. Bitte später erneut versuchen."),
+    (r"^the shares addressed to this workspace cannot be read now, so the text cannot be checked against them$",
+     "Die an diesen Bereich gerichteten Teilungen sind derzeit nicht lesbar; dagegen lässt sich nichts prüfen. "
+     "Bitte später erneut versuchen."),
+    (rf"^cannot approve: ({_FIELD} .+)$", "Freigabe nicht möglich: {any:1}"),
+    (rf"^nothing shared: ({_FIELD} .+)$", "Nichts geteilt: {any:1}"),
+    (r"^nothing shared: (the shares addressed to this workspace cannot be read now, so the text cannot be checked "
+     r"against them)$", "Nichts geteilt: {any:1}"),
+    (rf"^({_FIELD} .+); correct it with 'case correct'$",
+     "{any:1} Bitte die Bezeichnung im Fall berichtigen (Kommandozeile: case correct)."),
+    (rf"^({_FIELD} .+) \(version (\d+) of (\S+)\)$", "Version \\3 von \\4: {any:1}"),
+    (r"^the tools entry of version (\d+) of (\S+) was hidden while the output was made; make it again$",
+     "Die Angabe der Hilfsmittel von Version \\1 von \\2 wurde gesperrt, während die Ausgabe entstand. Bitte "
+     "erneut erstellen."),
+    (r"^the tools entry is hidden$", "die Angabe der Hilfsmittel ist gesperrt"),
     (r"^a passage that asserts a fact needs the basis belegt or allgemein_bekannt$",
      "Eine Passage, die eine Tatsache behauptet, braucht für „in Ordnung“ die Grundlage „belegt“ oder "
      "„allgemein bekannt“. Soll sie geändert werden, „ändern“ wählen."),
@@ -159,10 +251,30 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^the text of text version (\d+) does not match its SHA-256$",
      "Die Textdatei der Textfassung \\1 stimmt nicht mit ihrem SHA-256 überein."),
     (r"^text version (\d+) of this original is blocked$", "Die Textfassung \\1 dieses Originals ist gesperrt."),
-    (r"^the text of original (\w{12}) is blocked here$", "Der Text von Original \\1 ist hier gesperrt."),
+    (r"^the text of this original is blocked here$", "Der Text dieses Originals ist hier gesperrt."),
     (r"^missing_original: stored bytes are missing$", "Die gespeicherten Bytes des Originals fehlen."),
     (r"^integrity_failed: stored bytes do not match the recorded SHA-256$",
      "Die gespeicherten Bytes des Originals stimmen nicht mit dem aufgezeichneten SHA-256 überein."),
+    # the data that says what is blocked cannot be read (``data.blocks``, fail closed): its own sentence, not the one
+    # of the originals' store (#207 Paket 12)
+    (r"^store_unavailable: the blocks (?:of .+? )?cannot be read\b.*$",
+     "Die Sperrdaten (was hier gesperrt ist) sind derzeit nicht lesbar; deshalb wird nichts davon gezeigt oder "
+     "weitergegeben. Auf der Kommandozeile zeigt „knowledge verify“, welche Datenbank betroffen ist."),
+    # the marks of the wordings, and the check before an output to third parties (#207 Paket 12, owner decisions 7
+    # and 8 of 19.12.2026): sentences of their own, not the one of the originals' store
+    (r"^store_unavailable: the marks of the wordings (?:of .+? )?are not complete\b.*$",
+     "Die Marken des Wortlauts sind nicht vollständig; ohne sie lässt sich verborgener Wortlaut nicht sicher finden, "
+     "deshalb wird nichts freigegeben oder weitergegeben. Auf der Kommandozeile legt „knowledge migrate“ sie neu an."),
+    # a marks table that cannot be read: „knowledge migrate“ cannot help there (it asks the marks first), the way is
+    # to look at the database (p12-befunde-C K4)
+    (r"^store_unavailable: the marks of the wordings (?:of .+? )?cannot be read\b.*$",
+     "Die Marken des Wortlauts sind nicht lesbar; ohne sie lässt sich verborgener Wortlaut nicht sicher finden, "
+     "deshalb wird nichts freigegeben oder weitergegeben. Auf der Kommandozeile zeigt „knowledge verify“, was der "
+     "Datenbank fehlt; repariert wird nichts, der Weg zurück ist die letzte vollständige Sicherung."),
+    *_passing_on_forms(),
+    (r"^store_unavailable: database (\S+\.sqlite3)(?: of the (?:public area|workspace \w+))?[ :].*nothing is put out.*$",
+     "Die Datenbank \\1 ist nicht in Ordnung oder wird gerade geschrieben; deshalb wird nichts weitergegeben. Auf der "
+     "Kommandozeile zeigt „knowledge verify“, was gefunden wurde."),
     (r"^store_unavailable(?:: .*)?$", "Der Speicher der Originale ist derzeit nicht lesbar."),
     (r"^restricted: (source restrictions do not permit .+)$", "{any:1}"),
     # a claim that is not usable because today's text version of an older HTML quote is not stored
@@ -220,11 +332,21 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^history_ref (\d+) is already deleted$", "Verlaufsreferenz \\1 ist schon gelöscht."),
     (r"^entry (\d+) is already deleted$", "Eintrag \\1 ist schon gelöscht."),
     (r"^an article needs a title$", "Ein Artikel braucht einen Titel."),
+    (r"^the title repeats hidden wording; choose another title$",
+     "Der Titel wiederholt gesperrten Wortlaut. Bitte einen anderen Titel wählen."),
     (r"^an article version needs text$", "Eine Version braucht Text."),
+    (r"^the article's title is hidden or repeats hidden wording with the text; begin the text with a new title "
+     r"line '# …'$", "Der Titel des Artikels ist gesperrt oder ergibt mit dem Text gesperrten Wortlaut. Bitte den "
+                     "Text mit einer neuen Titelzeile „# …“ beginnen."),
     (r"^article name: .*$", "Kurzname: Kleinbuchstaben, Ziffern und Bindestriche, höchstens 64 Zeichen."),
     (r"^the change was made on version (\S+), the article is now at version (\S+); look at the current version "
      r"first$", "Die Seite zeigt Version \\1, aktuell ist Version \\2; nichts wurde gespeichert. Text sichern, "
                 "Seite neu laden und Änderungen übertragen."),
+    (r"^the file is a working copy of version (\d+), the article is now at version (\S+); nothing was imported\. "
+     r"Look at the newer version first; to import the file anyway, remove its line 'Version:'$",
+     "Die Datei ist die Arbeitsfassung von Version \\1, aktuell ist Version \\2; nichts wurde importiert. Erst die "
+     "neuere Version ansehen und Änderungen übertragen; wer die Datei trotzdem als neue Version will, entfernt im "
+     "Kopf der Datei die Zeile „Version:“."),
     (r"^the status of version (\d+) changed meanwhile; look at it again$",
      "Der Status von Version \\1 hat sich inzwischen geändert; nichts wurde gespeichert. Seite neu laden."),
     (r"^kind of a claim must be one of .*$", "Bitte die Art der Aussage wählen."),
@@ -235,6 +357,11 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^(.+): not UTF-8 text$", "\\1 ist kein UTF-8-Text."),
     (r"^this version is already withdrawn$", "Diese Version ist schon zurückgezogen."),
     (r"^a withdrawal needs a note$", "Ein Rückzug braucht eine Begründung."),
+    (r"^a version that is (\w+) cannot become (\w+); first (\w+)$",
+     "Eine Version im Status „{status:1}“ kann nicht „{status:2}“ werden; zuerst „{status:3}“."),
+    (r"^a version that is (\w+) cannot become (\w+); only a new version starts again as draft$",
+     "Eine Version im Status „{status:1}“ kann nicht „{status:2}“ werden; weiter geht es nur mit einer neuen "
+     "Version (Text oder Hilfsmittel ändern und speichern), sie beginnt als Entwurf."),
     (r"^a version that is (\w+) cannot become (\w+)$",
      "Eine Version im Status „{status:1}“ kann nicht „{status:2}“ werden."),
     (r"^an approval states its purpose.*$", "Eine Freigabe nennt ihren Zweck, z. B. „Weitergabe an …“."),
@@ -242,6 +369,7 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^cannot approve: (\d+) problems, e\.g\. passage (\S+): (.+)$",
      "Freigabe nicht möglich: \\1 Hindernisse, z. B. Passage \\2: {problem:3}."),
     (r"^only an approval states a purpose or a case$", "Nur eine Freigabe nennt einen Zweck oder einen Fall."),
+    (r"^status must be one of .*$", "Bitte den neuen Status wählen."),
     (r"^no comment (\d+)$", "Es gibt keinen Kommentar \\1."),
     (r"^comment (\d+) is already resolved$", "Kommentar \\1 ist schon erledigt."),
     (r"^the operator did not allow passing sources on \(REFERENCE\) for this run$",
@@ -255,6 +383,9 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^claim A(\d+) is no longer usable$", "A\\1 ist nicht mehr verwendbar."),
     (r"^claim A(\d+): evidence state (\d+) at export, now (\d+)$",
      "A\\1: Belegstand \\2 beim Export, jetzt \\3."),
+    # a superseded claim: the obstacle names its successor (#207, Paket 6, r3-alltag-2)
+    (r"^claim A(\d+) not usable \(support (\w+), quote (\w+), finding (\w+), superseded by (A\d+(?:, A\d+)*)\)$",
+     "A\\1 nicht verwendbar (Stützung {state:2}, Zitat {state:3}, Verlaufsbefund {state:4}, ersetzt durch \\5)."),
     (r"^claim A(\d+) is not usable \(support (\w+), quote (\w+), finding (\w+)\)$",
      "A\\1 nicht verwendbar (Stützung {state:2}, Zitat {state:3}, Verlaufsbefund {state:4})."),
     (r"^claim A(\d+) not usable \(support (\w+), quote (\w+), finding (\w+)\)$",
@@ -288,6 +419,22 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^the claim mark of A(\d+) is not in its exact form$", "Die Aussagenmarke von A\\1 hat nicht die genaue Form"),
     (r"^a share mark is not in its exact form$", "Eine Teilungsmarke hat nicht die genaue Form"),
     (r"^\[\[ inside a code span$", "In einem Code-Abschnitt steht [["),
+    # Paket 9: what a passage may not show as it stands (``articles.malformed_marks``), never its wording
+    (r"^\[\[ with invisible characters between the brackets \(a page shows \[\[ without a mark\)$",
+     "Zwischen zwei [ stehen nur unsichtbare Zeichen; die Seite zeigte [[ ohne Marke"),
+    (r"^\[\[ in the label of a link \(a page shows \[\[ without a mark\)$",
+     "Die Beschriftung eines Links enthält [[; die Seite zeigte [[ ohne Marke"),
+    (r"^(\[\[.+?\]\]): the passage holds quotation marks, and the shown text of this mark is not part of its "
+     r"verified quote$",
+     "\\1: Die Passage enthält Anführungszeichen, und der angezeigte Text dieser Marke ist nicht Teil ihres "
+     "geprüften Zitats"),
+    (r"^(\[\[.+?\]\]): the passage is a block quote, and the shown text of this mark is not part of its verified "
+     r"quote$",
+     "\\1: Die Passage ist ein Blockzitat, und der angezeigte Text dieser Marke ist nicht Teil ihres geprüften "
+     "Zitats"),
+    (r"^the page would show (\d+) part\(s\) with a malformed mark, which the checks do not read as the page shows it$",
+     "Die Seite würde \\1 Stelle(n) mit einer fehlerhaften Marke zeigen, die die Prüfungen anders lesen als die "
+     "Seite; keine Ausgabe."),
     (r"^a source mark in the title \(a title is shown as plain text and carries no note: cite the source in the text\)$",
      "Im Titel steht eine Quellenmarke. Ein Titel wird als reiner Text gezeigt und trägt keinen Beleg; die Quelle "
      "bitte im Text zitieren"),
@@ -426,7 +573,7 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^the short name of a topic has lower-case letters, digits and hyphens only .*$",
      "Der Kurzname eines Themas besteht nur aus Kleinbuchstaben, Ziffern und Bindestrichen (höchstens 63 Zeichen, "
      "nicht mit Bindestrich beginnend)."),
-    (r"^original (\S+) may not be read here now; nothing is related to it$",
+    (r"^this original may not be read here now; nothing is related to it$",
      "Dieses Original darf hier jetzt nicht gelesen werden; ihm wird nichts zugeordnet."),
     (r"^removing a member needs a reason$", "Ein Dokument wird nur mit Begründung aus einem Fall entfernt."),
     (r"^file missing: (.+)$", "Datei fehlt: \\1"),
@@ -443,12 +590,20 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
      "nichts den Bereich, auch keine Vorschau und keine Arbeitsfassung. Die Stufe auf der Übersicht festlegen."),
     (r"^no preview: (.+)$", "Keine Vorschau: {any:1}"),
     (r"^no working copy: (.+)$", "Keine Arbeitsfassung: {any:1}"),
-    (r"^original (\w{12}) is blocked here$", "Original \\1 ist hier gesperrt."),
+    (r"^an original it rests on is blocked here$", "Ein Original, auf dem es beruht, ist hier gesperrt."),
     (r"^original (\w{12}) may not be used for this: (.+)$", "Original \\1 darf dafür nicht verwendet werden: {any:2}"),
     (r"^original (\w{12}) cannot be read now, so nothing of it may leave$",
      "Original \\1 ist derzeit nicht lesbar; nichts davon geht hinaus."),
     (r"^passage (\d+) of (\S+) was hidden while the output was made \((.+)\); make it again$",
      "Passage \\1 von \\2 wurde gesperrt, während die Ausgabe entstand ({any:3}). Bitte erneut erstellen."),
+    (r"^a text of case (\S+) \(its title or question, a label, note or link of a member, or a search\) changed while "
+     r"the output was made; make it again$",
+     "Ein Text des Falls \\1 (Titel oder Frage, Bezeichnung, Notiz oder Link eines Dokuments oder eine Suche) wurde "
+     "geändert, während die Ausgabe entstand. Bitte erneut erstellen."),
+    (r"^the title of version (\d+) of (\S+) was hidden while the output was made; make it again$",
+     "Der Titel von Version \\1 von \\2 wurde gesperrt, während die Ausgabe entstand. Bitte erneut erstellen."),
+    (r"^the title of version (\d+) of (\S+) is hidden; a released export shows the title$",
+     "Der Titel von Version \\1 von \\2 ist gesperrt; ein freigegebener Export zeigt den Titel."),
     (r"^nothing of version (\d+) of (\S+) may leave now \(no protection level, or a share it rests on may not be "
      r"used\)$",
      "Von Version \\1 von \\2 darf jetzt nichts hinaus (keine Schutzstufe, oder eine zugrunde liegende Teilung "
@@ -486,10 +641,22 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^repeats the quote of hidden evidence (\d+)$", "wiederholt das Zitat des gesperrten Belegs \\1"),
     (r"^(\d+) passages hidden$", "\\1 Passagen gesperrt"),
     (r"^the whole version is hidden$", "die ganze Version ist gesperrt"),
+    (r"^the title is hidden$", "der Titel ist gesperrt"),
     (r"^claim (\d+) is protected \((.+)\); it cannot be changed or judged until its text is released$",
      "A\\1 ist geschützt ({any:2}); sie kann weder geändert noch geprüft werden, bis ihr Text freigegeben ist."),
     (r"^claim (\d+) is blocked \((.+)\); it cannot be changed or judged$",
      "A\\1 ist gesperrt ({any:2}); sie kann weder geändert noch geprüft werden."),
+    # ending the replacement of a claim by its corrected version (owner decision 5, ``end_supersession``)
+    (r"^claim (\d+) is no corrected version of claim (\d+); only the replacement of a claim by its corrected "
+     r"version can be ended$",
+     "A\\1 ist keine korrigierte Fassung von A\\2; beenden lässt sich nur die Ersetzung durch eine korrigierte "
+     "Fassung."),
+    (r"^the replacement of claim (\d+) by claim (\d+) was ended already$",
+     "Die Ersetzung von A\\1 durch A\\2 ist schon beendet."),
+    (r"^the reason of ending a replacement must be one of .*$", "Bitte einen Grund aus der Liste wählen."),
+    (r"^the replacement of claim (\d+) by claim (\d+) was ended; a correction names a claim that replaces this "
+     r"one now \(replacement\)$",
+     "Die Ersetzung von A\\1 durch A\\2 ist beendet; „korrigiert“ nennt eine Aussage, die A\\1 jetzt ersetzt."),
     (r"^original (\w{12}) is no confirmed document of case (\S+)$",
      "Dieses Dokument ist nicht (mehr) bestätigtes Mitglied des Falls \\2."),
     (r"^a computed history reference needs a claim that belongs to a case$",
@@ -508,7 +675,7 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
 )]
 STATUS = {"draft": "Entwurf", "in_review": "in fachlicher Prüfung", "approved": "freigegeben",
           "withdrawn": "zurückgezogen"}
-_SLOT = re.compile(r"\{(label|status|state|problem|any):(\d)\}")
+_SLOT = re.compile(r"\{(label|status|state|problem|any|field):(\d)\}")
 
 
 def german(message: str) -> str:
@@ -527,6 +694,8 @@ def german(message: str) -> str:
                 return STATUS.get(value, value)
             if kind == "state":
                 return _state(value)
+            if kind == "field":
+                return _field_name(value)
             return german(value)
         return _SLOT.sub(slot, match.expand(wording))
     return text

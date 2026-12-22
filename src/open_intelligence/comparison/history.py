@@ -61,11 +61,13 @@ _ONLY_AMENDED = frozenset({State.NEWLY_AMENDED, State.AMENDMENT_DROPPED})
 # Federal Law Gazette ("Bundesgesetzblatt Jahrgang 2026 Teil I Nr. 156, ausgegeben zu Bonn am …",
 # "Seite 2 von 24").
 GAZETTE_HEAD = r"Bundesgesetzblatt Jahrgang \d{4} Teil I{1,2} Nr\. \d+, ausgegeben zu Bonn am \d{1,2}\. [A-Za-zä]+ \d{4}"
-_HEADER_PART = (r"(?:Drucksache \d+/\d+|Deutscher Bundestag|[-–][ \t]*\d+\.?[ \t]*(?:Wahlperiode)?[ \t]*[-–]?"
+_HEADER_PART = (r"(?:Drucksache \d+/\d+|Deutscher Bundestag|[-–][ \t]*\d+\.?(?:[ \t]*Wahlperiode)?(?:[ \t]*[-–])?"
                 r"|Seite \d+(?: von \d+)?|Bearbeitungsstand:[^\n]*|Vorabfassung – wird durch die lektorierte Fassung ersetzt\."
                 rf"|{GAZETTE_HEAD})")
+# A run of spaces belongs to one place of each pattern only, so a long line that is no header is
+# refused in linear time (Paket 5, abdeckung-3).
 _HEADER = re.compile(rf"[ \t]*(?:{_HEADER_PART}[ \t]*)+")
-_PAGE_PREFIX = re.compile(r"^[ \t]*[-–][ \t]*\d+[ \t]*[-–]?[ \t]*(?=\S)")
+_PAGE_PREFIX = re.compile(r"^[ \t]*[-–][ \t]*\d+(?:[ \t]*[-–])?[ \t]*(?=\S)")
 
 
 @dataclass(frozen=True)

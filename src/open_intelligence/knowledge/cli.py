@@ -4,6 +4,7 @@
     open-intelligence knowledge entry list | entry show ID-OR-IDENTITY
     open-intelligence knowledge claim add --text TEXT --kind KIND [--case NAME] [--supersedes ID]
     open-intelligence knowledge claim list [--case NAME]
+    open-intelligence knowledge claim typed-sources
     open-intelligence knowledge evidence add CLAIM (--doc S16 [--case NAME] | --sha256 HASH [--pointer /p])
                                        --quote TEXT [--direction supports|contradicts|context] [--replaces ID]
     open-intelligence knowledge evidence history CLAIM (--recompute | --result ergebnis.json) --vorschrift "EStG § 10a"
@@ -14,9 +15,10 @@
     open-intelligence knowledge unlink LINK --reason TEXT
     open-intelligence knowledge show CLAIM [--verify]
     open-intelligence knowledge claim release CLAIM
+    open-intelligence knowledge claim end-supersession --claim OLD --successor NEW --reason CODE
     open-intelligence knowledge block claim|evidence|text_version|history_ref|entry ID --reason CODE [--delete]
     open-intelligence knowledge prune [--apply]
-    open-intelligence knowledge migrate | verify
+    open-intelligence knowledge migrate | verify [--documents-index] | compact
     open-intelligence knowledge text list SHA256 | prepare SHA256 [--pointer /p]
     open-intelligence knowledge text check (SHA256 | --all)
     open-intelligence knowledge text repair TEXT-VERSION
@@ -72,14 +74,17 @@ from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeError
 from open_intelligence.documents import source_text
 from open_intelligence.documents.index import QueryError
-from open_intelligence.knowledge.articles import BASES, KINDS, Articles, front_matter
+from open_intelligence.knowledge.articles import BASES, KINDS, Articles, front_matter, tools_given
 from open_intelligence.knowledge.collections import Collections
-from open_intelligence.knowledge.export import ExportError, Exporter
+from open_intelligence.knowledge.export import ExportError, Exporter, export_state
 from open_intelligence.knowledge import texts
-from open_intelligence.knowledge.labels import TODAY, state_name
+from open_intelligence.knowledge.labels import (SUPERSESSION_END_REASONS as END_REASON_NAMES, TODAY, state_name,
+                                                supersession_end_line, supersession_ended, superseded_now, ways_text,
+                                                deletion_notes)
 from open_intelligence.knowledge.store import (BLOCK_TARGETS, CLAIM_KINDS, COLLECTION_KINDS, DIRECTIONS, ENTRY_KINDS,
                                                READ_OPERATIONS,
-                                               PERSON_RENDERINGS, REASONS, RELATIONS, STAGES, KnowledgeError,
+                                               PERSON_RENDERINGS, REASONS, RELATIONS, STAGES,
+                                               SUPERSESSION_END_REASONS, KnowledgeError,
                                                KnowledgeStore, TextNotRestorable, row_number)
 
 HIDDEN = "[gesperrt]"
@@ -127,9 +132,20 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("claim", type=int)
     p.add_argument("--note", required=True, help="why the text repeats nothing protected (recorded)")
     _common(p)
+    p = claim.add_parser("end-supersession", help="end the replacement of a claim by its corrected version: the "
+                                                  "old claim is not replaced by it any more and must be reviewed "
+                                                  "anew (your decision, recorded with its reason)")
+    p.add_argument("--claim", type=int, required=True, help="the claim that was corrected")
+    p.add_argument("--successor", type=int, required=True, help="its corrected version")
+    p.add_argument("--reason", required=True, choices=SUPERSESSION_END_REASONS,
+                   help="reason code: " + ", ".join(f"{k} ({END_REASON_NAMES[k]})" for k in SUPERSESSION_END_REASONS))
+    _common(p)
     p = claim.add_parser("list", help="list claims with their status")
     p.add_argument("--case")
     _common(p)
+    _common(claim.add_parser("typed-sources", help="the verbatim claims whose stored source attribution („Laut …“) "
+                                                   "differs from the one a new claim gets now (only what a source "
+                                                   "delivered); reads only, changes nothing"))
 
     evidence = sub.add_parser("evidence", help="evidence").add_subparsers(dest="what", required=True)
     p = evidence.add_parser("add", help="quote evidence from a stored original")
@@ -170,7 +186,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = article.add_parser("save", help="save a Markdown file as the next version")
     p.add_argument("slug")
     p.add_argument("file")
-    p.add_argument("--tools", default="")
+    p.add_argument("--tools", default="",
+                   help="tools used (default: the file's Hilfsmittel line, else the latest version's; "
+                        "'Hilfsmittel: keine angegeben' in the file clears them)")
     _seen(p)
     _common(p)
     _common(article.add_parser("list", help="list articles"))
@@ -304,6 +322,19 @@ def build_parser() -> argparse.ArgumentParser:
                                       "and the file of every text version (missing, a link, another SHA-256). "
                                       "Reports only, repairs nothing ('knowledge text repair' writes a "
                                       "text file again)")
+    p.add_argument("--documents-index", action="store_true", dest="documents_index",
+                   help="also check the content of the document index (documents.sqlite3) for damage; takes minutes "
+                        "at many documents, and writers of the index wait meanwhile")
+    _common(p)
+    p = sub.add_parser("compact", help="Verdichten: schreibt jede Datenbank des Bereichs neu (VACUUM), damit nichts "
+                                       "Gelöschtes im freien Platz der Dateien bleibt; im öffentlichen Bereich auch "
+                                       "die der Arbeitsbereiche, mit --workspace nur dessen eigene",
+                       description="Schreibt jede Datenbank des Bereichs neu (VACUUM), damit keine Teile "
+                                   "gelöschter Texte im freien Platz der Dateien bleiben. Ändert keinen Inhalt. Lehnt "
+                                   "ab, solange eine Löschung läuft oder offen ist oder ein anderes Programm schreibt, "
+                                   "und wenn der freie Platz fehlt (etwa zweimal die Größe der Datei). Sperrt jede "
+                                   "Datenbank, solange sie neu geschrieben wird (beim Dokumentindex mit vielen "
+                                   "Dokumenten Minuten).")
     _common(p)
     text = sub.add_parser("text", help="text versions: the stored text a quote from an original is checked in") \
         .add_subparsers(dest="what", required=True)
@@ -586,7 +617,7 @@ def _collection(collections, what: str, args) -> int:
     else:
         rows = collections.exports(args.slug)
         _print(args, rows, [f"{r['id']}: {r['slug']} Fassung {r['number']}, {r['purpose']}, {r['at']}: "
-                            + ("gilt" if r["holds"] else "betroffen – " + "; ".join(r["affected"])) for r in rows]
+                            + export_state(r) for r in rows]
                or ["keine Exporte"])
     return cli_common.OK
 
@@ -703,8 +734,9 @@ def _text_orders(ctx, store, action: str, args) -> int:
         found = store.check_texts(None if args.all else args.sha256)
         lines = []
         for f in found:
-            name = (f"T{f['text_version']}" if f["text_version"] else "keine Textfassung") \
-                + f" (Original {f['original'][:12]}" + (f", Feld {f['pointer']}" if f["pointer"] else "") + ")"
+            name = (f"T{f['text_version']}" if f["text_version"] else "keine Textfassung") + (
+                f" (Original {f['original'][:12]}" + (f", Feld {f['pointer']}" if f["pointer"] else "") + ")"
+                if f["original"] else "")     # a blocked one by its text version alone (Paket 8)
             if f["state"] == "identical":
                 told = "heutige Gewinnung identisch"
             elif f["state"] == "differs":
@@ -837,19 +869,26 @@ def _show(store, args) -> None:
                          f"{state_name(item['quote_status'])}, {where}{checked}")
             today = data["status"]["quote_today"].get(item["id"]) if item["active"] else None
             if today:
-                lines.append(f"    {TODAY[today['state']]} ({today['detail']})")
+                lines.append(f"    {TODAY[today['state']]}" + ("" if today["detail"] is None   # hidden (Paket 8)
+                                                           else f" ({today['detail']})"))
         else:
             ref = store.history_ref(item["history_ref"])
             finding = HIDDEN if ref["snapshot"] is None else (f"{ref['snapshot']['step'].get('state', '?')} in "
                                                               f"{ref['snapshot']['version']['label']}")
-            lines.append(f"  Beleg {item['id']} ({item['direction']}, {state}): Verlauf {ref['label']}, {finding}, "
+            label = HIDDEN if ref["label"] is None else ref["label"]   # None while hidden (Paket 8)
+            lines.append(f"  Beleg {item['id']} ({item['direction']}, {state}): Verlauf {label}, {finding}, "
                          f"aus {'Neuberechnung' if ref['origin'] == 'recomputed' else 'Datei'}{checked}")
     for a in data["assessments"]:
         lines.append(f"  Prüfvermerk {a['id']}: {state_name(a['decision'])} ({a['stage']}, "
                      f"Belegstand {a['state_number']}) von {a['actor']} am {a['at']}: "
                      f"{a['note'] if a['note'] is not None else HIDDEN}")
+    ends = store.supersession_ends(args.claim)
+    if ends:    # who ended a replacement of this claim (or by it), when and why
+        data["supersession_ends"] = ends
+        lines += [f"  {supersession_end_line(end)}" for end in ends]
     for v in verified or []:
-        lines.append(f"  Prüfung Beleg {v['evidence']}: {v['result']} ({v['method']}) – {v['detail']}")
+        detail = HIDDEN if v["detail"] is None else v["detail"]   # None while the evidence is hidden (Paket 8)
+        lines.append(f"  Prüfung Beleg {v['evidence']}: {v['result']} ({v['method']}) – {detail}")
     _print(args, data, lines)
 
 
@@ -876,7 +915,7 @@ def _article(articles: Articles, what: str, args) -> int:
             except UnicodeDecodeError:
                 raise KnowledgeError(f"{args.file}: not UTF-8 text") from None
             meta, text = front_matter(text)
-            version = articles.save(args.slug, text, actor=actor, tools=args.tools or meta.get("tools", ""),
+            version = articles.save(args.slug, text, actor=actor, tools=tools_given(args.tools or None, meta),
                                     source_name=Path(args.file).name, basis=args.basis_version)
         lines = [f"Version {version['number']} von {args.slug}" + (" (unverändert)" if version.get("unchanged") else "")]
         if version.get("unknown_labels"):
@@ -910,7 +949,11 @@ def _article(articles: Articles, what: str, args) -> int:
         notices = articles.notices(args.slug, args.version)
         _print(args, problems, ([f"Passage {p['position'] or '–'}: {p['problem']}" for p in problems]
                                 or ["keine Hindernisse für die Freigabe"])
-               + [f"Hinweis: Passage {n['position'] or '–'}: {n['note']}" for n in notices])
+               + [f"Hinweis: Passage {n['position'] or '–'}: {n['note']}" for n in notices]
+               + [f"Hinweis: Passage {n['position'] or '–'}: "
+                  + (f"A{n['claim']} stützt sich" if n["claim"] is not None else f"die Quellenmarke {n['mark']} verweist")
+                  + f" auf „{n['title']}“ (intern, keine öffentliche Adresse); die Weitergabe ist nicht geklärt, ein "
+                  "Export wird abgelehnt" for n in articles.passing_on_notices(args.slug, args.version)])
     elif what == "comments":
         rows = articles.comments(args.slug, args.version)
         _print(args, rows, [f"{c['id']}: Version {c['number']}, Passage {c['position'] or '–'}, {c['actor']}: {c['text']}"
@@ -986,13 +1029,31 @@ def _article(articles: Articles, what: str, args) -> int:
     elif what == "exports":
         rows = Exporter(articles).exports(args.slug)
         _print(args, rows, [f"{r['id']}: {r['slug']} Version {r['number']}, {r['purpose']}, {r['at']}: "
-                            + ("gilt" if r["holds"] else "betroffen – " + "; ".join(r["affected"])) for r in rows]
+                            + export_state(r) for r in rows]
                or ["keine Exporte"])
     elif what in ("adopt", "reject"):
         result = articles.decide(args.proposal, adopt=what == "adopt", actor=actor, basis=args.basis_version)
         _print(args, result, [f"Vorschlag {args.proposal}: {result['decision']}"
                               + (" (neue Version)" if result["version"] else "")])
     return cli_common.OK
+
+
+def free_space_sentence() -> str:
+    from open_intelligence.data.compaction import FREE_SPACE
+    return FREE_SPACE
+
+
+def compaction_code(report) -> int:
+    """Refused before anything was written: 4; a database not compacted, compacted while another program wrote it
+    and its row count differs (the count is then not comparable; a write that leaves the count as it was is not
+    told apart, the database counts as compacted), or compacted but its check after could not run: 3; a count that
+    differs without such a write, or a finding of the check after: 5."""
+    from open_intelligence.data import compaction
+    if report.refused:
+        return cli_common.FAILED
+    if any(d.state == compaction.REFUSED and d.detail.startswith("verdichtet, aber") for d in report.databases):
+        return cli_common.INTEGRITY
+    return cli_common.OK if report.complete else cli_common.PARTIAL
 
 
 def main(argv=None) -> int:
@@ -1033,12 +1094,23 @@ def _main(argv) -> int:
         if args.action == "collection":
             return _collection(Collections(Articles(store)), action.split()[1], args)
         if action == "verify":
-            report = store.verify_store()
+            report = store.verify_store(documents_index=args.documents_index)
             lines = [f"{ctx.label}: {report['erasures']} Bereinigungsvermerke, "
                      + ("keine Probleme" if not report["problems"] else "PROBLEME:")]
             lines += [f"  {p}" for p in report["problems"]]
+            lines += [f"  Hinweis: {n}" for n in report["notes"] + report["not_checked"]]
             _print(args, report, lines)
-            return cli_common.OK if not report["problems"] else cli_common.PARTIAL
+            # a damaged database is 5; a database not checked (interrupted and not restored, or written by another
+            # program now) or any other problem is 3; a restored write is a note only (owner decision 5, 19.12.2026)
+            return cli_common.INTEGRITY if report["damaged"] else cli_common.PARTIAL if report["problems"] \
+                else cli_common.OK
+        if action == "compact":
+            from open_intelligence.data import compaction
+            from open_intelligence.knowledge.store import compact
+            report = compact(ctx, authority)
+            _print(args, report.as_dict(), [f"{ctx.label}: Verdichten"] + [f"  {line}" for line in
+                                                                         compaction.lines(report)])
+            return compaction_code(report)
         if action == "migrate":
             report = store.migrate()
             if not report["exists"]:
@@ -1068,7 +1140,11 @@ def _main(argv) -> int:
         elif action == "claim add":
             claim = store.add_claim(args.text, kind=args.kind, actor=args.actor, rendering=args.rendering,
                                     case=args.case, supersedes=args.supersedes)
-            _print(args, {"claim": claim}, [f"Aussage {claim} angelegt (Belegstand 1, noch ohne Beleg)"])
+            _print(args, {"claim": claim}, [f"Aussage {claim} angelegt (Belegstand 1, noch ohne Beleg)"]
+                   + ([superseded_now(args.supersedes, claim)] if args.supersedes is not None else []))
+        elif action == "claim end-supersession":
+            ended = store.end_supersession(args.claim, args.successor, reason=args.reason, actor=args.actor)
+            _print(args, ended, [supersession_ended(args.claim, args.successor, ended["state"])])
         elif action == "claim release":
             released = store.release_text(args.claim, actor=args.actor, note=args.note)
             _print(args, released, [f"Text von Aussage {args.claim} wieder sichtbar (Belege "
@@ -1106,6 +1182,12 @@ def _main(argv) -> int:
             _print(args, claims, [f"{c['id']}: {c['text'] if c['text'] is not None else HIDDEN} – "
                                   f"{_status_line(c['status'])}" for c in claims]
                    or [f"keine Aussagen in {ctx.label}"])
+        elif action == "claim typed-sources":
+            found = KnowledgeStore(ctx, authority, read_only=True).typed_sources()
+            _print(args, found, [f"Aussage {r['claim']}: verborgen" if r["hidden"] else
+                                 f"Aussage {r['claim']}" + (f" (Fall {r['case']})" if r["case"] else "")
+                                 + f": gespeichert „{r['old']}“, neu „{r['new']}“" for r in found]
+                   or [f"keine wörtlichen Aussagen in {ctx.label}, deren Quellenhinweis heute anders lautete"])
         elif action == "evidence add":
             sha256, pointer = args.sha256, args.pointer
             if args.doc:
@@ -1145,12 +1227,14 @@ def _main(argv) -> int:
             result = store.block(args.kind, args.id, reason=args.reason, actor=args.actor, delete=args.delete)
             _print(args, result, [f"{args.kind} {args.id} {'gelöscht' if args.delete else 'gesperrt'} "
                                   f"({REASONS[args.reason]}); "
-                                  f"erneut zu prüfen: Aussagen {', '.join(map(str, result['claims'])) or '–'}"])
+                                  f"erneut zu prüfen: Aussagen {', '.join(map(str, result['claims'])) or '–'}",
+                                  ways_text(result["ways"])] + deletion_notes(result))
         elif action == "prune":
             found = store.prune(actor=args.actor, apply=args.apply)
             _print(args, found, [f"{f['kind']} {f['id']}: {f['reason']}" for f in found]
                    + [("gelöscht" if args.apply else "nur aufgelistet; mit --apply löschen") if found
-                      else "nichts zu entfernen"])
+                      else "nichts zu entfernen"]
+                   + ([free_space_sentence()] if args.apply and found else []))
     except (KnowledgeError, CaseError, source_text.OriginalError, ScopeError, QueryError) as error:
         print(f"error: {error}", file=sys.stderr)
         return cli_common.USAGE

@@ -7,7 +7,9 @@ Every rule lives in the domain modules; this module only reads the form and show
 - storing the file: the import core ``acquisition.imports.import_original`` (the same as ``originals import``:
   workspace only, size limit, type from the content, a stated public address never permits external AI
   processing by itself, ADR-072), here with ``formats=QUOTABLE`` so that every accepted file has a text a
-  quote can be verified in;
+  quote can be verified in; the same file stored before is named with the result, only where the library
+  would show it (``library.shown_copies``), with what the new copy means for passing on
+  (``ImportResult.passing_on_change``);
 - adding it to a case: ``CaseStore.add`` (a confirmed member, found by hand);
 - its text version and its search index, as a background job: ``KnowledgeStore.prepare_text`` and
   ``documents.service.process`` (local extraction; Docling and OCR only where they are installed); both are
@@ -30,6 +32,7 @@ workspace (C1.0c); ``app.Guard`` enforces the limit before a form is read.
 from __future__ import annotations
 
 import re
+import sqlite3
 from urllib.parse import urlencode
 
 from starlette.requests import Request
@@ -38,10 +41,11 @@ from starlette.routing import Route
 
 from open_intelligence.acquisition.common import LOCAL_FILE
 from open_intelligence import cli_common
-from open_intelligence.acquisition.imports import QUOTABLE, ImportRefused, import_original
+from open_intelligence.acquisition.imports import QUOTABLE, ImportRefused, import_original, passing_on_change
 from open_intelligence.cases.store import CaseError, CaseStore, FoundBy
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
+from open_intelligence.data.scope import PUBLIC
 from open_intelligence.data import protection
 from open_intelligence.documents import service
 from open_intelligence.documents.chunking import ChunkConfig
@@ -57,6 +61,8 @@ from open_intelligence.redaktion.messages import german
 # How the import core's refusals read in the Redaktion (by code; the CLI has its own wording).
 REFUSED = {"public_area": "Dateien werden nur in einen Arbeitsbereich aufgenommen, nie in den öffentlichen Bereich.",
            "too_large": "Die Datei ist größer als die Grenze des Speichers.",
+           "empty": "Die Datei ist leer (0 Byte); nichts wurde gespeichert. Oft ist dann ein Download oder ein Export "
+                    "fehlgeschlagen.",
            "protection": "Dieser Bereich schließt externe KI aus (Schutzstufe keine_externe_ki); die Erlaubnis "
                          "für externe KI ist hier nicht möglich.",
            "forbidden_by_site": "Die angegebene Website verbietet die Verarbeitung durch KI; die Erlaubnis für "
@@ -101,10 +107,18 @@ def _memberships(cases) -> dict[str, list[dict]]:
     return found
 
 
-def _described(ctx, config: Config, store, retrieval, *, external: bool = True) -> dict:
+UNSETTLED = "nicht geklärt (intern, keine öffentliche Adresse)"
+
+
+def _described(ctx, config: Config, store, retrieval, *, external: bool = True, internal: bool | None = None) -> dict:
     """What the stored data says about one original: title, author, date, origin, format and its rules.
     ``external=False`` (the list, for rows it may not show): without the decision about external models, which
-    the list asks only for the rows of the page shown (``_external_ai``)."""
+    the list asks only for the rows of the page shown (``_external_ai``).
+
+    „Weitergabe“ follows the rule of the ways out (``protection.internal_upload``) over every stored copy of the
+    bytes: while one copy is an internal upload, passing on is not settled. ``internal``: whether one is, as the
+    list already knows it from its own rows; None asks the stores (``protection.internal_copy``). It is a statement
+    beforehand; the ways out decide again."""
     meta = retrieval.metadata or {}
     dates = meta.get("dates") if isinstance(meta.get("dates"), dict) else {}
     kind = (retrieval.content_type or "").split(";")[0].strip().lower()
@@ -113,8 +127,12 @@ def _described(ctx, config: Config, store, retrieval, *, external: bool = True) 
     else:
         origin = retrieval.provider
     try:
+        if internal is None:
+            asking = cli_common.operator_authority(config.actor, {Operation.READ})
+            internal = protection.internal_copy(ctx, retrieval.sha256, authority=asking) is not None
         disclosure = ctx.rules.disclosure(retrieval)
-        passing_on = "nie im Volltext" if disclosure.barred else "Volltext" if disclosure.full else "nur Auszüge"
+        passing_on = UNSETTLED if internal else "nie im Volltext" if disclosure.barred \
+            else "Volltext" if disclosure.full else "nur Auszüge"
     except StoreError:
         passing_on = "unbekannt"
     return {"title": meta.get("title") or meta.get("original_filename") or retrieval.record_id,
@@ -219,6 +237,11 @@ def _start(request, config: Config, retrieval):
         outcome = service.process(job_ctx, retrieval.retrieval_id, authority=job_knowledge.authority,
                                   extraction=ExtractionConfig(), chunking=ChunkConfig())
         result["index"], result["index_message"] = outcome.status, outcome.message
+        # The final message reads the index as the page of the document does (``_index_state``): a run that left
+        # no section in the index is no success, whatever status the run reported.
+        document_index = job_ctx.document_index()
+        result["index_state"] = _index_state(document_index.current(retrieval.sha256), False,
+                                             document_index.aborted(retrieval.sha256))
         progress("fertig", 2, 2)
         return result
     return jobs.start("import", _slug(retrieval), "", 0, work)
@@ -262,10 +285,14 @@ async def sources_page(request: Request):
     member_of, topics = _memberships(cases), knowledge.topics_by_original()
     by_state = bool(params.get("stand", ""))
     holders, rows = {}, []
-    for store, r in library.originals(knowledge):
+    listed = library.originals(knowledge)
+    # Uploads go only into this workspace's own partition, which the list reads whole: its rows name every
+    # internal copy (``_described``), without asking the stores again for each row.
+    internal = {r.sha256 for _, r in listed if protection.internal_upload(r)}
+    for store, r in listed:
         holders[r.retrieval_id] = store
         rows.append({"retrieval": r, "cases": member_of.get(r.sha256, []), "topics": topics.get(r.sha256, []),
-                     **_described(ctx, config, store, r, external=False),
+                     **_described(ctx, config, store, r, external=False, internal=r.sha256 in internal),
                      **(_state(request, ctx, knowledge, r) if by_state else {})})
 
     def shown(row: dict) -> dict:
@@ -300,6 +327,34 @@ async def sources_page(request: Request):
                  max_mb=MAX_UPLOAD_BYTES // 1_000_000)
 
 
+def _same_file(knowledge, done, workspace: str | None) -> str:
+    """What the person is told about earlier copies of the uploaded bytes: those the library shows, by upload
+    date and page, and whether the new copy changes passing on, judged from the shown copies alone (a hidden
+    copy is not hinted at). Empty if there is none to tell of, and also if the earlier copies cannot be looked
+    up now: the file is stored already, this only informs, and every output decides anew. Never a title, a file
+    name or a path: the message travels in the page address."""
+    try:
+        shown = library.shown_copies(knowledge, list(done.earlier))
+    except (StoreError, OSError, sqlite3.Error):
+        return ""
+    if not shown:
+        return ""
+    named = "; ".join(f"{'im öffentlichen Bereich, ' if copy.scope == PUBLIC else ''}aufgenommen am "
+                      f"{copy.retrieval.stored_at[:10]} (/quelle/{copy.retrieval.retrieval_id})" for copy in shown[:3])
+    more = f" und {len(shown) - 3} weitere" if len(shown) > 3 else ""
+    text = f"Hinweis: Dieselbe Datei ist hier schon gespeichert: {named}{more}."
+    change = passing_on_change(done.retrieval, shown)
+    if change == "now_barred":
+        text += (" Achtung: Diese neue Kopie hat keine öffentliche Adresse. Solange sie gespeichert ist, darf kein "
+                 "Dokument mit diesen Bytes weitergegeben werden, auch nicht die früher gespeicherte Kopie; "
+                 "Exporte, die es zitieren, gelten als betroffen. Wer das nicht will, löscht diese neue Kopie "
+                 f"wieder (originals delete {done.retrieval.retrieval_id[:12]} --workspace {workspace} --confirm).")
+    elif change == "still_barred":
+        text += (" Achtung: Eine früher gespeicherte Kopie ohne öffentliche Adresse bleibt gespeichert; sie verhindert "
+                 "die Weitergabe weiter, auch mit der hier angegebenen Adresse.")
+    return text
+
+
 @_guarded
 async def upload(request: Request):
     config: Config = request.app.state.config
@@ -325,11 +380,15 @@ async def upload(request: Request):
     retrieval = done.retrieval
     page = f"/quelle/{retrieval.retrieval_id}"
     # From here the file is stored: every failure says so and leads to its page, where the rest is caught up.
+    same = _same_file(knowledge, done, config.workspace)
     try:
         job = _start(request, config, retrieval)
     except RuntimeError as error:
         return _error(request, f"Die Datei ist gespeichert ({page}), aber Textfassung und Suchindex wurden nicht "
-                               f"gestartet: {error}. Auf der Seite des Dokuments lassen sie sich nachholen.", back=page)
+                               f"gestartet: {error}. Auf der Seite des Dokuments lassen sie sich nachholen."
+                               + (f" {same}" if same else ""), back=page)
+    if same:
+        job.notes.append(same)
     if case:
         try:
             cases.add(case, retrieval.sha256, role="source", label=done.metadata.get("title") or retrieval.record_id,
@@ -337,7 +396,7 @@ async def upload(request: Request):
                       note="in der Redaktion hochgeladen")
         except CaseError as error:  # e.g. already a member: the file is stored and processed, the case unchanged
             return _error(request, f"Die Datei ist gespeichert ({page}) und wird aufbereitet, aber nicht dem Fall "
-                                   f"zugeordnet: {german(str(error))}", back=page)
+                                   f"zugeordnet: {german(str(error))}" + (f" {same}" if same else ""), back=page)
     return _secure(RedirectResponse(f"/quellen/auftrag/{job.id}", status_code=303))
 
 
@@ -364,11 +423,13 @@ async def import_job(request: Request):
         return _page(request, "source_job.html.j2", job=job, rid=rid)
     if job.error is not None:
         return _error(request, f"Die Datei ist gespeichert, aber Textfassung und Suchindex wurden nicht fertig: "
-                               f"{german(str(job.error))}", back=f"/quelle/{rid}")
+                               f"{german(str(job.error))}" + "".join(f" {note}" for note in job.notes),
+                      back=f"/quelle/{rid}")
     result = job.result
     text = "Textfassung bereit" if result.get("text") else f"keine Textfassung: {result.get('text_error')}"
-    return _back(f"/quelle/{rid}", f"Aufgenommen ({job.seconds} s): {text}; "
-                                   f"Suche: {INDEX_NAMES.get(result['index'], result['index'])}")
+    index = (result.get("index_state") or {}).get("label") or INDEX_NAMES.get(result["index"], result["index"])
+    return _back(f"/quelle/{rid}", f"Aufgenommen ({job.seconds} s): {text}; Suche: {index}"
+                                   + "".join(f" {note}" for note in job.notes))
 
 
 def _document(request: Request, *, reference: bool = False):
@@ -416,6 +477,7 @@ async def source_page(request: Request):
         except QueryError as error:
             raise InputError(f"Suche: {german(str(error))}") from None
     claim = _plain_number(request.query_params.get("aussage"))
+    replaces = _plain_number(request.query_params.get("ersetzt")) if claim else None
     topics = knowledge.topics_of("original", retrieval.sha256)
     assigned = {t["entry"]["id"] for t in topics}
     return _page(request, "source.html.j2", retrieval=retrieval, cases=member_of, topics=topics,
@@ -426,7 +488,7 @@ async def source_page(request: Request):
                  query=query, hits=result.hits.get(retrieval.sha256, []), more=result.more,
                  incomplete=result.incomplete, own_cases=_own_cases(knowledge, member_of, retrieval.sha256),
                  kinds=CLAIM_KINDS, renderings=PERSON_RENDERINGS, rendering_names=RENDERING_NAMES,
-                 register=retrieval.provider in REGISTER_PROVIDERS, claim=claim or "",
+                 register=retrieval.provider in REGISTER_PROVIDERS, claim=claim or "", replaces=replaces or "",
                  **_described(ctx, config, store, retrieval), **state)
 
 
@@ -465,14 +527,17 @@ async def verbatim_from_document(request: Request):
 
 @_guarded
 async def evidence_from_document(request: Request):
-    """A quote of this document as evidence of an existing claim; the knowledge store decides whether the claim
-    may take it (a claim of a case only from that case's documents)."""
+    """A quote of this document as evidence of an existing claim, optionally in place of one of its active pieces
+    of evidence (``replaces``, r3-alltag-6: a mistyped quote of a claim without a case); the knowledge store
+    decides whether the claim may take it (a claim of a case only from that case's documents) and whether that
+    evidence may be replaced (only active evidence of this claim), as on the command line."""
     config, _, _, knowledge, _, retrieval = _document(request)
     form = await request.form()
     claim_id = _number(form, "aussage")
     knowledge.changeable(claim_id)
     added = knowledge.add_quote(claim_id, sha256=retrieval.sha256, quote=str(form.get("quote", "")),
-                                actor=config.actor, direction=str(form.get("direction", "supports")))
+                                actor=config.actor, direction=str(form.get("direction", "supports")),
+                                replaces=_number(form, "replaces", required=False))
     return _back(f"/aussage/{claim_id}", "Beleg gespeichert: Zitat " + state_name(added["status"]))
 
 

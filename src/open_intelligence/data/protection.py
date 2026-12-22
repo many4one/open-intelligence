@@ -52,7 +52,11 @@ from urllib.parse import urlsplit
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data import blocks
 from open_intelligence.data.original_store import LOCAL_FILE, StoreError
-from open_intelligence.data.scope import PROTECTION_LEVELS, read_local_runtimes
+from open_intelligence.data.scope import PROTECTION_LEVELS, new_folders, read_local_runtimes
+
+
+# The refusal for a subject resting on a blocked original names no identifier of it (decision 6, #207 Paket 8).
+BLOCKED_SOURCE = "an original it rests on is blocked here"
 
 
 def refused(message: str) -> StoreError:
@@ -420,6 +424,39 @@ _NAMES = {Endpoint.EXTERNAL: "external model processing",
           Endpoint.TRUSTED: "model processing at an administratively trusted (remote) endpoint"}
 
 
+def internal_upload(retrieval) -> bool:
+    """Whether a stored retrieval is a file the operator uploaded without stating a public address
+    (``acquisition.imports``): passing anything of it on to others is not settled, whatever else permits it. The one
+    rule for every way out (``_sources``, ``Exporter``) and for every place that says so beforehand (the
+    Redaktion's „Weitergabe“, the notice before an approval)."""
+    return retrieval.provider == LOCAL_FILE and not (retrieval.metadata or {}).get("public_url")
+
+
+def internal_copy(ctx, sha256: str, *, authority):
+    """The first stored copy of these bytes, in a partition ``ctx`` reads, that is an internal upload
+    (``internal_upload``), or None. Every copy counts, as for the ways out: the same bytes uploaded again with an
+    address stay unsettled while the internal copy is stored. Raises what reading the stores raises."""
+    for holder in ctx.readable():
+        if holder.exists():
+            for retrieval in holder.list(authority=authority, sha256=sha256):
+                if internal_upload(retrieval):
+                    return retrieval
+    return None
+
+
+def internal_uploads(ctx, *, authority) -> set[str]:
+    """SHA-256 of every original with a stored copy, in a partition ``ctx`` reads, that is an internal upload
+    (``internal_upload``): what ``internal_copy`` says of each, for a list of many originals at once. One question
+    per partition, for the uploads alone (by provider, on the index ``retrievals_record``), so it grows with the
+    uploads and not with the holdings. Raises what reading the stores raises."""
+    found = set()
+    for holder in ctx.readable():
+        if holder.exists():
+            found.update(r.sha256 for r in holder.list(authority=authority, provider=LOCAL_FILE)
+                         if internal_upload(r))
+    return found
+
+
 # The kinds of subject whose output to third parties takes whole documents (``_sources``, ``whole``): a case
 # package and output made of stored originals (a copy, pages of their text). An article or a collection passes on
 # excerpts, which are checked by their place (``KnowledgeStore.hidden_place``).
@@ -442,10 +479,13 @@ def _sources(ctx, authority, facts: Facts, operations, *, passing_on: bool, whol
         raise refused("the blocks of this workspace cannot be read now, so nothing may leave") from None
     for sha in facts.originals:
         if sha in blocked:
-            raise refused(f"original {sha[:12]} is blocked here")
+            # no identifier of a blocked original in the message (decision 6, #207 Paket 8): the operator finds it
+            # by the subject (its members, claims or parts), where it is marked as blocked
+            raise refused(BLOCKED_SOURCE)
         if sha in barred:
-            raise refused(f"original {sha[:12]}: a claim or quote resting on it is blocked ({barred[sha]}), so "
-                          "the document as a whole may not be passed on")
+            # named by what rests on it, never by an identifier of the original (decision 6, #207 Paket 8)
+            raise refused(f"{blocks.barring_subject(ctx, sha)} is blocked ({barred[sha]}), so the document it rests "
+                          "on as a whole may not be passed on")
         copies = []
         try:
             for holder in ctx.readable():
@@ -456,7 +496,7 @@ def _sources(ctx, authority, facts: Facts, operations, *, passing_on: bool, whol
             for holder, retrieval in copies:
                 for operation in operations:
                     holder.check(retrieval, operation, authority=authority, configured=True)
-                if passing_on and retrieval.provider == LOCAL_FILE and not retrieval.metadata.get("public_url"):
+                if passing_on and internal_upload(retrieval):
                     raise refused(f"original {sha[:12]} is an internal upload without a public origin; passing "
                                   "it on is not settled")
             if passing_on and sha in facts.full_text:
@@ -477,6 +517,22 @@ def _sources(ctx, authority, facts: Facts, operations, *, passing_on: bool, whol
             raise refused(f"original {sha[:12]} may not be used for this: {error.detail or error.code}") from None
         except (OSError, sqlite3.Error):
             raise refused(f"original {sha[:12]} cannot be read now, so nothing of it may leave") from None
+
+
+def standing(ctx, authority, sha256: str, *, full_text: bool = False, permission: str = "") -> str | None:
+    """What the decision would refuse now for one original that already went out to third parties as a whole
+    document (a case package; ``full_text``: in full, under the operator's recorded ``permission``), or None: the
+    rules of ``_sources`` with ``passing_on`` and ``whole``, the one rule, asked again and only read (Paket 10, owner
+    decision 5 of 19.12.2026). Issues no permit, records nothing. The refusal names the original as "the document"
+    (the caller names it by its key); ask it only for an original that may be shown here now
+    (``ScopeContext.show_states``), so a hidden one is named by its key and state alone."""
+    facts = Facts(ctx.scope, "-", (sha256,), True, full_text=(sha256,) if full_text else (),
+                  full_text_permitted=((sha256, permission),) if full_text and permission else ())
+    try:
+        _sources(ctx, authority, facts, (Operation.READ, Operation.REFERENCE), passing_on=True, whole=True)
+    except StoreError as error:
+        return (error.detail or error.code).replace(f"original {sha256[:12]}", "the document")
+    return None
 
 
 def require_level(ctx, what) -> str:
@@ -1136,7 +1192,8 @@ def _record_run(ctx, authority, run: str, requests, reserved: dict, since: tuple
     certain_none = True              # nothing stands at the name of the proof because of this call
     texts_made = False               # the texts file is this call's own
     try:
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        for folder in new_folders(path.parent):
+            folder.mkdir(mode=0o700, exist_ok=True)
         # The texts first (E-1): created exclusively, written and synchronised before the core exists; their entry
         # is kept with the synchronisation of the directory that keeps the core's (the same directory). A texts
         # file without its core is no proof; a deletion removes it.

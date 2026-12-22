@@ -78,8 +78,13 @@ def test_the_status_shows_no_warning_of_a_blocked_original_and_those_of_the_othe
     assert code == 0
     assert SECRET not in after, "the status shows a warning of a blocked original"
     assert HARMLESS in after, "the warning of an original that may be shown is gone"
-    assert service.WARNINGS_WITHHELD in after                              # said, not silently left out
-    assert blocked.sha256[:16] in after                                    # the document itself is still listed
+    if delete:
+        # Paket 11 (#207, owner approval of 19.12.2026): the deletion of a text version takes its original out of
+        # the document index, so it is no longer listed at all (nothing of it is left to withhold)
+        assert blocked.sha256[:16] not in after
+    else:
+        assert service.WARNINGS_WITHHELD in after                          # said, not silently left out
+        assert blocked.sha256[:16] in after                                # the document itself is still listed
 
     code, rebuilt = run(root, "rebuild-index", workspace="alpha", capsys=capsys)   # the index keeps the row
     code, later = run(root, "status", *(["--json"] if as_json else []), workspace="alpha", capsys=capsys)
@@ -108,7 +113,9 @@ def test_processing_shows_no_warning_of_a_blocked_original(root, two, capsys, mo
     _, out = run(root, "process", blocked.retrieval_id, *(["--json"] if as_json else []), workspace="alpha",
                  capsys=capsys)
     assert SECRET not in out, "processing shows a warning of a blocked original"
-    assert service.WARNINGS_WITHHELD in out
+    # Paket 11 (#207, owner approval of 19.12.2026, decision 8): a blocked or deleted original is not processed at
+    # all; the refusal is said, and nothing of it is extracted, so there is no warning to withhold
+    assert "REFUSED" in out.upper() and service.BLOCKED_HERE in out
 
     monkeypatch.setattr(documents_cli, "DOCLING", partial(HARMLESS))
     code, out = run(root, "process", shown.retrieval_id, *(["--json"] if as_json else []), workspace="alpha",
@@ -121,7 +128,8 @@ def test_the_outcome_of_processing_carries_no_warning_of_a_blocked_original(root
     block(root, blocked, delete=False)
     outcome = process(root, blocked, SECRET)
     assert SECRET not in json.dumps(outcome.__dict__), "the outcome carries a warning of a blocked original"
-    assert outcome.warnings == [service.WARNINGS_WITHHELD] and outcome.message == service.WARNINGS_WITHHELD
+    # Paket 11 (#207, owner approval of 19.12.2026, decision 8): refused before anything is extracted
+    assert outcome.status == "refused" and outcome.warnings == [] and outcome.message == service.BLOCKED_HERE
     allowed = process(root, shown, HARMLESS)
     assert any(HARMLESS in w for w in allowed.warnings) and HARMLESS in allowed.message
 
@@ -140,9 +148,10 @@ def test_a_failed_run_shows_no_warning_of_a_blocked_original(root, two, capsys, 
     monkeypatch.setattr(documents_cli, "DOCLING", failing(SECRET))
     code, out = run(root, "process", blocked.retrieval_id, *(["--json"] if as_json else []), workspace="alpha",
                     capsys=capsys)
-    assert code == 4 and "FAILED" in out.upper()
+    # Paket 11 (#207, owner approval of 19.12.2026, decision 8): refused before the run, so it cannot fail
+    assert code == 4 and "REFUSED" in out.upper()
     assert SECRET not in out, "the message of a failed run shows a warning of a blocked original"
-    assert service.WARNINGS_WITHHELD in out
+    assert service.BLOCKED_HERE in out
     monkeypatch.setattr(documents_cli, "DOCLING", failing(HARMLESS))
     code, out = run(root, "process", shown.retrieval_id, *(["--json"] if as_json else []), workspace="alpha",
                     capsys=capsys)
@@ -154,8 +163,10 @@ def test_the_outcome_of_a_failed_run_carries_no_warning_of_a_blocked_original(ro
     block(root, blocked, delete=False)
     outcome = service.process(context(root, "alpha"), blocked.retrieval_id, authority=AUTHORITY,
                               extraction=ExtractionConfig(), chunking=ChunkConfig(), docling=failing(SECRET))
-    assert outcome.status == "failed" and SECRET not in json.dumps(outcome.__dict__)
-    assert outcome.warnings == [service.WARNINGS_WITHHELD] and outcome.message == service.WARNINGS_WITHHELD
+    # Paket 11 (#207, owner approval of 19.12.2026, decision 8): refused before the run, nothing kept of it
+    assert outcome.status == "refused" and SECRET not in json.dumps(outcome.__dict__)
+    assert outcome.warnings == [] and outcome.message == service.BLOCKED_HERE
+    assert context(root, "alpha").document_index().aborted(blocked.sha256) is None
 
 
 def _no_table(path):
@@ -227,12 +238,26 @@ def test_the_index_keeps_the_warnings_and_no_warnings_stay_no_warnings(root, two
     """Only what is shown changes: the row of the index is written as before; an extraction without warnings of a
     blocked original gets no note."""
     blocked, shown = two
-    block(root, blocked, delete=False)
+    # Paket 11 (#207, owner approval of 19.12.2026, decision 8): a blocked original is no longer processed, so
+    # the row is written before the block, and the extraction without warnings is blocked while it runs (a block
+    # alone does not stop the run it meets)
     process(root, blocked, SECRET)
+    block(root, blocked, delete=False)
     [row] = context(root, "alpha").document_index().documents()
     assert any(SECRET in w for w in row["warnings"]) and row["status"] == "partial"
-    clean = service.process(context(root, "alpha"), blocked.retrieval_id, authority=AUTHORITY, force=True,
-                            extraction=ExtractionConfig(), chunking=ChunkConfig(), docling=fake_docling())
+    inner = fake_docling()
+
+    def blocking(fmt, config):
+        converter = inner(fmt, config)
+
+        class Blocking:
+            def convert(self, source, **kwargs):
+                block(root, shown, delete=False)
+                return converter.convert(source, **kwargs)
+        return Blocking()
+    clean = service.process(context(root, "alpha"), shown.retrieval_id, authority=AUTHORITY, force=True,
+                            extraction=ExtractionConfig(), chunking=ChunkConfig(), docling=blocking)
+    assert shown.sha256 in context(root, "alpha").blocked_originals()
     assert clean.status == "indexed" and clean.warnings == [] and clean.message == ""
 
 

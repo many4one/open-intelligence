@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from contextvars import ContextVar
+from pathlib import Path
 import sqlite3
 
 # Set while something only reads a partition that is not its own (the research view over several workspaces,
@@ -25,12 +26,19 @@ class Behind(RuntimeError):
     """A database is not at the current schema version and must not be changed here (``reading_only``)."""
 
 
+def read_only_uri(path) -> str:
+    """The URI that opens the database at ``path`` read only (``mode=ro``). The path is made absolute and escaped
+    (``Path.as_uri``): a ``#``, ``?`` or ``%`` in a folder name would otherwise end the path inside the URI, so
+    SQLite would open, and create, another file, read-write and empty (#207 Paket 12, p12-befunde-C W1)."""
+    return Path(path).absolute().as_uri() + "?mode=ro"
+
+
 def open_read_only(path, *, timeout: float = 5) -> sqlite3.Connection:
     """A connection that can only read the database at ``path`` (``mode=ro``): the one way to open a store's
     database outside its store class (ADR-080 section 5). It sets the same pragmas as every store connection
     (``secure_delete``, ``foreign_keys``), so no connection of the package differs in them; a test holds that
     every ``sqlite3.connect`` of the package goes through a store's own function or this one."""
-    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=timeout)
+    db = sqlite3.connect(read_only_uri(path), uri=True, timeout=timeout)
     try:
         db.execute("PRAGMA secure_delete=ON")
         db.execute("PRAGMA foreign_keys=ON")

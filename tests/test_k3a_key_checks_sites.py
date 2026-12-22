@@ -40,14 +40,29 @@ def test_the_warnings_of_a_run_ask_for_the_blocks_of_their_original_alone(root, 
     from open_intelligence.documents.chunking import ChunkConfig
     from open_intelligence.documents.extract import ExtractionConfig
     blocked, shown = two
-    block(root, blocked, delete=False)
+    # Paket 11 (#207, owner approval of 19.12.2026, decision 8): a blocked original is no longer processed, so the
+    # block is set while the original is extracted (a block alone does not stop the run it meets)
+    knowledge = KnowledgeStore(context(root, "alpha"), AUTHORITY)
+    knowledge.prepare_text(blocked.sha256, actor="tester")
+    [version] = knowledge.text_versions_of(blocked.sha256)
+    inner = docling(SECRET)
+
+    def blocking(fmt, config):
+        converter = inner(fmt, config)
+
+        class Blocking:
+            def convert(self, source, **kwargs):
+                knowledge.block("text_version", version["id"], reason="privacy", actor="tester")
+                return converter.convert(source, **kwargs)
+        return Blocking()
 
     def whole_set(self):
         raise AssertionError("a single check read the set of all blocked originals")
     monkeypatch.setattr(ScopeContext, "blocked_originals", whole_set)
     outcomes = [service.process(context(root, "alpha"), retrieval.retrieval_id, authority=AUTHORITY,
-                                extraction=ExtractionConfig(), chunking=ChunkConfig(), docling=docling(sentence))
-                for retrieval, sentence in ((blocked, SECRET), (shown, HARMLESS))]
+                                extraction=ExtractionConfig(), chunking=ChunkConfig(), docling=extracting)
+                for retrieval, extracting in ((blocked, blocking), (shown, docling(HARMLESS)))]
+    assert blocked.sha256 in context(root, "alpha").blocked_among([blocked.sha256])
     assert outcomes[0].warnings == [service.WARNINGS_WITHHELD]
     assert any(HARMLESS in warning for warning in outcomes[1].warnings)
 

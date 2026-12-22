@@ -37,6 +37,7 @@ class Job:
     result: dict | None = None
     error: Exception | None = None
     obstacles: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)   # said with the result (e.g. the same file stored before)
 
     @property
     def running(self) -> bool:

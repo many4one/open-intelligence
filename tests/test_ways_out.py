@@ -56,7 +56,7 @@ INVENTORY = {
     "cases/package.py": {"write": 18},
     "cases/report.py": {"network": 1, "process": 1, "write": 2},
     "cases/store.py": {"database": 1, "write": 1},
-    "comparison/pages.py": {"write": 11},
+    "comparison/pages.py": {"write": 18},
     "data/claim_index.py": {"database": 2, "write": 1},
     "data/original_store.py": {"database": 1, "write": 7},
     "data/protection.py": {"write": 12},

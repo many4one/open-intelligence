@@ -23,6 +23,7 @@ from enum import StrEnum
 from hashlib import sha256
 import http.client
 import socket
+import threading
 import time
 from typing import Callable, Protocol
 import urllib.error
@@ -36,6 +37,14 @@ RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504})
 REDIRECT_STATUS = frozenset({301, 302, 303, 307, 308})
 KEPT_HEADERS = ("content-type", "content-length", "last-modified", "etag", "date")
 CREDENTIAL_HEADERS = frozenset({"authorization", "proxy-authorization", "cookie", "x-api-key", "api-key"})
+# One attempt (connect, headers and body) ends after this many seconds, however slowly the server sends
+# (#207, Paket 13). ``timeout`` bounds a single wait for data; a server that sends a byte now and then would
+# otherwise keep one download going for days. Sized for the largest download (200 MiB) on a slow line.
+ATTEMPT_DEADLINE = 900.0
+
+
+class DeadlineExceeded(TimeoutError):
+    """An attempt ran longer than ATTEMPT_DEADLINE. Not retried: a slow server stays slow."""
 
 
 class FailureKind(StrEnum):
@@ -111,28 +120,130 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None  # The fetcher validates and follows redirects itself.
 
 
+class _Watch:
+    """Ends an attempt at its deadline: shuts the sockets it was given, so a blocked read returns at once."""
+
+    def __init__(self, seconds: float):
+        self.expired = threading.Event()
+        self._sockets, self._lock = [], threading.Lock()
+        self._timer = threading.Timer(seconds, self._expire)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def attach(self, sock) -> None:
+        with self._lock:
+            self._sockets.append(sock)
+        if self.expired.is_set():
+            self._shut(sock)
+
+    def _expire(self) -> None:
+        self.expired.set()
+        with self._lock:
+            sockets = list(self._sockets)
+        for sock in sockets:
+            self._shut(sock)
+
+    @staticmethod
+    def _shut(sock) -> None:
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+    def check(self) -> None:
+        if self.expired.is_set():
+            raise DeadlineExceeded(f"the answer took longer than {ATTEMPT_DEADLINE:g} s")
+
+    def cancel(self) -> None:
+        self._timer.cancel()
+
+
+class _WatchedHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, *args, watch: "_Watch | None" = None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._watch = watch
+
+    def connect(self):
+        super().connect()
+        if self._watch is not None:
+            self._watch.attach(self.sock)
+
+
+class _WatchedHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, *args, watch: "_Watch | None" = None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._watch = watch
+
+    def connect(self):
+        super().connect()
+        if self._watch is not None:
+            self._watch.attach(self.sock)
+
+
+def _watched(handler: urllib.request.HTTPSHandler) -> urllib.request.HTTPSHandler:
+    """The handler of ``tls`` (system trust store, its own TLS context), opening connections that report their
+    socket to the request's watch."""
+    def https_open(req):
+        return handler.do_open(_WatchedHTTPSConnection, req, context=handler._context,
+                               watch=getattr(req, "oi_watch", None))
+    handler.https_open = https_open
+    return handler
+
+
+class _WatchedHTTPHandler(urllib.request.HTTPHandler):
+    """Only for tests against a server on this machine: the fetcher itself requests HTTPS only (check_url)."""
+
+    def http_open(self, req):
+        return self.do_open(_WatchedHTTPConnection, req, watch=getattr(req, "oi_watch", None))
+
+
 class _UrllibResponse:
-    def __init__(self, raw, status):
-        self._raw, self.status = raw, status
+    def __init__(self, raw, status, watch: "_Watch | None" = None):
+        self._raw, self.status, self._watch = raw, status, watch
         self.headers = {k.lower(): v for k, v in raw.headers.items()}
+        # A repeated Content-Encoding keeps all its values, joined as RFC 9110 joins a list: a compression named in
+        # an earlier line is not hidden by a later ``identity``. Every other header keeps its last value.
+        codings = raw.headers.get_all("content-encoding")
+        if codings:
+            self.headers["content-encoding"] = ", ".join(codings)
 
     def read(self, size):
-        return self._raw.read(size)
+        if self._watch is not None:
+            self._watch.check()
+        try:
+            chunk = self._raw.read(size)
+        except (OSError, http.client.HTTPException):
+            if self._watch is not None:
+                self._watch.check()   # the socket was shut at the deadline: say so, not "read failed"
+            raise
+        if self._watch is not None:
+            self._watch.check()   # a shut socket ends the read early; its short result is not the whole body
+        return chunk
 
     def close(self):
+        if self._watch is not None:
+            self._watch.cancel()
         self._raw.close()
 
 
 def urllib_transport(url: str, headers: dict, timeout: float) -> RawResponse:
     """Default transport. Honors standard proxy environment variables; certificates are
     verified against the operating system's trust store (``tls``)."""
-    opener = urllib.request.build_opener(_NoRedirect, tls.https_handler())
+    watch = _Watch(ATTEMPT_DEADLINE)
+    opener = urllib.request.build_opener(_NoRedirect, _watched(tls.https_handler()), _WatchedHTTPHandler())
     request = urllib.request.Request(url, headers=headers, method="GET")
+    request.oi_watch = watch
     try:
         raw = opener.open(request, timeout=timeout)
-        return _UrllibResponse(raw, raw.status)
+        return _UrllibResponse(raw, raw.status, watch)
     except urllib.error.HTTPError as error:  # 3xx/4xx/5xx still carry headers and body
-        return _UrllibResponse(error, error.code)
+        return _UrllibResponse(error, error.code, watch)
+    except BaseException:
+        expired = watch.expired.is_set()
+        watch.cancel()
+        if expired:
+            raise DeadlineExceeded(f"the answer took longer than {ATTEMPT_DEADLINE:g} s") from None
+        raise
 
 
 def check_url(url: str, allowed_hosts: frozenset[str]) -> str:
@@ -168,9 +279,10 @@ def _retry_after(value: str | None, now: float) -> float | None:
 
 class Fetcher:
     def __init__(self, policy: FetchPolicy, *, transport: Transport = urllib_transport,
-                 monotonic=time.monotonic, sleep=time.sleep, wall=time.time):
+                 monotonic=time.monotonic, sleep=time.sleep, wall=time.time, clock=time.monotonic):
         self.policy, self.transport = policy, transport
         self._monotonic, self._sleep, self._wall = monotonic, sleep, wall
+        self._clock = clock   # for ATTEMPT_DEADLINE only; ``monotonic`` paces the requests
         self._last: dict[str, float] = {}
 
     def _throttle(self, host: str):
@@ -181,7 +293,7 @@ class Fetcher:
                 self._sleep(wait)
         self._last[host] = self._monotonic()
 
-    def _read(self, response: RawResponse, url: str) -> bytes:
+    def _read(self, response: RawResponse, url: str, started: float | None = None) -> bytes:
         limit = self.policy.max_bytes
         announced = response.headers.get("content-length")
         expected = int(announced) if announced and announced.strip().isdigit() else None
@@ -194,6 +306,8 @@ class Fetcher:
             if not chunk:
                 break
             total += len(chunk)
+            if started is not None and self._clock() - started > ATTEMPT_DEADLINE:
+                raise DeadlineExceeded(f"the answer took longer than {ATTEMPT_DEADLINE:g} s")
             if total > limit:
                 raise FetchError(FailureKind.TOO_LARGE, f"body exceeds limit {limit} bytes",
                                  url=url, status=response.status)
@@ -214,8 +328,12 @@ class Fetcher:
             attempts += 1
             self._throttle(urllib.parse.urlsplit(current).hostname)
             delay = None
+            started = self._clock()
             try:
                 response = self.transport(current, send, self.policy.timeout)
+            except DeadlineExceeded as error:
+                raise FetchError(FailureKind.UNAVAILABLE, f"{error}; not retried", url=current,
+                                 attempts=attempts) from None
             except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError,
                     http.client.HTTPException, OSError) as error:
                 failure = FetchError(FailureKind.UNAVAILABLE, f"connection failed ({type(error).__name__})",
@@ -224,8 +342,17 @@ class Fetcher:
                 try:
                     status = response.status
                     if status == 200:
+                        encoding = (response.headers.get("content-encoding") or "").strip().lower()
+                        codings = {c.strip() for c in encoding.split(",")} - {"", "identity"}
+                        if codings:   # asked for identity: compressed bytes are not the original
+                            raise FetchError(FailureKind.HTTP_ERROR,
+                                             f"response has Content-Encoding {encoding!r}; only uncompressed "
+                                             "responses are stored", url=current, status=status, attempts=attempts)
                         try:
-                            body = self._read(response, current)
+                            body = self._read(response, current, started)
+                        except DeadlineExceeded as error:
+                            raise FetchError(FailureKind.INTERRUPTED, f"{error}; not retried", url=current,
+                                             status=status, attempts=attempts) from None
                         except FetchError as error:
                             if error.kind is FailureKind.TOO_LARGE:
                                 error.attempts = attempts

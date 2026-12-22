@@ -54,6 +54,9 @@ _DOC_NUMBER = re.compile(r"^[A-Z]{4}[0-9]{9}$")
 _RII_LINK = re.compile(r"^https?://www\.rechtsprechung-im-internet\.de/jportal/docs/bsjrs/jb-([A-Za-z0-9]{4,40})\.zip$")
 _MEMBER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$")
 MAX_MEMBERS, MAX_MEMBER_BYTES = 20, 20 * 1024 * 1024
+# NeuRIS search: at most this many result pages per search (#207, Paket 13; einstieg-abruf-3). A search that needs
+# more ends with what it has and says so; at the usual page size of up to 100 this is far above any --max-results.
+MAX_PAGES = 20
 
 
 def neuris_policy(max_bytes: int = 32 * 1024 * 1024) -> FetchPolicy:
@@ -121,8 +124,16 @@ class NeurisConnector:
             raise ValueError("search parameters are limited to 300 characters")
         size = max(1, min(100, max_results))
         url = f"{NEURIS_BASE}/v1/rechtsprechung?" + urllib.parse.urlencode({**params, "size": size, "pageIndex": 0})
-        found, total = [], 0
+        found, total, pages, seen, ended = [], 0, 0, set(), ""
         while url and len(found) < max_results:
+            if pages >= MAX_PAGES:
+                ended = f"; stopped after {MAX_PAGES} pages, the search may have more results (narrow it)"
+                break
+            if url in seen:   # the server named a page it already gave: following it would never end
+                ended = "; stopped: the service named a page it had already sent"
+                break
+            seen.add(url)
+            pages += 1
             data = json_body(self.fetcher.get(url, headers={"Accept": "application/json"}), "NeuRIS search")
             if not isinstance(data, dict) or not isinstance(data.get("member"), list):
                 raise InvalidResponse("NeuRIS search: response lacks 'member'")
@@ -130,20 +141,26 @@ class NeurisConnector:
             for member in data["member"]:
                 item = member.get("item") if isinstance(member, dict) else None
                 if isinstance(item, dict) and _DOC_NUMBER.match(str(item.get("documentNumber", ""))):
-                    found.append(self.discovered(item, member.get("textMatches") or [], query))
-            nxt = (data.get("view") or {}).get("next")
+                    matches = member.get("textMatches")
+                    found.append(self.discovered(item, matches if isinstance(matches, list) else [], query))
+            view = data.get("view")
+            nxt = view.get("next") if isinstance(view, dict) else None
             url = urllib.parse.urljoin(NEURIS_BASE, nxt) if isinstance(nxt, str) and nxt.startswith("/v1/") else None
-        self.stats.append(f"NeuRIS /v1/rechtsprechung {params}: {total} found, {min(len(found), max_results)} taken")
+        self.stats.append(f"NeuRIS /v1/rechtsprechung {params}: {total} found, {min(len(found), max_results)} taken"
+                          + ended)
         return found[:max_results]
 
     def discovered(self, item: dict, matches: list, query: str | None) -> Discovered:
         doc = item["documentNumber"]
-        file_numbers = [f for f in item.get("fileNumbers") or [] if isinstance(f, str)]
+        listed = item.get("fileNumbers")
+        file_numbers = [f for f in listed if isinstance(f, str)] if isinstance(listed, list) else []
         title = " ".join(x for x in (item.get("headline"), item.get("titleLine")) if isinstance(x, str) and x)
-        metadata = {"court": item.get("courtName"), "court_type": item.get("courtType"),
-                    "judicial_body": item.get("judicialBody"), "location": item.get("location"),
-                    "file_numbers": file_numbers, "decision_type": item.get("documentType"),
-                    "ecli": item.get("ecli"), "document_number": doc, "search_query": query,
+        # a text field in another format (a list, an object, a number) is passed over, like decisionDate
+        text = {name: value for name, value in item.items() if isinstance(value, str)}
+        metadata = {"court": text.get("courtName"), "court_type": text.get("courtType"),
+                    "judicial_body": text.get("judicialBody"), "location": text.get("location"),
+                    "file_numbers": file_numbers, "decision_type": text.get("documentType"),
+                    "ecli": text.get("ecli"), "document_number": doc, "search_query": query,
                     "api_url": f"{NEURIS_BASE}/v1/rechtsprechung/{doc}"}
         snippets = tuple(re.sub(r"</?mark>", "", m.get("text", ""))[:300] for m in matches
                          if isinstance(m, dict) and isinstance(m.get("text"), str))[:3]
@@ -151,7 +168,8 @@ class NeurisConnector:
                  Part("decision-xml", f"{NEURIS_BASE}/v1/rechtsprechung/{doc}.xml",
                       description="decision XML (LegalDocML)", metadata={"expects_text": True}))
         return Discovered(NEURIS, doc, title or doc, f"{NEURIS_BASE}/v1/rechtsprechung/{doc}.html",
-                          {k: v for k, v in {"decision_date": item.get("decisionDate")}.items() if v},
+                          {k: v for k, v in {"decision_date": item.get("decisionDate")}.items()
+                           if v and isinstance(v, str)},
                           parts, {k: v for k, v in metadata.items() if v not in (None, [], "")}, snippets)
 
     def text(self, part: Part, content: bytes, content_type: str | None) -> str | None:

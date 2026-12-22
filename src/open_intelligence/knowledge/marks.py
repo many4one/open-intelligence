@@ -13,8 +13,9 @@ reviewed again.
 from __future__ import annotations
 
 import re
+import unicodedata
 
-from open_intelligence.cases.report import mark_spans, token_kind, token_spans
+from open_intelligence.cases.report import mark_place, mark_spans, token_kind, token_spans
 from open_intelligence.cases.store import CaseError, CaseStore
 from open_intelligence.core.foundation import digest
 from open_intelligence.data.original_store import StoreError
@@ -27,6 +28,25 @@ QUOTE = re.compile(r'^(\w+)\s*>\s*["„“](.+?)["“”]$', re.S)
 DOC = re.compile(r"^[ST]\d+$")
 CLAIM = re.compile(r"^A\d+$")
 SHARE = re.compile(r"^G:")  # a share another workspace gave this one (C2.2); checked by ``knowledge.shared``
+
+
+def seen(text: str | None) -> str:
+    """What a reader sees of a text, read only to look for the opening of a mark (``opens_mark``): the text in
+    NFC, without the invisible format characters (Unicode category Cf: zero width space and joiners, soft
+    hyphen, word joiner, byte order mark …), which a page does not show between two ``[``. Not how wordings are
+    compared (``knowledge.store.wording_norm``, Paket 2c: NFC and markup only); look-alike brackets (U+FF3B,
+    U+27E6) stay what they are, as a page never reads them as a mark. An ASCII text is its own NFC and holds no
+    character of category Cf: it is returned as it is, without reading it character by character."""
+    if text is None or text.isascii():
+        return text or ""
+    return "".join(c for c in unicodedata.normalize("NFC", text or "") if unicodedata.category(c) != "Cf")
+
+
+def opens_mark(text: str | None) -> bool:
+    """Whether a text shown as it stands (a field beside the text of an article: a title given beside it, the
+    tools, a purpose, a label) holds ``[[`` as a reader sees it (``seen``): such a field is shown as plain text,
+    so a page would show the opening of a mark that no check read (Paket 9)."""
+    return "[[" in seen(text)
 
 
 def source_mark(token: str) -> str | None:
@@ -47,7 +67,10 @@ def source_mark(token: str) -> str | None:
 def specs_in(part: str) -> list[str]:
     """The source marks of one part of a text that a page shows on its own (a paragraph with its lines joined,
     a list item, a heading, one cell of a table), in order: its tokens are read as the page reads them, so a
-    link or a code span that begins first takes its characters, and a mark may run over the joined lines."""
+    link or a code span that begins first takes its characters, and a mark may run over the joined lines. A part
+    without ``]]`` holds no mark (every mark token ends with it) and is not read in tokens."""
+    if "]]" not in part:
+        return []
     found = (source_mark(part[start:end]) for start, end in token_spans(part))
     return [spec for spec in found if spec is not None]
 
@@ -78,6 +101,22 @@ def documents(ctx, case: str) -> dict[str, dict]:
         for number, item in enumerate(order[role], 1):
             docs[f"{prefix}{number}"] = item
     return docs
+
+
+def offered_documents(ctx, case: str, *, authority) -> dict[str, dict]:
+    """The case's documents a person may pick now (the pickers of the case and claim pages): those of
+    ``documents`` whose original may be shown here now (``CaseStore.show_states``, the rule of
+    ``members_shown``), under the same keys; a hidden one is left out and the numbers of the others do not move."""
+    docs = documents(ctx, case)
+    states = CaseStore(ctx).show_states((d["sha256"] for d in docs.values()), authority)
+    return {key: d for key, d in docs.items() if states[d["sha256"]] == "ok"}
+
+
+def labels_by_a_person(ctx, case: str) -> set[str]:
+    """The originals (SHA-256) of the case's members whose label a person typed (the one definition,
+    ``CaseStore.typed_label``): such a label is a field a person wrote and is held to every rule of a field
+    (``articles.field_obstacles``), ``[[`` included; a label a source gave is not (Paket 9)."""
+    return {m.sha256 for m in CaseStore(ctx).compared(case) if CaseStore.typed_label(m)}
 
 
 def _key(label: str) -> str:
@@ -130,7 +169,7 @@ def resolve(knowledge, body: str, case: str | None) -> tuple[dict[str, dict], li
         if key is not None:
             doc = docs.get(key)
             if doc is None:
-                obstacles.append(f"[[{spec}]]: case {case} has no confirmed document {key}")
+                obstacles.append(f"{mark_place(spec)}: case {case} has no confirmed document {key}")
                 continue
             entry = {"kind": "document", "key": key, "label": doc["label"], "sha256": doc["sha256"],
                      "pointer": doc.get("json_pointer", ""), "link": doc.get("link", "")}
@@ -139,13 +178,13 @@ def resolve(knowledge, body: str, case: str | None) -> tuple[dict[str, dict], li
                     try:
                         text_by_key[key] = knowledge.stored_text(doc["sha256"], entry["pointer"], TEXT_MARK)
                     except (source_text.OriginalError, StoreError, ValueError, OSError) as error:
-                        obstacles.append(f"[[{spec}]]: document {key} cannot be read now: {error}")
+                        obstacles.append(f"{mark_place(spec)}: document {key} cannot be read now: {error}")
                         continue
                 version, whole = text_by_key[key]
                 text = " ".join(quote.group(2).split())
                 found = source_text.quote_pattern(text, version["representation"]).search(whole)
                 if found is None:
-                    obstacles.append(f"[[{spec}]]: the quote is not in the text of {key}")
+                    obstacles.append(f"{mark_place(spec)}: the quote is not in the text of {key}")
                     continue
                 entry.update(kind="quote", quote=text, chars=list(found.span()),
                              page=texts.page_of(whole, found.start()), text_sha256=version["sha256"],
@@ -156,11 +195,11 @@ def resolve(knowledge, body: str, case: str | None) -> tuple[dict[str, dict], li
             try:
                 record = knowledge.compute(case, knowledge.authority.actor)
             except (source_text.OriginalError, CaseError, StoreError, OSError, ValueError) as error:
-                obstacles.append(f"[[{spec}]]: the Verlauf of case {case} cannot be computed: {error}")
+                obstacles.append(f"{mark_place(spec)}: the Verlauf of case {case} cannot be computed: {error}")
                 record = {}
         finding = _finding(record, spec) if record else None
         if finding is None:
-            obstacles.append(f"[[{spec}]]: unknown mark, no document or Vorschrift of case {case}")
+            obstacles.append(f"{mark_place(spec)}: unknown mark, no document or Vorschrift of case {case}")
             continue
         resolved[spec] = finding
     return resolved, obstacles
@@ -198,9 +237,9 @@ def differences(bound: dict, now: dict) -> list[str]:
     for spec, then in (bound or {}).items():
         current = now.get(spec)
         if current is None:
-            found.append(f"[[{spec}]] no longer resolves")
+            found.append(f"{mark_place(spec)} no longer resolves")
         elif current["kind"] != then["kind"] or any(current.get(f) != then.get(f) for f in _BOUND[then["kind"]]):
-            found.append(f"[[{spec}]] means something else than at approval (document, place or finding changed)")
+            found.append(f"{mark_place(spec)} means something else than at approval (document, place or finding changed)")
     for spec in set(now) - set(bound or {}):
-        found.append(f"[[{spec}]] was not bound at approval")
+        found.append(f"{mark_place(spec)} was not bound at approval")
     return found

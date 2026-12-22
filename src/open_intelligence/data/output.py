@@ -83,7 +83,8 @@ import uuid
 
 from open_intelligence.data import protection
 from open_intelligence.data.protection import Output, refused
-from open_intelligence.data.scope import ScopeError, deletion_identity as _scope_identity, deletion_lock, deletions_open
+from open_intelligence.data.scope import (ScopeError, deletion_identity as _scope_identity, deletion_lock,
+                                         deletions_open, new_folders)
 
 STAGING = "ausgaben"          # <store>/ausgaben/<uid>/: inside the store, never in the system's temporary directory
 EPOCH = "epoche"              # <store>/ausgaben/<uid>.epoche: the deletion identity the staging was made under (E-3)
@@ -106,9 +107,32 @@ def deletion_identity(root) -> tuple:
         raise refused(str(error)) from None
 
 
+def in_store(target, root) -> bool:
+    """Whether ``target`` is the store at ``root`` or lies in it: by its resolved path, and by the device and inode
+    of every folder of its path that exists, so that another spelling of the same folder is found too (on a file
+    system that does not tell upper from lower case, ``…/STORE`` is ``…/store``; #207 Paket 13,
+    p13-befunde-C.md 1). Reads only; a folder that cannot be looked at is passed over (its text was compared)."""
+    target, store = Path(os.path.realpath(target)), Path(os.path.realpath(root))
+    if target == store or store in target.parents:
+        return True
+    try:
+        want = os.stat(store)
+    except OSError:
+        return False
+    for folder in (target, *target.parents):
+        try:
+            info = os.stat(folder)
+        except OSError:
+            continue
+        if (info.st_dev, info.st_ino) == (want.st_dev, want.st_ino):
+            return True
+    return False
+
+
 def _root(ctx) -> Path:
     root = Path(ctx.root) / STAGING
-    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for folder in new_folders(root):        # the store root too, if this is the first command (#207, Paket 5)
+        folder.mkdir(mode=0o700, exist_ok=True)
     return root
 
 
@@ -305,6 +329,7 @@ class Staging:
         self._modes: dict = {}
         self._identity = None       # the deletion identity this staging was made under (E-3)
         self._held = None           # the resolved target while ``locked`` holds its locks
+        self.whole = False          # the check before an output to third parties ran and found nothing (#207 P12)
         try:
             fcntl.flock(self._lock, fcntl.LOCK_EX)
             os.rename(pending, root / f"{self.uid}.lock")   # visible to ``sweep`` only once it is held
@@ -326,6 +351,19 @@ class Staging:
             self.discard()
             raise
 
+    # -- the check before an output to third parties (#207 Paket 12, owner decisions 1, 7 and 8) ------
+
+    def check_whole(self, names=None, *, also=None) -> None:
+        """The check before an output to third parties (``store_check.before_passing_on``) for the databases
+        ``names`` this output reads (default ``store_check.PASSING_ON``); ``also``: the caller's further check of each
+        whole database of the own partition (the knowledge layer's marks of the wordings,
+        ``knowledge.store.passing_on_marks``; data imports nothing above it). Called by every way to third parties
+        right after its staging, outside any transaction; raises ``StoreError("store_unavailable", …)`` and nothing is
+        put out. A release to third parties whose caller did not call it runs the check of wholeness itself
+        (``_release``)."""
+        check_whole(self.ctx, names, also=also)
+        self.whole = True
+
     # -- the target ---------------------------------------------------------------------------------
 
     def _resolve(self, target, single: bool) -> tuple[Path, str, tuple[int, int]]:
@@ -335,8 +373,7 @@ class Staging:
             raise refused("an output needs a target with a name")
         parent = Path(os.path.realpath(target.parent))
         resolved = parent / target.name
-        store = Path(os.path.realpath(self.ctx.root))
-        if resolved == store or store in resolved.parents:
+        if in_store(resolved, self.ctx.root):
             raise refused("the target of an output must lie outside the store")
         if not parent.is_dir():
             raise refused(f"the folder {parent} for the output does not exist")
@@ -414,6 +451,11 @@ class Staging:
     def _release(self, authority, subject, way: Output, purpose: str, target, single: str | None) -> dict:
         if self.released:
             raise refused("this staging was released already")
+        if way is Output.THIRD_PARTY and not self.whole:
+            # The fallback for a way to third parties that did not check before (#207 Paket 12): the check runs
+            # here, inside the locks and perhaps inside the caller's transaction, which it lengthens; never a
+            # refusal only because the caller did not run it.
+            self.check_whole()
         parent, name, identity = self._resolve(target, single is not None)
         if self._held != parent / name:
             raise refused("an output is released only for the target its locks are held for")
@@ -789,6 +831,14 @@ def undo(stage: Staging, error: BaseException) -> None:
             error.output = outcome      # it was in the target and is gone (or nothing of it stands there now)
         except AttributeError:
             pass
+
+
+def check_whole(ctx, names=None, *, also=None) -> None:
+    """The check before an output to third parties (``Staging.check_whole``), also for a way that must read something
+    before its staging (the package reads the fields of its case): every database ``names`` (default
+    ``store_check.PASSING_ON``) is whole, and ``also`` (the caller's) finds nothing wanting."""
+    from open_intelligence.data import store_check
+    store_check.before_passing_on(ctx, store_check.PASSING_ON if names is None else names, also=also)
 
 
 @contextmanager

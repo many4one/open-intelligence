@@ -31,23 +31,23 @@ _SPACES = str.maketrans({" ": " ", " ": " ", " ": " ", "\r": " "})
 _CITE = re.compile(r"(?:\b(?:Artikel|Art\.)[ \t]*(\d+[a-z]?)[ \t]+)?(§§?|\bAnlagen?\b)[ \t]*"
                    r"(\d+(?:[ \t]?[a-z]\b)?(?:[ \t]*(?:,|und|sowie|bis|-|–)[ \t]*\d+(?:[ \t]?[a-z]\b)?)*)")
 # A citation may wrap onto the next line and continue with "und Absatz 5a" or "1. Alt".
-_QUALIFIER = re.compile(r"[ \t]*\n?[ \t]*,?[ \t]*(?:(?:und|oder|sowie)[ \t]+)?(?:\d+\.[ \t]*Alt(?:ernative|\.)?\b|"
+_QUALIFIER = re.compile(r"[ \t]*(?:\n[ \t]*)?(?:,[ \t]*)?(?:(?:und|oder|sowie)[ \t]+)?(?:\d+\.[ \t]*Alt(?:ernative|\.)?\b|"
                         r"(?:letzter|erster)[ \t]+Satz\b|"
-                        r"(?:Abs(?:atz|\.|\b)|Ab-?[ \t]*\n?[ \t]*satz|Absätze|Satz|Sätze|S\.|Nrn?\.|Nummern?|"
+                        r"(?:Abs(?:atz|\.|\b)|Ab-?[ \t]*(?:\n[ \t]*)?satz|Absätze|Satz|Sätze|S\.|Nrn?\.|Nummern?|"
                         r"Buchst(?:abe|aben|\.)|Doppelbuchstabe|lit\.|Halbsatz|Unterabs(?:atz|\.)|Ziffer|Zeile|"
-                        r"Randnummer|Rn\.|Alternative|Alt\.)[ \t]*\n?[ \t]*\d*[a-z]?\)?"
+                        r"Randnummer|Rn\.|Alternative|Alt\.)[ \t]*(?:\n[ \t]*)?\d*[a-z]?\)?"
                         r"(?:[ \t]*(?:,|und|oder|sowie|bis|-|–)[ \t]*\d+[a-z]?\)?)*|ff\.?|\(neu\))")
 # Another law right after the citation, also on the next line: "EnWG", "KWKAusV", "des
 # Energiewirtschaftsgesetzes", "des Bürgerlichen Gesetzbuchs", "Kapazitätsreserveverordnung".
 # "EnWG", also "eWpG"; a numbered law keeps its ordinal ("5. VermBG").
 _ABBREVIATION = r"(?:[a-zäöü](?=[A-ZÄÖÜ]))?[A-ZÄÖÜ][A-Za-zÄÖÜäöü]*[A-ZÄÖÜ][\w-]*"
-_OTHER_LAW = re.compile(r"[ \t]*\n?[ \t]*(?:(?:des|der|im|nach dem)[ \t]+(?:[A-ZÄÖÜ]\w+[ \t]+)?)?(?:\d+\.[ \t]*)?"
+_OTHER_LAW = re.compile(r"[ \t]*(?:\n[ \t]*)?(?:(?:des|der|im|nach dem)[ \t]+(?:[A-ZÄÖÜ]\w+[ \t]+)?)?(?:\d+\.[ \t]*)?"
                         r"(?:(?:[A-ZÄÖÜ][\wäöüß-]*?)?(?:[Gg]esetz(?:es|buch(?:e?s)?)?|[Vv]erordnung|[Oo]rdnung"
                         r"|[Rr]ichtlinie)\b|" + _ABBREVIATION + ")")
 # ... or right before it: "CEEAG § 341".
 _OTHER_LAW_BEFORE = re.compile(r"(?:^|[\s(])(" + _ABBREVIATION + r")[ \t]*$")
 # "§ 1 i. V. m. § 3 BauSparkG", "§ 6 und § 61 VVG": the law named at the end counts for the chain.
-_IN_CONNECTION = re.compile(r"[ \t]*,?[ \t]*(?:i\.[ \t]?V\.[ \t]?m\.|in Verbindung mit|und|sowie|oder|,)[ \t]*(?=§)")
+_IN_CONNECTION = re.compile(r"[ \t]*(?:,[ \t]*)?(?:i\.[ \t]?V\.[ \t]?m\.|in Verbindung mit|und|sowie|oder|,)[ \t]*(?=§)")
 # A marginal number ("§ 22, Rn. 3") cites a commentary, not a law.
 _COMMENTARY = re.compile(r"\b(?:Rn\.|Randnummer)")
 # A heading line "§ 1 Sachkundeprüfung": the citation starts the line and a short phrase,
@@ -88,7 +88,7 @@ def amended_laws(laws) -> list[tuple[str, re.Pattern, re.Pattern]]:
         names = [rf"(?i:{pattern})"] + ([rf"{re.escape(abbreviation)}(?:-E|-neu|-RefE|-RegE)?\b"] if abbreviation else [])
         alternatives = "|".join(sorted(names, key=len, reverse=True))
         found.append((abbreviation or name,
-                      re.compile(rf"[ \t]*\n?[ \t]*(?:(?:des|der|im)[ \t]+)?(?:{alternatives})"),
+                      re.compile(rf"[ \t]*(?:\n[ \t]*)?(?:(?:des|der|im)[ \t]+)?(?:{alternatives})"),
                       re.compile(rf"(?<![\w-])(?:{alternatives})")))
     return sorted(found, key=lambda law: -len(law[0]))
 

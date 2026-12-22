@@ -1,0 +1,2224 @@
+{
+ "databases": {
+  "index.sqlite3": {
+   "version": 2,
+   "objects": [
+    [
+     "index",
+     "retrievals_object",
+     "retrievals",
+     "CREATE INDEX retrievals_object ON retrievals(sha256)"
+    ],
+    [
+     "index",
+     "retrievals_record",
+     "retrievals",
+     "CREATE INDEX retrievals_record ON retrievals(provider, record_kind, record_id)"
+    ],
+    [
+     "index",
+     "sqlite_autoindex_objects_1",
+     "objects",
+     null
+    ],
+    [
+     "index",
+     "sqlite_autoindex_retrievals_1",
+     "retrievals",
+     null
+    ],
+    [
+     "index",
+     "sqlite_autoindex_scope_events_1",
+     "scope_events",
+     null
+    ],
+    [
+     "table",
+     "objects",
+     "objects",
+     "CREATE TABLE objects (\n                        sha256 TEXT PRIMARY KEY CHECK (length(sha256) = 64),\n                        byte_length INTEGER NOT NULL CHECK (byte_length >= 0),\n                        first_stored_at TEXT NOT NULL)"
+    ],
+    [
+     "table",
+     "partition",
+     "partition",
+     "CREATE TABLE partition (\n        singleton INTEGER PRIMARY KEY CHECK (singleton = 1),\n        scope TEXT NOT NULL, created_at TEXT NOT NULL, upgraded_from INTEGER)"
+    ],
+    [
+     "table",
+     "retrievals",
+     "retrievals",
+     "CREATE TABLE retrievals (\n                        retrieval_id TEXT PRIMARY KEY,\n                        sha256 TEXT NOT NULL REFERENCES objects(sha256),\n                        provider TEXT NOT NULL, record_kind TEXT NOT NULL, record_id TEXT NOT NULL,\n                        source_url TEXT NOT NULL, final_url TEXT NOT NULL,\n                        retrieved_at TEXT NOT NULL, stored_at TEXT NOT NULL,\n                        content_type TEXT, http_status INTEGER,\n                        restrictions TEXT NOT NULL, metadata TEXT NOT NULL,\n                        actor TEXT NOT NULL, purpose TEXT NOT NULL,\n                        scope TEXT NOT NULL CHECK (scope = 'public' OR scope = 'unclassified' OR (scope GLOB 'private:*' AND length(scope) = 40)))"
+    ],
+    [
+     "table",
+     "scope_events",
+     "scope_events",
+     "CREATE TABLE scope_events (\n        event_id TEXT PRIMARY KEY, retrieval_id TEXT NOT NULL, from_scope TEXT NOT NULL,\n        to_scope TEXT NOT NULL, actor TEXT NOT NULL, purpose TEXT NOT NULL, basis TEXT NOT NULL,\n        at TEXT NOT NULL)"
+    ]
+   ]
+  },
+  "documents.sqlite3": {
+   "version": 3,
+   "objects": [
+    [
+     "index",
+     "captures_retrieval",
+     "captures",
+     "CREATE INDEX captures_retrieval ON captures(retrieval_id)"
+    ],
+    [
+     "index",
+     "chunks_document",
+     "chunks",
+     "CREATE INDEX chunks_document ON chunks(sha256, sequence)"
+    ],
+    [
+     "index",
+     "sqlite_autoindex_aborted_1",
+     "aborted",
+     null
+    ],
+    [
+     "index",
+     "sqlite_autoindex_captures_1",
+     "captures",
+     null
+    ],
+    [
+     "index",
+     "sqlite_autoindex_chunks_1",
+     "chunks",
+     null
+    ],
+    [
+     "index",
+     "sqlite_autoindex_documents_1",
+     "documents",
+     null
+    ],
+    [
+     "table",
+     "aborted",
+     "aborted",
+     "CREATE TABLE aborted (\n    sha256 TEXT NOT NULL CHECK (length(sha256) = 64), retrieval_id TEXT NOT NULL,\n    engine TEXT NOT NULL CHECK (engine = 'docling'),\n    code TEXT NOT NULL CHECK (code IN ('time_limit', 'cpu_limit', 'memory_budget', 'temp_limit', 'file_limit', 'output_limit', 'output_invalid', 'docling_failed', 'signal', 'output_held', 'watch_lost', 'limits_not_set', 'isolation_unavailable', 'memory_unreadable', 'no_store', 'docling_unavailable', 'memory_exhausted')),\n    number REAL CHECK (number IS NULL OR typeof(number) IN ('integer', 'real')),\n    aborted_at TEXT NOT NULL, PRIMARY KEY (sha256, retrieval_id))"
+    ],
+    [
+     "table",
+     "captures",
+     "captures",
+     "CREATE TABLE captures (\n    sha256 TEXT NOT NULL REFERENCES documents(sha256) ON DELETE CASCADE, retrieval_id TEXT NOT NULL,\n    provider TEXT NOT NULL, record_kind TEXT NOT NULL, record_id TEXT NOT NULL,\n    PRIMARY KEY (sha256, retrieval_id))"
+    ],
+    [
+     "table",
+     "chunks",
+     "chunks",
+     "CREATE TABLE chunks (\n    id INTEGER PRIMARY KEY, chunk_id TEXT NOT NULL UNIQUE,\n    sha256 TEXT NOT NULL REFERENCES documents(sha256) ON DELETE CASCADE,\n    sequence INTEGER NOT NULL, text TEXT NOT NULL, headings TEXT NOT NULL, heading_path TEXT NOT NULL,\n    pages TEXT NOT NULL, kinds TEXT NOT NULL, text_start INTEGER, text_end INTEGER,\n    byte_start INTEGER, byte_end INTEGER)"
+    ],
+    [
+     "table",
+     "chunks_fts",
+     "chunks_fts",
+     "CREATE VIRTUAL TABLE chunks_fts USING fts5(text, heading_path, content='chunks', content_rowid='id',\n    tokenize='unicode61 remove_diacritics 2')"
+    ],
+    [
+     "table",
+     "chunks_fts_config",
+     "chunks_fts_config",
+     "CREATE TABLE 'chunks_fts_config'(k PRIMARY KEY, v) WITHOUT ROWID"
+    ],
+    [
+     "table",
+     "chunks_fts_data",
+     "chunks_fts_data",
+     "CREATE TABLE 'chunks_fts_data'(id INTEGER PRIMARY KEY, block BLOB)"
+    ],
+    [
+     "table",
+     "chunks_fts_docsize",
+     "chunks_fts_docsize",
+     "CREATE TABLE 'chunks_fts_docsize'(id INTEGER PRIMARY KEY, sz BLOB)"
+    ],
+    [
+     "table",
+     "chunks_fts_idx",
+     "chunks_fts_idx",
+     "CREATE TABLE 'chunks_fts_idx'(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID"
+    ],
+    [
+     "table",
+     "documents",
+     "documents",
+     "CREATE TABLE documents (\n    sha256 TEXT PRIMARY KEY CHECK (length(sha256) = 64), content_type TEXT, format TEXT NOT NULL,\n    engine TEXT NOT NULL, engine_version TEXT NOT NULL, status TEXT NOT NULL, warnings TEXT NOT NULL,\n    byte_basis TEXT NOT NULL, pages INTEGER, configuration TEXT NOT NULL, processing_digest TEXT NOT NULL,\n    chunk_count INTEGER NOT NULL, processed_at TEXT NOT NULL, duration_seconds REAL)"
+    ],
+    [
+     "table",
+     "embedding_model",
+     "embedding_model",
+     "CREATE TABLE embedding_model (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), model TEXT NOT NULL,\n    digest TEXT NOT NULL, dimensions INTEGER NOT NULL, description TEXT NOT NULL, created_at TEXT NOT NULL)"
+    ],
+    [
+     "table",
+     "embeddings",
+     "embeddings",
+     "CREATE TABLE embeddings (chunk INTEGER PRIMARY KEY REFERENCES chunks(id) ON DELETE CASCADE, vector BLOB NOT NULL)"
+    ],
+    [
+     "table",
+     "partition",
+     "partition",
+     "CREATE TABLE partition (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), scope TEXT NOT NULL)"
+    ],
+    [
+     "trigger",
+     "chunks_delete",
+     "chunks",
+     "CREATE TRIGGER chunks_delete AFTER DELETE ON chunks BEGIN\n    INSERT INTO chunks_fts(chunks_fts, rowid, text, heading_path) VALUES ('delete', old.id, old.text, old.heading_path); END"
+    ],
+    [
+     "trigger",
+     "chunks_insert",
+     "chunks",
+     "CREATE TRIGGER chunks_insert AFTER INSERT ON chunks BEGIN\n    INSERT INTO chunks_fts(rowid, text, heading_path) VALUES (new.id, new.text, new.heading_path); END"
+    ]
+   ]
+  },
+  "wissen.sqlite3": {
+   "version": 18,
+   "objects": [
+    [
+     "index",
+     "article_events_uid",
+     "article_events",
+     "CREATE UNIQUE INDEX article_events_uid ON article_events(uid)"
+    ],
+    [
+     "index",
+     "article_events_version",
+     "article_events",
+     "CREATE INDEX article_events_version ON article_events(version)"
+    ],
+    [
+     "index",
+     "article_versions_uid",
+     "article_versions",
+     "CREATE UNIQUE INDEX article_versions_uid ON article_versions(uid)"
+    ],
+    [
+     "index",
+     "articles_uid",
+     "articles",
+     "CREATE UNIQUE INDEX articles_uid ON articles(uid)"
+    ],
+    [
+     "index",
+     "assessments_claim",
+     "assessments",
+     "CREATE INDEX assessments_claim ON assessments(claim)"
+    ],
+    [
+     "index",
+     "assessments_uid",
+     "assessments",
+     "CREATE UNIQUE INDEX assessments_uid ON assessments(uid)"
+    ],
+    [
+     "index",
+     "basis_releases_claim",
+     "basis_releases",
+     "CREATE INDEX basis_releases_claim ON basis_releases(claim)"
+    ],
+    [
+     "index",
+     "basis_releases_uid",
+     "basis_releases",
+     "CREATE UNIQUE INDEX basis_releases_uid ON basis_releases(uid)"
+    ],
+    [
+     "index",
+     "blocks_target",
+     "blocks",
+     "CREATE INDEX blocks_target ON blocks(target_kind, target_id)"
+    ],
+    [
+     "index",
+     "blocks_uid",
+     "blocks",
+     "CREATE UNIQUE INDEX blocks_uid ON blocks(uid)"
+    ],
+    [
+     "index",
+     "claim_bases_claim",
+     "claim_bases",
+     "CREATE INDEX claim_bases_claim ON claim_bases(claim)"
+    ],
+    [
+     "index",
+     "claim_bases_share",
+     "claim_bases",
+     "CREATE INDEX claim_bases_share ON claim_bases(share)"
+    ],
+    [
+     "index",
+     "claim_bases_uid",
+     "claim_bases",
+     "CREATE UNIQUE INDEX claim_bases_uid ON claim_bases(uid)"
+    ],
+    [
+     "index",
+     "claims_case",
+     "claims",
+     "CREATE INDEX claims_case ON claims(case_name)"
+    ],
+    [
+     "index",
+     "claims_supersedes",
+     "claims",
+     "CREATE INDEX claims_supersedes ON claims(supersedes)"
+    ],
+    [
+     "index",
+     "claims_uid",
+     "claims",
+     "CREATE UNIQUE INDEX claims_uid ON claims(uid)"
+    ],
+    [
+     "index",
+     "collection_events_uid",
+     "collection_events",
+     "CREATE UNIQUE INDEX collection_events_uid ON collection_events(uid)"
+    ],
+    [
+     "index",
+     "collection_events_version",
+     "collection_events",
+     "CREATE INDEX collection_events_version ON collection_events(version)"
+    ],
+    [
+     "index",
+     "collection_exports_uid",
+     "collection_exports",
+     "CREATE UNIQUE INDEX collection_exports_uid ON collection_exports(uid)"
+    ],
+    [
+     "index",
+     "collection_versions_uid",
+     "collection_versions",
+     "CREATE UNIQUE INDEX collection_versions_uid ON collection_versions(uid)"
+    ],
+    [
+     "index",
+     "collections_uid",
+     "collections",
+     "CREATE UNIQUE INDEX collections_uid ON collections(uid)"
+    ],
+    [
+     "index",
+     "comment_resolutions_uid",
+     "comment_resolutions",
+     "CREATE UNIQUE INDEX comment_resolutions_uid ON comment_resolutions(uid)"
+    ],
+    [
+     "index",
+     "comments_uid",
+     "comments",
+     "CREATE UNIQUE INDEX comments_uid ON comments(uid)"
+    ],
+    [
+     "index",
+     "entries_uid",
+     "entries",
+     "CREATE UNIQUE INDEX entries_uid ON entries(uid)"
+    ],
+    [
+     "index",
+     "erasure_orders_one_first",
+     "erasure_orders",
+     "CREATE UNIQUE INDEX erasure_orders_one_first ON erasure_orders (run) WHERE state != 'abandoned' AND predecessor IS NULL"
+    ],
+    [
+     "index",
+     "erasure_orders_one_planned",
+     "erasure_orders",
+     "CREATE UNIQUE INDEX erasure_orders_one_planned ON erasure_orders (run) WHERE state = 'planned'"
+    ],
+    [
+     "index",
+     "erasure_orders_one_successor",
+     "erasure_orders",
+     "CREATE UNIQUE INDEX erasure_orders_one_successor ON erasure_orders (predecessor) WHERE state != 'abandoned' AND predecessor IS NOT NULL"
+    ],
+    [
+     "index",
+     "erasures_one_open",
+     "erasures",
+     "CREATE UNIQUE INDEX erasures_one_open ON erasures (target_table, target_uid, target_column) WHERE state = 'open'"
+    ],
+    [
+     "index",
+     "erasures_target",
+     "erasures",
+     "CREATE INDEX erasures_target ON erasures (target_table, target_uid)"
+    ],
+    [
+     "index",
+     "evidence_claim",
+     "evidence",
+     "CREATE INDEX evidence_claim ON evidence(claim)"
+    ],
+    [
+     "index",
+     "evidence_states_uid",
+     "evidence_states",
+     "CREATE UNIQUE INDEX evidence_states_uid ON evidence_states(uid)"
+    ],
+    [
+     "index",
+     "evidence_uid",
+     "evidence",
+     "CREATE UNIQUE INDEX evidence_uid ON evidence(uid)"
+    ],
+    [
+     "index",
+     "exports_uid",
+     "exports",
+     "CREATE UNIQUE INDEX exports_uid ON exports(uid)"
+    ],
+    [
+     "index",
+     "history_refs_uid",
+     "history_refs",
+     "CREATE UNIQUE INDEX history_refs_uid ON history_refs(uid)"
+    ],
+    [
+     "index",
+     "invalidations_uid",
+     "invalidations",
+     "CREATE UNIQUE INDEX invalidations_uid ON invalidations(uid)"
+    ],
+    [
+     "index",
+     "link_removals_uid",
+     "link_removals",
+     "CREATE UNIQUE INDEX link_removals_uid ON link_removals(uid)"
+    ],
+    [
+     "index",
+     "links_from",
+     "links",
+     "CREATE INDEX links_from ON links(from_kind, from_id)"
+    ],
+    [
+     "index",
+     "links_to",
+     "links",
+     "CREATE INDEX links_to ON links(to_kind, to_id)"
+    ],
+    [
+     "index",
+     "links_uid",
+     "links",
+     "CREATE UNIQUE INDEX links_uid ON links(uid)"
+    ],
+    [
+     "index",
+     "model_runs_uid",
+     "model_runs",
+     "CREATE UNIQUE INDEX model_runs_uid ON model_runs(uid)"
+    ],
+    [
+     "index",
+     "passage_reviews_uid",
+     "passage_reviews",
+     "CREATE UNIQUE INDEX passage_reviews_uid ON passage_reviews(uid)"
+    ],
+    [
+     "index",
+     "passages_uid",
+     "passages",
+     "CREATE UNIQUE INDEX passages_uid ON passages(uid)"
+    ],
+    [
+     "index",
+     "passages_version",
+     "passages",
+     "CREATE INDEX passages_version ON passages(version)"
+    ],
+    [
+     "index",
+     "proposal_decisions_uid",
+     "proposal_decisions",
+     "CREATE UNIQUE INDEX proposal_decisions_uid ON proposal_decisions(uid)"
+    ],
+    [
+     "index",
+     "publications_uid",
+     "publications",
+     "CREATE UNIQUE INDEX publications_uid ON publications(uid)"
+    ],
+    [
+     "index",
+     "reviews_article",
+     "passage_reviews",
+     "CREATE INDEX reviews_article ON passage_reviews(article, text_sha256)"
+    ],
+    [
+     "index",
+     "shares_claim",
+     "shares",
+     "CREATE INDEX shares_claim ON shares(claim)"
+    ],
+    [
+     "index",
+     "shares_target",
+     "shares",
+     "CREATE INDEX shares_target ON shares(target)"
+    ],
+    [
+     "index",
+     "shares_uid",
+     "shares",
+     "CREATE UNIQUE INDEX shares_uid ON shares(uid)"
+    ],
+    [
+     "index",
+     "sqlite_autoindex_article_versions_1",
+     "article_versions",
+     null
+    ],
+    [
+     "index",
+     "sqlite_autoindex_articles_1",
+     "articles",
+     null
+    ],
+    [
+     "index",
+     "sqlite_autoindex_collection_versions_1",
+     "collection_versions",
+     null
+    ],
+    [
+     "index",
+     "sqlite_autoindex_collections_1",
+     "collections",
+     null
+    ],
+    [
+     "index",
+     "sqlite_autoindex_entries_1",
+     "entries",
+     null
+    ],
+    [
+     "index",
+     "sqlite_autoindex_erasure_orders_1",
+     "erasure_orders",
+     null
+    ],
+    [
+     "index",
+     "sqlite_autoindex_erasures_1",
+     "erasures",
+     null
+    ],
+    [
+     "index",
+     "sqlite_autoindex_evidence_states_1",
+     "evidence_states",
+     null
+    ],
+    [
+     "index",
+     "sqlite_autoindex_passages_1",
+     "passages",
+     null
+    ],
+    [
+     "index",
+     "sqlite_autoindex_supersession_ends_1",
+     "supersession_ends",
+     null
+    ],
+    [
+     "index",
+     "sqlite_autoindex_text_failures_1",
+     "text_failures",
+     null
+    ],
+    [
+     "index",
+     "sqlite_autoindex_text_versions_1",
+     "text_versions",
+     null
+    ],
+    [
+     "index",
+     "sqlite_autoindex_wording_marks_1",
+     "wording_marks",
+     null
+    ],
+    [
+     "index",
+     "supersession_ends_uid",
+     "supersession_ends",
+     "CREATE UNIQUE INDEX supersession_ends_uid ON supersession_ends(uid)"
+    ],
+    [
+     "index",
+     "text_proposals_uid",
+     "text_proposals",
+     "CREATE UNIQUE INDEX text_proposals_uid ON text_proposals(uid)"
+    ],
+    [
+     "index",
+     "text_releases_claim",
+     "text_releases",
+     "CREATE INDEX text_releases_claim ON text_releases(claim)"
+    ],
+    [
+     "index",
+     "text_releases_uid",
+     "text_releases",
+     "CREATE UNIQUE INDEX text_releases_uid ON text_releases(uid)"
+    ],
+    [
+     "index",
+     "text_versions_original",
+     "text_versions",
+     "CREATE INDEX text_versions_original ON text_versions(original_sha256)"
+    ],
+    [
+     "index",
+     "text_versions_uid",
+     "text_versions",
+     "CREATE UNIQUE INDEX text_versions_uid ON text_versions(uid)"
+    ],
+    [
+     "index",
+     "verifications_evidence",
+     "verifications",
+     "CREATE INDEX verifications_evidence ON verifications(evidence)"
+    ],
+    [
+     "index",
+     "verifications_uid",
+     "verifications",
+     "CREATE UNIQUE INDEX verifications_uid ON verifications(uid)"
+    ],
+    [
+     "index",
+     "wording_marks_mark",
+     "wording_marks",
+     "CREATE INDEX wording_marks_mark ON wording_marks(mark)"
+    ],
+    [
+     "index",
+     "wording_marks_pending",
+     "wording_marks",
+     "CREATE INDEX wording_marks_pending ON wording_marks(kind, id) WHERE mark IS NULL"
+    ],
+    [
+     "table",
+     "article_events",
+     "article_events",
+     "CREATE TABLE article_events (\n    id INTEGER PRIMARY KEY, version INTEGER NOT NULL REFERENCES article_versions(id),\n    status TEXT NOT NULL CHECK (status IN ('draft', 'in_review', 'approved', 'withdrawn')), note TEXT NOT NULL DEFAULT '',\n    purpose TEXT NOT NULL DEFAULT '', version_sha256 TEXT NOT NULL, at TEXT NOT NULL, actor TEXT NOT NULL, binding TEXT NOT NULL DEFAULT '{}', uid TEXT,\n    CHECK (status != 'approved' OR length(trim(purpose)) > 0))"
+    ],
+    [
+     "table",
+     "article_versions",
+     "article_versions",
+     "CREATE TABLE article_versions (\n    id INTEGER PRIMARY KEY, article INTEGER NOT NULL REFERENCES articles(id), number INTEGER NOT NULL,\n    parent INTEGER REFERENCES article_versions(id), title TEXT NOT NULL, body TEXT NOT NULL, sha256 TEXT NOT NULL,\n    origin TEXT NOT NULL CHECK (origin IN ('written', 'imported', 'restored', 'proposal')),\n    tools TEXT NOT NULL DEFAULT '', source_name TEXT NOT NULL DEFAULT '', source_sha256 TEXT NOT NULL DEFAULT '',\n    parser TEXT NOT NULL, created_at TEXT NOT NULL, created_by TEXT NOT NULL, uid TEXT, UNIQUE (article, number))"
+    ],
+    [
+     "table",
+     "articles",
+     "articles",
+     "CREATE TABLE articles (\n    id INTEGER PRIMARY KEY, slug TEXT NOT NULL UNIQUE, title TEXT NOT NULL,\n    kind TEXT NOT NULL CHECK (kind IN ('artikel', 'dossier', 'kapitel', 'notiz')),\n    created_at TEXT NOT NULL, created_by TEXT NOT NULL, uid TEXT)"
+    ],
+    [
+     "table",
+     "assessments",
+     "assessments",
+     "CREATE TABLE assessments (\n    id INTEGER PRIMARY KEY, claim INTEGER NOT NULL REFERENCES claims(id),\n    state INTEGER NOT NULL REFERENCES evidence_states(id),\n    stage TEXT NOT NULL CHECK (stage IN ('support', 'corroboration')), decision TEXT NOT NULL,\n    note TEXT NOT NULL CHECK (length(trim(note)) > 0), replacement INTEGER REFERENCES claims(id),\n    at TEXT NOT NULL, actor TEXT NOT NULL, uid TEXT)"
+    ],
+    [
+     "table",
+     "basis_releases",
+     "basis_releases",
+     "CREATE TABLE basis_releases (\n    id INTEGER PRIMARY KEY, uid TEXT, basis INTEGER NOT NULL REFERENCES claim_bases(id),\n    claim INTEGER NOT NULL REFERENCES claims(id),\n    state_uid TEXT NOT NULL CHECK ((typeof(state_uid) = 'text' AND state_uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')),\n    at TEXT NOT NULL, actor TEXT NOT NULL CHECK (length(trim(actor)) > 0), reason TEXT NOT NULL)"
+    ],
+    [
+     "table",
+     "blocks",
+     "blocks",
+     "CREATE TABLE blocks (\n    id INTEGER PRIMARY KEY, target_kind TEXT NOT NULL CHECK (target_kind IN ('claim', 'evidence', 'text_version', 'history_ref', 'entry')),\n    target_id INTEGER NOT NULL, mode TEXT NOT NULL CHECK (mode IN ('blocked', 'deleted')),\n    reason TEXT NOT NULL CHECK (reason IN ('source_withdrawn', 'permission_revoked', 'terms_changed', 'privacy', 'legal_requirement', 'editorial_withdrawal', 'other')), at TEXT NOT NULL, actor TEXT NOT NULL, uid TEXT)"
+    ],
+    [
+     "table",
+     "claim_bases",
+     "claim_bases",
+     "CREATE TABLE claim_bases (\n    id INTEGER PRIMARY KEY, uid TEXT, claim INTEGER NOT NULL REFERENCES claims(id),\n    share TEXT NOT NULL CHECK ((typeof(share) = 'text' AND share GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')),\n    state_uid TEXT NOT NULL CHECK ((typeof(state_uid) = 'text' AND state_uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')),\n    source TEXT NOT NULL CHECK (length(source) = 32 AND source NOT GLOB '*[^0-9a-f]*'),\n    at TEXT NOT NULL, actor TEXT NOT NULL CHECK (length(trim(actor)) > 0),\n    ended_at TEXT, ended_by TEXT, ended_reason TEXT, level TEXT,\n    CHECK ((ended_at IS NULL) = (ended_by IS NULL) AND (ended_at IS NULL) = (ended_reason IS NULL)))"
+    ],
+    [
+     "table",
+     "claims",
+     "claims",
+     "CREATE TABLE claims (\n    id INTEGER PRIMARY KEY, text TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('registerangabe', 'quellenaussage', 'tatsache', 'uebereinstimmung', 'einordnung', 'hypothese')),\n    origin TEXT NOT NULL CHECK (origin IN ('person', 'model')), model_run INTEGER REFERENCES model_runs(id),\n    case_name TEXT NOT NULL DEFAULT '', supersedes INTEGER REFERENCES claims(id),\n    created_at TEXT NOT NULL, created_by TEXT NOT NULL, uid TEXT, rendering TEXT CHECK (rendering IS NULL OR rendering IN ('woertlich', 'sinngemaess', 'zusammenfassung', 'interpretation', 'quellenuebergreifend')), attribution TEXT,\n    CHECK ((origin = 'model') = (model_run IS NOT NULL)),\n    CHECK (NOT (kind = 'einordnung' AND origin = 'model')))"
+    ],
+    [
+     "table",
+     "collection_events",
+     "collection_events",
+     "CREATE TABLE collection_events (\n    id INTEGER PRIMARY KEY, uid TEXT, version INTEGER NOT NULL REFERENCES collection_versions(id),\n    status TEXT NOT NULL CHECK (status IN ('approved', 'withdrawn')), note TEXT NOT NULL DEFAULT '',\n    purpose TEXT NOT NULL DEFAULT '', version_sha256 TEXT NOT NULL, binding TEXT NOT NULL DEFAULT '{}',\n    at TEXT NOT NULL, actor TEXT NOT NULL,\n    CHECK ((status = 'approved') = (length(trim(purpose)) > 0)))"
+    ],
+    [
+     "table",
+     "collection_exports",
+     "collection_exports",
+     "CREATE TABLE collection_exports (\n    id INTEGER PRIMARY KEY, uid TEXT, collection INTEGER NOT NULL REFERENCES collections(id),\n    version INTEGER NOT NULL REFERENCES collection_versions(id), purpose TEXT NOT NULL, out_dir TEXT NOT NULL,\n    manifest_sha256 TEXT NOT NULL, manifest TEXT NOT NULL, at TEXT NOT NULL, actor TEXT NOT NULL)"
+    ],
+    [
+     "table",
+     "collection_versions",
+     "collection_versions",
+     "CREATE TABLE collection_versions (\n    id INTEGER PRIMARY KEY, uid TEXT, collection INTEGER NOT NULL REFERENCES collections(id),\n    number INTEGER NOT NULL, title TEXT NOT NULL, parts TEXT NOT NULL,\n    sha256 TEXT NOT NULL CHECK (length(sha256) = 64 AND sha256 NOT GLOB '*[^0-9a-f]*'),\n    created_at TEXT NOT NULL, created_by TEXT NOT NULL, UNIQUE (collection, number))"
+    ],
+    [
+     "table",
+     "collections",
+     "collections",
+     "CREATE TABLE collections (\n    id INTEGER PRIMARY KEY, uid TEXT, slug TEXT NOT NULL UNIQUE,\n    kind TEXT NOT NULL CHECK (kind IN ('dossier', 'buch')), title TEXT NOT NULL,\n    created_at TEXT NOT NULL, created_by TEXT NOT NULL)"
+    ],
+    [
+     "table",
+     "comment_resolutions",
+     "comment_resolutions",
+     "CREATE TABLE comment_resolutions (\n    comment INTEGER PRIMARY KEY REFERENCES comments(id), note TEXT NOT NULL DEFAULT '', at TEXT NOT NULL,\n    actor TEXT NOT NULL, uid TEXT)"
+    ],
+    [
+     "table",
+     "comments",
+     "comments",
+     "CREATE TABLE comments (\n    id INTEGER PRIMARY KEY, version INTEGER NOT NULL REFERENCES article_versions(id), position INTEGER,\n    text TEXT NOT NULL CHECK (length(trim(text)) > 0), at TEXT NOT NULL, actor TEXT NOT NULL, uid TEXT)"
+    ],
+    [
+     "table",
+     "entries",
+     "entries",
+     "CREATE TABLE entries (\n    id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('organisation', 'vorschrift', 'regelungsvorhaben', 'thema', 'sonstiges')),\n    identity TEXT NOT NULL UNIQUE, title TEXT NOT NULL, created_at TEXT NOT NULL, created_by TEXT NOT NULL, uid TEXT)"
+    ],
+    [
+     "table",
+     "erasure_guard",
+     "erasure_guard",
+     "CREATE TABLE erasure_guard (id INTEGER PRIMARY KEY CHECK (0))"
+    ],
+    [
+     "table",
+     "erasure_orders",
+     "erasure_orders",
+     "CREATE TABLE erasure_orders (uid TEXT PRIMARY KEY, cause TEXT NOT NULL, run TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('v2', 'v1')), core_sha256 TEXT, fields TEXT NOT NULL, old_sha256 TEXT NOT NULL, new_sha256 TEXT NOT NULL, predecessor TEXT, intermediate TEXT NOT NULL, identity TEXT, state TEXT NOT NULL CHECK (state IN ('planned', 'done', 'abandoned')), at TEXT NOT NULL, CHECK ((kind = 'v2') = (core_sha256 IS NOT NULL)), CHECK ((kind = 'v1') = (identity IS NOT NULL)))"
+    ],
+    [
+     "table",
+     "erasures",
+     "erasures",
+     "CREATE TABLE erasures (uid TEXT PRIMARY KEY, cause TEXT NOT NULL, target_table TEXT NOT NULL, target_uid TEXT NOT NULL, target_column TEXT NOT NULL, before TEXT, after TEXT, expected TEXT, state TEXT NOT NULL CHECK (state IN ('open', 'applied')), at TEXT NOT NULL, guard INTEGER REFERENCES erasure_guard(id) DEFERRABLE INITIALLY DEFERRED, erasure_order TEXT, CHECK ((state = 'open') = (guard IS NOT NULL)), CHECK (state = 'applied' OR expected IS NOT NULL), CHECK (state = 'open' OR (expected IS NULL) = (target_table NOT IN ('model-run-proof', 'model-run-proof-v1'))), CHECK ((erasure_order IS NOT NULL) = (target_table IN ('model-run-proof', 'model-run-proof-v1'))))"
+    ],
+    [
+     "table",
+     "evidence",
+     "evidence",
+     "CREATE TABLE evidence (\n    id INTEGER PRIMARY KEY, claim INTEGER NOT NULL REFERENCES claims(id),\n    kind TEXT NOT NULL CHECK (kind IN ('quote', 'history')),\n    direction TEXT NOT NULL CHECK (direction IN ('supports', 'contradicts', 'context')),\n    text_version INTEGER REFERENCES text_versions(id), char_start INTEGER, char_end INTEGER,\n    byte_start INTEGER, byte_end INTEGER, page INTEGER, quote TEXT,\n    quote_status TEXT CHECK (quote_status IN ('verified', 'not_found')), quote_method TEXT,\n    history_ref INTEGER REFERENCES history_refs(id), replaces INTEGER REFERENCES evidence(id),\n    added_at TEXT NOT NULL, added_by TEXT NOT NULL, uid TEXT,\n    CHECK ((kind = 'quote') = (text_version IS NOT NULL AND quote_status IS NOT NULL)),\n    CHECK ((kind = 'history') = (history_ref IS NOT NULL)))"
+    ],
+    [
+     "table",
+     "evidence_states",
+     "evidence_states",
+     "CREATE TABLE evidence_states (\n    id INTEGER PRIMARY KEY, claim INTEGER NOT NULL REFERENCES claims(id), number INTEGER NOT NULL,\n    digest TEXT NOT NULL, evidence TEXT NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL, uid TEXT,\n    UNIQUE (claim, number))"
+    ],
+    [
+     "table",
+     "exports",
+     "exports",
+     "CREATE TABLE exports (\n    id INTEGER PRIMARY KEY, article INTEGER NOT NULL REFERENCES articles(id),\n    version INTEGER NOT NULL REFERENCES article_versions(id), purpose TEXT NOT NULL, out_dir TEXT NOT NULL,\n    manifest_sha256 TEXT NOT NULL, manifest TEXT NOT NULL, at TEXT NOT NULL, actor TEXT NOT NULL, uid TEXT)"
+    ],
+    [
+     "table",
+     "history_refs",
+     "history_refs",
+     "CREATE TABLE history_refs (\n    id INTEGER PRIMARY KEY, key TEXT NOT NULL, family TEXT NOT NULL, unit TEXT NOT NULL, label TEXT NOT NULL,\n    version_sha256 TEXT NOT NULL, version_kind TEXT, inputs TEXT NOT NULL, inputs_sha256 TEXT NOT NULL,\n    processing TEXT NOT NULL, snapshot TEXT NOT NULL, snapshot_sha256 TEXT NOT NULL,\n    result_sha256 TEXT NOT NULL, origin TEXT NOT NULL CHECK (origin IN ('file', 'recomputed')),\n    created_at TEXT NOT NULL, created_by TEXT NOT NULL, uid TEXT)"
+    ],
+    [
+     "table",
+     "invalidations",
+     "invalidations",
+     "CREATE TABLE invalidations (\n    evidence INTEGER PRIMARY KEY REFERENCES evidence(id),\n    cause TEXT NOT NULL CHECK (cause IN ('changed', 'withdrawn')), detail TEXT NOT NULL,\n    at TEXT NOT NULL, actor TEXT NOT NULL, uid TEXT)"
+    ],
+    [
+     "table",
+     "link_removals",
+     "link_removals",
+     "CREATE TABLE link_removals (\n    link INTEGER PRIMARY KEY REFERENCES links(id), reason TEXT NOT NULL, at TEXT NOT NULL, actor TEXT NOT NULL, uid TEXT)"
+    ],
+    [
+     "table",
+     "links",
+     "links",
+     "CREATE TABLE links (\n    id INTEGER PRIMARY KEY, from_kind TEXT NOT NULL CHECK (from_kind IN ('claim', 'entry', 'case', 'original', 'history_ref')), from_id TEXT NOT NULL,\n    relation TEXT NOT NULL CHECK (relation IN ('concerns', 'contradicts', 'supports', 'mentions', 'part_of')),\n    to_kind TEXT NOT NULL CHECK (to_kind IN ('claim', 'entry', 'case', 'original', 'history_ref')), to_id TEXT NOT NULL,\n    basis INTEGER REFERENCES claims(id), note TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, actor TEXT NOT NULL, uid TEXT)"
+    ],
+    [
+     "table",
+     "model_runs",
+     "model_runs",
+     "CREATE TABLE model_runs (\n    id INTEGER PRIMARY KEY, provider TEXT NOT NULL, model TEXT NOT NULL, model_version TEXT NOT NULL DEFAULT '',\n    configuration TEXT NOT NULL, external INTEGER NOT NULL CHECK (external IN (0, 1)), inputs TEXT NOT NULL,\n    prompt_sha256 TEXT NOT NULL DEFAULT '', outcome TEXT NOT NULL CHECK (outcome IN ('ok', 'failed')),\n    detail TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, actor TEXT NOT NULL, uid TEXT)"
+    ],
+    [
+     "table",
+     "passage_reviews",
+     "passage_reviews",
+     "CREATE TABLE passage_reviews (\n    id INTEGER PRIMARY KEY, article INTEGER NOT NULL REFERENCES articles(id), passage INTEGER NOT NULL\n    REFERENCES passages(id), text_sha256 TEXT NOT NULL, context_sha256 TEXT NOT NULL, states TEXT NOT NULL,\n    asserts_fact INTEGER NOT NULL CHECK (asserts_fact IN (0, 1)),\n    basis TEXT NOT NULL CHECK (basis IN ('belegt', 'allgemein_bekannt', 'keine_tatsache')),\n    result TEXT NOT NULL CHECK (result IN ('ok', 'change')), finding TEXT NOT NULL DEFAULT '',\n    note TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, actor TEXT NOT NULL, uid TEXT)"
+    ],
+    [
+     "table",
+     "passages",
+     "passages",
+     "CREATE TABLE passages (\n    id INTEGER PRIMARY KEY, version INTEGER NOT NULL REFERENCES article_versions(id), position INTEGER NOT NULL,\n    kind TEXT NOT NULL, text TEXT NOT NULL, label TEXT CHECK (label IS NULL OR label IN ('tatsache', 'quellenaussage', 'hypothese', 'meinung', 'einordnung', 'ueberleitung')),\n    section TEXT NOT NULL, table_head TEXT NOT NULL DEFAULT '', claims TEXT NOT NULL, neighbours TEXT NOT NULL,\n    start INTEGER NOT NULL, end INTEGER NOT NULL, text_sha256 TEXT NOT NULL, context_sha256 TEXT NOT NULL, uid TEXT, shares TEXT NOT NULL DEFAULT '[]',\n    UNIQUE (version, position))"
+    ],
+    [
+     "table",
+     "proposal_decisions",
+     "proposal_decisions",
+     "CREATE TABLE proposal_decisions (\n    proposal INTEGER PRIMARY KEY REFERENCES text_proposals(id),\n    decision TEXT NOT NULL CHECK (decision IN ('adopted', 'rejected')), new_version INTEGER\n    REFERENCES article_versions(id), at TEXT NOT NULL, actor TEXT NOT NULL, uid TEXT)"
+    ],
+    [
+     "table",
+     "publications",
+     "publications",
+     "CREATE TABLE publications (\n    id INTEGER PRIMARY KEY, export INTEGER NOT NULL REFERENCES exports(id), target TEXT NOT NULL,\n    legal_review TEXT NOT NULL, compliance TEXT NOT NULL,\n    event TEXT NOT NULL CHECK (event IN ('published', 'updated', 'withdrawn')), at TEXT NOT NULL, actor TEXT NOT NULL, uid TEXT)"
+    ],
+    [
+     "table",
+     "shares",
+     "shares",
+     "CREATE TABLE shares (\n    id INTEGER PRIMARY KEY, uid TEXT,\n    claim INTEGER NOT NULL REFERENCES claims(id), state INTEGER NOT NULL REFERENCES evidence_states(id),\n    target TEXT NOT NULL CHECK (length(target) = 32 AND target NOT GLOB '*[^0-9a-f]*'),\n    purpose TEXT NOT NULL CHECK (length(trim(purpose)) > 0),\n    source_protection TEXT NOT NULL CHECK (source_protection IN ('standard', 'keine_externe_ki')),\n    carried INTEGER NOT NULL CHECK (carried IN (0, 1)),\n    created_at TEXT NOT NULL, created_by TEXT NOT NULL CHECK (length(trim(created_by)) > 0),\n    revoked_at TEXT, revoked_by TEXT, revoked_reason TEXT,\n    CHECK ((revoked_at IS NULL) = (revoked_by IS NULL) AND (revoked_at IS NULL) = (revoked_reason IS NULL)))"
+    ],
+    [
+     "table",
+     "supersession_ends",
+     "supersession_ends",
+     "CREATE TABLE supersession_ends (\n    id INTEGER PRIMARY KEY, uid TEXT,\n    claim INTEGER NOT NULL REFERENCES claims(id), successor INTEGER NOT NULL REFERENCES claims(id),\n    reason TEXT NOT NULL CHECK (reason IN ('korrektur_irrtuemlich', 'falsche_aussage_ersetzt', 'korrektur_verworfen', 'eigenstaendige_aussage')),\n    at TEXT NOT NULL, actor TEXT NOT NULL CHECK (length(trim(actor)) > 0),\n    UNIQUE (claim, successor), CHECK (claim != successor))"
+    ],
+    [
+     "table",
+     "text_failures",
+     "text_failures",
+     "CREATE TABLE text_failures (\n    id INTEGER PRIMARY KEY,\n    original_sha256 TEXT NOT NULL,\n    pointer TEXT NOT NULL DEFAULT '',\n    representation TEXT NOT NULL,\n    code TEXT NOT NULL,\n    number,\n    tool TEXT NOT NULL,\n    tool_version TEXT NOT NULL,\n    at TEXT NOT NULL,\n    actor TEXT NOT NULL,\n    UNIQUE (original_sha256, pointer, representation),\n    CHECK (code IN ('pdf_not_opened', 'pdf_password', 'pdf_text_not_permitted', 'pdftotext_failed', 'time_limit', 'text_limit', 'cpu_limit', 'memory_budget', 'watch_lost', 'signal', 'output_held', 'limits_not_set', 'isolation_unavailable', 'memory_unreadable', 'pdftotext_missing', 'no_text_layer', 'no_json_text', 'text_not_decodable', 'other')),\n    CHECK (number IS NULL OR typeof(number) IN ('integer', 'real')),\n    CHECK (tool IN ('pdftotext', 'json-pointer', 'html-text-extraction', 'utf-8')),\n    CHECK (typeof(original_sha256) = 'text' AND length(original_sha256) = 64\n           AND original_sha256 NOT GLOB '*[^0-9a-f]*'),\n    CHECK (typeof(pointer) = 'text' AND typeof(representation) = 'text' AND typeof(tool_version) = 'text'\n           AND typeof(at) = 'text' AND typeof(actor) = 'text'),\n    CHECK (representation IN ('pdftotext (reading order)', 'deterministic HTML text extraction (markup removed, entities decoded, content the markup hides left out, blocks separated by an empty line; style sheets and scripts not evaluated)', 'UTF-8 text of the original')\n           OR representation = 'JSON field ' || CASE pointer WHEN '' THEN '/text' ELSE pointer END),\n    CHECK (at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]*'\n           AND length(at) <= 40),\n    CHECK (length(tool_version) <= 200 AND length(pointer) <= 1000)\n)"
+    ],
+    [
+     "table",
+     "text_proposals",
+     "text_proposals",
+     "CREATE TABLE text_proposals (\n    id INTEGER PRIMARY KEY, version INTEGER NOT NULL REFERENCES article_versions(id), position INTEGER NOT NULL,\n    text TEXT NOT NULL CHECK (length(trim(text)) > 0), origin TEXT NOT NULL CHECK (origin IN ('person', 'model')),\n    model_run INTEGER REFERENCES model_runs(id), at TEXT NOT NULL, actor TEXT NOT NULL, uid TEXT,\n    CHECK ((origin = 'model') = (model_run IS NOT NULL)))"
+    ],
+    [
+     "table",
+     "text_releases",
+     "text_releases",
+     "CREATE TABLE text_releases (\n    id INTEGER PRIMARY KEY, claim INTEGER NOT NULL REFERENCES claims(id), evidence TEXT NOT NULL,\n    at TEXT NOT NULL, actor TEXT NOT NULL, uid TEXT, note TEXT NOT NULL DEFAULT '')"
+    ],
+    [
+     "table",
+     "text_versions",
+     "text_versions",
+     "CREATE TABLE text_versions (\n    id INTEGER PRIMARY KEY, sha256 TEXT NOT NULL, original_sha256 TEXT NOT NULL, retrieval_id TEXT NOT NULL,\n    pointer TEXT NOT NULL DEFAULT '', representation TEXT NOT NULL, tool TEXT NOT NULL, tool_version TEXT NOT NULL,\n    chars INTEGER NOT NULL, pages INTEGER, created_at TEXT NOT NULL, created_by TEXT NOT NULL, uid TEXT,\n    diag_syntax_errors INTEGER, diag_internal_errors INTEGER, diag_syntax_warnings INTEGER, diag_other INTEGER,\n    diag_complete INTEGER, possibly_incomplete INTEGER,\n    UNIQUE (sha256, original_sha256, pointer, representation),\n    CHECK ((diag_syntax_errors IS NULL AND diag_internal_errors IS NULL AND diag_syntax_warnings IS NULL AND diag_other IS NULL AND diag_complete IS NULL AND possibly_incomplete IS NULL)\n        OR (typeof(diag_syntax_errors) = 'integer' AND diag_syntax_errors >= 0 AND typeof(diag_internal_errors) = 'integer' AND diag_internal_errors >= 0 AND typeof(diag_syntax_warnings) = 'integer' AND diag_syntax_warnings >= 0 AND typeof(diag_other) = 'integer' AND diag_other >= 0\n            AND typeof(diag_complete) = 'integer' AND diag_complete IN (0, 1)\n            AND typeof(possibly_incomplete) = 'integer'\n            AND possibly_incomplete = (diag_syntax_errors + diag_internal_errors + diag_syntax_warnings + diag_other > 0 OR diag_complete = 0))))"
+    ],
+    [
+     "table",
+     "verifications",
+     "verifications",
+     "CREATE TABLE verifications (\n    id INTEGER PRIMARY KEY, evidence INTEGER NOT NULL REFERENCES evidence(id),\n    method TEXT NOT NULL CHECK (method IN ('recomputed', 'stored-text')),\n    result TEXT NOT NULL CHECK (result IN ('ok', 'changed', 'unavailable')),\n    detail TEXT NOT NULL, at TEXT NOT NULL, actor TEXT NOT NULL, uid TEXT)"
+    ],
+    [
+     "table",
+     "wording_marks",
+     "wording_marks",
+     "CREATE TABLE wording_marks (\n    kind TEXT NOT NULL CHECK (kind IN ('claim', 'quote')),\n    id INTEGER NOT NULL,\n    mark INTEGER,\n    PRIMARY KEY (kind, id)\n)"
+    ],
+    [
+     "table",
+     "wording_marks_procedure",
+     "wording_marks_procedure",
+     "CREATE TABLE wording_marks_procedure (\n    id INTEGER PRIMARY KEY CHECK (id = 1),\n    procedure TEXT NOT NULL\n)"
+    ],
+    [
+     "trigger",
+     "article_events_erased",
+     "article_events",
+     "CREATE TRIGGER article_events_erased AFTER UPDATE ON article_events BEGIN\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'article_events' AND target_uid = OLD.uid AND target_column = 'note' AND expected IS NEW.note AND NEW.note IS NOT OLD.note;\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'article_events' AND target_uid = OLD.uid AND target_column = 'purpose' AND expected IS NEW.purpose AND NEW.purpose IS NOT OLD.purpose;\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'article_events' AND target_uid = OLD.uid AND target_column = 'actor' AND expected IS NEW.actor AND NEW.actor IS NOT OLD.actor;\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'article_events' AND target_uid = OLD.uid AND target_column = 'binding' AND expected IS NEW.binding AND NEW.binding IS NOT OLD.binding;\nEND"
+    ],
+    [
+     "trigger",
+     "article_events_fixed",
+     "article_events",
+     "CREATE TRIGGER article_events_fixed BEFORE UPDATE ON article_events WHEN NEW.id IS NOT OLD.id OR NEW.version IS NOT OLD.version OR NEW.status IS NOT OLD.status OR NEW.version_sha256 IS NOT OLD.version_sha256 OR NEW.at IS NOT OLD.at OR (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR (NEW.note IS NOT OLD.note AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'article_events' AND target_uid = OLD.uid AND target_column = 'note' AND expected IS NEW.note)) OR (NEW.purpose IS NOT OLD.purpose AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'article_events' AND target_uid = OLD.uid AND target_column = 'purpose' AND expected IS NEW.purpose)) OR (NEW.actor IS NOT OLD.actor AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'article_events' AND target_uid = OLD.uid AND target_column = 'actor' AND expected IS NEW.actor)) OR (NEW.binding IS NOT OLD.binding AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'article_events' AND target_uid = OLD.uid AND target_column = 'binding' AND expected IS NEW.binding)) BEGIN SELECT RAISE(ABORT, 'article_events: changed only by an open erasure record, to its fixed value'); END"
+    ],
+    [
+     "trigger",
+     "article_events_kept",
+     "article_events",
+     "CREATE TRIGGER article_events_kept BEFORE DELETE ON article_events BEGIN SELECT RAISE(ABORT, 'article_events: kept'); END"
+    ],
+    [
+     "trigger",
+     "article_events_never_replaced",
+     "article_events",
+     "CREATE TRIGGER article_events_never_replaced BEFORE INSERT ON article_events WHEN EXISTS (SELECT 1 FROM article_events WHERE id = NEW.id) OR EXISTS (SELECT 1 FROM article_events WHERE uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "article_events_uid_checked",
+     "article_events",
+     "CREATE TRIGGER article_events_uid_checked BEFORE INSERT ON article_events WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "article_events_uid_given",
+     "article_events",
+     "CREATE TRIGGER article_events_uid_given AFTER INSERT ON article_events WHEN NEW.uid IS NULL\nBEGIN UPDATE article_events SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "article_events_uid_kept",
+     "article_events",
+     "CREATE TRIGGER article_events_uid_kept BEFORE UPDATE OF uid ON article_events\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "article_versions_erased",
+     "article_versions",
+     "CREATE TRIGGER article_versions_erased AFTER UPDATE ON article_versions BEGIN\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'article_versions' AND target_uid = OLD.uid AND target_column = 'title' AND expected IS NEW.title AND NEW.title IS NOT OLD.title;\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'article_versions' AND target_uid = OLD.uid AND target_column = 'body' AND expected IS NEW.body AND NEW.body IS NOT OLD.body;\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'article_versions' AND target_uid = OLD.uid AND target_column = 'sha256' AND expected IS NEW.sha256 AND NEW.sha256 IS NOT OLD.sha256;\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'article_versions' AND target_uid = OLD.uid AND target_column = 'tools' AND expected IS NEW.tools AND NEW.tools IS NOT OLD.tools;\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'article_versions' AND target_uid = OLD.uid AND target_column = 'source_name' AND expected IS NEW.source_name AND NEW.source_name IS NOT OLD.source_name;\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'article_versions' AND target_uid = OLD.uid AND target_column = 'created_by' AND expected IS NEW.created_by AND NEW.created_by IS NOT OLD.created_by;\nEND"
+    ],
+    [
+     "trigger",
+     "article_versions_fixed",
+     "article_versions",
+     "CREATE TRIGGER article_versions_fixed BEFORE UPDATE ON article_versions WHEN NEW.id IS NOT OLD.id OR NEW.article IS NOT OLD.article OR NEW.number IS NOT OLD.number OR NEW.parent IS NOT OLD.parent OR NEW.origin IS NOT OLD.origin OR NEW.source_sha256 IS NOT OLD.source_sha256 OR NEW.parser IS NOT OLD.parser OR NEW.created_at IS NOT OLD.created_at OR (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR (NEW.title IS NOT OLD.title AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'article_versions' AND target_uid = OLD.uid AND target_column = 'title' AND expected IS NEW.title)) OR (NEW.body IS NOT OLD.body AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'article_versions' AND target_uid = OLD.uid AND target_column = 'body' AND expected IS NEW.body)) OR (NEW.sha256 IS NOT OLD.sha256 AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'article_versions' AND target_uid = OLD.uid AND target_column = 'sha256' AND expected IS NEW.sha256)) OR (NEW.tools IS NOT OLD.tools AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'article_versions' AND target_uid = OLD.uid AND target_column = 'tools' AND expected IS NEW.tools)) OR (NEW.source_name IS NOT OLD.source_name AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'article_versions' AND target_uid = OLD.uid AND target_column = 'source_name' AND expected IS NEW.source_name)) OR (NEW.created_by IS NOT OLD.created_by AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'article_versions' AND target_uid = OLD.uid AND target_column = 'created_by' AND expected IS NEW.created_by)) BEGIN SELECT RAISE(ABORT, 'article_versions: changed only by an open erasure record, to its fixed value'); END"
+    ],
+    [
+     "trigger",
+     "article_versions_kept",
+     "article_versions",
+     "CREATE TRIGGER article_versions_kept BEFORE DELETE ON article_versions BEGIN SELECT RAISE(ABORT, 'article_versions: kept'); END"
+    ],
+    [
+     "trigger",
+     "article_versions_never_replaced",
+     "article_versions",
+     "CREATE TRIGGER article_versions_never_replaced BEFORE INSERT ON article_versions WHEN EXISTS (SELECT 1 FROM article_versions WHERE id = NEW.id) OR EXISTS (SELECT 1 FROM article_versions WHERE article = NEW.article AND number = NEW.number) OR EXISTS (SELECT 1 FROM article_versions WHERE uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "article_versions_uid_checked",
+     "article_versions",
+     "CREATE TRIGGER article_versions_uid_checked BEFORE INSERT ON article_versions WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "article_versions_uid_given",
+     "article_versions",
+     "CREATE TRIGGER article_versions_uid_given AFTER INSERT ON article_versions WHEN NEW.uid IS NULL\nBEGIN UPDATE article_versions SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "article_versions_uid_kept",
+     "article_versions",
+     "CREATE TRIGGER article_versions_uid_kept BEFORE UPDATE OF uid ON article_versions\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "articles_never_replaced",
+     "articles",
+     "CREATE TRIGGER articles_never_replaced BEFORE INSERT ON articles WHEN EXISTS (SELECT 1 FROM articles WHERE id = NEW.id) OR EXISTS (SELECT 1 FROM articles WHERE slug = NEW.slug) OR EXISTS (SELECT 1 FROM articles WHERE uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "articles_uid_checked",
+     "articles",
+     "CREATE TRIGGER articles_uid_checked BEFORE INSERT ON articles WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "articles_uid_given",
+     "articles",
+     "CREATE TRIGGER articles_uid_given AFTER INSERT ON articles WHEN NEW.uid IS NULL\nBEGIN UPDATE articles SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "articles_uid_kept",
+     "articles",
+     "CREATE TRIGGER articles_uid_kept BEFORE UPDATE OF uid ON articles\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "assessments_never_replaced",
+     "assessments",
+     "CREATE TRIGGER assessments_never_replaced BEFORE INSERT ON assessments WHEN EXISTS (SELECT 1 FROM assessments WHERE id = NEW.id) OR EXISTS (SELECT 1 FROM assessments WHERE uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "assessments_uid_checked",
+     "assessments",
+     "CREATE TRIGGER assessments_uid_checked BEFORE INSERT ON assessments WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "assessments_uid_given",
+     "assessments",
+     "CREATE TRIGGER assessments_uid_given AFTER INSERT ON assessments WHEN NEW.uid IS NULL\nBEGIN UPDATE assessments SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "assessments_uid_kept",
+     "assessments",
+     "CREATE TRIGGER assessments_uid_kept BEFORE UPDATE OF uid ON assessments\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "basis_releases_erased",
+     "basis_releases",
+     "CREATE TRIGGER basis_releases_erased AFTER UPDATE ON basis_releases BEGIN\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'basis_releases' AND target_uid = OLD.uid AND target_column = 'actor' AND expected IS NEW.actor AND NEW.actor IS NOT OLD.actor;\nEND"
+    ],
+    [
+     "trigger",
+     "basis_releases_fixed",
+     "basis_releases",
+     "CREATE TRIGGER basis_releases_fixed BEFORE UPDATE ON basis_releases WHEN NEW.id IS NOT OLD.id OR NEW.basis IS NOT OLD.basis OR NEW.claim IS NOT OLD.claim OR NEW.state_uid IS NOT OLD.state_uid OR NEW.at IS NOT OLD.at OR (NEW.actor IS NOT OLD.actor AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'basis_releases' AND target_uid = OLD.uid AND target_column = 'actor' AND expected IS NEW.actor)) BEGIN SELECT RAISE(ABORT, 'a decision after the end of a basis is never changed'); END"
+    ],
+    [
+     "trigger",
+     "basis_releases_kept",
+     "basis_releases",
+     "CREATE TRIGGER basis_releases_kept BEFORE DELETE ON basis_releases\nBEGIN SELECT RAISE(ABORT, 'a decision after the end of a basis is never deleted'); END"
+    ],
+    [
+     "trigger",
+     "basis_releases_never_replaced",
+     "basis_releases",
+     "CREATE TRIGGER basis_releases_never_replaced BEFORE INSERT ON basis_releases WHEN EXISTS (SELECT 1 FROM basis_releases WHERE id = NEW.id) OR EXISTS (SELECT 1 FROM basis_releases WHERE uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "basis_releases_uid_checked",
+     "basis_releases",
+     "CREATE TRIGGER basis_releases_uid_checked BEFORE INSERT ON basis_releases WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "basis_releases_uid_given",
+     "basis_releases",
+     "CREATE TRIGGER basis_releases_uid_given AFTER INSERT ON basis_releases WHEN NEW.uid IS NULL\nBEGIN UPDATE basis_releases SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "basis_releases_uid_kept",
+     "basis_releases",
+     "CREATE TRIGGER basis_releases_uid_kept BEFORE UPDATE OF uid ON basis_releases\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "blocks_never_replaced",
+     "blocks",
+     "CREATE TRIGGER blocks_never_replaced BEFORE INSERT ON blocks WHEN EXISTS (SELECT 1 FROM blocks WHERE id = NEW.id) OR EXISTS (SELECT 1 FROM blocks WHERE uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "blocks_uid_checked",
+     "blocks",
+     "CREATE TRIGGER blocks_uid_checked BEFORE INSERT ON blocks WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "blocks_uid_given",
+     "blocks",
+     "CREATE TRIGGER blocks_uid_given AFTER INSERT ON blocks WHEN NEW.uid IS NULL\nBEGIN UPDATE blocks SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "blocks_uid_kept",
+     "blocks",
+     "CREATE TRIGGER blocks_uid_kept BEFORE UPDATE OF uid ON blocks\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "claim_bases_erased",
+     "claim_bases",
+     "CREATE TRIGGER claim_bases_erased AFTER UPDATE ON claim_bases BEGIN\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'claim_bases' AND target_uid = OLD.uid AND target_column = 'actor' AND expected IS NEW.actor AND NEW.actor IS NOT OLD.actor;\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'claim_bases' AND target_uid = OLD.uid AND target_column = 'ended_by' AND expected IS NEW.ended_by AND NEW.ended_by IS NOT OLD.ended_by;\nEND"
+    ],
+    [
+     "trigger",
+     "claim_bases_fixed",
+     "claim_bases",
+     "CREATE TRIGGER claim_bases_fixed BEFORE UPDATE ON claim_bases WHEN NEW.id IS NOT OLD.id OR NEW.claim IS NOT OLD.claim OR NEW.share IS NOT OLD.share OR NEW.state_uid IS NOT OLD.state_uid OR NEW.source IS NOT OLD.source OR NEW.at IS NOT OLD.at OR (NEW.actor IS NOT OLD.actor AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'claim_bases' AND target_uid = OLD.uid AND target_column = 'actor' AND expected IS NEW.actor)) OR (OLD.ended_at IS NOT NULL AND (NEW.ended_at IS NOT OLD.ended_at OR (NEW.ended_by IS NOT OLD.ended_by AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'claim_bases' AND target_uid = OLD.uid AND target_column = 'ended_by' AND expected IS NEW.ended_by)) OR NEW.level IS NOT OLD.level)) BEGIN SELECT RAISE(ABORT, 'what a basis names never changes, and its end is never taken back'); END"
+    ],
+    [
+     "trigger",
+     "claim_bases_kept",
+     "claim_bases",
+     "CREATE TRIGGER claim_bases_kept BEFORE DELETE ON claim_bases\nBEGIN SELECT RAISE(ABORT, 'a basis is ended, never deleted'); END"
+    ],
+    [
+     "trigger",
+     "claim_bases_never_replaced",
+     "claim_bases",
+     "CREATE TRIGGER claim_bases_never_replaced BEFORE INSERT ON claim_bases WHEN EXISTS (SELECT 1 FROM claim_bases WHERE id = NEW.id) OR EXISTS (SELECT 1 FROM claim_bases WHERE uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "claim_bases_uid_checked",
+     "claim_bases",
+     "CREATE TRIGGER claim_bases_uid_checked BEFORE INSERT ON claim_bases WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "claim_bases_uid_given",
+     "claim_bases",
+     "CREATE TRIGGER claim_bases_uid_given AFTER INSERT ON claim_bases WHEN NEW.uid IS NULL\nBEGIN UPDATE claim_bases SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "claim_bases_uid_kept",
+     "claim_bases",
+     "CREATE TRIGGER claim_bases_uid_kept BEFORE UPDATE OF uid ON claim_bases\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "claims_mark_changed",
+     "claims",
+     "CREATE TRIGGER claims_mark_changed AFTER UPDATE OF text ON claims\nBEGIN\n    DELETE FROM wording_marks WHERE kind = 'claim' AND id = OLD.id;\n    INSERT OR REPLACE INTO wording_marks (kind, id, mark) SELECT 'claim', NEW.id, NULL WHERE COALESCE(NEW.text, '') != '';\nEND"
+    ],
+    [
+     "trigger",
+     "claims_mark_gone",
+     "claims",
+     "CREATE TRIGGER claims_mark_gone AFTER DELETE ON claims\nBEGIN\n    DELETE FROM wording_marks WHERE kind = 'claim' AND id = OLD.id;\nEND"
+    ],
+    [
+     "trigger",
+     "claims_mark_new",
+     "claims",
+     "CREATE TRIGGER claims_mark_new AFTER INSERT ON claims\nBEGIN\n    INSERT OR REPLACE INTO wording_marks (kind, id, mark) SELECT 'claim', NEW.id, NULL WHERE COALESCE(NEW.text, '') != '';\nEND"
+    ],
+    [
+     "trigger",
+     "claims_never_replaced",
+     "claims",
+     "CREATE TRIGGER claims_never_replaced BEFORE INSERT ON claims WHEN EXISTS (SELECT 1 FROM claims WHERE id = NEW.id) OR EXISTS (SELECT 1 FROM claims WHERE uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "claims_uid_checked",
+     "claims",
+     "CREATE TRIGGER claims_uid_checked BEFORE INSERT ON claims WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "claims_uid_given",
+     "claims",
+     "CREATE TRIGGER claims_uid_given AFTER INSERT ON claims WHEN NEW.uid IS NULL\nBEGIN UPDATE claims SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "claims_uid_kept",
+     "claims",
+     "CREATE TRIGGER claims_uid_kept BEFORE UPDATE OF uid ON claims\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "collection_events_erased",
+     "collection_events",
+     "CREATE TRIGGER collection_events_erased AFTER UPDATE ON collection_events BEGIN\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'collection_events' AND target_uid = OLD.uid AND target_column = 'note' AND expected IS NEW.note AND NEW.note IS NOT OLD.note;\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'collection_events' AND target_uid = OLD.uid AND target_column = 'purpose' AND expected IS NEW.purpose AND NEW.purpose IS NOT OLD.purpose;\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'collection_events' AND target_uid = OLD.uid AND target_column = 'binding' AND expected IS NEW.binding AND NEW.binding IS NOT OLD.binding;\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'collection_events' AND target_uid = OLD.uid AND target_column = 'actor' AND expected IS NEW.actor AND NEW.actor IS NOT OLD.actor;\nEND"
+    ],
+    [
+     "trigger",
+     "collection_events_fixed",
+     "collection_events",
+     "CREATE TRIGGER collection_events_fixed BEFORE UPDATE ON collection_events WHEN NEW.id IS NOT OLD.id OR NEW.version IS NOT OLD.version OR NEW.status IS NOT OLD.status OR NEW.version_sha256 IS NOT OLD.version_sha256 OR NEW.at IS NOT OLD.at OR (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR (NEW.note IS NOT OLD.note AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'collection_events' AND target_uid = OLD.uid AND target_column = 'note' AND expected IS NEW.note)) OR (NEW.purpose IS NOT OLD.purpose AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'collection_events' AND target_uid = OLD.uid AND target_column = 'purpose' AND expected IS NEW.purpose)) OR (NEW.binding IS NOT OLD.binding AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'collection_events' AND target_uid = OLD.uid AND target_column = 'binding' AND expected IS NEW.binding)) OR (NEW.actor IS NOT OLD.actor AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'collection_events' AND target_uid = OLD.uid AND target_column = 'actor' AND expected IS NEW.actor)) BEGIN SELECT RAISE(ABORT, 'collection_events: changed only by an open erasure record, to its fixed value'); END"
+    ],
+    [
+     "trigger",
+     "collection_events_kept",
+     "collection_events",
+     "CREATE TRIGGER collection_events_kept BEFORE DELETE ON collection_events\nBEGIN SELECT RAISE(ABORT, 'an approval or withdrawal of a collection is never deleted'); END"
+    ],
+    [
+     "trigger",
+     "collection_events_never_replaced",
+     "collection_events",
+     "CREATE TRIGGER collection_events_never_replaced BEFORE INSERT ON collection_events WHEN EXISTS (SELECT 1 FROM collection_events WHERE id = NEW.id) OR EXISTS (SELECT 1 FROM collection_events WHERE uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "collection_events_uid_checked",
+     "collection_events",
+     "CREATE TRIGGER collection_events_uid_checked BEFORE INSERT ON collection_events WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "collection_events_uid_given",
+     "collection_events",
+     "CREATE TRIGGER collection_events_uid_given AFTER INSERT ON collection_events WHEN NEW.uid IS NULL\nBEGIN UPDATE collection_events SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "collection_events_uid_kept",
+     "collection_events",
+     "CREATE TRIGGER collection_events_uid_kept BEFORE UPDATE OF uid ON collection_events\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "collection_exports_erased",
+     "collection_exports",
+     "CREATE TRIGGER collection_exports_erased AFTER UPDATE ON collection_exports BEGIN\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'collection_exports' AND target_uid = OLD.uid AND target_column = 'purpose' AND expected IS NEW.purpose AND NEW.purpose IS NOT OLD.purpose;\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'collection_exports' AND target_uid = OLD.uid AND target_column = 'out_dir' AND expected IS NEW.out_dir AND NEW.out_dir IS NOT OLD.out_dir;\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'collection_exports' AND target_uid = OLD.uid AND target_column = 'manifest' AND expected IS NEW.manifest AND NEW.manifest IS NOT OLD.manifest;\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'collection_exports' AND target_uid = OLD.uid AND target_column = 'actor' AND expected IS NEW.actor AND NEW.actor IS NOT OLD.actor;\nEND"
+    ],
+    [
+     "trigger",
+     "collection_exports_fixed",
+     "collection_exports",
+     "CREATE TRIGGER collection_exports_fixed BEFORE UPDATE ON collection_exports WHEN NEW.id IS NOT OLD.id OR NEW.collection IS NOT OLD.collection OR NEW.version IS NOT OLD.version OR NEW.manifest_sha256 IS NOT OLD.manifest_sha256 OR NEW.at IS NOT OLD.at OR (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR (NEW.purpose IS NOT OLD.purpose AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'collection_exports' AND target_uid = OLD.uid AND target_column = 'purpose' AND expected IS NEW.purpose)) OR (NEW.out_dir IS NOT OLD.out_dir AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'collection_exports' AND target_uid = OLD.uid AND target_column = 'out_dir' AND expected IS NEW.out_dir)) OR (NEW.manifest IS NOT OLD.manifest AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'collection_exports' AND target_uid = OLD.uid AND target_column = 'manifest' AND expected IS NEW.manifest)) OR (NEW.actor IS NOT OLD.actor AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'collection_exports' AND target_uid = OLD.uid AND target_column = 'actor' AND expected IS NEW.actor)) BEGIN SELECT RAISE(ABORT, 'collection_exports: changed only by an open erasure record, to its fixed value'); END"
+    ],
+    [
+     "trigger",
+     "collection_exports_kept",
+     "collection_exports",
+     "CREATE TRIGGER collection_exports_kept BEFORE DELETE ON collection_exports\nBEGIN SELECT RAISE(ABORT, 'a recorded export of a collection is never deleted'); END"
+    ],
+    [
+     "trigger",
+     "collection_exports_never_replaced",
+     "collection_exports",
+     "CREATE TRIGGER collection_exports_never_replaced BEFORE INSERT ON collection_exports WHEN EXISTS (SELECT 1 FROM collection_exports WHERE id = NEW.id) OR EXISTS (SELECT 1 FROM collection_exports WHERE uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "collection_exports_uid_checked",
+     "collection_exports",
+     "CREATE TRIGGER collection_exports_uid_checked BEFORE INSERT ON collection_exports WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "collection_exports_uid_given",
+     "collection_exports",
+     "CREATE TRIGGER collection_exports_uid_given AFTER INSERT ON collection_exports WHEN NEW.uid IS NULL\nBEGIN UPDATE collection_exports SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "collection_exports_uid_kept",
+     "collection_exports",
+     "CREATE TRIGGER collection_exports_uid_kept BEFORE UPDATE OF uid ON collection_exports\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "collection_versions_erased",
+     "collection_versions",
+     "CREATE TRIGGER collection_versions_erased AFTER UPDATE ON collection_versions BEGIN\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'collection_versions' AND target_uid = OLD.uid AND target_column = 'title' AND expected IS NEW.title AND NEW.title IS NOT OLD.title;\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'collection_versions' AND target_uid = OLD.uid AND target_column = 'parts' AND expected IS NEW.parts AND NEW.parts IS NOT OLD.parts;\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'collection_versions' AND target_uid = OLD.uid AND target_column = 'sha256' AND expected IS NEW.sha256 AND NEW.sha256 IS NOT OLD.sha256;\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'collection_versions' AND target_uid = OLD.uid AND target_column = 'created_by' AND expected IS NEW.created_by AND NEW.created_by IS NOT OLD.created_by;\nEND"
+    ],
+    [
+     "trigger",
+     "collection_versions_fixed",
+     "collection_versions",
+     "CREATE TRIGGER collection_versions_fixed BEFORE UPDATE ON collection_versions WHEN NEW.id IS NOT OLD.id OR NEW.collection IS NOT OLD.collection OR NEW.number IS NOT OLD.number OR NEW.created_at IS NOT OLD.created_at OR (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR (NEW.title IS NOT OLD.title AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'collection_versions' AND target_uid = OLD.uid AND target_column = 'title' AND expected IS NEW.title)) OR (NEW.parts IS NOT OLD.parts AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'collection_versions' AND target_uid = OLD.uid AND target_column = 'parts' AND expected IS NEW.parts)) OR (NEW.sha256 IS NOT OLD.sha256 AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'collection_versions' AND target_uid = OLD.uid AND target_column = 'sha256' AND expected IS NEW.sha256)) OR (NEW.created_by IS NOT OLD.created_by AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'collection_versions' AND target_uid = OLD.uid AND target_column = 'created_by' AND expected IS NEW.created_by)) BEGIN SELECT RAISE(ABORT, 'collection_versions: changed only by an open erasure record, to its fixed value'); END"
+    ],
+    [
+     "trigger",
+     "collection_versions_kept",
+     "collection_versions",
+     "CREATE TRIGGER collection_versions_kept BEFORE DELETE ON collection_versions\nBEGIN SELECT RAISE(ABORT, 'a version of a collection is never deleted'); END"
+    ],
+    [
+     "trigger",
+     "collection_versions_never_replaced",
+     "collection_versions",
+     "CREATE TRIGGER collection_versions_never_replaced BEFORE INSERT ON collection_versions WHEN EXISTS (SELECT 1 FROM collection_versions WHERE id = NEW.id) OR EXISTS (SELECT 1 FROM collection_versions WHERE uid = NEW.uid) OR EXISTS (SELECT 1 FROM collection_versions WHERE collection = NEW.collection AND number = NEW.number)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "collection_versions_uid_checked",
+     "collection_versions",
+     "CREATE TRIGGER collection_versions_uid_checked BEFORE INSERT ON collection_versions WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "collection_versions_uid_given",
+     "collection_versions",
+     "CREATE TRIGGER collection_versions_uid_given AFTER INSERT ON collection_versions WHEN NEW.uid IS NULL\nBEGIN UPDATE collection_versions SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "collection_versions_uid_kept",
+     "collection_versions",
+     "CREATE TRIGGER collection_versions_uid_kept BEFORE UPDATE OF uid ON collection_versions\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "collections_erased",
+     "collections",
+     "CREATE TRIGGER collections_erased AFTER UPDATE ON collections BEGIN\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'collections' AND target_uid = OLD.uid AND target_column = 'created_by' AND expected IS NEW.created_by AND NEW.created_by IS NOT OLD.created_by;\nEND"
+    ],
+    [
+     "trigger",
+     "collections_fixed",
+     "collections",
+     "CREATE TRIGGER collections_fixed BEFORE UPDATE ON collections WHEN NEW.id IS NOT OLD.id OR NEW.slug IS NOT OLD.slug OR NEW.kind IS NOT OLD.kind OR NEW.created_at IS NOT OLD.created_at OR (NEW.created_by IS NOT OLD.created_by AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'collections' AND target_uid = OLD.uid AND target_column = 'created_by' AND expected IS NEW.created_by)) BEGIN SELECT RAISE(ABORT, 'a collection keeps its name and kind'); END"
+    ],
+    [
+     "trigger",
+     "collections_kept",
+     "collections",
+     "CREATE TRIGGER collections_kept BEFORE DELETE ON collections\nBEGIN SELECT RAISE(ABORT, 'a collection is never deleted'); END"
+    ],
+    [
+     "trigger",
+     "collections_never_replaced",
+     "collections",
+     "CREATE TRIGGER collections_never_replaced BEFORE INSERT ON collections WHEN EXISTS (SELECT 1 FROM collections WHERE id = NEW.id) OR EXISTS (SELECT 1 FROM collections WHERE uid = NEW.uid) OR EXISTS (SELECT 1 FROM collections WHERE slug = NEW.slug)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "collections_uid_checked",
+     "collections",
+     "CREATE TRIGGER collections_uid_checked BEFORE INSERT ON collections WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "collections_uid_given",
+     "collections",
+     "CREATE TRIGGER collections_uid_given AFTER INSERT ON collections WHEN NEW.uid IS NULL\nBEGIN UPDATE collections SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "collections_uid_kept",
+     "collections",
+     "CREATE TRIGGER collections_uid_kept BEFORE UPDATE OF uid ON collections\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "comment_resolutions_never_replaced",
+     "comment_resolutions",
+     "CREATE TRIGGER comment_resolutions_never_replaced BEFORE INSERT ON comment_resolutions WHEN EXISTS (SELECT 1 FROM comment_resolutions WHERE comment = NEW.comment) OR EXISTS (SELECT 1 FROM comment_resolutions WHERE uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "comment_resolutions_uid_checked",
+     "comment_resolutions",
+     "CREATE TRIGGER comment_resolutions_uid_checked BEFORE INSERT ON comment_resolutions WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "comment_resolutions_uid_given",
+     "comment_resolutions",
+     "CREATE TRIGGER comment_resolutions_uid_given AFTER INSERT ON comment_resolutions WHEN NEW.uid IS NULL\nBEGIN UPDATE comment_resolutions SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "comment_resolutions_uid_kept",
+     "comment_resolutions",
+     "CREATE TRIGGER comment_resolutions_uid_kept BEFORE UPDATE OF uid ON comment_resolutions\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "comments_never_replaced",
+     "comments",
+     "CREATE TRIGGER comments_never_replaced BEFORE INSERT ON comments WHEN EXISTS (SELECT 1 FROM comments WHERE id = NEW.id) OR EXISTS (SELECT 1 FROM comments WHERE uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "comments_uid_checked",
+     "comments",
+     "CREATE TRIGGER comments_uid_checked BEFORE INSERT ON comments WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "comments_uid_given",
+     "comments",
+     "CREATE TRIGGER comments_uid_given AFTER INSERT ON comments WHEN NEW.uid IS NULL\nBEGIN UPDATE comments SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "comments_uid_kept",
+     "comments",
+     "CREATE TRIGGER comments_uid_kept BEFORE UPDATE OF uid ON comments\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "entries_never_replaced",
+     "entries",
+     "CREATE TRIGGER entries_never_replaced BEFORE INSERT ON entries WHEN EXISTS (SELECT 1 FROM entries WHERE id = NEW.id) OR EXISTS (SELECT 1 FROM entries WHERE identity = NEW.identity) OR EXISTS (SELECT 1 FROM entries WHERE uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "entries_uid_checked",
+     "entries",
+     "CREATE TRIGGER entries_uid_checked BEFORE INSERT ON entries WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "entries_uid_given",
+     "entries",
+     "CREATE TRIGGER entries_uid_given AFTER INSERT ON entries WHEN NEW.uid IS NULL\nBEGIN UPDATE entries SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "entries_uid_kept",
+     "entries",
+     "CREATE TRIGGER entries_uid_kept BEFORE UPDATE OF uid ON entries\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "erasure_guard_empty",
+     "erasure_guard",
+     "CREATE TRIGGER erasure_guard_empty BEFORE INSERT ON erasure_guard BEGIN SELECT RAISE(ABORT, 'erasure guard: never filled'); END"
+    ],
+    [
+     "trigger",
+     "erasure_orders_admitted",
+     "erasure_orders",
+     "CREATE TRIGGER erasure_orders_admitted BEFORE INSERT ON erasure_orders WHEN NEW.state IS NOT 'planned' OR (SELECT mode FROM blocks WHERE uid = NEW.cause) IS NOT 'deleted' OR NEW.predecessor IS NOT (SELECT o.uid FROM erasure_orders o WHERE o.run = NEW.run AND o.state = 'done' AND NOT EXISTS (SELECT 1 FROM erasure_orders s WHERE s.predecessor = o.uid AND s.state = 'done')) OR (NEW.predecessor IS NOT NULL AND NEW.old_sha256 IS NOT (SELECT new_sha256 FROM erasure_orders WHERE uid = NEW.predecessor)) OR oi_erasure_order(NEW.cause, NEW.run, NEW.kind, NEW.old_sha256, NEW.new_sha256, NEW.fields) IS NOT 1 BEGIN SELECT RAISE(ABORT, 'erasure order: only for the running erasure of its cause, after the last order of its run'); END"
+    ],
+    [
+     "trigger",
+     "erasure_orders_fixed",
+     "erasure_orders",
+     "CREATE TRIGGER erasure_orders_fixed BEFORE UPDATE ON erasure_orders WHEN NOT (NEW.uid = OLD.uid AND NEW.cause = OLD.cause AND NEW.run = OLD.run AND NEW.kind = OLD.kind AND NEW.core_sha256 IS OLD.core_sha256 AND NEW.fields = OLD.fields AND NEW.old_sha256 = OLD.old_sha256 AND NEW.new_sha256 = OLD.new_sha256 AND NEW.predecessor IS OLD.predecessor AND NEW.intermediate = OLD.intermediate AND NEW.identity IS OLD.identity AND NEW.at = OLD.at AND OLD.state = 'planned' AND ((NEW.state = 'done' AND (SELECT count(*) FROM erasures WHERE erasure_order = OLD.uid AND state = 'applied') = (SELECT count(*) FROM json_each(OLD.fields)) AND oi_erasure_file(OLD.kind, OLD.run, OLD.new_sha256) IS 1) OR (NEW.state = 'abandoned' AND (oi_erasure_file(OLD.kind, OLD.run, OLD.old_sha256) IS 1 OR oi_erasure_file(OLD.kind, OLD.run, 'damaged') IS 1)))) BEGIN SELECT RAISE(ABORT, 'erasure order: changes only from planned to done (every field recorded) or to abandoned (the file unchanged or damaged)'); END"
+    ],
+    [
+     "trigger",
+     "erasure_orders_kept",
+     "erasure_orders",
+     "CREATE TRIGGER erasure_orders_kept BEFORE DELETE ON erasure_orders BEGIN SELECT RAISE(ABORT, 'erasure order: kept'); END"
+    ],
+    [
+     "trigger",
+     "erasure_orders_never_replaced",
+     "erasure_orders",
+     "CREATE TRIGGER erasure_orders_never_replaced BEFORE INSERT ON erasure_orders WHEN EXISTS (SELECT 1 FROM erasure_orders WHERE uid = NEW.uid) BEGIN SELECT RAISE(ABORT, 'erasure order: never replaced'); END"
+    ],
+    [
+     "trigger",
+     "erasures_admitted",
+     "erasures",
+     "CREATE TRIGGER erasures_admitted BEFORE INSERT ON erasures WHEN NEW.state IS NOT 'open' OR NEW.guard IS NOT 0 OR NEW.expected IS NULL OR (SELECT mode FROM blocks WHERE uid = NEW.cause) IS NOT 'deleted' OR CASE WHEN NEW.target_table IN ('model-run-proof', 'model-run-proof-v1') THEN NOT EXISTS (SELECT 1 FROM erasure_orders o WHERE o.uid = NEW.erasure_order AND o.state = 'planned' AND o.cause = NEW.cause AND o.run = NEW.target_uid AND o.kind = (CASE NEW.target_table WHEN 'model-run-proof' THEN 'v2' ELSE 'v1' END) AND json_extract(o.fields, '$.\"' || NEW.target_column || '\"') IS NEW.expected AND NEW.before IS (CASE o.kind WHEN 'v2' THEN o.core_sha256 ELSE o.old_sha256 END) AND NEW.after IS (CASE o.kind WHEN 'v2' THEN o.core_sha256 ELSE o.new_sha256 END) AND oi_erasure_file(o.kind, o.run, o.new_sha256) IS 1) ELSE NEW.erasure_order IS NOT NULL OR NEW.target_table || '.' || NEW.target_column NOT IN ('article_versions.title', 'article_versions.body', 'article_versions.sha256', 'article_versions.tools', 'article_versions.source_name', 'article_versions.created_by', 'article_events.note', 'article_events.purpose', 'article_events.actor', 'article_events.binding', 'passages.text', 'passages.section', 'passages.table_head', 'passages.text_sha256', 'passages.context_sha256', 'passage_reviews.finding', 'passage_reviews.note', 'passage_reviews.actor', 'exports.purpose', 'exports.out_dir', 'exports.manifest', 'exports.actor', 'collection_versions.title', 'collection_versions.parts', 'collection_versions.sha256', 'collection_versions.created_by', 'collection_events.note', 'collection_events.purpose', 'collection_events.binding', 'collection_events.actor', 'collection_exports.purpose', 'collection_exports.out_dir', 'collection_exports.manifest', 'collection_exports.actor', 'shares.created_by', 'shares.revoked_by', 'claim_bases.actor', 'claim_bases.ended_by', 'basis_releases.actor', 'collections.created_by') OR (CASE NEW.target_table || '.' || NEW.target_column WHEN 'article_versions.title' THEN (SELECT title FROM article_versions WHERE uid = NEW.target_uid) WHEN 'article_versions.body' THEN (SELECT body FROM article_versions WHERE uid = NEW.target_uid) WHEN 'article_versions.sha256' THEN (SELECT sha256 FROM article_versions WHERE uid = NEW.target_uid) WHEN 'article_versions.tools' THEN (SELECT tools FROM article_versions WHERE uid = NEW.target_uid) WHEN 'article_versions.source_name' THEN (SELECT source_name FROM article_versions WHERE uid = NEW.target_uid) WHEN 'article_versions.created_by' THEN (SELECT created_by FROM article_versions WHERE uid = NEW.target_uid) WHEN 'article_events.note' THEN (SELECT note FROM article_events WHERE uid = NEW.target_uid) WHEN 'article_events.purpose' THEN (SELECT purpose FROM article_events WHERE uid = NEW.target_uid) WHEN 'article_events.actor' THEN (SELECT actor FROM article_events WHERE uid = NEW.target_uid) WHEN 'article_events.binding' THEN (SELECT binding FROM article_events WHERE uid = NEW.target_uid) WHEN 'passages.text' THEN (SELECT text FROM passages WHERE uid = NEW.target_uid) WHEN 'passages.section' THEN (SELECT section FROM passages WHERE uid = NEW.target_uid) WHEN 'passages.table_head' THEN (SELECT table_head FROM passages WHERE uid = NEW.target_uid) WHEN 'passages.text_sha256' THEN (SELECT text_sha256 FROM passages WHERE uid = NEW.target_uid) WHEN 'passages.context_sha256' THEN (SELECT context_sha256 FROM passages WHERE uid = NEW.target_uid) WHEN 'passage_reviews.finding' THEN (SELECT finding FROM passage_reviews WHERE uid = NEW.target_uid) WHEN 'passage_reviews.note' THEN (SELECT note FROM passage_reviews WHERE uid = NEW.target_uid) WHEN 'passage_reviews.actor' THEN (SELECT actor FROM passage_reviews WHERE uid = NEW.target_uid) WHEN 'exports.purpose' THEN (SELECT purpose FROM exports WHERE uid = NEW.target_uid) WHEN 'exports.out_dir' THEN (SELECT out_dir FROM exports WHERE uid = NEW.target_uid) WHEN 'exports.manifest' THEN (SELECT manifest FROM exports WHERE uid = NEW.target_uid) WHEN 'exports.actor' THEN (SELECT actor FROM exports WHERE uid = NEW.target_uid) WHEN 'collection_versions.title' THEN (SELECT title FROM collection_versions WHERE uid = NEW.target_uid) WHEN 'collection_versions.parts' THEN (SELECT parts FROM collection_versions WHERE uid = NEW.target_uid) WHEN 'collection_versions.sha256' THEN (SELECT sha256 FROM collection_versions WHERE uid = NEW.target_uid) WHEN 'collection_versions.created_by' THEN (SELECT created_by FROM collection_versions WHERE uid = NEW.target_uid) WHEN 'collection_events.note' THEN (SELECT note FROM collection_events WHERE uid = NEW.target_uid) WHEN 'collection_events.purpose' THEN (SELECT purpose FROM collection_events WHERE uid = NEW.target_uid) WHEN 'collection_events.binding' THEN (SELECT binding FROM collection_events WHERE uid = NEW.target_uid) WHEN 'collection_events.actor' THEN (SELECT actor FROM collection_events WHERE uid = NEW.target_uid) WHEN 'collection_exports.purpose' THEN (SELECT purpose FROM collection_exports WHERE uid = NEW.target_uid) WHEN 'collection_exports.out_dir' THEN (SELECT out_dir FROM collection_exports WHERE uid = NEW.target_uid) WHEN 'collection_exports.manifest' THEN (SELECT manifest FROM collection_exports WHERE uid = NEW.target_uid) WHEN 'collection_exports.actor' THEN (SELECT actor FROM collection_exports WHERE uid = NEW.target_uid) WHEN 'shares.created_by' THEN (SELECT created_by FROM shares WHERE uid = NEW.target_uid) WHEN 'shares.revoked_by' THEN (SELECT revoked_by FROM shares WHERE uid = NEW.target_uid) WHEN 'claim_bases.actor' THEN (SELECT actor FROM claim_bases WHERE uid = NEW.target_uid) WHEN 'claim_bases.ended_by' THEN (SELECT ended_by FROM claim_bases WHERE uid = NEW.target_uid) WHEN 'basis_releases.actor' THEN (SELECT actor FROM basis_releases WHERE uid = NEW.target_uid) WHEN 'collections.created_by' THEN (SELECT created_by FROM collections WHERE uid = NEW.target_uid) END) IS NEW.expected OR (CASE WHEN NEW.target_table || '.' || NEW.target_column IN ('article_versions.sha256', 'passages.text_sha256', 'passages.context_sha256', 'collection_versions.sha256') THEN NEW.before IS NOT (CASE NEW.target_table || '.' || NEW.target_column WHEN 'article_versions.title' THEN (SELECT title FROM article_versions WHERE uid = NEW.target_uid) WHEN 'article_versions.body' THEN (SELECT body FROM article_versions WHERE uid = NEW.target_uid) WHEN 'article_versions.sha256' THEN (SELECT sha256 FROM article_versions WHERE uid = NEW.target_uid) WHEN 'article_versions.tools' THEN (SELECT tools FROM article_versions WHERE uid = NEW.target_uid) WHEN 'article_versions.source_name' THEN (SELECT source_name FROM article_versions WHERE uid = NEW.target_uid) WHEN 'article_versions.created_by' THEN (SELECT created_by FROM article_versions WHERE uid = NEW.target_uid) WHEN 'article_events.note' THEN (SELECT note FROM article_events WHERE uid = NEW.target_uid) WHEN 'article_events.purpose' THEN (SELECT purpose FROM article_events WHERE uid = NEW.target_uid) WHEN 'article_events.actor' THEN (SELECT actor FROM article_events WHERE uid = NEW.target_uid) WHEN 'article_events.binding' THEN (SELECT binding FROM article_events WHERE uid = NEW.target_uid) WHEN 'passages.text' THEN (SELECT text FROM passages WHERE uid = NEW.target_uid) WHEN 'passages.section' THEN (SELECT section FROM passages WHERE uid = NEW.target_uid) WHEN 'passages.table_head' THEN (SELECT table_head FROM passages WHERE uid = NEW.target_uid) WHEN 'passages.text_sha256' THEN (SELECT text_sha256 FROM passages WHERE uid = NEW.target_uid) WHEN 'passages.context_sha256' THEN (SELECT context_sha256 FROM passages WHERE uid = NEW.target_uid) WHEN 'passage_reviews.finding' THEN (SELECT finding FROM passage_reviews WHERE uid = NEW.target_uid) WHEN 'passage_reviews.note' THEN (SELECT note FROM passage_reviews WHERE uid = NEW.target_uid) WHEN 'passage_reviews.actor' THEN (SELECT actor FROM passage_reviews WHERE uid = NEW.target_uid) WHEN 'exports.purpose' THEN (SELECT purpose FROM exports WHERE uid = NEW.target_uid) WHEN 'exports.out_dir' THEN (SELECT out_dir FROM exports WHERE uid = NEW.target_uid) WHEN 'exports.manifest' THEN (SELECT manifest FROM exports WHERE uid = NEW.target_uid) WHEN 'exports.actor' THEN (SELECT actor FROM exports WHERE uid = NEW.target_uid) WHEN 'collection_versions.title' THEN (SELECT title FROM collection_versions WHERE uid = NEW.target_uid) WHEN 'collection_versions.parts' THEN (SELECT parts FROM collection_versions WHERE uid = NEW.target_uid) WHEN 'collection_versions.sha256' THEN (SELECT sha256 FROM collection_versions WHERE uid = NEW.target_uid) WHEN 'collection_versions.created_by' THEN (SELECT created_by FROM collection_versions WHERE uid = NEW.target_uid) WHEN 'collection_events.note' THEN (SELECT note FROM collection_events WHERE uid = NEW.target_uid) WHEN 'collection_events.purpose' THEN (SELECT purpose FROM collection_events WHERE uid = NEW.target_uid) WHEN 'collection_events.binding' THEN (SELECT binding FROM collection_events WHERE uid = NEW.target_uid) WHEN 'collection_events.actor' THEN (SELECT actor FROM collection_events WHERE uid = NEW.target_uid) WHEN 'collection_exports.purpose' THEN (SELECT purpose FROM collection_exports WHERE uid = NEW.target_uid) WHEN 'collection_exports.out_dir' THEN (SELECT out_dir FROM collection_exports WHERE uid = NEW.target_uid) WHEN 'collection_exports.manifest' THEN (SELECT manifest FROM collection_exports WHERE uid = NEW.target_uid) WHEN 'collection_exports.actor' THEN (SELECT actor FROM collection_exports WHERE uid = NEW.target_uid) WHEN 'shares.created_by' THEN (SELECT created_by FROM shares WHERE uid = NEW.target_uid) WHEN 'shares.revoked_by' THEN (SELECT revoked_by FROM shares WHERE uid = NEW.target_uid) WHEN 'claim_bases.actor' THEN (SELECT actor FROM claim_bases WHERE uid = NEW.target_uid) WHEN 'claim_bases.ended_by' THEN (SELECT ended_by FROM claim_bases WHERE uid = NEW.target_uid) WHEN 'basis_releases.actor' THEN (SELECT actor FROM basis_releases WHERE uid = NEW.target_uid) WHEN 'collections.created_by' THEN (SELECT created_by FROM collections WHERE uid = NEW.target_uid) END) OR NEW.after IS NOT NEW.expected ELSE NEW.before IS NOT NULL OR NEW.after IS NOT NULL END) OR oi_erasure_value(NEW.cause, NEW.target_table, NEW.target_uid, NEW.target_column, (CASE NEW.target_table || '.' || NEW.target_column WHEN 'article_versions.title' THEN (SELECT title FROM article_versions WHERE uid = NEW.target_uid) WHEN 'article_versions.body' THEN (SELECT body FROM article_versions WHERE uid = NEW.target_uid) WHEN 'article_versions.sha256' THEN (SELECT sha256 FROM article_versions WHERE uid = NEW.target_uid) WHEN 'article_versions.tools' THEN (SELECT tools FROM article_versions WHERE uid = NEW.target_uid) WHEN 'article_versions.source_name' THEN (SELECT source_name FROM article_versions WHERE uid = NEW.target_uid) WHEN 'article_versions.created_by' THEN (SELECT created_by FROM article_versions WHERE uid = NEW.target_uid) WHEN 'article_events.note' THEN (SELECT note FROM article_events WHERE uid = NEW.target_uid) WHEN 'article_events.purpose' THEN (SELECT purpose FROM article_events WHERE uid = NEW.target_uid) WHEN 'article_events.actor' THEN (SELECT actor FROM article_events WHERE uid = NEW.target_uid) WHEN 'article_events.binding' THEN (SELECT binding FROM article_events WHERE uid = NEW.target_uid) WHEN 'passages.text' THEN (SELECT text FROM passages WHERE uid = NEW.target_uid) WHEN 'passages.section' THEN (SELECT section FROM passages WHERE uid = NEW.target_uid) WHEN 'passages.table_head' THEN (SELECT table_head FROM passages WHERE uid = NEW.target_uid) WHEN 'passages.text_sha256' THEN (SELECT text_sha256 FROM passages WHERE uid = NEW.target_uid) WHEN 'passages.context_sha256' THEN (SELECT context_sha256 FROM passages WHERE uid = NEW.target_uid) WHEN 'passage_reviews.finding' THEN (SELECT finding FROM passage_reviews WHERE uid = NEW.target_uid) WHEN 'passage_reviews.note' THEN (SELECT note FROM passage_reviews WHERE uid = NEW.target_uid) WHEN 'passage_reviews.actor' THEN (SELECT actor FROM passage_reviews WHERE uid = NEW.target_uid) WHEN 'exports.purpose' THEN (SELECT purpose FROM exports WHERE uid = NEW.target_uid) WHEN 'exports.out_dir' THEN (SELECT out_dir FROM exports WHERE uid = NEW.target_uid) WHEN 'exports.manifest' THEN (SELECT manifest FROM exports WHERE uid = NEW.target_uid) WHEN 'exports.actor' THEN (SELECT actor FROM exports WHERE uid = NEW.target_uid) WHEN 'collection_versions.title' THEN (SELECT title FROM collection_versions WHERE uid = NEW.target_uid) WHEN 'collection_versions.parts' THEN (SELECT parts FROM collection_versions WHERE uid = NEW.target_uid) WHEN 'collection_versions.sha256' THEN (SELECT sha256 FROM collection_versions WHERE uid = NEW.target_uid) WHEN 'collection_versions.created_by' THEN (SELECT created_by FROM collection_versions WHERE uid = NEW.target_uid) WHEN 'collection_events.note' THEN (SELECT note FROM collection_events WHERE uid = NEW.target_uid) WHEN 'collection_events.purpose' THEN (SELECT purpose FROM collection_events WHERE uid = NEW.target_uid) WHEN 'collection_events.binding' THEN (SELECT binding FROM collection_events WHERE uid = NEW.target_uid) WHEN 'collection_events.actor' THEN (SELECT actor FROM collection_events WHERE uid = NEW.target_uid) WHEN 'collection_exports.purpose' THEN (SELECT purpose FROM collection_exports WHERE uid = NEW.target_uid) WHEN 'collection_exports.out_dir' THEN (SELECT out_dir FROM collection_exports WHERE uid = NEW.target_uid) WHEN 'collection_exports.manifest' THEN (SELECT manifest FROM collection_exports WHERE uid = NEW.target_uid) WHEN 'collection_exports.actor' THEN (SELECT actor FROM collection_exports WHERE uid = NEW.target_uid) WHEN 'shares.created_by' THEN (SELECT created_by FROM shares WHERE uid = NEW.target_uid) WHEN 'shares.revoked_by' THEN (SELECT revoked_by FROM shares WHERE uid = NEW.target_uid) WHEN 'claim_bases.actor' THEN (SELECT actor FROM claim_bases WHERE uid = NEW.target_uid) WHEN 'claim_bases.ended_by' THEN (SELECT ended_by FROM claim_bases WHERE uid = NEW.target_uid) WHEN 'basis_releases.actor' THEN (SELECT actor FROM basis_releases WHERE uid = NEW.target_uid) WHEN 'collections.created_by' THEN (SELECT created_by FROM collections WHERE uid = NEW.target_uid) END), NEW.expected) IS NOT 1 END BEGIN SELECT RAISE(ABORT, 'erasure record: only for the running erasure of its cause, with the derived value'); END"
+    ],
+    [
+     "trigger",
+     "erasures_fixed",
+     "erasures",
+     "CREATE TRIGGER erasures_fixed BEFORE UPDATE ON erasures WHEN NOT (OLD.state = 'open' AND NEW.state = 'applied' AND NEW.guard IS NULL AND NEW.uid = OLD.uid AND NEW.cause = OLD.cause AND NEW.target_table = OLD.target_table AND NEW.target_uid = OLD.target_uid AND NEW.target_column = OLD.target_column AND NEW.before IS OLD.before AND NEW.after IS OLD.after AND NEW.at = OLD.at AND NEW.erasure_order IS OLD.erasure_order AND CASE WHEN OLD.target_table IN ('model-run-proof', 'model-run-proof-v1') THEN NEW.expected IS OLD.expected AND EXISTS (SELECT 1 FROM erasure_orders o WHERE o.uid = OLD.erasure_order AND o.state = 'planned' AND o.cause = OLD.cause AND o.run = OLD.target_uid AND o.kind = (CASE OLD.target_table WHEN 'model-run-proof' THEN 'v2' ELSE 'v1' END) AND json_extract(o.fields, '$.\"' || OLD.target_column || '\"') IS OLD.expected AND OLD.before IS (CASE o.kind WHEN 'v2' THEN o.core_sha256 ELSE o.old_sha256 END) AND OLD.after IS (CASE o.kind WHEN 'v2' THEN o.core_sha256 ELSE o.new_sha256 END)) ELSE NEW.expected IS NULL AND CASE OLD.target_table || '.' || OLD.target_column WHEN 'article_versions.title' THEN (SELECT title FROM article_versions WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'article_versions.body' THEN (SELECT body FROM article_versions WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'article_versions.sha256' THEN (SELECT sha256 FROM article_versions WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'article_versions.tools' THEN (SELECT tools FROM article_versions WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'article_versions.source_name' THEN (SELECT source_name FROM article_versions WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'article_versions.created_by' THEN (SELECT created_by FROM article_versions WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'article_events.note' THEN (SELECT note FROM article_events WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'article_events.purpose' THEN (SELECT purpose FROM article_events WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'article_events.actor' THEN (SELECT actor FROM article_events WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'article_events.binding' THEN (SELECT binding FROM article_events WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'passages.text' THEN (SELECT text FROM passages WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'passages.section' THEN (SELECT section FROM passages WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'passages.table_head' THEN (SELECT table_head FROM passages WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'passages.text_sha256' THEN (SELECT text_sha256 FROM passages WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'passages.context_sha256' THEN (SELECT context_sha256 FROM passages WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'passage_reviews.finding' THEN (SELECT finding FROM passage_reviews WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'passage_reviews.note' THEN (SELECT note FROM passage_reviews WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'passage_reviews.actor' THEN (SELECT actor FROM passage_reviews WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'exports.purpose' THEN (SELECT purpose FROM exports WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'exports.out_dir' THEN (SELECT out_dir FROM exports WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'exports.manifest' THEN (SELECT manifest FROM exports WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'exports.actor' THEN (SELECT actor FROM exports WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'collection_versions.title' THEN (SELECT title FROM collection_versions WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'collection_versions.parts' THEN (SELECT parts FROM collection_versions WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'collection_versions.sha256' THEN (SELECT sha256 FROM collection_versions WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'collection_versions.created_by' THEN (SELECT created_by FROM collection_versions WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'collection_events.note' THEN (SELECT note FROM collection_events WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'collection_events.purpose' THEN (SELECT purpose FROM collection_events WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'collection_events.binding' THEN (SELECT binding FROM collection_events WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'collection_events.actor' THEN (SELECT actor FROM collection_events WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'collection_exports.purpose' THEN (SELECT purpose FROM collection_exports WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'collection_exports.out_dir' THEN (SELECT out_dir FROM collection_exports WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'collection_exports.manifest' THEN (SELECT manifest FROM collection_exports WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'collection_exports.actor' THEN (SELECT actor FROM collection_exports WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'shares.created_by' THEN (SELECT created_by FROM shares WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'shares.revoked_by' THEN (SELECT revoked_by FROM shares WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'claim_bases.actor' THEN (SELECT actor FROM claim_bases WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'claim_bases.ended_by' THEN (SELECT ended_by FROM claim_bases WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'basis_releases.actor' THEN (SELECT actor FROM basis_releases WHERE uid = OLD.target_uid) IS OLD.expected WHEN 'collections.created_by' THEN (SELECT created_by FROM collections WHERE uid = OLD.target_uid) IS OLD.expected ELSE 0 END END) BEGIN SELECT RAISE(ABORT, 'erasure record: changes only from open to applied, with the cell erased'); END"
+    ],
+    [
+     "trigger",
+     "erasures_kept",
+     "erasures",
+     "CREATE TRIGGER erasures_kept BEFORE DELETE ON erasures BEGIN SELECT RAISE(ABORT, 'erasure record: kept'); END"
+    ],
+    [
+     "trigger",
+     "erasures_never_replaced",
+     "erasures",
+     "CREATE TRIGGER erasures_never_replaced BEFORE INSERT ON erasures WHEN EXISTS (SELECT 1 FROM erasures WHERE uid = NEW.uid) BEGIN SELECT RAISE(ABORT, 'erasure record: never replaced'); END"
+    ],
+    [
+     "trigger",
+     "evidence_mark_changed",
+     "evidence",
+     "CREATE TRIGGER evidence_mark_changed AFTER UPDATE OF quote, kind ON evidence\nBEGIN\n    DELETE FROM wording_marks WHERE kind = 'quote' AND id = OLD.id;\n    INSERT OR REPLACE INTO wording_marks (kind, id, mark)\n    SELECT 'quote', NEW.id, NULL WHERE NEW.kind = 'quote' AND COALESCE(NEW.quote, '') != '';\nEND"
+    ],
+    [
+     "trigger",
+     "evidence_mark_gone",
+     "evidence",
+     "CREATE TRIGGER evidence_mark_gone AFTER DELETE ON evidence\nBEGIN\n    DELETE FROM wording_marks WHERE kind = 'quote' AND id = OLD.id;\nEND"
+    ],
+    [
+     "trigger",
+     "evidence_mark_new",
+     "evidence",
+     "CREATE TRIGGER evidence_mark_new AFTER INSERT ON evidence\nBEGIN\n    INSERT OR REPLACE INTO wording_marks (kind, id, mark)\n    SELECT 'quote', NEW.id, NULL WHERE NEW.kind = 'quote' AND COALESCE(NEW.quote, '') != '';\nEND"
+    ],
+    [
+     "trigger",
+     "evidence_never_replaced",
+     "evidence",
+     "CREATE TRIGGER evidence_never_replaced BEFORE INSERT ON evidence WHEN EXISTS (SELECT 1 FROM evidence WHERE id = NEW.id) OR EXISTS (SELECT 1 FROM evidence WHERE uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "evidence_states_never_replaced",
+     "evidence_states",
+     "CREATE TRIGGER evidence_states_never_replaced BEFORE INSERT ON evidence_states WHEN EXISTS (SELECT 1 FROM evidence_states WHERE id = NEW.id) OR EXISTS (SELECT 1 FROM evidence_states WHERE claim = NEW.claim AND number = NEW.number) OR EXISTS (SELECT 1 FROM evidence_states WHERE uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "evidence_states_uid_checked",
+     "evidence_states",
+     "CREATE TRIGGER evidence_states_uid_checked BEFORE INSERT ON evidence_states WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "evidence_states_uid_given",
+     "evidence_states",
+     "CREATE TRIGGER evidence_states_uid_given AFTER INSERT ON evidence_states WHEN NEW.uid IS NULL\nBEGIN UPDATE evidence_states SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "evidence_states_uid_kept",
+     "evidence_states",
+     "CREATE TRIGGER evidence_states_uid_kept BEFORE UPDATE OF uid ON evidence_states\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "evidence_uid_checked",
+     "evidence",
+     "CREATE TRIGGER evidence_uid_checked BEFORE INSERT ON evidence WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "evidence_uid_given",
+     "evidence",
+     "CREATE TRIGGER evidence_uid_given AFTER INSERT ON evidence WHEN NEW.uid IS NULL\nBEGIN UPDATE evidence SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "evidence_uid_kept",
+     "evidence",
+     "CREATE TRIGGER evidence_uid_kept BEFORE UPDATE OF uid ON evidence\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "exports_erased",
+     "exports",
+     "CREATE TRIGGER exports_erased AFTER UPDATE ON exports BEGIN\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'exports' AND target_uid = OLD.uid AND target_column = 'purpose' AND expected IS NEW.purpose AND NEW.purpose IS NOT OLD.purpose;\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'exports' AND target_uid = OLD.uid AND target_column = 'out_dir' AND expected IS NEW.out_dir AND NEW.out_dir IS NOT OLD.out_dir;\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'exports' AND target_uid = OLD.uid AND target_column = 'manifest' AND expected IS NEW.manifest AND NEW.manifest IS NOT OLD.manifest;\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'exports' AND target_uid = OLD.uid AND target_column = 'actor' AND expected IS NEW.actor AND NEW.actor IS NOT OLD.actor;\nEND"
+    ],
+    [
+     "trigger",
+     "exports_fixed",
+     "exports",
+     "CREATE TRIGGER exports_fixed BEFORE UPDATE ON exports WHEN NEW.id IS NOT OLD.id OR NEW.article IS NOT OLD.article OR NEW.version IS NOT OLD.version OR NEW.manifest_sha256 IS NOT OLD.manifest_sha256 OR NEW.at IS NOT OLD.at OR (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR (NEW.purpose IS NOT OLD.purpose AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'exports' AND target_uid = OLD.uid AND target_column = 'purpose' AND expected IS NEW.purpose)) OR (NEW.out_dir IS NOT OLD.out_dir AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'exports' AND target_uid = OLD.uid AND target_column = 'out_dir' AND expected IS NEW.out_dir)) OR (NEW.manifest IS NOT OLD.manifest AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'exports' AND target_uid = OLD.uid AND target_column = 'manifest' AND expected IS NEW.manifest)) OR (NEW.actor IS NOT OLD.actor AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'exports' AND target_uid = OLD.uid AND target_column = 'actor' AND expected IS NEW.actor)) BEGIN SELECT RAISE(ABORT, 'exports: changed only by an open erasure record, to its fixed value'); END"
+    ],
+    [
+     "trigger",
+     "exports_kept",
+     "exports",
+     "CREATE TRIGGER exports_kept BEFORE DELETE ON exports BEGIN SELECT RAISE(ABORT, 'exports: kept'); END"
+    ],
+    [
+     "trigger",
+     "exports_never_replaced",
+     "exports",
+     "CREATE TRIGGER exports_never_replaced BEFORE INSERT ON exports WHEN EXISTS (SELECT 1 FROM exports WHERE id = NEW.id) OR EXISTS (SELECT 1 FROM exports WHERE uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "exports_uid_checked",
+     "exports",
+     "CREATE TRIGGER exports_uid_checked BEFORE INSERT ON exports WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "exports_uid_given",
+     "exports",
+     "CREATE TRIGGER exports_uid_given AFTER INSERT ON exports WHEN NEW.uid IS NULL\nBEGIN UPDATE exports SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "exports_uid_kept",
+     "exports",
+     "CREATE TRIGGER exports_uid_kept BEFORE UPDATE OF uid ON exports\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "history_refs_never_replaced",
+     "history_refs",
+     "CREATE TRIGGER history_refs_never_replaced BEFORE INSERT ON history_refs WHEN EXISTS (SELECT 1 FROM history_refs WHERE id = NEW.id) OR EXISTS (SELECT 1 FROM history_refs WHERE uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "history_refs_uid_checked",
+     "history_refs",
+     "CREATE TRIGGER history_refs_uid_checked BEFORE INSERT ON history_refs WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "history_refs_uid_given",
+     "history_refs",
+     "CREATE TRIGGER history_refs_uid_given AFTER INSERT ON history_refs WHEN NEW.uid IS NULL\nBEGIN UPDATE history_refs SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "history_refs_uid_kept",
+     "history_refs",
+     "CREATE TRIGGER history_refs_uid_kept BEFORE UPDATE OF uid ON history_refs\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "invalidations_never_replaced",
+     "invalidations",
+     "CREATE TRIGGER invalidations_never_replaced BEFORE INSERT ON invalidations WHEN EXISTS (SELECT 1 FROM invalidations WHERE evidence = NEW.evidence) OR EXISTS (SELECT 1 FROM invalidations WHERE uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "invalidations_uid_checked",
+     "invalidations",
+     "CREATE TRIGGER invalidations_uid_checked BEFORE INSERT ON invalidations WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "invalidations_uid_given",
+     "invalidations",
+     "CREATE TRIGGER invalidations_uid_given AFTER INSERT ON invalidations WHEN NEW.uid IS NULL\nBEGIN UPDATE invalidations SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "invalidations_uid_kept",
+     "invalidations",
+     "CREATE TRIGGER invalidations_uid_kept BEFORE UPDATE OF uid ON invalidations\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "link_removals_never_replaced",
+     "link_removals",
+     "CREATE TRIGGER link_removals_never_replaced BEFORE INSERT ON link_removals WHEN EXISTS (SELECT 1 FROM link_removals WHERE link = NEW.link) OR EXISTS (SELECT 1 FROM link_removals WHERE uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "link_removals_uid_checked",
+     "link_removals",
+     "CREATE TRIGGER link_removals_uid_checked BEFORE INSERT ON link_removals WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "link_removals_uid_given",
+     "link_removals",
+     "CREATE TRIGGER link_removals_uid_given AFTER INSERT ON link_removals WHEN NEW.uid IS NULL\nBEGIN UPDATE link_removals SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "link_removals_uid_kept",
+     "link_removals",
+     "CREATE TRIGGER link_removals_uid_kept BEFORE UPDATE OF uid ON link_removals\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "links_never_replaced",
+     "links",
+     "CREATE TRIGGER links_never_replaced BEFORE INSERT ON links WHEN EXISTS (SELECT 1 FROM links WHERE id = NEW.id) OR EXISTS (SELECT 1 FROM links WHERE uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "links_uid_checked",
+     "links",
+     "CREATE TRIGGER links_uid_checked BEFORE INSERT ON links WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "links_uid_given",
+     "links",
+     "CREATE TRIGGER links_uid_given AFTER INSERT ON links WHEN NEW.uid IS NULL\nBEGIN UPDATE links SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "links_uid_kept",
+     "links",
+     "CREATE TRIGGER links_uid_kept BEFORE UPDATE OF uid ON links\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "model_runs_never_replaced",
+     "model_runs",
+     "CREATE TRIGGER model_runs_never_replaced BEFORE INSERT ON model_runs WHEN EXISTS (SELECT 1 FROM model_runs WHERE id = NEW.id) OR EXISTS (SELECT 1 FROM model_runs WHERE uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "model_runs_uid_checked",
+     "model_runs",
+     "CREATE TRIGGER model_runs_uid_checked BEFORE INSERT ON model_runs WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "model_runs_uid_given",
+     "model_runs",
+     "CREATE TRIGGER model_runs_uid_given AFTER INSERT ON model_runs WHEN NEW.uid IS NULL\nBEGIN UPDATE model_runs SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "model_runs_uid_kept",
+     "model_runs",
+     "CREATE TRIGGER model_runs_uid_kept BEFORE UPDATE OF uid ON model_runs\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "passage_reviews_erased",
+     "passage_reviews",
+     "CREATE TRIGGER passage_reviews_erased AFTER UPDATE ON passage_reviews BEGIN\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'passage_reviews' AND target_uid = OLD.uid AND target_column = 'finding' AND expected IS NEW.finding AND NEW.finding IS NOT OLD.finding;\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'passage_reviews' AND target_uid = OLD.uid AND target_column = 'note' AND expected IS NEW.note AND NEW.note IS NOT OLD.note;\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'passage_reviews' AND target_uid = OLD.uid AND target_column = 'actor' AND expected IS NEW.actor AND NEW.actor IS NOT OLD.actor;\nEND"
+    ],
+    [
+     "trigger",
+     "passage_reviews_fixed",
+     "passage_reviews",
+     "CREATE TRIGGER passage_reviews_fixed BEFORE UPDATE ON passage_reviews WHEN NEW.id IS NOT OLD.id OR NEW.article IS NOT OLD.article OR NEW.passage IS NOT OLD.passage OR NEW.text_sha256 IS NOT OLD.text_sha256 OR NEW.context_sha256 IS NOT OLD.context_sha256 OR NEW.states IS NOT OLD.states OR NEW.asserts_fact IS NOT OLD.asserts_fact OR NEW.basis IS NOT OLD.basis OR NEW.result IS NOT OLD.result OR NEW.at IS NOT OLD.at OR (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR (NEW.finding IS NOT OLD.finding AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'passage_reviews' AND target_uid = OLD.uid AND target_column = 'finding' AND expected IS NEW.finding)) OR (NEW.note IS NOT OLD.note AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'passage_reviews' AND target_uid = OLD.uid AND target_column = 'note' AND expected IS NEW.note)) OR (NEW.actor IS NOT OLD.actor AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'passage_reviews' AND target_uid = OLD.uid AND target_column = 'actor' AND expected IS NEW.actor)) BEGIN SELECT RAISE(ABORT, 'passage_reviews: changed only by an open erasure record, to its fixed value'); END"
+    ],
+    [
+     "trigger",
+     "passage_reviews_kept",
+     "passage_reviews",
+     "CREATE TRIGGER passage_reviews_kept BEFORE DELETE ON passage_reviews BEGIN SELECT RAISE(ABORT, 'passage_reviews: kept'); END"
+    ],
+    [
+     "trigger",
+     "passage_reviews_never_replaced",
+     "passage_reviews",
+     "CREATE TRIGGER passage_reviews_never_replaced BEFORE INSERT ON passage_reviews WHEN EXISTS (SELECT 1 FROM passage_reviews WHERE id = NEW.id) OR EXISTS (SELECT 1 FROM passage_reviews WHERE uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "passage_reviews_uid_checked",
+     "passage_reviews",
+     "CREATE TRIGGER passage_reviews_uid_checked BEFORE INSERT ON passage_reviews WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "passage_reviews_uid_given",
+     "passage_reviews",
+     "CREATE TRIGGER passage_reviews_uid_given AFTER INSERT ON passage_reviews WHEN NEW.uid IS NULL\nBEGIN UPDATE passage_reviews SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "passage_reviews_uid_kept",
+     "passage_reviews",
+     "CREATE TRIGGER passage_reviews_uid_kept BEFORE UPDATE OF uid ON passage_reviews\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "passages_erased",
+     "passages",
+     "CREATE TRIGGER passages_erased AFTER UPDATE ON passages BEGIN\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'passages' AND target_uid = OLD.uid AND target_column = 'text' AND expected IS NEW.text AND NEW.text IS NOT OLD.text;\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'passages' AND target_uid = OLD.uid AND target_column = 'section' AND expected IS NEW.section AND NEW.section IS NOT OLD.section;\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'passages' AND target_uid = OLD.uid AND target_column = 'table_head' AND expected IS NEW.table_head AND NEW.table_head IS NOT OLD.table_head;\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'passages' AND target_uid = OLD.uid AND target_column = 'text_sha256' AND expected IS NEW.text_sha256 AND NEW.text_sha256 IS NOT OLD.text_sha256;\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'passages' AND target_uid = OLD.uid AND target_column = 'context_sha256' AND expected IS NEW.context_sha256 AND NEW.context_sha256 IS NOT OLD.context_sha256;\nEND"
+    ],
+    [
+     "trigger",
+     "passages_fixed",
+     "passages",
+     "CREATE TRIGGER passages_fixed BEFORE UPDATE ON passages WHEN NEW.id IS NOT OLD.id OR NEW.version IS NOT OLD.version OR NEW.position IS NOT OLD.position OR NEW.kind IS NOT OLD.kind OR NEW.label IS NOT OLD.label OR NEW.claims IS NOT OLD.claims OR NEW.neighbours IS NOT OLD.neighbours OR NEW.start IS NOT OLD.start OR NEW.end IS NOT OLD.end OR NEW.shares IS NOT OLD.shares OR (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR (NEW.text IS NOT OLD.text AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'passages' AND target_uid = OLD.uid AND target_column = 'text' AND expected IS NEW.text)) OR (NEW.section IS NOT OLD.section AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'passages' AND target_uid = OLD.uid AND target_column = 'section' AND expected IS NEW.section)) OR (NEW.table_head IS NOT OLD.table_head AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'passages' AND target_uid = OLD.uid AND target_column = 'table_head' AND expected IS NEW.table_head)) OR (NEW.text_sha256 IS NOT OLD.text_sha256 AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'passages' AND target_uid = OLD.uid AND target_column = 'text_sha256' AND expected IS NEW.text_sha256)) OR (NEW.context_sha256 IS NOT OLD.context_sha256 AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'passages' AND target_uid = OLD.uid AND target_column = 'context_sha256' AND expected IS NEW.context_sha256)) BEGIN SELECT RAISE(ABORT, 'passages: changed only by an open erasure record, to its fixed value'); END"
+    ],
+    [
+     "trigger",
+     "passages_kept",
+     "passages",
+     "CREATE TRIGGER passages_kept BEFORE DELETE ON passages BEGIN SELECT RAISE(ABORT, 'passages: kept'); END"
+    ],
+    [
+     "trigger",
+     "passages_never_replaced",
+     "passages",
+     "CREATE TRIGGER passages_never_replaced BEFORE INSERT ON passages WHEN EXISTS (SELECT 1 FROM passages WHERE id = NEW.id) OR EXISTS (SELECT 1 FROM passages WHERE version = NEW.version AND position = NEW.position) OR EXISTS (SELECT 1 FROM passages WHERE uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "passages_uid_checked",
+     "passages",
+     "CREATE TRIGGER passages_uid_checked BEFORE INSERT ON passages WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "passages_uid_given",
+     "passages",
+     "CREATE TRIGGER passages_uid_given AFTER INSERT ON passages WHEN NEW.uid IS NULL\nBEGIN UPDATE passages SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "passages_uid_kept",
+     "passages",
+     "CREATE TRIGGER passages_uid_kept BEFORE UPDATE OF uid ON passages\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "proposal_decisions_never_replaced",
+     "proposal_decisions",
+     "CREATE TRIGGER proposal_decisions_never_replaced BEFORE INSERT ON proposal_decisions WHEN EXISTS (SELECT 1 FROM proposal_decisions WHERE proposal = NEW.proposal) OR EXISTS (SELECT 1 FROM proposal_decisions WHERE uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "proposal_decisions_uid_checked",
+     "proposal_decisions",
+     "CREATE TRIGGER proposal_decisions_uid_checked BEFORE INSERT ON proposal_decisions WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "proposal_decisions_uid_given",
+     "proposal_decisions",
+     "CREATE TRIGGER proposal_decisions_uid_given AFTER INSERT ON proposal_decisions WHEN NEW.uid IS NULL\nBEGIN UPDATE proposal_decisions SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "proposal_decisions_uid_kept",
+     "proposal_decisions",
+     "CREATE TRIGGER proposal_decisions_uid_kept BEFORE UPDATE OF uid ON proposal_decisions\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "publications_never_replaced",
+     "publications",
+     "CREATE TRIGGER publications_never_replaced BEFORE INSERT ON publications WHEN EXISTS (SELECT 1 FROM publications WHERE id = NEW.id) OR EXISTS (SELECT 1 FROM publications WHERE uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "publications_uid_checked",
+     "publications",
+     "CREATE TRIGGER publications_uid_checked BEFORE INSERT ON publications WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "publications_uid_given",
+     "publications",
+     "CREATE TRIGGER publications_uid_given AFTER INSERT ON publications WHEN NEW.uid IS NULL\nBEGIN UPDATE publications SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "publications_uid_kept",
+     "publications",
+     "CREATE TRIGGER publications_uid_kept BEFORE UPDATE OF uid ON publications\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "shares_erased",
+     "shares",
+     "CREATE TRIGGER shares_erased AFTER UPDATE ON shares BEGIN\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'shares' AND target_uid = OLD.uid AND target_column = 'created_by' AND expected IS NEW.created_by AND NEW.created_by IS NOT OLD.created_by;\n  UPDATE erasures SET state = 'applied', guard = NULL, expected = NULL WHERE state = 'open' AND target_table = 'shares' AND target_uid = OLD.uid AND target_column = 'revoked_by' AND expected IS NEW.revoked_by AND NEW.revoked_by IS NOT OLD.revoked_by;\nEND"
+    ],
+    [
+     "trigger",
+     "shares_fixed",
+     "shares",
+     "CREATE TRIGGER shares_fixed BEFORE UPDATE ON shares WHEN NEW.id IS NOT OLD.id OR NEW.claim IS NOT OLD.claim OR NEW.state IS NOT OLD.state OR NEW.target IS NOT OLD.target OR NEW.source_protection IS NOT OLD.source_protection OR NEW.carried IS NOT OLD.carried OR NEW.created_at IS NOT OLD.created_at OR (NEW.created_by IS NOT OLD.created_by AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'shares' AND target_uid = OLD.uid AND target_column = 'created_by' AND expected IS NEW.created_by)) OR (OLD.revoked_at IS NOT NULL AND (NEW.revoked_at IS NOT OLD.revoked_at OR (NEW.revoked_by IS NOT OLD.revoked_by AND NOT EXISTS (SELECT 1 FROM erasures WHERE state = 'open' AND target_table = 'shares' AND target_uid = OLD.uid AND target_column = 'revoked_by' AND expected IS NEW.revoked_by)))) BEGIN SELECT RAISE(ABORT, 'what a share names never changes, and a revocation is never taken back'); END"
+    ],
+    [
+     "trigger",
+     "shares_kept",
+     "shares",
+     "CREATE TRIGGER shares_kept BEFORE DELETE ON shares\nBEGIN SELECT RAISE(ABORT, 'a share is revoked, never deleted'); END"
+    ],
+    [
+     "trigger",
+     "shares_never_replaced",
+     "shares",
+     "CREATE TRIGGER shares_never_replaced BEFORE INSERT ON shares WHEN EXISTS (SELECT 1 FROM shares WHERE id = NEW.id) OR EXISTS (SELECT 1 FROM shares WHERE uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "shares_uid_checked",
+     "shares",
+     "CREATE TRIGGER shares_uid_checked BEFORE INSERT ON shares WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "shares_uid_given",
+     "shares",
+     "CREATE TRIGGER shares_uid_given AFTER INSERT ON shares WHEN NEW.uid IS NULL\nBEGIN UPDATE shares SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "shares_uid_kept",
+     "shares",
+     "CREATE TRIGGER shares_uid_kept BEFORE UPDATE OF uid ON shares\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "supersession_ends_fixed",
+     "supersession_ends",
+     "CREATE TRIGGER supersession_ends_fixed BEFORE UPDATE OF id, claim, successor, reason, at ON supersession_ends\nWHEN NEW.id IS NOT OLD.id OR NEW.claim IS NOT OLD.claim OR NEW.successor IS NOT OLD.successor\n  OR NEW.reason IS NOT OLD.reason OR NEW.at IS NOT OLD.at\nBEGIN SELECT RAISE(ABORT, 'the end of a replacement is never changed'); END"
+    ],
+    [
+     "trigger",
+     "supersession_ends_kept",
+     "supersession_ends",
+     "CREATE TRIGGER supersession_ends_kept BEFORE DELETE ON supersession_ends\nBEGIN SELECT RAISE(ABORT, 'the end of a replacement is never deleted'); END"
+    ],
+    [
+     "trigger",
+     "supersession_ends_never_replaced",
+     "supersession_ends",
+     "CREATE TRIGGER supersession_ends_never_replaced BEFORE INSERT ON supersession_ends WHEN EXISTS (SELECT 1 FROM supersession_ends WHERE id = NEW.id) OR EXISTS (SELECT 1 FROM supersession_ends WHERE uid = NEW.uid) OR EXISTS (SELECT 1 FROM supersession_ends WHERE claim = NEW.claim AND successor = NEW.successor)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "supersession_ends_of_a_correction",
+     "supersession_ends",
+     "CREATE TRIGGER supersession_ends_of_a_correction BEFORE INSERT ON supersession_ends\nWHEN NOT EXISTS (SELECT 1 FROM claims WHERE id = NEW.successor AND supersedes = NEW.claim)\nBEGIN SELECT RAISE(ABORT, 'only the replacement of a claim by its corrected version is ended'); END"
+    ],
+    [
+     "trigger",
+     "supersession_ends_uid_checked",
+     "supersession_ends",
+     "CREATE TRIGGER supersession_ends_uid_checked BEFORE INSERT ON supersession_ends WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "supersession_ends_uid_given",
+     "supersession_ends",
+     "CREATE TRIGGER supersession_ends_uid_given AFTER INSERT ON supersession_ends WHEN NEW.uid IS NULL\nBEGIN UPDATE supersession_ends SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "supersession_ends_uid_kept",
+     "supersession_ends",
+     "CREATE TRIGGER supersession_ends_uid_kept BEFORE UPDATE OF uid ON supersession_ends\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "text_failures_key_kept",
+     "text_failures",
+     "CREATE TRIGGER text_failures_key_kept BEFORE UPDATE OF original_sha256, pointer, representation ON text_failures\nWHEN NEW.original_sha256 IS NOT OLD.original_sha256 OR NEW.pointer IS NOT OLD.pointer\n     OR NEW.representation IS NOT OLD.representation\nBEGIN SELECT RAISE(ABORT, 'the key of a failed text extraction is not changed'); END"
+    ],
+    [
+     "trigger",
+     "text_failures_not_beside_a_text_version",
+     "text_failures",
+     "CREATE TRIGGER text_failures_not_beside_a_text_version BEFORE INSERT ON text_failures\nWHEN EXISTS (SELECT 1 FROM text_versions WHERE original_sha256 = NEW.original_sha256 AND pointer = NEW.pointer AND representation = NEW.representation)\nBEGIN SELECT RAISE(ABORT, 'a text version of this original, field and representation is stored'); END"
+    ],
+    [
+     "trigger",
+     "text_proposals_never_replaced",
+     "text_proposals",
+     "CREATE TRIGGER text_proposals_never_replaced BEFORE INSERT ON text_proposals WHEN EXISTS (SELECT 1 FROM text_proposals WHERE id = NEW.id) OR EXISTS (SELECT 1 FROM text_proposals WHERE uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "text_proposals_uid_checked",
+     "text_proposals",
+     "CREATE TRIGGER text_proposals_uid_checked BEFORE INSERT ON text_proposals WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "text_proposals_uid_given",
+     "text_proposals",
+     "CREATE TRIGGER text_proposals_uid_given AFTER INSERT ON text_proposals WHEN NEW.uid IS NULL\nBEGIN UPDATE text_proposals SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "text_proposals_uid_kept",
+     "text_proposals",
+     "CREATE TRIGGER text_proposals_uid_kept BEFORE UPDATE OF uid ON text_proposals\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "text_releases_never_replaced",
+     "text_releases",
+     "CREATE TRIGGER text_releases_never_replaced BEFORE INSERT ON text_releases WHEN EXISTS (SELECT 1 FROM text_releases WHERE id = NEW.id) OR EXISTS (SELECT 1 FROM text_releases WHERE uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "text_releases_uid_checked",
+     "text_releases",
+     "CREATE TRIGGER text_releases_uid_checked BEFORE INSERT ON text_releases WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "text_releases_uid_given",
+     "text_releases",
+     "CREATE TRIGGER text_releases_uid_given AFTER INSERT ON text_releases WHEN NEW.uid IS NULL\nBEGIN UPDATE text_releases SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "text_releases_uid_kept",
+     "text_releases",
+     "CREATE TRIGGER text_releases_uid_kept BEFORE UPDATE OF uid ON text_releases\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "text_versions_end_failure",
+     "text_versions",
+     "CREATE TRIGGER text_versions_end_failure AFTER INSERT ON text_versions\nBEGIN DELETE FROM text_failures WHERE original_sha256 = NEW.original_sha256 AND pointer = NEW.pointer AND representation = NEW.representation; END"
+    ],
+    [
+     "trigger",
+     "text_versions_never_replaced",
+     "text_versions",
+     "CREATE TRIGGER text_versions_never_replaced BEFORE INSERT ON text_versions WHEN EXISTS (SELECT 1 FROM text_versions WHERE id = NEW.id) OR EXISTS (SELECT 1 FROM text_versions WHERE sha256 = NEW.sha256 AND original_sha256 = NEW.original_sha256 AND pointer = NEW.pointer AND representation = NEW.representation) OR EXISTS (SELECT 1 FROM text_versions WHERE uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "text_versions_uid_checked",
+     "text_versions",
+     "CREATE TRIGGER text_versions_uid_checked BEFORE INSERT ON text_versions WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "text_versions_uid_given",
+     "text_versions",
+     "CREATE TRIGGER text_versions_uid_given AFTER INSERT ON text_versions WHEN NEW.uid IS NULL\nBEGIN UPDATE text_versions SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "text_versions_uid_kept",
+     "text_versions",
+     "CREATE TRIGGER text_versions_uid_kept BEFORE UPDATE OF uid ON text_versions\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ],
+    [
+     "trigger",
+     "verifications_never_replaced",
+     "verifications",
+     "CREATE TRIGGER verifications_never_replaced BEFORE INSERT ON verifications WHEN EXISTS (SELECT 1 FROM verifications WHERE id = NEW.id) OR EXISTS (SELECT 1 FROM verifications WHERE uid = NEW.uid)\nBEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END"
+    ],
+    [
+     "trigger",
+     "verifications_uid_checked",
+     "verifications",
+     "CREATE TRIGGER verifications_uid_checked BEFORE INSERT ON verifications WHEN NEW.uid IS NOT NULL AND NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END"
+    ],
+    [
+     "trigger",
+     "verifications_uid_given",
+     "verifications",
+     "CREATE TRIGGER verifications_uid_given AFTER INSERT ON verifications WHEN NEW.uid IS NULL\nBEGIN UPDATE verifications SET uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))) WHERE rowid = NEW.rowid; END"
+    ],
+    [
+     "trigger",
+     "verifications_uid_kept",
+     "verifications",
+     "CREATE TRIGGER verifications_uid_kept BEFORE UPDATE OF uid ON verifications\nWHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT (typeof(NEW.uid) = 'text' AND NEW.uid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')\nBEGIN SELECT RAISE(ABORT, 'a uid never changes'); END"
+    ]
+   ]
+  },
+  "cases.sqlite3": {
+   "version": 9,
+   "objects": [
+    [
+     "index",
+     "sqlite_autoindex_assignments_1",
+     "assignments",
+     null
+    ],
+    [
+     "index",
+     "sqlite_autoindex_cases_1",
+     "cases",
+     null
+    ],
+    [
+     "index",
+     "sqlite_autoindex_members_1",
+     "members",
+     null
+    ],
+    [
+     "table",
+     "assignments",
+     "assignments",
+     "CREATE TABLE assignments (\n    case_name TEXT NOT NULL REFERENCES cases(name) ON DELETE CASCADE,\n    earlier_sha256 TEXT NOT NULL,\n    earlier_unit TEXT NOT NULL,\n    later_sha256 TEXT NOT NULL,\n    later_unit TEXT NOT NULL,\n    decision TEXT NOT NULL CHECK (decision IN ('same', 'different')),\n    decided_at TEXT NOT NULL,\n    decided_by TEXT NOT NULL,\n    PRIMARY KEY (case_name, earlier_sha256, earlier_unit, later_sha256, later_unit)\n)"
+    ],
+    [
+     "table",
+     "case_deletions",
+     "case_deletions",
+     "CREATE TABLE case_deletions (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    name TEXT NOT NULL,\n    deleted_at TEXT NOT NULL,\n    deleted_by TEXT NOT NULL,\n    last_claim INTEGER NOT NULL,\n    last_link INTEGER NOT NULL,\n    finished INTEGER NOT NULL DEFAULT 1 CHECK (finished IN (0, 1))\n)"
+    ],
+    [
+     "table",
+     "cases",
+     "cases",
+     "CREATE TABLE cases (\n    name TEXT PRIMARY KEY,\n    title TEXT NOT NULL,\n    question TEXT NOT NULL DEFAULT '',\n    anchor TEXT NOT NULL DEFAULT '',\n    min_tokens INTEGER,\n    created_at TEXT NOT NULL,\n    created_by TEXT NOT NULL\n)"
+    ],
+    [
+     "table",
+     "member_removals",
+     "member_removals",
+     "CREATE TABLE member_removals (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    case_name TEXT NOT NULL,\n    member_id INTEGER NOT NULL,\n    sha256 TEXT NOT NULL,\n    retrieval_id TEXT NOT NULL,\n    pointer TEXT NOT NULL DEFAULT '',\n    role TEXT NOT NULL,\n    method TEXT NOT NULL,\n    reason TEXT NOT NULL CHECK (length(trim(reason)) > 0),\n    removed_at TEXT NOT NULL,\n    removed_by TEXT NOT NULL\n)"
+    ],
+    [
+     "table",
+     "members",
+     "members",
+     "CREATE TABLE members (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    case_name TEXT NOT NULL REFERENCES cases(name) ON DELETE CASCADE,\n    sha256 TEXT NOT NULL,\n    retrieval_id TEXT NOT NULL,\n    role TEXT NOT NULL CHECK (role IN ('source', 'target', 'hint')),\n    label TEXT NOT NULL,\n    note TEXT NOT NULL DEFAULT '',\n    link TEXT NOT NULL DEFAULT '',\n    found_by TEXT NOT NULL,\n    status TEXT NOT NULL CHECK (status IN ('proposed', 'confirmed')),\n    added_at TEXT NOT NULL,\n    added_by TEXT NOT NULL,\n    pointer TEXT NOT NULL DEFAULT '',\n    UNIQUE (case_name, sha256, pointer, role)\n)"
+    ],
+    [
+     "table",
+     "releases",
+     "releases",
+     "CREATE TABLE releases (\n    id INTEGER PRIMARY KEY,\n    case_name TEXT NOT NULL REFERENCES cases(name) ON DELETE CASCADE,\n    created_at TEXT NOT NULL,\n    actor TEXT NOT NULL,\n    recipient TEXT NOT NULL,\n    purpose TEXT NOT NULL,\n    manifest_sha256 TEXT NOT NULL,\n    note TEXT NOT NULL\n)"
+    ],
+    [
+     "table",
+     "reviews",
+     "reviews",
+     "CREATE TABLE reviews (\n    id INTEGER PRIMARY KEY,\n    case_name TEXT NOT NULL REFERENCES cases(name) ON DELETE CASCADE,\n    member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,\n    decision TEXT NOT NULL CHECK (decision IN ('confirmed', 'rejected')),\n    project TEXT NOT NULL DEFAULT '',\n    note TEXT NOT NULL DEFAULT '',\n    decided_at TEXT NOT NULL,\n    decided_by TEXT NOT NULL\n)"
+    ],
+    [
+     "table",
+     "searches",
+     "searches",
+     "CREATE TABLE searches (\n    id INTEGER PRIMARY KEY,\n    case_name TEXT NOT NULL REFERENCES cases(name) ON DELETE CASCADE,\n    at TEXT NOT NULL,\n    source TEXT NOT NULL,\n    query TEXT NOT NULL,\n    found INTEGER,\n    taken INTEGER NOT NULL,\n    note TEXT NOT NULL DEFAULT '',\n    actor TEXT NOT NULL\n)"
+    ],
+    [
+     "table",
+     "sqlite_sequence",
+     "sqlite_sequence",
+     "CREATE TABLE sqlite_sequence(name,seq)"
+    ]
+   ]
+  },
+  "graph.sqlite3": {
+   "version": 2,
+   "objects": [
+    [
+     "index",
+     "assertions_target",
+     "assertions",
+     "CREATE INDEX assertions_target ON assertions(target_kind, target_id)"
+    ],
+    [
+     "index",
+     "sqlite_autoindex_assertions_1",
+     "assertions",
+     null
+    ],
+    [
+     "index",
+     "sqlite_autoindex_entities_1",
+     "entities",
+     null
+    ],
+    [
+     "index",
+     "sqlite_autoindex_relationships_1",
+     "relationships",
+     null
+    ],
+    [
+     "index",
+     "sqlite_autoindex_relationships_2",
+     "relationships",
+     null
+    ],
+    [
+     "index",
+     "sqlite_autoindex_source_captures_1",
+     "source_captures",
+     null
+    ],
+    [
+     "index",
+     "sqlite_autoindex_sources_1",
+     "sources",
+     null
+    ],
+    [
+     "index",
+     "sqlite_autoindex_statements_1",
+     "statements",
+     null
+    ],
+    [
+     "index",
+     "statements_value",
+     "statements",
+     "CREATE INDEX statements_value ON statements(prop, value)"
+    ],
+    [
+     "table",
+     "assertions",
+     "assertions",
+     "CREATE TABLE assertions (\n    assertion_id TEXT PRIMARY KEY, target_kind TEXT NOT NULL CHECK (target_kind IN ('entity', 'relationship')),\n    target_id TEXT NOT NULL, source_sha256 TEXT NOT NULL REFERENCES sources(sha256),\n    locator TEXT NOT NULL, quote TEXT, quote_status TEXT NOT NULL, extractor TEXT NOT NULL,\n    support TEXT, note TEXT, asserted TEXT NOT NULL)"
+    ],
+    [
+     "table",
+     "entities",
+     "entities",
+     "CREATE TABLE entities (\n    entity_id TEXT PRIMARY KEY, schema TEXT NOT NULL, identity_scheme TEXT, identity_value TEXT,\n    scope_sha256 TEXT REFERENCES sources(sha256))"
+    ],
+    [
+     "table",
+     "partition",
+     "partition",
+     "CREATE TABLE partition (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), scope TEXT NOT NULL)"
+    ],
+    [
+     "table",
+     "relationships",
+     "relationships",
+     "CREATE TABLE relationships (\n    rel_id TEXT PRIMARY KEY, schema TEXT NOT NULL,\n    source_entity TEXT NOT NULL REFERENCES entities(entity_id),\n    target_entity TEXT NOT NULL REFERENCES entities(entity_id), role_key TEXT NOT NULL,\n    UNIQUE (schema, source_entity, target_entity, role_key))"
+    ],
+    [
+     "table",
+     "source_captures",
+     "source_captures",
+     "CREATE TABLE source_captures (\n    sha256 TEXT NOT NULL REFERENCES sources(sha256), retrieval_id TEXT NOT NULL, restrictions TEXT,\n    PRIMARY KEY (sha256, retrieval_id))"
+    ],
+    [
+     "table",
+     "sources",
+     "sources",
+     "CREATE TABLE sources (\n    sha256 TEXT PRIMARY KEY CHECK (length(sha256) = 64), retrieval_id TEXT NOT NULL,\n    provider TEXT NOT NULL, record_kind TEXT NOT NULL, record_id TEXT NOT NULL,\n    source_url TEXT NOT NULL, retrieved_at TEXT NOT NULL, content_type TEXT, restrictions TEXT)"
+    ],
+    [
+     "table",
+     "statements",
+     "statements",
+     "CREATE TABLE statements (\n    entity_id TEXT NOT NULL, prop TEXT NOT NULL, value TEXT NOT NULL,\n    assertion_id TEXT NOT NULL REFERENCES assertions(assertion_id),\n    PRIMARY KEY (entity_id, prop, value, assertion_id))"
+    ]
+   ]
+  },
+  "aussagenindex.sqlite3": {
+   "version": 1,
+   "objects": [
+    [
+     "index",
+     "sqlite_autoindex_meta_1",
+     "meta",
+     null
+    ],
+    [
+     "table",
+     "claims_fts",
+     "claims_fts",
+     "CREATE VIRTUAL TABLE claims_fts USING fts5(text, tokenize='unicode61 remove_diacritics 2')"
+    ],
+    [
+     "table",
+     "claims_fts_config",
+     "claims_fts_config",
+     "CREATE TABLE 'claims_fts_config'(k PRIMARY KEY, v) WITHOUT ROWID"
+    ],
+    [
+     "table",
+     "claims_fts_content",
+     "claims_fts_content",
+     "CREATE TABLE 'claims_fts_content'(id INTEGER PRIMARY KEY, c0)"
+    ],
+    [
+     "table",
+     "claims_fts_data",
+     "claims_fts_data",
+     "CREATE TABLE 'claims_fts_data'(id INTEGER PRIMARY KEY, block BLOB)"
+    ],
+    [
+     "table",
+     "claims_fts_docsize",
+     "claims_fts_docsize",
+     "CREATE TABLE 'claims_fts_docsize'(id INTEGER PRIMARY KEY, sz BLOB)"
+    ],
+    [
+     "table",
+     "claims_fts_idx",
+     "claims_fts_idx",
+     "CREATE TABLE 'claims_fts_idx'(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID"
+    ],
+    [
+     "table",
+     "meta",
+     "meta",
+     "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+    ]
+   ]
+  }
+ }
+}

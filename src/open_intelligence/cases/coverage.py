@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 
-from open_intelligence.cases.store import CaseStore, Method, Unreadable
+from open_intelligence.cases.store import CaseError, CaseStore, Method, Unreadable, left_out_note
 from open_intelligence.documents import reuse
 
 SHINGLE = 5        # words per shingle
@@ -34,6 +34,11 @@ GROUPS = (("compared", "Ausgewertet", "mindestens eine bestätigte Stellungnahme
           ("no_statement", "Ohne Stellungnahme zum Vorhaben", "Registereintrag nennt das Vorhaben, aber keine "
                                                               "Stellungnahme dazu"))
 _STRENGTH = ("printed-matter", "title", "manual", "topic")
+
+
+def _hidden_note(count: int) -> str:
+    """The note on the rows the overview leaves out: ``left_out_note``, and that they are still counted."""
+    return left_out_note(count, "rows") + "; gezählt ist es weiter"
 
 
 def shingles(text: str) -> set[tuple[str, ...]]:
@@ -92,7 +97,8 @@ def build(store: CaseStore, name: str, authority) -> dict:
     for m in register:
         key = m.found_by.get("register_number") or _organisation(m.label)
         org = orgs.setdefault(key, {"register_number": m.found_by.get("register_number") or "", "name": "",
-                                    "link": "", "matches": set(), "statements": []})
+                                    "link": "", "matches": set(), "statements": [], "originals": set()})
+        org["originals"].add(m.sha256)
         if m.role == "hint" and not m.found_by.get("statement") and not m.pointer.startswith("/statements"):
             org["name"], org["link"] = _organisation(m.label), m.link
         else:
@@ -125,7 +131,8 @@ def build(store: CaseStore, name: str, authority) -> dict:
             group = "no_text"
         else:
             group = "no_statement"
-        rows.append({"register_number": org["register_number"], "name": org["name"], "link": org["link"],
+        rows.append({"_originals": org["originals"],
+                     "register_number": org["register_number"], "name": org["name"], "link": org["link"],
                      "group": group,
                      "match": next((s for s in _STRENGTH if s in org["matches"]), ""),
                      "compared": sum(1 for m in sources if m.status == "confirmed"),
@@ -134,14 +141,23 @@ def build(store: CaseStore, name: str, authority) -> dict:
                      "no_text": sum(1 for m in org["statements"] if m.role != "source")})
     rows.sort(key=lambda r: ([g for g, _, _ in GROUPS].index(r["group"]), r["name"].lower()))
     searches = store.searches(name)
+    # computed as before; then the finished rows that name an original that may not be shown here now are left
+    # out, every count stays (owner decision 6)
+    hidden = store.not_shown([m.sha256 for m in register], authority=authority)
+    shown_rows = [r for r in rows if not (r.pop("_originals") & hidden)]
+    shown_same = [g for g in same if not any(by_id[i].sha256 in hidden for i in g)]
+    shown_contained = [c for c in contained if not {by_id[c[0]].sha256, by_id[c[1]].sha256} & hidden]
+    left_out = len(rows) - len(shown_rows) + len(same) - len(shown_same) + len(contained) - len(shown_contained)
     return {"case": name, "title": case["title"],
-            "organisations": rows,
+            "organisations": shown_rows,
             "counts": {g: sum(1 for r in rows if r["group"] == g) for g, _, _ in GROUPS},
             "statements": {"compared": sum(r["compared"] for r in rows), "proposed": sum(r["proposed"] for r in rows),
                            "rejected": sum(r["rejected"] for r in rows), "no_text": sum(r["no_text"] for r in rows)},
-            "same_text": [[{"id": i, "label": by_id[i].label, "status": by_id[i].status} for i in g] for g in same],
+            **({"hidden_rows": left_out} if left_out else {}),
+            "same_text": [[{"id": i, "label": by_id[i].label, "status": by_id[i].status} for i in g]
+                          for g in shown_same],
             "contained": [{"shorter": by_id[a].label, "longer": by_id[b].label, "share": share}
-                          for a, b, share in contained],
+                          for a, b, share in shown_contained],
             "searches": searches,
             "cut_off": [s for s in searches if s["note"] == "cut off"],
             "by_page": [{"source": source, "command": command,
@@ -167,6 +183,8 @@ def describe(cov: dict) -> list[str]:
     if cov["contained"]:
         lines.append(f"  Steht weitgehend in einem anderen Papier (≥ {cov['parameters']['contained']:.0%} des kürzeren):")
         lines += [f"    {c['shorter']} in {c['longer']} ({c['share']:.0%})" for c in cov["contained"]]
+    if cov.get("hidden_rows"):
+        lines.append(f"  {_hidden_note(cov['hidden_rows'])}")
     lines.append(f"  Suchen: {len(cov['searches']) or 'keine protokolliert (vor dieser Version gesammelt)'}")
     lines += [f"    {s['source']} '{s['query']}': {s['found'] if s['found'] is not None else '?'} Treffer, "
               f"{s['taken']} angesehen{' – abgeschnitten' if s['note'] == 'cut off' else ''}"
@@ -187,9 +205,11 @@ def page(cov: dict) -> str:
              "<p>Welche Organisationen der Fall aus dem Lobbyregister kennt und welche ihrer Papiere er auswertet. "
              "Berechnet aus dem gespeicherten Bestand und den protokollierten Suchen; Organisationen, die keine Suche "
              "erreicht hat, fehlen hier. Registerangaben sind Selbstangaben.</p>"]
+    if cov.get("hidden_rows"):
+        parts.append(f"<p class=\"note\">{e(_hidden_note(cov['hidden_rows']))}</p>")
     for group, title, explanation in GROUPS:
         rows = [r for r in cov["organisations"] if r["group"] == group]
-        parts.append(f"<h2>{e(title)} ({len(rows)})</h2><p class=\"note\">{e(explanation)}</p>")
+        parts.append(f"<h2>{e(title)} ({cov['counts'][group]})</h2><p class=\"note\">{e(explanation)}</p>")
         if rows:
             body = "".join(
                 f"<tr><td>{pages._link(r['link'], r['register_number']) if r['link'] else e(r['register_number'])}</td>"
@@ -244,9 +264,18 @@ def put_out(store: CaseStore, name: str, out, *, authority) -> tuple[dict, dict]
     from open_intelligence.data.protection import Output
     out = Path(out)
     with output.staging(store.ctx) as stage:
+        from open_intelligence.knowledge import store as knowledge_store   # the marks of the wordings
+        # every database it reads is whole, before anything is read (#207 Paket 12)
+        stage.check_whole(also=knowledge_store.passing_on_marks)
         subject = store.output_subject(name)
-        cov = build(store, name, authority)
-        subject.made_from()                     # the coverage reads every member, confirmed or proposed
+        # what was typed into the case follows the one rule of typed fields, for the whole case as for a package
+        # (Paket 10, owner decision 3 of 19.12.2026): asked here, on the reading, and once more by the decision
+        # (``made_from(fields={})``)
+        refusal = subject.store.fields_refusal(name, authority, {}, "coverage page")
+        if refusal:
+            raise CaseError(refusal)
+        cov = build(subject.store, name, authority)   # from the subject's reading of the case (Paket 9, decision 3)
+        subject.made_from(fields={})            # the coverage reads every member, confirmed or proposed
         (stage.path / out.name).write_text(page(cov), encoding="utf-8")
         record = stage.release(authority, subject, Output.THIRD_PARTY, f"coverage page of case {name}", out,
                                single=out.name)

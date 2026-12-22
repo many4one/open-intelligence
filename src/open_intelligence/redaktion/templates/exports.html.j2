@@ -9,7 +9,7 @@
 <tr><th>Nr.</th><th>Artikel</th><th>Zweck</th><th>Zeit</th><th>Zustand</th></tr>
 {% for e in exports %}
 <tr><td>{{ e.id }}</td><td><a href="/artikel/{{ e.slug }}/export">{{ e.slug }}</a>, Version {{ e.number }}</td><td>{{ e.purpose }}</td><td>{{ e.at[:16]|replace("T", " ") }}</td>
-<td>{% if e.holds %}<span class="status status-ok">gilt</span>{% else %}<span class="status status-nein">betroffen</span><br><span class="muted">{{ e.affected|map("de")|join(" ") }}</span>{% if e.passages %}<br>Betroffene Passagen: {% for p in e.passages %}{{ p.position }} ({{ (p.claims|aussagen + p.marks)|join(", ") }}){% if not loop.last %}, {% endif %}{% endfor %}{% endif %}{% endif %}<br><span class="muted">{{ e.out_dir }}</span></td></tr>
+<td>{% if e.holds %}<span class="status status-ok">gilt</span>{% else %}{% if e.affected %}<span class="status status-nein">betroffen</span><br><span class="muted">{{ e.affected|map("de")|join(" ") }}</span>{% if e.passages %}<br>Betroffene Passagen: {% for p in e.passages %}{{ p.position }} ({{ (p.claims|aussagen + p.shares|teilungen + p.marks)|join(", ") }}){% if not loop.last %}, {% endif %}{% endfor %}{% endif %}{% endif %}{% if e.folder_not_found %}<br><span class="status status-offen">{{ folder_not_found }}</span>{% endif %}{% endif %}<br><span class="muted">{{ e.out_dir }}</span></td></tr>
 {% endfor %}
 </table>
 {% if pages > 1 %}<p>{% if page > 1 %}<a href="/exporte?seite={{ page - 1 }}">vorige Seite</a> {% endif %}{% if page < pages %}<a href="/exporte?seite={{ page + 1 }}">nächste Seite</a>{% endif %}</p>{% endif %}

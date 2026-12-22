@@ -158,7 +158,7 @@ def test_the_list_of_articles_names_the_latest_version_as_it_may_be_shown(root, 
     articles = Articles(knowledge(root))
     rows = {row["slug"]: row for row in articles.articles()}
     assert rows["bericht"]["title"] == "Bericht" and rows["bericht"]["latest"] == {"number": 3, "status": "draft"}
-    assert rows["notiz"]["title"] == (HIDDEN if state == "blocked" else "Notiz")
+    assert rows["notiz"]["title"] == "Notiz"   # its title passage is not hidden (approved 18.12.2026, #207 Paket 6)
     assert rows["notiz"]["latest"] == {"number": 1, "status": "draft"}
 
 

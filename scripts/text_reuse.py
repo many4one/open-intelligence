@@ -4,11 +4,15 @@
 
 The store defaults to $OI_STORE, as for the other commands.
 
-SOURCE and TARGET are retrieval ids (prefixes) of stored originals. Text is taken from:
+SOURCE and TARGET are retrieval ids (prefixes) of stored originals; each is read through the retrieval it names.
+An original blocked here in the knowledge layer, or one of whose stored copies in the same partition does not
+permit reading and processing, is refused and nothing of it is printed. Text is taken from:
 - a JSON original with a top-level ``text`` field (e.g. DIP ``drucksache-text``): that field,
   positions are characters of the field (JSON pointer ``/text``);
-- a PDF: ``pdftotext`` in reading order (Poppler; ``-layout`` interleaves two-column pages),
-  positions are characters of that extracted text, pages counted by its form feeds;
+- a PDF: ``pdftotext`` in reading order (Poppler; ``-layout`` interleaves two-column pages), run as the
+  guarded child of ``documents.source_text`` (isolated, within limits; without isolation it is not started),
+  positions are characters of that extracted text, pages counted by its form feeds; a PDF with fewer than 100
+  characters of text is refused (no usable text layer, OCR is needed);
 - anything else: the original decoded as UTF-8.
 ``--source-range`` limits the source to a character range of its text (e.g. one quotation in a
 report). Every match is printed with retrieval id, SHA-256, representation and character and
@@ -19,34 +23,46 @@ A match shows shared wording. It does not show who wrote it first, why, or that 
 import argparse
 import json
 import os
-from pathlib import Path
-import subprocess
 import sys
-import tempfile
 
 from open_intelligence import cli_common
 from open_intelligence.core.foundation import Operation
-from open_intelligence.documents import reuse
+from open_intelligence.data.original_store import StoreError
+from open_intelligence.documents import reuse, source_text
 
 
 def load(ctx, authority, prefix: str) -> dict:
-    holder, retrieval = ctx.find_original(prefix, authority=authority)
-    retrieval, content = holder.read(retrieval.retrieval_id, authority=authority)
-    kind = (retrieval.content_type or "").lower()
-    if "json" in kind:
+    """The text of the retrieval ``prefix`` names, read through that retrieval (``source_text.read_named``: an
+    original blocked here, or with a copy in the same partition that does not permit reading and processing, is
+    refused with one line that names the prefix and nothing of the original; an id that names no stored retrieval
+    here, or more than one, is told so, not refused). A PDF is read by the guarded
+    ``source_text.text_of`` (isolated child within limits, no temporary copy)."""
+    try:
+        retrieval, content = source_text.read_named(ctx, authority, prefix, (Operation.READ, Operation.PROCESS))
+    except source_text.OriginalError:
+        raise SystemExit(f"{prefix}: this original is blocked here; it is not compared") from None
+    except StoreError as error:
+        if error.code == "not_found":    # nothing is refused: there is no such retrieval here
+            raise SystemExit(f"{prefix}: no stored original with this retrieval id here; nothing is compared") \
+                from None
+        if error.code == "ambiguous_id":
+            raise SystemExit(f"{prefix}: this id prefix names more than one stored retrieval; give more of it") \
+                from None
+        raise SystemExit(f"{prefix}: this original may not be read and processed here now ({error.code}); "
+                         "it is not compared") from None
+    form, _ = source_text.form_of(retrieval, content)
+    if form == "json":
         data = json.loads(content)
         if not isinstance(data, dict) or not isinstance(data.get("text"), str):
             raise SystemExit(f"{prefix}: JSON original without a text field")
         text, representation = data["text"], "JSON field /text"
-    elif "pdf" in kind or content[:5] == b"%PDF-":
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "original.pdf"
-            path.write_bytes(content)
-            done = subprocess.run(["pdftotext", "-enc", "UTF-8", str(path), "-"],
-                                  capture_output=True, timeout=300, check=False)
-        if done.returncode != 0:
-            raise SystemExit(f"{prefix}: pdftotext failed")
-        text, representation = done.stdout.decode("utf-8"), "pdftotext (reading order)"
+    elif form == "pdf":
+        try:
+            text, representation = source_text.text_of(retrieval, content)
+        except source_text.ExtractionFailed as error:
+            if error.code != "no_text_layer":
+                raise SystemExit(f"{prefix}: pdftotext failed ({error.code})") from None
+            text = ""
         if len(text.strip()) < 100:
             raise SystemExit(f"{prefix}: the PDF has no usable text layer (scanned?); OCR is needed")
     else:

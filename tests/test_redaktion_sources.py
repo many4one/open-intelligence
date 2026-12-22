@@ -74,7 +74,10 @@ def test_a_document_is_imported_with_its_description_and_gets_text_and_index(roo
 @pytest.mark.skipif(not shutil.which("pdftotext"), reason="pdftotext (Poppler) is not installed")
 def test_a_pdf_gets_a_text_version_with_its_pages(root, data):
     c = client(root)
-    shown, _ = finish(c, upload(c, c.get("/quellen").text, "bericht.pdf", PDF.read_bytes(), titel="Bericht"))
+    # 120 s: with Docling installed the PDF is read by it, which takes 15-17 s alone on a 3-core runner
+    # (owner approval of 22.12.2026); the test checks that the upload ends with a text version, not how fast.
+    shown, _ = finish(c, upload(c, c.get("/quellen").text, "bericht.pdf", PDF.read_bytes(), titel="Bericht"),
+                      wait=120.0)
     [r] = [r for r in stored(root) if r.record_id == "bericht.pdf"]
     assert r.content_type == "application/pdf"
     [version] = KnowledgeStore(context(root, "fall"), AUTHORITY).text_versions_of(r.sha256)

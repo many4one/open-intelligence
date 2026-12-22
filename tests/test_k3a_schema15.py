@@ -72,6 +72,14 @@ ADDED_BY_17 = {("table", "wording_marks"), ("table", "wording_marks_procedure"),
                ("trigger", "claims_mark_new"), ("trigger", "claims_mark_changed"), ("trigger", "claims_mark_gone"),
                ("trigger", "evidence_mark_new"), ("trigger", "evidence_mark_changed"),
                ("trigger", "evidence_mark_gone")}
+# What the step to 18 adds (#207, owner decision 5: ended replacements; ``test_p6_rueckweg``): one table, empty after
+# the step, with its unique keys and triggers.
+TABLES_ADDED_BY_18 = {"supersession_ends"}
+ADDED_BY_18 = {("table", "supersession_ends"), ("index", "sqlite_autoindex_supersession_ends_1"),
+               ("index", "supersession_ends_uid"), ("trigger", "supersession_ends_uid_checked"),
+               ("trigger", "supersession_ends_never_replaced"), ("trigger", "supersession_ends_uid_given"),
+               ("trigger", "supersession_ends_uid_kept"), ("trigger", "supersession_ends_of_a_correction"),
+               ("trigger", "supersession_ends_fixed"), ("trigger", "supersession_ends_kept")}
 
 
 @contextmanager
@@ -106,14 +114,15 @@ def as_before_16(path) -> None:
 
 def unchanged_but_16(entries: set) -> set:
     """The entries of a schema catalogue without the two the step to 16 words anew and without those it adds."""
-    return {entry for entry in entries if (entry[0], entry[1]) not in CHANGED_BY_16 | ADDED_BY_16 | ADDED_BY_17}
+    return {entry for entry in entries if (entry[0], entry[1]) not in CHANGED_BY_16 | ADDED_BY_16 | ADDED_BY_17 | ADDED_BY_18}
 
 
 def kept(path, rows_before: dict) -> bool:
     """Whether every table still has every row with every value and uid it had (``rows_before``: ``rows_of``),
     looked at in the columns it had then; columns a later step added are not compared."""
     now = table_digests(path, {name: table["columns"] for name, table in rows_before.items()})["tables"]
-    added = {name: now.pop(name) for name in TABLES_ADDED_BY_16 if name in now and name not in rows_before}
+    added = {name: now.pop(name) for name in TABLES_ADDED_BY_16 | TABLES_ADDED_BY_18
+             if name in now and name not in rows_before}
     return set(now) == set(rows_before) and all(table["rows"] == 0 for table in added.values()) and all(
         (now[name]["rows"], now[name]["content"], now[name]["uids"]) == (table["rows"], table["content"], table["uids"])
         for name, table in rows_before.items())

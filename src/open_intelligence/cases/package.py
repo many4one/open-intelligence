@@ -27,10 +27,12 @@ from pathlib import Path
 import re
 
 from open_intelligence import cli_common
-from open_intelligence.cases import coverage, report as report_mod
+from open_intelligence.cases import coverage, report as report_mod, versions
+from open_intelligence.cases.store import CANDIDATE_SUFFIX
 from open_intelligence.comparison import pages, run as comparison
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data import output
+from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.protection import Output
 from open_intelligence.documents import source_text
 
@@ -114,7 +116,14 @@ def _release_page(note: dict) -> str:
                 + (f' · <a href="{e(r["pdf"])}">PDF</a>' if r["pdf"] else "") + "</li>"
                 for r in note["reports"]) + "</ul>" if note.get("reports") else "")
             + f"<h2>Enthaltene Dokumente</h2><ul>{docs}</ul>"
-            "<p>Die vollständige Liste aller Dateien mit Prüfsummen steht in <a href=\"freigabe.json\">freigabe.json</a>.</p>"
+            + ("<h2>Neuere Fassungen der Quellen</h2><ul>" + "".join(
+                f"<li>{e(n['label'])}: " + (
+                    f"Die neueste gespeicherte Fassung der Quelle (abgerufen am {e(n['retrieved_at'])}) enthält "
+                    "dieses Dokument nicht mehr." if n["kind"] == versions.GONE else
+                    f"Die Quelle hat eine neuere Fassung (abgerufen am {e(n['retrieved_at'])}).")
+                + f" Dieses Paket verwendet die Fassung SHA-256 <code>{e(n['used_sha256'][:12])}</code>….</li>"
+                for n in note["newer_versions"]) + "</ul>" if note.get("newer_versions") else "")
+            + "<p>Die vollständige Liste aller Dateien mit Prüfsummen steht in <a href=\"freigabe.json\">freigabe.json</a>.</p>"
             "<h2>Grenzen</h2><p>Die Seiten zeigen gemeinsamen Wortlaut und die Reihenfolge der Dokumente, nicht "
             "die Ursache einer Änderung. Angaben aus dem Lobbyregister sind Selbstangaben der Eintragenden. "
             "Ob eine Passage eine Aussage inhaltlich trägt, hat ein Mensch zu beurteilen.</p>")
@@ -216,10 +225,21 @@ def build(store, name: str, out: Path, *, recipient: str, purpose: str, actor: s
         raise PackageError("--full-text needs KEY=REASON (the permission, e.g. who allowed it and when; one line "
                            "of at most 500 characters)")
     out = Path(out)
+    # checked before any folder is made (datenschicht-2): a target in the store leaves nothing there
+    if output.in_store(out.resolve(), store.ctx.root):
+        raise PackageError("the folder of a package must lie outside the store")
+    if out.exists() and not out.is_dir():
+        raise PackageError("the target of a package is a file, it is not a folder; a package is always written "
+                           "into a new folder")
     if out.exists() and any(out.iterdir()):
         raise PackageError(f"{out} is not empty; a package is always written into a new folder")
     # the operator's command, with recipient and purpose, is the consent to hand the package on (REFERENCE)
     authority = cli_common.operator_authority(actor, {Operation.READ, Operation.REFERENCE, Operation.PROCESS})
+    # What the package carries beside the documents, and what was typed into the case, follows the one rule of
+    # typed fields (Paket 9, owner decision 7): asked before anything is built, and once more by the decision
+    # inside the transaction that records the release (``CaseSubject.facts``), before anything is recorded.
+    fields = package_fields(recipient, purpose, hosting, full_text)
+    _refuse_fields(store, name, authority, fields)
     if reports and not reports_confirmed:
         # A report is a text from outside the store. The operator says expressly where it comes from and that
         # it may be passed on; the statement is recorded in the release note. No check here can replace it.
@@ -240,17 +260,21 @@ def build(store, name: str, out: Path, *, recipient: str, purpose: str, actor: s
     # Made in a staging inside the store (ADR-079): nothing lies in ``out`` before the decision. The staging comes
     # before anything of the case is read (E-3), the subject right after it, bound to the case as it is then.
     with output.staging(store.ctx) as stage:
+        from open_intelligence.knowledge import store as knowledge_store   # the marks of the wordings
+        # every database it reads is whole, before anything is read (#207 Paket 12)
+        stage.check_whole(also=knowledge_store.passing_on_marks)
         subject = store.output_subject(name)
-        order_bytes = (json.dumps(store.order(name, workspace=workspace), indent=1, ensure_ascii=False)
+        # made from the subject's reading of the case only (``CaseSubject.store``, Paket 9, owner decision 3)
+        order_bytes = (json.dumps(subject.store.order(name, workspace=workspace), indent=1, ensure_ascii=False)
                        + "\n").encode()
-        note, full, permitted = _build(store, name, stage.path, order_bytes, recipient=recipient, purpose=purpose,
+        note, full, permitted = _build(subject.store, name, stage.path, order_bytes, recipient=recipient, purpose=purpose,
                                        actor=actor, store_root=store_root, workspace=workspace, full_text=full_text,
                                        hosting=hosting, reports=parsed, pdf=pdf, previous=previous,
                                        confirmation={"by": actor, "statement": REPORT_CONFIRMATION} if parsed
                                        else None)
         # every member counts (the coverage page reads them all); every document that goes out in full is named
         # so, with the permission the operator recorded where the source itself does not allow it
-        subject.made_from(full_text=full, permissions=permitted)
+        subject.made_from(full_text=full, permissions=permitted, fields=fields)
         if parsed:
             # Checked once more, right before the decision: what was blocked, withdrawn or shared while the
             # package was built counts (the same check as before the build, on the bytes that were built in).
@@ -260,7 +284,10 @@ def build(store, name: str, out: Path, *, recipient: str, purpose: str, actor: s
             # In the transaction that records the release: the decision for exactly these files, their move
             # into ``out``, then the commit. A refusal records nothing and moves nothing.
             # the locks of the release first, then the transaction of the case database (#192, 5.3)
-            with stage.locked(out), store.recording_release(name, note, actor=actor):
+            # recorded with every member the decision checks, for ``CaseStore.released``; ``freigabe.json`` in the
+            # folder stays as written (Paket 10)
+            recorded = {**note, "checked_originals": list(subject.originals())}
+            with stage.locked(out), store.recording_release(name, recorded, actor=actor):
                 stage.release(authority, subject, Output.THIRD_PARTY, f"package for {recipient}: {purpose}", out)
         except BaseException as error:
             # No release was recorded. Whatever of the package reached ``out`` is taken back by the writer (only
@@ -268,6 +295,18 @@ def build(store, name: str, out: Path, *, recipient: str, purpose: str, actor: s
             output.undo(stage, error)
             raise
     return note
+
+
+def package_fields(recipient: str, purpose: str, hosting: str, full_text: dict[str, str]) -> dict[str, str]:
+    """The fields a package carries beside its documents, by the name a message gives them (never their wording)."""
+    return {"the recipient": recipient, "the purpose": purpose, "the hosting": hosting,
+            **{f"the reason for the full text of {key}": reason for key, reason in full_text.items()}}
+
+
+def _refuse_fields(store, name: str, authority, fields: dict) -> None:
+    refusal = store.fields_refusal(name, authority, fields, "package")
+    if refusal:
+        raise PackageError(refusal)
 
 
 _CHAIN_ID = re.compile(r"[VA][1-9][0-9]{0,5}")
@@ -286,8 +325,7 @@ def _report_bytes(ctx, authority, path: Path) -> bytes:
       shared wording are refused (``knowledge.articles.foreign_text_obstacles``).
 
     The limit: what a person wrote in their own words about protected content is not recognized."""
-    resolved, root = Path(os.path.realpath(path)), Path(os.path.realpath(ctx.root))
-    if resolved == root or root in resolved.parents:
+    if output.in_store(path, ctx.root):     # also another spelling of the store (#207 Paket 13)
         raise PackageError(f"--report {path.name}: a file inside the store is no report")
     raw = path.read_bytes()
     try:
@@ -436,7 +474,17 @@ def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_ro
     # the context is the case store's, handed in by the adapter (B-16), not one made here from names
     ctx = store.ctx
     reader = cli_common.operator_authority(actor, {Operation.READ, Operation.PROCESS})
-    result = comparison.run(order, actor=actor, ctx=ctx, authority=reader)
+    try:
+        result = comparison.run(order, actor=actor, ctx=ctx, authority=reader)
+    except (source_text.OriginalError, StoreError, OSError) as error:
+        # what a message may say of it is ``comparison.refusal``'s rule, as for ``compare``: an original that may not
+        # be shown here now is named by its key (S1, T1) and its state alone (Paket 8); the kind of error stays
+        said = comparison.refusal(ctx, reader, error)
+        if said == str(error):
+            raise
+        if isinstance(error, StoreError):
+            raise StoreError(error.code, said) from None
+        raise (source_text.OriginalError if isinstance(error, source_text.OriginalError) else OSError)(said) from None
     record, documents = result.record, result.documents
     keys = {d["key"] for d in documents}
     unknown = sorted(set(full_text) - keys)
@@ -506,6 +554,15 @@ def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_ro
                   '<a href="quellen.html">Quellen und Originale</a> · <a href="abdeckung.html">Quellenabdeckung</a> · '
                   '<a href="freigabe.html">Freigabevermerk</a></p>', 1),
         encoding="utf-8")
+    # A compared document whose source has a newer stored version is named in the release note (r4-faelle-1):
+    # the package keeps the version the case uses, never silently.
+    # A member whose original may not be shown here now is named by none (versions.newer_shown; Paket 8).
+    shown = store.members_shown(name, authority=reader, members=store.compared(name))
+    newer = list(versions.newer_shown(store, shown, authority=reader).values())
+    if newer:
+        note["newer_versions"] = [{"label": n.member.label.removesuffix(CANDIDATE_SUFFIX), "kind": n.kind,
+                                   "used_sha256": n.member.sha256, "retrieved_at": n.retrieved_at[:10]}
+                                  for n in newer]
     if reports:
         note["reports_confirmation"] = confirmation   # the operator's statement on origin and passing on
         note["reports"] = _write_reports(out, reports, marks, record, entries, note, pdf)
@@ -526,10 +583,20 @@ def put_out_order(store, name: str, out, *, workspace: str | None, authority) ->
     case's documents, their labels, notes and links), decided and put out by the writer."""
     out = Path(out)
     with output.staging(store.ctx) as stage:     # before anything of the case is read (E-3)
+        from open_intelligence.knowledge import store as knowledge_store   # the marks of the wordings
+        # every database it reads is whole, before anything is read (#207 Paket 12)
+        stage.check_whole(also=knowledge_store.passing_on_marks)
         subject = store.output_subject(name)     # before the order is read: bound to the case as it is now
-        order = store.order(name, workspace=workspace)
+        # made from the subject's reading of the case only (Paket 9, owner decision 3); refuses a hidden original
+        # what was typed into the case follows the one rule of typed fields, for the whole case as for a package
+        # (Paket 10, owner decision 3 of 19.12.2026): asked here, on the reading, and once more by the decision
+        # (``made_from(fields={})``)
+        refusal = subject.store.fields_refusal(name, authority, {}, "order file")
+        if refusal:
+            raise PackageError(refusal)
+        order = subject.store.shown_order(name, workspace=workspace, authority=authority)
         text = json.dumps(order, indent=1, ensure_ascii=False) + "\n"
-        subject.made_from([item["sha256"] for role in ("sources", "targets") for item in order[role]])
+        subject.made_from([item["sha256"] for role in ("sources", "targets") for item in order[role]], fields={})
         (stage.path / out.name).write_text(text, encoding="utf-8")
         return stage.release(authority, subject, Output.THIRD_PARTY, f"comparison order of case {name}", out,
                              single=out.name)

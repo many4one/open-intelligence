@@ -4,6 +4,9 @@
 <p><a href="/artikel/{{ article.slug }}">Zurück zum Artikel</a></p>
 <h1>{{ article.title }} bearbeiten</h1>
 <p class="muted">{% if version %}Grundlage: Version {{ version.number }} ({{ status_names[version.status] }}). Speichern erzeugt eine neue Version; unveränderte Passagen behalten ihre Prüfung.{% else %}Erste Version.{% endif %}</p>
+{% if version and version.protected %}{% if version.body is none %}<p class="fehler">Der ganze Text von Version {{ version.number }} ist gesperrt, weil gesperrter Wortlaut über mehrere Passagen reicht. Hier steht deshalb nichts davon; schreiben Sie den Text neu.</p>
+{% elif not version.hidden_passages %}<p class="fehler">Der Titel von Version {{ version.number }} ist gesperrt. Beginnen Sie den Text mit einer neuen Titelzeile „# …“; sonst wird das Speichern abgelehnt.</p>
+{% else %}<p class="fehler">Gesperrt: Passage{{ "n" if version.hidden_passages|length > 1 }} {{ version.hidden_passages|sort|join(", ") }}. Im Text steht an ihrer Stelle „[gesperrt]“; ersetzen oder löschen Sie diese Zeile{{ "n" if version.hidden_passages|length > 1 }} vor dem Speichern. Gesperrte Aussagen und ihr Wortlaut werden beim Speichern abgelehnt.</p>{% endif %}{% endif %}
 <form method="post" action="/artikel/{{ article.slug }}/speichern">
 <input type="hidden" name="csrf" value="{{ csrf }}">
 <input type="hidden" name="basis_version" value="{{ version.number if version else '' }}">
@@ -16,7 +19,11 @@
 {% block context %}
 <h2>Belege dieses Textes</h2>
 {% for c in cited %}<p><a href="/aussage/{{ c.id }}">A{{ c.id }}</a>: {{ c.text if c.text is not none else "[gesperrt]" }} <span class="status {{ 'status-ok' if c.usable else 'status-nein' }}">{{ "verwendbar" if c.usable else "nicht verwendbar" }}</span></p>
-{% else %}<p class="muted">Der Text zitiert noch keine Aussage.</p>{% endfor %}
+{% endfor %}
+{% for s in shares %}
+<p>Geteilt aus {{ s.source or "einem anderen Bereich" }} (<code>G:{{ s.share }}</code>){% if s.purpose %} · Zweck: {{ s.purpose }}{% endif %} – {% if s.status == "active" %}<span class="status status-ok">Teilung gilt</span><br>{{ s.claim.text }}{% for e in s.evidence %}<br><span class="muted">Beleg{% if e.direction != "supports" %} ({{ e.direction|label }}){% endif %}: {{ e.title }}{% if e.page %}, S. {{ e.page }}{% endif %}{% if e.quote %}: „{{ e.quote }}“{% endif %}</span>{% endfor %}{% elif s.status == "revoked" %}<span class="status status-nein">Teilung widerrufen</span>; kein Inhalt{% elif s.status == "changed" %}<span class="status status-offen">im Quellbereich geändert, erneut zu teilen</span>; kein Inhalt{% else %}<span class="status status-nein">derzeit nicht verwendbar</span>; kein Inhalt{% endif %}</p>
+{% endfor %}
+{% if not cited and not shares %}<p class="muted">Der Text zitiert noch keine Aussage.</p>{% endif %}
 <h2>Kurzanleitung</h2>
 <ul>
 <li><strong>Titel</strong>: erste Zeile <code># …</code>; Abschnitte mit <code>## …</code>.</li>

@@ -3,6 +3,7 @@
 <details class="karte"><summary>{{ title }}</summary>
 <form method="post" action="/sperren"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="id" value="{{ id }}"><input type="hidden" name="claim" value="{{ claim.id }}">
 <p class="muted">{{ hint }}</p>
+{% if kind != "text_version" and passing_on_note %}<p class="muted">{{ passing_on_note }}</p>{% endif %}
 <label for="r-{{ kind }}-{{ id }}">Grund</label><select id="r-{{ kind }}-{{ id }}" name="reason" required><option value="" selected disabled>– Grund wählen –</option>{% for code, name in reasons.items() %}<option value="{{ code }}">{{ name }}</option>{% endfor %}</select>
 <label><input type="checkbox" name="delete" value="ja"> Inhalt auch löschen (es bleibt nur ein Vermerk mit Grund)</label>
 <label><input type="checkbox" name="confirm" value="ja"> Löschen bestätigen: nicht rückgängig zu machen</label>
@@ -25,7 +26,16 @@
 <tr><td>{{ rendering_names[status.rendering] if status.rendering else "unbekannt" }}</td><td>{{ status.quote|label }}</td><td>{{ status.finding|label }}</td><td>{% if status.decided_by_wording %}nicht nötig (wörtlich){% else %}{{ status.support|label }}{% endif %}</td><td>{{ status.corroboration|label }}</td>
 <td>{{ "ja" if status.usable else "nein" }}{% if status.basis == "affected" %}<br><span class="muted">Grundlage nicht mehr verwendbar</span>{% elif status.basis == "ended" %}<br><span class="muted">Grundlage beendet, Entscheidung offen</span>{% endif %}{% if status.text_hidden %}<br><span class="muted">{{ status.text_hidden|de }}</span>{% endif %}</td></tr>
 </table>
-{% if status.superseded_by %}<p class="fehler">Ersetzt durch {% for s in status.superseded_by %}<a href="/aussage/{{ s }}">A{{ s }}</a> {% endfor %}</p>{% endif %}
+{% if status.superseded_by %}<p class="fehler">Ersetzt durch {% for s in status.superseded_by %}<a href="/aussage/{{ s }}">A{{ s }}</a> {% endfor %}</p>
+{% if not claim.text_hidden %}<details class="karte"><summary>Ersetzung beenden</summary>
+<form method="post" action="/aussage/{{ claim.id }}/ersetzung-beenden"><input type="hidden" name="csrf" value="{{ csrf }}">
+<p class="muted">Der einzige Weg zurück: Ihre Entscheidung wird mit Name, Zeit und Grund festgehalten und bleibt. Die neue Aussage bleibt, wie sie ist. A{{ claim.id }} bekommt einen neuen Belegstand und ist neu zu prüfen; frühere Prüfungen, Teilungen und Freigaben von Artikeln kehren nicht zurück. Verwerfen, Sperren oder Löschen der neuen Aussage beendet die Ersetzung nicht.</p>
+<label for="ersetzung-nachfolger">Ersetzt durch</label><select id="ersetzung-nachfolger" name="nachfolger" required>{% for s in status.superseded_by %}<option value="{{ s }}">A{{ s }}</option>{% endfor %}</select>
+<label for="ersetzung-grund">Grund</label><select id="ersetzung-grund" name="grund" required><option value="" selected disabled>– Grund wählen –</option>{% for code, name in end_reasons.items() %}<option value="{{ code }}">{{ name }}</option>{% endfor %}</select>
+<label><input type="checkbox" name="bestaetigt" value="ja" required> Ersetzung beenden bestätigen: A{{ claim.id }} ist danach nicht mehr ersetzt und neu zu prüfen</label>
+<button type="submit">Ersetzung beenden</button>
+</form></details>{% endif %}{% endif %}
+{% for end in ends %}<p class="muted">{{ end.line }}</p>{% endfor %}
 
 <h2>Belege und Original</h2>
 {% for e in evidence %}
@@ -38,7 +48,7 @@
 {% else %}<p>„{{ e.quote if e.quote is not none else "[gesperrt]" }}“</p>{% if e.excerpt_error %}<p class="fehler">{{ e.excerpt_error|de }}</p>{% endif %}{% endif %}
 <p class="muted">Zitat {{ e.quote_status|label }}{% if e.version %} · Textfassung {{ e.version.id }} ({{ e.version.tool }} {{ e.version.tool_version }}), Original SHA-256 {{ e.version.original_sha256[:16] }}…{% endif %}{% if e.last_check %} · zuletzt geprüft: {{ e.last_check.result }}{% endif %}</p>
 {% if e.version and e.version|lesefehler %}<p class="fehler">{{ e.version|lesefehler }} <span class="muted">Das Zitat steht in der gespeicherten Textfassung; ob dem Text an anderer Stelle etwas fehlt, zeigt die Zitatprüfung nicht.</span></p>{% endif %}
-{% set today = status.quote_today.get(e.id) if e.active else none %}{% if today %}<p class="fehler">{{ today|heute }} <span class="muted">({{ today.detail|de }})</span>{% if today.text_missing and e.original %} <a href="/quelle/{{ e.original.retrieval_id }}">Zur Seite des Dokuments</a>{% endif %}</p>{% endif %}
+{% set today = status.quote_today.get(e.id) if e.active else none %}{% if today %}<p class="fehler">{{ today|heute }}{% if today.detail is not none %} <span class="muted">({{ today.detail|de }})</span>{% endif %}{% if today.text_missing and e.original %} <a href="/quelle/{{ e.original.retrieval_id }}">Zur Seite des Dokuments</a>{% endif %}</p>{% endif %}
 <p>{% if e.original %}<a href="/original/{{ e.original.retrieval_id }}{% if e.original.page %}#page={{ e.original.page }}{% endif %}" target="_blank" rel="noopener">Originaldokument öffnen{% if e.original.page %} (Seite {{ e.original.page }}){% endif %}</a> · {% endif %}{% if e.version %}<a href="/textfassung/{{ e.version.id }}?von={{ e.char_start }}&amp;bis={{ e.char_end }}#beleg">ganze Textfassung</a>{% endif %}</p>
 {% else %}
 {% if e.ref.snapshot %}<p>Verlauf {{ e.ref.label }}: <strong>{{ e.ref.snapshot.step.state }}</strong> in {{ e.ref.snapshot.version.label }}{% if e.ref.snapshot.previous %} gegenüber {{ e.ref.snapshot.previous.label }}{% endif %}</p>
@@ -71,7 +81,8 @@
 <div class="karte"><strong>Beleg hinzufügen</strong>
 <p>Eine Aussage ohne Fall nimmt Belege aus jedem Dokument der Bibliothek, auf der Seite des Dokuments:
 {% for e in evidence if e.original %}<a href="/quelle/{{ e.original.retrieval_id }}?aussage={{ claim.id }}#beleg">{{ e.title or "Dokument" }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
-{% if evidence %}· {% endif %}<a href="/quellen">anderes Dokument in der Bibliothek wählen</a> (dort „Zitat als Beleg einer vorhandenen Aussage“, Aussage A{{ claim.id }}).</p></div>
+{% if evidence %}· {% endif %}<a href="/quellen">anderes Dokument in der Bibliothek wählen</a> (dort „Zitat als Beleg einer vorhandenen Aussage“, Aussage A{{ claim.id }}).</p>
+{% for e in evidence if e.active and e.original %}{% if loop.first %}<p>Beleg ersetzen, etwa ein Zitat mit Tippfehler: {% endif %}<a href="/quelle/{{ e.original.retrieval_id }}?aussage={{ claim.id }}&amp;ersetzt={{ e.id }}#beleg">Beleg {{ e.id }} ersetzen</a>{% if not loop.last %}, {% else %}</p>{% endif %}{% endfor %}</div>
 {% endif %}
 
 {% if documents and not claim.text_hidden %}
@@ -129,6 +140,7 @@
 <form class="karte" method="post" action="/fall/{{ claim.case_name }}/aussage">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="supersedes" value="{{ claim.id }}">
 <strong>Korrigierte Fassung anlegen</strong> <span class="muted">(neue Aussage, die A{{ claim.id }} ersetzt; danach hier „korrigiert“ mit dieser Aussage wählen)</span>
+<p class="fehler">{{ supersede_warning }}</p>
 <label for="ctext">Neue Formulierung</label><textarea id="ctext" name="text" rows="2" required></textarea>
 <label for="crendering">Wiedergabe</label><select id="crendering" name="rendering" required>{% for r in renderings %}<option value="{{ r }}">{{ rendering_names[r] }}</option>{% endfor %}</select>
 <label for="ckind">Art</label><select id="ckind" name="kind">{% for k in kinds %}<option value="{{ k }}" {% if k == claim.kind %}selected{% endif %}>{{ k|kind }}</option>{% endfor %}</select>

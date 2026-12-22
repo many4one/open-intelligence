@@ -16,6 +16,12 @@ Rules (ADR-066/067, C1.0c):
 - the content type is decided from the content (``documents.extract.detect_format``), never from the name.
 
 A refusal is an ``ImportRefused`` with a short code; nothing is stored then.
+
+The same file stored before (#207, Paket 6): the result names the earlier copies of the same bytes, looked up
+only where this workspace reads (its own partition and the public area, ``ScopeContext.readable``), never in
+another workspace; ``passing_on_change`` says whether the new copy changes what may be passed on (an internal
+copy without a public origin bars passing on every copy, ``protection.internal_upload``). The new copy
+is stored all the same: the rule stays, the person is told.
 """
 
 from __future__ import annotations
@@ -24,13 +30,14 @@ from dataclasses import dataclass, field
 from datetime import date as calendar_date, datetime, timezone
 from pathlib import PurePath
 import re
+import sqlite3
 import urllib.parse
 
 from open_intelligence.acquisition.common import (LOCAL_FILE, external_ai_for_url, private_file_restrictions,
                                                   web_source_restrictions)
 from open_intelligence.acquisition.sources import no_full_text_for_url
 from open_intelligence.data import protection
-from open_intelligence.data.original_store import OriginalRecord
+from open_intelligence.data.original_store import OriginalRecord, StoreError
 from open_intelligence.documents.extract import detect_format
 
 # The content types the formats ``detect_format`` tells apart are stored as.
@@ -50,11 +57,24 @@ _DATE = re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?$")
 
 class ImportRefused(ValueError):
     """The file is not stored; ``code`` says why (``public_area``, ``too_large``, ``protection``, ``name``,
-    ``url``, ``url_credentials``, ``forbidden_by_site``, ``format``, ``description``)."""
+    ``url``, ``url_credentials``, ``forbidden_by_site``, ``format``, ``description``, ``empty``)."""
 
     def __init__(self, code: str, message: str):
         super().__init__(message)
         self.code = code
+
+
+@dataclass(frozen=True)
+class EarlierCopy:
+    """A copy of the same bytes stored before this import, in a partition this workspace reads: ``store`` and
+    ``scope`` of that partition and the stored ``retrieval``."""
+    store: object
+    scope: str
+    retrieval: object
+
+    @property
+    def internal(self) -> bool:
+        return protection.internal_upload(self.retrieval)
 
 
 @dataclass(frozen=True)
@@ -63,10 +83,46 @@ class ImportResult:
     external_permitted: bool
     source_url: str
     metadata: dict = field(default_factory=dict)
+    earlier: tuple = ()     # EarlierCopy of the same bytes, oldest first, own partition before the public area
 
     @property
     def full_text_ban(self) -> dict | None:
         return self.metadata.get("full_text_ban")
+
+    @property
+    def passing_on_change(self) -> str | None:
+        """What the new copy means for passing on documents with these bytes (the rule of
+        ``protection._sources``; nothing here decides it): ``"now_barred"`` if this copy is an internal upload
+        without a public origin and no earlier copy was, so what could be passed on before no longer can
+        (outputs that cited it are affected); ``"still_barred"`` if this copy states a public origin but an
+        earlier internal copy keeps barring it; None otherwise (also with no earlier copy)."""
+        return passing_on_change(self.retrieval, self.earlier)
+
+
+def passing_on_change(new, earlier) -> str | None:
+    """See ``ImportResult.passing_on_change``: ``new`` is the stored retrieval, ``earlier`` its ``EarlierCopy``."""
+    if not earlier:
+        return None
+    barred_before = any(copy.internal for copy in earlier)
+    if protection.internal_upload(new):
+        return None if barred_before else "now_barred"
+    return "still_barred" if barred_before else None
+
+
+def earlier_copies(ctx, authority, retrieval) -> tuple:
+    """The other copies of ``retrieval``'s bytes where ``ctx`` reads: its own partition, then (for a workspace)
+    the public area; never another workspace. Oldest first within a partition. A partition that cannot be read
+    now is left out: this only informs (the file is stored already); every output decides anew."""
+    found = []
+    for store in ctx.readable():
+        try:
+            if store.exists():
+                found += [EarlierCopy(store, store.scope, other)
+                          for other in store.list(authority=authority, sha256=retrieval.sha256)
+                          if other.retrieval_id != retrieval.retrieval_id]
+        except (StoreError, OSError, sqlite3.Error):
+            continue
+    return tuple(found)
 
 
 def content_type_of(content: bytes) -> str:
@@ -134,6 +190,8 @@ def import_original(ctx, authority, *, content: bytes, name: str, public_url: st
         raise ImportRefused("public_area", "files are imported only into a workspace: private files are never "
                                            "stored in the public area")
     store = ctx.originals()
+    if not content:   # e.g. a failed download or an empty export: nothing to cite, so nothing is stored
+        raise ImportRefused("empty", "the file is empty (0 bytes); nothing was stored")
     if len(content) > store.max_bytes:
         raise ImportRefused("too_large", f"file exceeds the store limit of {store.max_bytes:,} bytes")
     # asked of the one table of levels (ADR-079, B-08): a known level that excludes external endpoints
@@ -180,4 +238,4 @@ def import_original(ctx, authority, *, content: bytes, name: str, public_url: st
     record = OriginalRecord(content, LOCAL_FILE, "file", name, source_url, source_url,
                             datetime.now(timezone.utc).isoformat(), content_type_of(content), None, metadata)
     retrieval = store.put(record, restrictions=restrictions, authority=authority).retrieval
-    return ImportResult(retrieval, permitted, source_url, metadata)
+    return ImportResult(retrieval, permitted, source_url, metadata, earlier_copies(ctx, authority, retrieval))

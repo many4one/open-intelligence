@@ -29,6 +29,7 @@ from open_intelligence.cli_common import (
     FAILED, NOTHING, OK, PARTIAL, USAGE, add_common, context, operator_authority,
 )
 from open_intelligence.core.foundation import Operation
+from open_intelligence.data import blocks
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeError
 from open_intelligence.documents import service
@@ -45,6 +46,10 @@ COMMANDS = {"process": "extract and index stored originals of this scope",
             "status": "processed documents, extraction status and stale entries",
             "rebuild-index": "remove entries of deleted or no longer permitted originals and rebuild the index"}
 DOCLING = None  # replaced in tests
+CONVERTED = ("The document index was converted once: from now on a removal overwrites the deleted search entries at "
+             "once (secure-delete), and no removal rewrites the whole index any more.")
+CLEANED = ("The document index was cleaned once: search keys holding words of removed originals, left by removals "
+           "before, are gone (Paket 13).")
 ENCODER = None  # replaced in tests: callable(model_dir) -> encoder
 
 
@@ -212,10 +217,12 @@ def main(argv) -> int:
             print(f"  Embeddings: {vectors.get('model') or 'none'}"
                   + (f", {vectors['vectors']} of {vectors['chunks']} chunk(s) embedded" if vectors.get("model") else ""))
             for item in report["stale_or_not_permitted"]:
-                print(f"  STALE {item['sha256'][:16]}...: {', '.join(item['problems'])} - run 'documents rebuild-index'")
+                print(f"  STALE {service.stale_name(item)}: {', '.join(item['problems'])} - run "
+                      "'documents rebuild-index'")
             for d in report["documents_detail"]:
                 if d["status"] not in ("ok",):
-                    print(f"  {d['status'].upper()} {d['sha256'][:16]}... {d['format']}: {'; '.join(d['warnings'])}")
+                    print(f"  {d['status'].upper()} {d['sha256'][:16]}... {d['format']}: {'; '.join(d['warnings'])}"
+                          + (blocks.BLOCKED_SUFFIX if d.get(blocks.BLOCKED_FIELD) else ""))
             return OK
         extraction, chunking = _configs(args)
         report = service.rebuild(ctx, authority=operator_authority(args.actor, service.PROCESS),
@@ -226,6 +233,13 @@ def main(argv) -> int:
             print(f"Rebuilt index of {ctx.label}: removed {report['removed_captures']} capture(s) and "
                   f"{report['removed_documents']} document(s) whose originals are gone or no longer permitted; "
                   f"re-extracted {len(report['reprocessed'])}; full-text index {report['fts']}. Originals unchanged.")
+            if report.get("index_converted"):
+                print(CONVERTED)
+            if report.get("index_cleaned"):
+                print(CLEANED)
+            if report["removed_captures"] or report["removed_documents"]:
+                from open_intelligence.data.compaction import FREE_SPACE
+                print(FREE_SPACE)       # E1 (#207 Paket 13): what it removed, until the store is compacted
         return OK
     except ModelError as error:
         print(f"Embedding model: {error}", file=sys.stderr)

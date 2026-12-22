@@ -3,7 +3,8 @@
 What is stored, in the words of CONTEXT.md:
 
 - **Wissenseintrag** (``entries``): a lasting subject, named by an identifier from an existing source.
-- **Aussage** (``claims``): immutable; a correction is a new claim that ``supersedes`` the old one.
+- **Aussage** (``claims``): immutable; a correction is a new claim that ``supersedes`` the old one. It replaces
+  the old one at once; only a person's recorded decision ends that (``supersession_ends``, ``end_supersession``).
   A claim from a model names its **Modelllauf** (``model_runs``); an Einordnung is always a person's.
 - **Beleg** (``evidence``): a quote in a stored **Textfassung** (``text_versions``, the text itself
   kept as a file) or a **Verlaufsreferenz** (``history_refs``). Evidence is replaced by new
@@ -50,7 +51,7 @@ from open_intelligence.comparison import run as comparison
 from open_intelligence.core.foundation import Operation, digest
 from open_intelligence.data import sqlite_busy, sqlite_schema
 from open_intelligence.data import blocks
-from open_intelligence.data.original_store import StoreError
+from open_intelligence.data.original_store import LOCAL_FILE, StoreError
 from open_intelligence.data import protection
 from open_intelligence.data import scope as scopes
 from open_intelligence.data.scope import deletion_lock
@@ -81,6 +82,12 @@ REASONS = {"source_withdrawn": "Quelle zurückgezogen", "permission_revoked": "B
            "legal_requirement": "Rechtliche Anforderung", "editorial_withdrawal": "Redaktioneller Rückzug",
            "other": "Sonstiger Grund"}
 DELETED = "[gelöscht]"
+
+
+def superseded_note(successors) -> str:
+    """The part of an obstacle that names the claims superseding a claim (``status()["superseded_by"]``): the
+    reason a person can act on, also when every other value of the claim is good (#207, Paket 6, r3-alltag-2)."""
+    return f", superseded by {', '.join(f'A{c}' for c in successors)}" if successors else ""
 if not blocks.PASSING_ON_BARRED_BY <= set(REASONS):     # one list of reasons (#207, Paket 2d)
     raise RuntimeError("a reason that forbids passing on is no reason of a block")
 # who is named as the finder of a withdrawal that a read found (#207 Paket 3, Audit II B-25): not the person who
@@ -90,6 +97,9 @@ SYSTEM_FINDER = "system (Abgleich beim Lesen)"
 _PAGES_KEPT = contextvars.ContextVar("open_intelligence_knowledge_pages_kept", default=False)
 # the note of a relationship that ended because its case was deleted
 CASE_DELETED = "case deleted"
+# The refusal to relate something to an original that may not be read here now (blocked here or in the public area,
+# withdrawn): it names no identifier of the original (owner decision 6 of 18.12.2026, #207 Paket 8).
+ORIGINAL_NOT_RELATED = "this original may not be read here now; nothing is related to it"
 # A newly entered quote (evidence of a claim, a verbatim claim; command line, Redaktion and model proposals) has
 # at most this many characters, counted as it is stored, with white space collapsed (K3a, #198 decision E-3). The
 # limit is for new input only: a stored quote is verified, a quote in an article is resolved and a deleted wording
@@ -328,6 +338,10 @@ RENDERINGS = ("woertlich", "sinngemaess", "zusammenfassung", "interpretation", "
 PERSON_RENDERINGS = RENDERINGS[1:]
 # Sources whose fields are self-declared register values (a verbatim claim from them may be a Registerangabe).
 REGISTER_PROVIDERS = frozenset({"lobbyregister", "lda", "fara", "gleif"})
+# What of a claim is its own wording (the columns of ``claims`` the content contract classes as wording, except the
+# person's name in ``created_by``): hidden together whenever its text is hidden (#207, Paket 8, aenderung-a-1;
+# owner decision 6). ``attribution`` names the title or file name of the quoted original. Stored as before.
+CLAIM_OWN_WORDING = ("text", "attribution")
 RENDERING_SCHEMA = f"""
 ALTER TABLE claims ADD COLUMN rendering TEXT CHECK (rendering IS NULL OR rendering IN {_IN(RENDERINGS)});
 ALTER TABLE claims ADD COLUMN attribution TEXT;
@@ -949,12 +963,60 @@ def _schema_17(db) -> None:
     db.execute("PRAGMA user_version = 17")
 
 
-def marks_open(db) -> bool:
-    """Whether the marks cannot be relied on now: one is not computed, or they were made by another procedure.
-    Two looks by an index and a primary key, so the cost does not depend on what is stored."""
-    found = db.execute("SELECT procedure FROM wording_marks_procedure WHERE id = 1").fetchone()
-    return (found is None or found[0] != MARK_PROCEDURE
-            or db.execute("SELECT 1 FROM wording_marks WHERE mark IS NULL LIMIT 1").fetchone() is not None)
+MARK_KINDS = (("claim", "text", "claims", ""), ("quote", "quote", "evidence", "AND t.kind = 'quote'"))
+
+
+def _marks_unreadable(error: sqlite3.Error) -> StoreError:
+    """The refusal for marks whose tables cannot be read (one dropped, say): ``store_unavailable``, never the raw
+    error of the database (#207 Paket 12, owner decision 8 of 19.12.2026). The name of the error, not its text."""
+    return StoreError("store_unavailable", f"the marks of the wordings cannot be read "
+                                           f"({getattr(error, 'sqlite_errorname', None) or type(error).__name__})")
+
+
+def marks_open(db) -> tuple[str, ...]:
+    """The kinds of wording (``claim``, ``quote``) whose marks cannot be relied on now: one is not computed, or they
+    were made by another procedure (then both); empty if none. Three looks by an index and a primary key, so the
+    cost does not depend on what is stored. Marks whose tables cannot be read are ``StoreError("store_unavailable")``
+    (#207 Paket 12)."""
+    try:
+        found = db.execute("SELECT procedure FROM wording_marks_procedure WHERE id = 1").fetchone()
+        if found is None or found[0] != MARK_PROCEDURE:
+            return tuple(kind for kind, *_ in MARK_KINDS)
+        return tuple(kind for kind, *_ in MARK_KINDS if db.execute(
+            "SELECT 1 FROM wording_marks WHERE kind = ? AND mark IS NULL LIMIT 1", (kind,)).fetchone() is not None)
+    except sqlite3.OperationalError as error:
+        raise _marks_unreadable(error) from None
+
+
+def marks_missing(db) -> tuple[str, ...]:
+    """The kinds of wording (``claim``, ``quote``) of which a text has no row among the marks at all; empty if none
+    (#207 Paket 12, owner decision 8 of 19.12.2026). ``marks_open`` does not see such a row, and a hidden wording
+    without its mark would be overlooked by every check that looks wordings up by their marks. Reads every text's
+    key once (up to the first one missing): asked before an approval and before every output to third parties,
+    never for a page. ``StoreError("store_unavailable")`` if the marks cannot be read."""
+    try:
+        return tuple(kind for kind, column, table, where in MARK_KINDS if db.execute(
+            f"SELECT 1 FROM {table} t WHERE COALESCE(t.{column}, '') != '' {where} AND NOT EXISTS "
+            f"(SELECT 1 FROM wording_marks m WHERE m.kind = '{kind}' AND m.id = t.id) LIMIT 1").fetchone())
+    except sqlite3.OperationalError as error:
+        raise _marks_unreadable(error) from None
+
+
+def marks_wanting(db) -> str | None:
+    """One line if the marks of the wordings of the knowledge database ``db`` cannot be relied on for an approval or
+    an output to third parties (``marks_missing``, then ``marks_open``), naming the kinds; else None. No wording."""
+    if SCHEMA_VERSION < 17 or sqlite_schema.version(db) < 17:
+        return None
+    wanting = dict.fromkeys(marks_missing(db) + marks_open(db))
+    if not wanting:
+        return None
+    named = " and ".join({"claim": "claims", "quote": "quotes"}[kind] for kind in wanting)
+    return f"the marks of the wordings of {named} are not complete ('knowledge migrate' makes them anew)"
+
+
+def passing_on_marks(name: str, db) -> str | None:
+    """For ``store_check.before_passing_on``: the marks of the own knowledge database (``marks_wanting``)."""
+    return marks_wanting(db) if name == "wissen.sqlite3" else None
 
 
 def _lacks_marks(db) -> bool:
@@ -963,11 +1025,64 @@ def _lacks_marks(db) -> bool:
     return marks_open(db)
 
 
+# Version 18 (#207, owner decision 5, accepted 17.12.2026, details of 18.12.2026): the way back from a corrected
+# version. A corrected version (``claims.supersedes``) still replaces the claim it corrects at once, and nothing
+# ends that by itself: rejecting, blocking or deleting the successor leaves it as it is. A person may end one such
+# replacement explicitly; the decision is a row of its own (who, when, a reason of the fixed set
+# ``SUPERSESSION_END_REASONS``, never free text, so nothing of it is wording but the person's name), and it stays:
+# never changed, never deleted, given once per pair. The successor keeps everything it has; the claim it corrected
+# is not superseded by it any more and gets a new evidence state, so no earlier decision and no approval of an
+# article comes back by itself (``KnowledgeStore.end_supersession``). The database itself refuses a row for a
+# pair in which the successor does not correct the claim.
+SUPERSESSION_END_REASONS = ("korrektur_irrtuemlich", "falsche_aussage_ersetzt", "korrektur_verworfen",
+                            "eigenstaendige_aussage")
+UNIQUE_KEYS["supersession_ends"] = [("id",), ("uid",), ("claim", "successor")]
+SUPERSESSION_ENDS = f"""
+CREATE TABLE supersession_ends (
+    id INTEGER PRIMARY KEY, uid TEXT,
+    claim INTEGER NOT NULL REFERENCES claims(id), successor INTEGER NOT NULL REFERENCES claims(id),
+    reason TEXT NOT NULL CHECK (reason IN {_IN(SUPERSESSION_END_REASONS)}),
+    at TEXT NOT NULL, actor TEXT NOT NULL CHECK (length(trim(actor)) > 0),
+    UNIQUE (claim, successor), CHECK (claim != successor));
+CREATE UNIQUE INDEX supersession_ends_uid ON supersession_ends(uid);
+{_uid_triggers("supersession_ends")}
+CREATE TRIGGER supersession_ends_of_a_correction BEFORE INSERT ON supersession_ends
+WHEN NOT EXISTS (SELECT 1 FROM claims WHERE id = NEW.successor AND supersedes = NEW.claim)
+BEGIN SELECT RAISE(ABORT, 'only the replacement of a claim by its corrected version is ended'); END;
+CREATE TRIGGER supersession_ends_fixed BEFORE UPDATE OF id, claim, successor, reason, at ON supersession_ends
+WHEN NEW.id IS NOT OLD.id OR NEW.claim IS NOT OLD.claim OR NEW.successor IS NOT OLD.successor
+  OR NEW.reason IS NOT OLD.reason OR NEW.at IS NOT OLD.at
+BEGIN SELECT RAISE(ABORT, 'the end of a replacement is never changed'); END;
+CREATE TRIGGER supersession_ends_kept BEFORE DELETE ON supersession_ends
+BEGIN SELECT RAISE(ABORT, 'the end of a replacement is never deleted'); END;
+""".replace("CREATE TABLE supersession_ends", "CREATE TABLE IF NOT EXISTS supersession_ends").replace(
+    "CREATE UNIQUE INDEX ", "CREATE UNIQUE INDEX IF NOT EXISTS ").replace(
+    "CREATE TRIGGER ", "CREATE TRIGGER IF NOT EXISTS ")
+# Every lookup goes by the key of the pair (claim, successor), which SQLite keeps as a unique index of its own: the
+# replacements of a claim by its claim, the one a claim was the successor in by its ``supersedes`` and its id.
+# ``actor`` is the person's name, wording by the content contract (E-4): the erasure may replace it, so the trigger
+# that keeps the row leaves that one column to the erasure (as for the actor of ``text_releases``).
+
+
+def _schema_18(db) -> None:
+    """Version 17 to 18: the table of ended replacements, its index and triggers, created only where missing (the
+    step can run again: ``erasure.install`` sets the version back to 14). No row of another table changes."""
+    for statement in sqlite_schema.statements(SUPERSESSION_ENDS):
+        db.execute(statement)
+    db.execute("PRAGMA user_version = 18")
+
+
+def _ends_kept() -> bool:
+    """Whether this store keeps ended replacements: not while it is held at an earlier version (tests of the
+    earlier steps), where the table does not exist and no replacement can be ended."""
+    return SCHEMA_VERSION >= 18
+
+
 # What ``status()["basis"]`` may be for a usable claim: no basis ever, every basis holds, or every basis ended
 # and a person released the claim from it. ``affected`` (a basis may not be used) and ``ended`` (a basis was
 # ended and no person decided yet) are not.
 BASIS_HOLDS = ("none", "ok", "released")
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 
 
 # The record of a failed model run during which an original was deleted (#192 6.10, A2): values of the code only,
@@ -1167,6 +1282,24 @@ def _masked(text: str, ranges) -> str:
     return text
 
 
+def _shown_ref(row: dict, hidden) -> dict:
+    """A stored history reference as every reader gets it (``history_ref``, the rows of a status). While
+    ``hidden`` (why, or None), nothing names its Vorschrift or its Fassungen (#207, Paket 8, neue-fehler-6; owner
+    decision 6): ``key``, ``unit``, ``label``, the label of every Fassung in ``inputs`` and the snapshot are None.
+    What only identifies or classifies stays: the SHA-256 values, the kinds, ``family`` and ``processing``.
+    The stored row is not changed."""
+    ref = dict(row)
+    for key in ("inputs", "processing"):
+        ref[key] = json.loads(ref[key])
+    ref["snapshot"] = None if hidden else json.loads(ref["snapshot"])
+    ref["hidden"] = hidden or None
+    if hidden:
+        ref.update(key=None, unit=None, label=None)
+        ref["inputs"] = [{**item, "label": None} if isinstance(item, dict) and "label" in item else item
+                         for item in ref["inputs"]]
+    return ref
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -1302,6 +1435,66 @@ def _fsync_directory(directory) -> None:
         os.close(fd)
 
 
+# an absolute path in the text of an error (POSIX and Windows spellings): ``_said`` keeps its last part only
+_ABSOLUTE_PATH = re.compile(r"(?<![\w.~-])(?:/|[A-Za-z]:\\)(?:[^\s/\\'\"]+[/\\])*[^\s/\\'\"]*")
+
+
+def database_opener(ctx, authority):
+    """For ``store_check.examine_scope``: (where, directory, scope, file name) -> the connection function of the store
+    of that database (a context manager). Opening a database as a store that may write rolls an interrupted write
+    back (SQLite does that under the exclusive lock, and only while no other program writes): the last saved state.
+    ``where`` is ``""`` for the partition of ``ctx`` and ``"public area"`` for the public area a workspace reads."""
+    def opener(where: str, directory: Path, scope: str, name: str):
+        if name == "wissen.sqlite3":
+            own = ctx if not where else scopes.ScopeContext.public(ctx.root, rules=ctx.rules,
+                                                                   public_providers=ctx.public_providers)
+            return KnowledgeStore(own, authority)._db()
+        if name == "index.sqlite3":
+            from open_intelligence.data.original_store import OriginalStore
+            return OriginalStore(directory, scope=scope, rules=ctx.rules)._db()
+        if name == "documents.sqlite3":
+            from open_intelligence.documents.index import DocumentIndex
+            return DocumentIndex(directory, scope=scope)._db()
+        if name == "cases.sqlite3":
+            from open_intelligence.cases.store import CaseStore
+            return CaseStore(ctx)._db()
+        if name == "graph.sqlite3":
+            from open_intelligence.graph.store import EntityStore
+            return EntityStore(directory / name, scope=scope)._db()
+        from open_intelligence.data.claim_index import ClaimIndex
+        return ClaimIndex(directory, scope=scope)._db(write=True)
+    return opener
+
+
+def wholeness(ctx, actor_authority, *, documents_index: bool = False):
+    """``store_check.examine_scope`` for ``ctx``, restoring interrupted writes through the stores' own connections
+    (#207 Paket 12): what ``knowledge verify`` and ``originals verify`` check first. The content of the document
+    index only with ``documents_index`` (#207 Paket 13, stage D)."""
+    from open_intelligence.data import store_check
+    return store_check.examine_scope(ctx, database_opener(ctx, actor_authority), documents_index=documents_index)
+
+
+def compact(ctx, actor_authority):
+    """``knowledge compact`` (#207 Paket 13, E1 way B, owner decision of 20.12.2026): every database of ``ctx``'s own
+    partition, and for the public area of every workspace too, written anew (``data.compaction.compact``), each
+    through its store's own connection. Refused while the deletion lock is held (it is taken exclusively, without
+    waiting) or a deletion is open."""
+    from open_intelligence.acquisition import deletion
+    from open_intelligence.data import compaction, store_check
+
+    def own(partition):
+        opener = database_opener(partition, actor_authority)
+        return lambda name: opener("", partition.directory, partition.scope, name)
+    partitions = [("", ctx.directory, own(ctx))]
+    if not ctx.is_private:
+        for where, directory, _scope, _names, _restore in store_check.areas(ctx)[1:]:
+            workspace = scopes.ScopeContext.workspace(ctx.root, directory.name, rules=ctx.rules,
+                                                      public_providers=ctx.public_providers)
+            partitions.append((where, directory, own(workspace)))
+    return compaction.compact(partitions, open_deletions=len(deletion.pending(ctx.root)),
+                              lock=lambda: scopes.deletion_lock(ctx.root, exclusive=True, wait=False))
+
+
 class KnowledgeStore:
     """Knowledge of one scope context, read and written with one operator's authority. Every method
     opens the database for one operation; changes that belong together are one transaction.
@@ -1344,9 +1537,10 @@ class KnowledgeStore:
         if self.read_only:
             if self.path.is_symlink() or not self.path.is_file():
                 raise KnowledgeError(f"no knowledge database in {self.ctx.label}")
-            db = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, timeout=5, isolation_level=None)
+            db = sqlite3.connect(sqlite_schema.read_only_uri(self.path), uri=True, timeout=5, isolation_level=None)
         else:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
+            for folder in scopes.new_folders(self.path.parent):
+                folder.mkdir(mode=0o700, exist_ok=True)
             db = sqlite3.connect(self.path, timeout=5, isolation_level=None)
         try:
             db.row_factory = sqlite3.Row
@@ -1389,7 +1583,8 @@ class KnowledgeStore:
                  13: erasure.install,                                     # 13 -> 14: erasure records (K2)
                  14: _lookup_indexes,                                     # 14 -> 15: indexes of lookups (K3a)
                  15: _schema_16,                                          # 15 -> 16: identity of text versions
-                 16: _schema_17}                                          # 16 -> 17: marks of wordings (#204)
+                 16: _schema_17,                                          # 16 -> 17: marks of wordings (#204)
+                 17: _schema_18}                                          # 17 -> 18: ended replacements (#207)
         sqlite_schema.upgrade(db, SCHEMA_VERSION, steps, unknown=lambda version: KnowledgeError(
             f"{self.path} has an unknown schema version {version}"))
         # The step to 16 got a second part (``text_failures``) after databases had reached 16 with the first,
@@ -1433,7 +1628,8 @@ class KnowledgeStore:
                 problems.append(f"table {name}: rows or values changed ({old['rows']} → {new['rows']} rows)")
             if old["uids"] is not None and old["missing_uid"] == 0 and old["uids"] != new["uids"]:
                 problems.append(f"table {name}: uids given before have changed")
-        for name in (*UID_TABLES, "shares", "claim_bases", "basis_releases", *COLLECTION_TABLES):
+        for name in (*UID_TABLES, "shares", "claim_bases", "basis_releases", *COLLECTION_TABLES,
+                     *(("supersession_ends",) if _ends_kept() else ())):
             new = after["tables"].get(name)
             if new is None or new["uids"] is None:
                 problems.append(f"table {name} has no uid")
@@ -1442,7 +1638,7 @@ class KnowledgeStore:
         return {"path": str(self.path), "exists": True, "from": before["version"], "to": after["version"],
                 "rows": sum(t["rows"] for t in after["tables"].values()), "problems": problems}
 
-    def verify_store(self) -> dict:
+    def verify_store(self, *, documents_index: bool = False) -> dict:
         """What ``knowledge verify`` reports (K2, ADR-080 section 2, amendment E-2): the triggers of the erasure
         records present and unchanged, no open record, every erased hash by its table's rule
         (``erasure.check``). Read under the shared deletion lock, so no erasure is seen half done.
@@ -1454,10 +1650,80 @@ class KnowledgeStore:
 
         Also every model run whose record of the takeover of its proposals contradicts itself or the run (K3a,
         ``_takeover_problems``): more accepted than received, a failed run with accepted proposals or without a
-        reason, a reason that is not a fixed code with its numbers. A run without the record is no problem."""
+        reason, a reason that is not a fixed code with its numbers. A run without the record is no problem.
+
+        First of all, before any store opens a database (#207 Paket 12, owner decisions of 19.12.2026): whether every
+        database this scope reads is whole (``store_check.examine_scope``: the six of its own partition, for a
+        workspace also the public area's knowledge database and index, for the public area every workspace's). A
+        damaged one is named (``damaged``); if it is this knowledge database, it is not opened and the further checks
+        do not run (one line says so). They do not run either while a database they read was not checked (another
+        program writes it, or its interrupted write could not be restored): they would wait for it. An interrupted
+        write is restored through the store's own connection and said in ``notes``; one that could not be restored,
+        or a database another program writes now, is named (``unsettled``). An error of a further check is one line
+        „not every check ran“, never a traceback.
+
+        Last, the whole structure of every database of this partition against the recorded catalog
+        (``store_check.compare``, owner decisions 1 and 2 of 19.12.2026): this knowledge database after it is opened
+        (its erasure triggers stay with ``erasure.check``), the others read only, none that was named above. A
+        missing, changed or unknown table, index or trigger is a problem line; a database of an older schema
+        version is not compared (a note), one of a newer version is a problem.
+
+        The content of the document index (``documents.sqlite3``) is checked only with ``documents_index``: at
+        100,000 documents that check takes minutes (#207 Paket 13, stage D, owner decision of 20.12.2026). Without,
+        ``not_checked`` says so and how to check it."""
+        from open_intelligence.data import store_check
+        whole = wholeness(self.ctx, self.authority, documents_index=documents_index)
+        report = {"path": str(self.path), "erasures": 0, "problems": []}
+        # The further checks read these databases (the blocks and originals of the public area too). They do not
+        # run while one of them was not checked (another program writes it, or its interrupted write is not
+        # restored): they would wait for it. A damaged one they read as before, each with its own answer for what
+        # cannot be read (fail closed); only this knowledge database, if damaged, is not opened at all.
+        reads = [(name, "") for name in ("index.sqlite3", "documents.sqlite3", "cases.sqlite3")]
+        reads += [(name, "public area") for name in store_check.PUBLIC_READ] if self.ctx.is_private else []
+        named = [f"database {f.name}" + (f" of the {f.where}" if f.where else "") for f in whole.findings
+                 if (f.name, f.where) == (self.path.name, "")
+                 or ((f.name, f.where) in reads and f.state != store_check.DAMAGED)]
+        if named:
+            report["problems"] = [f"the further checks did not run: they read {', '.join(named)} (see its line)"]
+        else:
+            try:
+                report = self._verify_store(claim_index=not whole.names(self.ctx.claim_index().path.name))
+            except (sqlite3.Error, StoreError, KnowledgeError, scopes.ScopeError, OSError) as error:
+                report["problems"] = [f"not every check ran: {self._said(error)}"]
+            except Exception as error:      # noqa: BLE001 - any other error (an index of an unknown format, a
+                # schema it may not change …): its type only, its text could carry anything; never a traceback
+                report["problems"] = [f"not every check ran: {type(error).__name__}"]
+        # the structure of every other database of this partition, read only, unless named above (#207 Paket 12)
+        structure, notes = [], []
+        for name in store_check.FILES:
+            if name != self.path.name and not whole.names(name):
+                found = store_check.structure(Path(self.ctx.directory) / name)
+                structure += found[0]
+                notes += found[1]
+        report["problems"] = sorted(report["problems"] + whole.problem_lines() + structure)
+        report.update(notes=whole.note_lines() + report.pop("notes", []) + notes, damaged=whole.damaged,
+                      unsettled=whole.unsettled, not_checked=list(whole.not_checked))
+        return report
+
+    def _said(self, error: BaseException) -> str:
+        """The type and message of an error for a line of ``verify_store``, with the store's place taken out of it
+        (a message may name the path of a database; a line names files only by their name in the store). The
+        place is taken out as given and as resolved (a store reached through a link, ``/var`` and ``/private/var``);
+        any other absolute path left keeps only its last part."""
+        text = str(error)
+        for root in dict.fromkeys((str(self.ctx.root), os.path.realpath(self.ctx.root),
+                                   os.path.abspath(self.ctx.root))):
+            text = text.replace(root + os.sep, "").replace(root, "")
+        text = _ABSOLUTE_PATH.sub(lambda m: re.split(r"[/\\]", m.group(0).rstrip("/\\"))[-1], text)
+        text = " ".join(text.split())
+        return f"{type(error).__name__}: {text}" if text else type(error).__name__
+
+    def _verify_store(self, *, claim_index: bool = True) -> dict:
+        from open_intelligence.data import store_check
         if not self.path.exists():
             with self._shared_lock():
-                return {"path": str(self.path), "erasures": 0, "problems": erasure.unmarked_problems(self.ctx)}
+                return {"path": str(self.path), "erasures": 0, "problems": sorted(
+                    erasure.unmarked_problems(self.ctx) + erasure.leftover_problems(self.ctx, self.authority))}
         with self._shared_lock(), self._db() as db:
             count = db.execute("SELECT count(*) FROM erasures").fetchone()[0]
             problems = erasure.check(db) + erasure.check_run_proofs(db, self.ctx) + erasure.unmarked_problems(self.ctx)
@@ -1465,9 +1731,16 @@ class KnowledgeStore:
             problems += self._text_failure_problems(db)
             problems += self._takeover_problems(db)
             problems += _mark_problems(db)
+            # the whole structure of this database against the recorded catalog (#207 Paket 12); the erasure
+            # triggers are compared by ``erasure.check`` above, with the same words
+            structure, notes = store_check.compare(self.path.name, sqlite_schema.version(db),
+                                                   store_check.objects_of(db), skip=frozenset(erasure.triggers(db)))
+            problems += structure
+            # what the document index (and a workspace's text files) still hold of deleted text versions (Paket 11)
+            problems += erasure.leftover_problems(self.ctx, self.authority)
         problems += [f"unfinished deletion: {item} ('originals purge-derived --confirm' finishes it)"
-                     for item in self.unfinished_deletions() if "proof of run" not in item]
-        return {"path": str(self.path), "erasures": count, "problems": sorted(problems)}
+                     for item in self.unfinished_deletions(index=claim_index) if "proof of run" not in item]
+        return {"path": str(self.path), "erasures": count, "problems": sorted(problems), "notes": notes}
 
     def _text_file_problems(self, db) -> list[str]:
         """One line for every text version whose file is not what the text version names: missing, a link, not
@@ -1475,18 +1748,32 @@ class KnowledgeStore:
         that is blocked or deleted, here or by the public area (``_block``), is left out: the file of a deleted
         one was removed on purpose, and the text of a blocked one is not read. The files are read and nothing
         else: no repair, no write, no text gained. A line names the text version, its original, the reason and
-        the order that writes the file again (``repair_text``), never anything of the text."""
+        the order that writes the file again (``repair_text``), never anything of the text. The original of a text
+        version whose original is blocked (by another of its text versions) is not named (``_unnamed``)."""
         problems = []
-        for row in db.execute("SELECT id, sha256, original_sha256 FROM text_versions ORDER BY id").fetchall():
+        rows = db.execute("SELECT id, sha256, original_sha256 FROM text_versions ORDER BY id").fetchall()
+        unnamed = self._unnamed([row["original_sha256"] for row in rows])
+        for row in rows:
             if self._block(db, "text_version", row["id"]):
                 continue
             found = self._file_state(row["sha256"])
             if found is not None:
-                problems.append(f"text version {row['id']} of original {row['original_sha256'][:12]}: "
+                of = "" if row["original_sha256"] in unnamed else f" of original {row['original_sha256'][:12]}"
+                problems.append(f"text version {row['id']}{of}: "
                                 f"{TEXT_FILE_STATES.get(found, 'its text file cannot be read (' + found + ')')} "
                                 f"('knowledge text repair {row['id']}' writes it again if today's extraction gives "
                                 "exactly this text)")
         return problems
+
+    def _unnamed(self, sha256s) -> frozenset[str]:
+        """Which of these originals a line of ``verify_store`` does not name (owner decision 6 of 18.12.2026, #207
+        Paket 8): those blocked for this scope, here or in the public area; all of them while the block data cannot
+        be read (nothing is named on an open answer). One question for all of them."""
+        wanted = list(dict.fromkeys(sha256s))
+        try:
+            return self.ctx.blocked_among(wanted) if wanted else frozenset()
+        except (StoreError, OSError, sqlite3.Error):
+            return frozenset(wanted)
 
     def _file_state(self, sha: str) -> str | None:
         """What is wrong with the content-addressed file of a text (the rule of ``_text_file``): None if it is
@@ -1607,7 +1894,7 @@ class KnowledgeStore:
         text (the newest such copy). ``sha256`` may be an unambiguous prefix."""
         _, found = source_text.find_by_sha(self.ctx, self.authority, sha256)
         if self.ctx.original_blocked(found.sha256):
-            raise KnowledgeError(f"the text of original {found.sha256[:12]} is blocked here")
+            raise KnowledgeError(source_text.TEXT_BLOCKED)
         return source_text.read_permitted(self.ctx, self.authority, found.sha256, READ_OPERATIONS)
 
     def _sources(self, db, row) -> list[str]:
@@ -2009,8 +2296,10 @@ class KnowledgeStore:
     # -- verbatim claims (C1.0d, ADR-068 „Editorial review principle“) ---------------------------
 
     def _source_label(self, sha256: str, pointer: str, case: str) -> str:
-        """The document's name from stored data: the case's label for it, else the original's title or
-        file name, never free text."""
+        """The document's name as the pages show it beside a quote: the case's label for it, else the original's
+        title, else its file name, else provider, kind and record. The label and the title may be text a person
+        typed (``case add --label``, the Redaktion's upload, ``originals import --title``); so this is the name
+        of the document, never the source attribution of a verbatim claim (``_attribution_name``)."""
         if case:
             try:
                 from open_intelligence.knowledge import marks
@@ -2021,6 +2310,41 @@ class KnowledgeStore:
                 pass
         _, retrieval = source_text.find_by_sha(self.ctx, self.authority, sha256)
         meta = retrieval.metadata or {}
+        return (meta.get("title") or meta.get("original_filename")
+                or f"{retrieval.provider} {retrieval.record_kind} {retrieval.record_id}")
+
+    def _attribution_name(self, sha256: str, pointer: str, case: str, *, members: dict | None = None) -> str:
+        """The document's name in the attribution („Laut …“) of a NEW verbatim claim: only what a source delivered,
+        never what a person typed (#207, Paket 10, owner decision 15 of 19.12.2026; ADR-068). In this order:
+
+        - the case's label for the document (the member ``_source_label`` names), only if a person did not type it
+          (``CaseStore.typed_label``: not added by hand or from an order, not corrected), without the candidate
+          suffix;
+        - for a file a person imported (``LOCAL_FILE``): its file name, never the title, author or date typed at
+          the import;
+        - else the title the connector stored, then the file name, then provider, kind and record.
+
+        The file name, too, was chosen by a person (README: a limit). Existing claims keep their attribution
+        (``typed_sources`` lists those it differs from); ``add_verbatim_finding`` names the case's Verlauf.
+        ``members``: the compared members read so far, by case (``typed_sources`` reads each case once)."""
+        if case:
+            from open_intelligence.cases.store import CANDIDATE_SUFFIX, CaseError, CaseStore
+            members = {} if members is None else members
+            if case not in members:
+                try:
+                    members[case] = CaseStore(self.ctx).compared(case)
+                except CaseError:   # a case that cannot be read gives no label, as in ``_source_label``
+                    members[case] = []
+            compared = members[case]
+            # sources before targets, as ``marks.documents`` numbers them: the same member ``_source_label`` takes
+            member = next((m for m in sorted(compared, key=lambda m: m.role != "source")
+                           if m.sha256 == sha256 and (m.pointer or "") == (pointer or "")), None)
+            if member is not None and not CaseStore.typed_label(member):
+                return member.label.removesuffix(CANDIDATE_SUFFIX)
+        _, retrieval = source_text.find_by_sha(self.ctx, self.authority, sha256)
+        meta = retrieval.metadata or {}
+        if retrieval.provider == LOCAL_FILE:
+            return meta.get("original_filename") or retrieval.record_id
         return (meta.get("title") or meta.get("original_filename")
                 or f"{retrieval.provider} {retrieval.record_kind} {retrieval.record_id}")
 
@@ -2047,13 +2371,71 @@ class KnowledgeStore:
         if check["status"] != "verified":
             raise KnowledgeError("the quote was not found verbatim in the stored text; a verbatim claim needs a "
                                  "verified quote")
-        attribution = f"Laut {self._source_label(version['original_sha256'], pointer, case)}"
+        attribution = f"Laut {self._attribution_name(version['original_sha256'], pointer, case)}"
         with self._transaction_for(seen) as db:
             claim = self._insert_claim(db, text=self.verbatim_text(attribution, check["quote"]), kind=kind,
                                        actor=actor, case=case, supersedes=None, origin="person", model_run=None,
                                        rendering="woertlich", attribution=attribution)
             evidence = self._insert_quote(db, claim, version, check, "supports", actor, None)
         return {"claim": claim, "evidence": evidence, "page": check.get("page")}
+
+    def typed_sources(self) -> list[dict]:
+        """The existing verbatim claims made from a quote whose stored attribution differs from the one a new claim
+        on the same quote would get now (``_attribution_name``; #207, Paket 10, owner decision 1b of 19.12.2026).
+        Reads only and changes nothing: the claims keep their attribution, and a person decides about each one.
+
+        In the order of their numbers, each ``{"claim", "hidden": False, "case", "old", "new"}``, the attributions
+        as they may be shown (``Articles.shown_field``: ``[gesperrt]`` while one repeats hidden wording). A claim
+        whose text is hidden, or whose original may not be shown here now, is ``{"claim", "hidden": True}``: its
+        number only, nothing of its case, attribution or document. Its first piece of evidence is the quote it was
+        made from (a claim from a Verlauf finding names the case's Verlauf and is not listed). Run it on a read-only
+        store (``read_only=True``) and nothing is recorded; it reads every verbatim claim once."""
+        if self.path.is_symlink() or not self.path.is_file():
+            return []
+        with self._db() as db:
+            made = {r["claim"]: dict(r) for r in db.execute(
+                "SELECT c.id AS claim, c.attribution AS stored, t.original_sha256 AS sha256, t.pointer AS pointer "
+                "FROM claims c JOIN evidence e ON e.id = (SELECT MIN(id) FROM evidence WHERE claim = c.id) "
+                "JOIN text_versions t ON t.id = e.text_version "
+                "WHERE c.rendering = 'woertlich' AND c.attribution IS NOT NULL AND e.kind = 'quote' ORDER BY c.id")}
+        ids = list(made)
+        self._sweep(ids)
+        present = self._case_presence()
+        claims = {}
+        for portion in _portions(ids):
+            with self._db() as connection, blocks.reading(connection) as db:
+                claims.update((claim_id, self._claim_row(db, claim_id, present)) for claim_id in portion)
+        states = self.ctx.show_states((row["sha256"] for row in made.values()), (Operation.READ,),
+                                      authority=self.authority)
+        names: dict[tuple, str | None] = {}
+        members: dict[str, list] = {}
+
+        def name(row: dict, case: str) -> str | None:
+            key = (row["sha256"], row["pointer"], case)
+            if key not in names:
+                try:
+                    names[key] = f"Laut {self._attribution_name(row['sha256'], row['pointer'], case, members=members)}"
+                except (StoreError, KnowledgeError):  # not readable now: not compared, listed as hidden
+                    names[key] = None
+            return names[key]
+        found = []
+        for claim_id, row in made.items():
+            claim = claims[claim_id]
+            new = name(row, claim["case_name"])
+            if new == row["stored"]:
+                continue
+            if claim["text_hidden"] or states[row["sha256"]] != "ok" or new is None:
+                found.append({"claim": claim_id, "hidden": True})
+                continue
+            found.append({"claim": claim_id, "hidden": False, "case": claim["case_name"], "old": row["stored"],
+                          "new": new})
+        # both attributions as they may be shown (the one rule of a field beside a text), asked in one search
+        from open_intelligence.knowledge.articles import Articles
+        listed = [r for r in found if not r["hidden"]]
+        shown = iter(Articles(self).shown_fields([r[key] for r in listed for key in ("old", "new")]))
+        for r in listed:
+            r["old"], r["new"] = next(shown), next(shown)
+        return found
 
     def add_verbatim_finding(self, *, case: str, designation: str, version: str, actor: str,
                              version_sha256: str | None = None) -> dict:
@@ -2350,7 +2732,7 @@ class KnowledgeStore:
         claim["hidden"] = self._block(db, "claim", claim_id)
         claim["text_hidden"] = claim["hidden"] and f"claim {claim['hidden']}" or self._derived_hidden(db, claim_id)
         if claim["text_hidden"]:
-            claim["text"] = None
+            claim.update(dict.fromkeys(CLAIM_OWN_WORDING))
         return claim
 
     def _changeable(self, db, claim_id: int) -> dict:
@@ -2406,6 +2788,58 @@ class KnowledgeStore:
             db.execute("INSERT INTO text_releases (claim, evidence, at, actor, note) VALUES (?, ?, ?, ?, ?)",
                        (claim_id, json.dumps(hidden), _now(), actor, note))
         return {"claim": claim_id, "evidence": hidden}
+
+    def end_supersession(self, claim: int, successor: int, *, reason: str, actor: str) -> dict:
+        """A person's decision that the corrected version ``successor`` no longer replaces ``claim`` (owner
+        decision 5 of 17.12.2026): the one way back from a replacement, never taken by itself. ``reason``: a code of
+        ``SUPERSESSION_END_REASONS`` (no free text). Refused unless ``successor`` names ``claim`` in ``supersedes``,
+        the pair was not ended before, and ``claim`` may be changed (not blocked, its text not hidden). One
+        transaction records the decision and gives ``claim`` a new evidence state: its earlier review decisions,
+        the reviews of passages citing it and the shares of it were made for an earlier state and do not come
+        back by themselves; a person reviews the claim anew. The successor keeps everything it has. Other
+        corrected versions of ``claim`` still replace it. The claim index is built again."""
+        if reason not in SUPERSESSION_END_REASONS:
+            raise KnowledgeError(f"the reason of ending a replacement must be one of "
+                                 f"{', '.join(SUPERSESSION_END_REASONS)}")
+        actor = _text(actor, "who ends the replacement")
+        if not _ends_kept():
+            raise KnowledgeError(f"the knowledge database of {self.ctx.label} keeps no ended replacements")
+        self._sweep([claim])
+        with self._transaction() as db:
+            for number in (claim, successor):
+                if db.execute("SELECT 1 FROM claims WHERE id = ?", (number,)).fetchone() is None:
+                    raise KnowledgeError(f"no claim {number} in {self.ctx.label}")
+            row = db.execute("SELECT supersedes FROM claims WHERE id = ?", (successor,)).fetchone()
+            if row["supersedes"] != claim:
+                raise KnowledgeError(f"claim {successor} is no corrected version of claim {claim}; only the "
+                                     "replacement of a claim by its corrected version can be ended")
+            if db.execute("SELECT 1 FROM supersession_ends WHERE claim = ? AND successor = ?",
+                          (claim, successor)).fetchone():
+                raise KnowledgeError(f"the replacement of claim {claim} by claim {successor} was ended already")
+            self._changeable(db, claim)
+            at = _now()
+            number = db.execute("INSERT INTO supersession_ends (claim, successor, reason, at, actor) "
+                                "VALUES (?, ?, ?, ?, ?)", (claim, successor, reason, at, actor)).lastrowid
+            uid = db.execute("SELECT uid FROM supersession_ends WHERE id = ?", (number,)).fetchone()["uid"]
+            self._new_state(db, claim, f"replacement by claim {successor} ended")
+            state = self._current_state(db, claim)["number"]
+        # the claim index holds the usable claims: built again from what is usable now
+        self.ctx.claim_index().clear()
+        return {"claim": claim, "successor": successor, "reason": reason, "at": at, "actor": actor, "uid": uid,
+                "state": state}
+
+    def supersession_ends(self, claim: int) -> list[dict]:
+        """Every ended replacement of ``claim`` by a corrected version, and every one in which ``claim`` was the
+        corrected version: who ended it, when, and the reason code, in their order."""
+        if not _ends_kept():
+            return []
+        with self._db() as db:
+            # a claim is the successor of at most one claim, the one it names in ``supersedes``: by the key of the pair
+            return [dict(r) for r in db.execute(
+                "SELECT id, uid, claim, successor, reason, at, actor FROM supersession_ends WHERE claim = ? "
+                "UNION SELECT id, uid, claim, successor, reason, at, actor FROM supersession_ends "
+                "WHERE claim = (SELECT supersedes FROM claims WHERE id = ?) AND successor = ? ORDER BY id",
+                (claim, claim, claim))]
 
     def claim(self, claim_id: int) -> dict:
         self._sweep([claim_id])
@@ -2491,6 +2925,16 @@ class KnowledgeStore:
 
     # -- shares (C2.1, ADR-076) -----------------------------------------------------------------
 
+    def _share_purpose(self, purpose: str) -> None:
+        """The purpose of a share is read by the other workspace: it follows the one rule of typed fields (Paket 9,
+        owner decision 7, ``articles.plain_field_obstacles``). It may not repeat wording hidden here or the wording
+        of a claim shared with this workspace, nor hold ``[[``; what cannot be checked now is refused. The message
+        names the field, never the wording. Reads only."""
+        from open_intelligence.knowledge.articles import plain_field_obstacles   # it imports this module
+        found = plain_field_obstacles(self.ctx, self.authority, {"the purpose of the share": purpose})
+        if found:
+            raise KnowledgeError(f"nothing shared: {found[0]}")
+
     def share(self, claims: list[int], target: str, *, purpose: str, actor: str, carry: bool = False) -> list[dict]:
         """Share claims of this workspace with one other workspace (``target``: its label or id), each as its
         own share bound to the claim's **current evidence state**, for the stated purpose. All of them or none.
@@ -2507,6 +2951,7 @@ class KnowledgeStore:
         purpose = _text(purpose, "the purpose of a share")
         if len(purpose) > 500 or any(ord(c) < 32 for c in purpose):
             raise KnowledgeError("the purpose of a share is one line of at most 500 characters")
+        self._share_purpose(purpose)
         ids = list(dict.fromkeys(int(c) for c in claims))
         if not ids:
             raise KnowledgeError("name the claims to share; a workspace is never shared as a whole")
@@ -2560,6 +3005,7 @@ class KnowledgeStore:
                 locks.enter_context(scopes._locked(directories[workspace_id] / scopes.LOCK, shared=True))
             level, stricter_here = levels([usable[c]["status"]["basis_protection"] for c in ids
                                            if usable[c]["status"]["basis"] != "none"])
+            self._share_purpose(purpose)   # asked once more right before the shares are stored
             made = self._store_shares(ids, usable, workspace, level, stricter_here, purpose, actor)
         return [self.share_record(share) for share in made]
 
@@ -2632,12 +3078,28 @@ class KnowledgeStore:
         return row
 
     def shares(self, claim: int | None = None) -> list[dict]:
-        """The shares this workspace gave (of one claim, or all), oldest first, each with its status now."""
+        """The shares this workspace gave (of one claim, or all), oldest first, each with its status now. A purpose
+        that repeats wording hidden here now, or that cannot be checked now, is given as ``[gesperrt]`` (Paket 9:
+        the purpose is a field typed beside the content; hidden wording is hidden everywhere, Paket 8)."""
         with self._db() as db:
             ids = [r["id"] for r in db.execute(
                 "SELECT id FROM shares" + (" WHERE claim = ?" if claim is not None else "") + " ORDER BY id",
                 (claim,) if claim is not None else ())]
-        return [self.share_record(share) for share in ids]
+        return self._shown_share_purposes([self.share_record(share) for share in ids])
+
+    def _shown_share_purposes(self, records: list[dict]) -> list[dict]:
+        """``records`` (of ``share_record``) with each purpose and each reason of a revocation as it may be shown:
+        ``[gesperrt]`` while it repeats wording hidden here now, or this cannot be checked now
+        (``Articles.shown_field``); read only, nothing stored changes. The one mask for every way a share of this
+        workspace is given out (``shares``, ``revoke_share``; the Redaktion's claim page reads ``shares``). Both are
+        typed beside the content (Paket 9; hidden is hidden everywhere, Paket 8)."""
+        if records:                                      # a share always has a purpose (``share``)
+            from open_intelligence.knowledge.articles import Articles   # it imports this module
+            articles = Articles(self)
+            texts = articles._hidden_texts(record=False)
+            records = [{**r, "purpose": articles.shown_field(r["purpose"], texts),
+                        "revoked_reason": articles.shown_field(r.get("revoked_reason"), texts)} for r in records]
+        return records
 
     def revoke_share(self, ref, *, reason: str, actor: str) -> dict:
         """Revoke a share (by id or uid), with who, when and why. It holds for the very next read of the target;
@@ -2651,7 +3113,9 @@ class KnowledgeStore:
                 raise KnowledgeError(f"share {row['id']} is already revoked")
             db.execute("UPDATE shares SET revoked_at = ?, revoked_by = ?, revoked_reason = ? WHERE id = ?",
                        (_now(), _text(actor, "who revokes"), reason, row["id"]))
-        return self.share_record(row["id"])
+        # revoking is what a person does after something was hidden: the record given back names the purpose as
+        # ``shares`` does (Paket 9, hidden is hidden everywhere)
+        return self._shown_share_purposes([self.share_record(row["id"])])[0]
 
     def shared_content(self, share_uid: str, *, target: str) -> dict:
         """What the workspace ``target`` (its id) may see of one share of this workspace, **now**. The one way
@@ -2974,6 +3438,10 @@ class KnowledgeStore:
         with self._db() as db:
             db.execute("BEGIN")  # one snapshot of all tables
             try:
+                # The ended replacements count only once one is recorded (read in the same snapshot), as in
+                # ``_state_digest``: a claim index built before schema 18 stays current while nothing was ended.
+                if _ends_kept() and db.execute("SELECT 1 FROM supersession_ends LIMIT 1").fetchone():
+                    tables += ("supersession_ends",)
                 for table in tables:
                     state.update(f"\x00{table}\x00".encode())
                     for row in db.execute(f"SELECT rowid, * FROM {table} ORDER BY rowid"):
@@ -3055,7 +3523,8 @@ class KnowledgeStore:
         standing there is replaced, not followed). Called by ``_write_text`` and by ``repair_text``, which each
         decided before that the file may be written."""
         path = self._text_path(sha)
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        for folder in scopes.new_folders(path.parent):
+            folder.mkdir(mode=0o700, exist_ok=True)
         temp = path.parent / f".tmp-{uuid.uuid4().hex}"
         fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         try:
@@ -3266,8 +3735,7 @@ class KnowledgeStore:
             # written and before a row is made: a text version of another representation would make the same
             # content readable again. Read in this transaction, so a block set since ``_original`` looked counts.
             if self._blocked_among(db, [retrieval.sha256]):
-                raise KnowledgeError(f"the text of original {retrieval.sha256[:12]} is blocked here; no text "
-                                     "version of it is made")
+                raise KnowledgeError(f"{source_text.TEXT_BLOCKED}; no text version of it is made")
             if seen is not None and seen != self._versions_of_field(db, retrieval.sha256, pointer):
                 raise KnowledgeError(f"the text versions of original {retrieval.sha256[:12]} changed since the "
                                      "preview; nothing was written, look at the preview again")
@@ -3351,11 +3819,14 @@ class KnowledgeStore:
         stored or permitted here (an orphan; ``knowledge prune --apply`` removes it). A line names the row and its
         original, nothing else. Reported only."""
         problems, cache = [], {}
-        for row in db.execute(
-                "SELECT f.id, f.original_sha256, f.code, EXISTS (SELECT 1 FROM text_versions v WHERE "
-                "v.original_sha256 = f.original_sha256 AND v.pointer = f.pointer AND v.representation = "
-                "f.representation) AS beside FROM text_failures f ORDER BY f.id").fetchall():
-            name = f"failed text extraction {row['id']} of original {row['original_sha256'][:12]}"
+        rows = db.execute(
+            "SELECT f.id, f.original_sha256, f.code, EXISTS (SELECT 1 FROM text_versions v WHERE "
+            "v.original_sha256 = f.original_sha256 AND v.pointer = f.pointer AND v.representation = "
+            "f.representation) AS beside FROM text_failures f ORDER BY f.id").fetchall()
+        unnamed = self._unnamed([row["original_sha256"] for row in rows])
+        for row in rows:
+            name = f"failed text extraction {row['id']}" + (
+                "" if row["original_sha256"] in unnamed else f" of original {row['original_sha256'][:12]}")
             if row["beside"]:
                 problems.append(f"{name}: a text version of the same original, field and representation is stored")
             if row["code"] not in texts.FAILURES:
@@ -3445,7 +3916,9 @@ class KnowledgeStore:
         - ``not_checked``: nothing was gained, because the text of the original is blocked here (``reason``
           ``blocked``: a block or a deletion of a text version of it, also by the public area) or the original
           may not be read here now (``not_permitted``: gone, restricted, its store not readable). The entry
-          names the text version made last of the field;
+          names the text version made last of the field; a ``blocked`` one names nothing else (``original`` and
+          ``pointer`` are None; Paket 8). A text version known to be blocked is ``blocked`` also where its original
+          cannot be read now; while the block data cannot be read no entry names an original or a field;
         - ``no_current``: only text versions of an earlier form are stored (the page source of an HTML page).
 
         ``file``: ``ok``, or what is wrong with the file of the text version (``_file_state``; ``repair_text``
@@ -3465,6 +3938,9 @@ class KnowledgeStore:
             raise KnowledgeError(f"no text version of an original {sha256[:12]} is stored in {self.ctx.label}"
                                  if not originals else f"{sha256[:12]} names several originals with text versions")
         found = []
+        # an original blocked here, or every one while the block data cannot be read, is named by nothing: its
+        # entries name the text version alone (owner decision 6 of 18.12.2026, #207 Paket 8; fail closed)
+        unnamed = self._unnamed(originals)
         for original in originals:
             try:
                 retrieval, content = self._original(original)
@@ -3488,7 +3964,9 @@ class KnowledgeStore:
                 entry.update(text_version=version["id"], chars=version["chars"],
                              tool_version=version["tool_version"])
                 if refused or blocked[version["id"]]:
-                    found.append({**entry, "state": "not_checked", "reason": refused or "blocked"})
+                    # a text version known to be blocked is "blocked", also where the original cannot be read now
+                    reason = "blocked" if blocked[version["id"]] else refused
+                    found.append({**entry, "state": "not_checked", "reason": reason})
                     continue
                 entry["file"] = self._file_state(version["sha256"]) or "ok"
                 try:
@@ -3498,7 +3976,9 @@ class KnowledgeStore:
                     continue
                 found.append({**entry, "state": "identical" if today["sha256"] == version["sha256"] else "differs",
                               "chars_now": today["chars"], "tool_version_now": today["tool_version"]})
-        return found
+        # a blocked one is named by its text version alone: no identifier of the original, no field
+        return [{**entry, "original": None, "pointer": None}
+                if entry["original"] in unnamed or entry["reason"] == "blocked" else entry for entry in found]
 
     def repair_text(self, version_id: int, *, actor: str) -> dict:
         """Write the file of a stored text version again (``knowledge text repair``): the one way a missing or
@@ -3547,8 +4027,8 @@ class KnowledgeStore:
             if mode:
                 raise KnowledgeError(f"text version {version_id} is {mode}; its text is not written again")
             if self._blocked_among(db, [row["original_sha256"]]):
-                raise KnowledgeError(f"the text of original {row['original_sha256'][:12]} is blocked here; no "
-                                     "text file of it is written again")
+                raise KnowledgeError(f"text version {version_id}: the text of its original is blocked here; no text file "
+                                     "of it is written again")
             return dict(row)
 
         with self._shared_lock(), self._db() as db:
@@ -3775,12 +4255,13 @@ class KnowledgeStore:
         except history_refs.HistoryRefError as error:
             raise KnowledgeError(str(error)) from None
         if version_sha256 is not None and ref["version_sha256"] != version_sha256:
-            raise FassungChanged(f"{version} now names original {ref['version_sha256'][:12]}, "
-                                 f"not {str(version_sha256)[:12]}")
+            # by the key the caller gave, never by an identifier of an original (owner decision 6, #207 Paket 8)
+            raise FassungChanged(f"{version} now names another original than the one chosen; nothing is stored")
         for item in ref["inputs"]:
             outcome, detail = self._permission(item["sha256"])
             if outcome != "ok":
-                raise KnowledgeError(f"Fassung {item['sha256'][:12]} of the Verlauf is not readable here: {detail}")
+                # by the version the caller named, never by an identifier of the original (Paket 8)
+                raise KnowledgeError(f"Fassung {version} of the Verlauf is not readable here: {detail}")
         return ref
 
     def _insert_history(self, db, claim: int, ref: dict, record: dict, computed: bool, direction: str,
@@ -3808,8 +4289,8 @@ class KnowledgeStore:
                 "checked": computed}
 
     def history_ref(self, ref_id: int) -> dict:
-        """A history reference; its snapshot is None while it, its evidence or its claim is blocked or
-        its originals are withdrawn."""
+        """A history reference; its snapshot, and what names its Vorschrift and Fassungen, are None while it,
+        its evidence or its claim is blocked or its originals are withdrawn (``_shown_ref``)."""
         with self._db() as db:
             row = db.execute("SELECT * FROM history_refs WHERE id = ?", (ref_id,)).fetchone()
             if row is None:
@@ -3821,11 +4302,7 @@ class KnowledgeStore:
         with self._db() as db:
             hidden = (self._block(db, "history_ref", ref_id)
                       or (evidence is not None and self._hidden_evidence(db, dict(evidence))))
-        for key in ("inputs", "processing"):
-            ref[key] = json.loads(ref[key])
-        ref["snapshot"] = None if hidden else json.loads(ref["snapshot"])
-        ref["hidden"] = hidden or None
-        return ref
+        return _shown_ref(ref, hidden)
 
     # -- evidence states ------------------------------------------------------------------------
 
@@ -3844,7 +4321,11 @@ class KnowledgeStore:
                 and not (r["history_ref"] and self._block(db, "history_ref", r["history_ref"]))
                 and r["id"] not in resting]
 
-    def _state_digest(self, db, evidence_ids: list[int]) -> str:
+    def _state_digest(self, db, evidence_ids: list[int], ended: list[str] = ()) -> str:
+        """The digest of an evidence state: its active evidence and, only where a person ended a replacement of
+        the claim by a corrected version (``end_supersession``), the uids of those decisions. A claim without
+        such a decision has the digest it always had; each decision gives a new state, so a decision of a
+        person or an approval made before it does not hold for the claim after it."""
         items = []
         for evidence_id in evidence_ids:
             r = db.execute("SELECT e.*, t.sha256 AS text_sha256, h.snapshot_sha256 FROM evidence e "
@@ -3852,13 +4333,22 @@ class KnowledgeStore:
                            "LEFT JOIN history_refs h ON h.id = e.history_ref WHERE e.id = ?", (evidence_id,)).fetchone()
             items.append([r["id"], r["kind"], r["direction"], r["text_sha256"], r["char_start"], r["char_end"],
                           r["quote_status"], r["snapshot_sha256"]])
-        return digest(history_refs.canonical(items).encode())
+        value = {"evidence": items, "ended_replacements": list(ended)} if ended else items
+        return digest(history_refs.canonical(value).encode())
+
+    def _ended_of(self, db, claim: int) -> list[str]:
+        """The uids of the decisions that ended a replacement of ``claim`` by a corrected version, in their
+        order (by the key of the pair: claim, successor)."""
+        if not _ends_kept():
+            return []
+        return [r["uid"] for r in db.execute("SELECT uid FROM supersession_ends WHERE claim = ? ORDER BY id",
+                                             (claim,))]
 
     def _new_state(self, db, claim: int, reason: str) -> None:
         """Append a new evidence state if the claim's active evidence differs from its latest state.
         ``reason`` names what happened, never content (it stays after a deletion)."""
         active = self._active(db, claim)
-        state_digest = self._state_digest(db, active)
+        state_digest = self._state_digest(db, active, self._ended_of(db, claim))
         latest = db.execute("SELECT number, digest FROM evidence_states WHERE claim = ? ORDER BY number DESC LIMIT 1",
                             (claim,)).fetchone()
         if latest and latest["digest"] == state_digest:
@@ -4069,6 +4559,9 @@ class KnowledgeStore:
                 row = db.execute("SELECT supersedes FROM claims WHERE id = ?", (replacement,)).fetchone()
                 if row is None or row["supersedes"] != claim:
                     raise KnowledgeError("a correction names the new claim that supersedes this one (replacement)")
+                if replacement not in self._successors(db, claim):
+                    raise KnowledgeError(f"the replacement of claim {claim} by claim {replacement} was ended; a "
+                                         "correction names a claim that replaces this one now (replacement)")
             elif replacement is not None:
                 raise KnowledgeError("only a correction names a replacement claim")
             return db.execute("INSERT INTO assessments (claim, state, stage, decision, note, replacement, at, actor) "
@@ -4144,7 +4637,27 @@ class KnowledgeStore:
                                (item["evidence"], item["detail"], _now(), actor, item["evidence"]))
             if any(item["result"] == "changed" for item in outcomes):
                 self._new_state(db, claim, "evidence invalidated: the computed finding changed")
-        return outcomes
+        # What a check found may name the place, the Vorschrift or the original: while the evidence is hidden (as
+        # ``evidence`` decides, also for a blocked claim) it is given out without it; result and method stay, the
+        # detail is stored as above (#207, Paket 8; owner decision 6). Decided after the commit, so a decision that
+        # cannot be made rolls nothing back: it gives out no detail at all (fail closed).
+        return self._shown_outcomes(outcomes, gone)
+
+    def _shown_outcomes(self, outcomes: list[dict], gone: set) -> list[dict]:
+        """``verify``'s outcomes as they are given out: without ``detail`` where the evidence is hidden now
+        (``_hidden_evidence``), or is no longer stored; every ``detail`` None while that cannot be decided."""
+        try:
+            with self._db() as db:
+                hidden = set()
+                for item in outcomes:
+                    if item["evidence"] in gone:
+                        continue
+                    row = db.execute("SELECT * FROM evidence WHERE id = ?", (item["evidence"],)).fetchone()
+                    if row is None or self._hidden_evidence(db, dict(row)):
+                        hidden.add(item["evidence"])
+        except (StoreError, OSError, sqlite3.Error):
+            return [{**item, "detail": None} for item in outcomes]
+        return [{**item, "detail": None} if item["evidence"] in hidden else item for item in outcomes]
 
     def _evidence_deleted(self, db, evidence_id: int) -> bool:
         """Whether the text version or history reference a piece of evidence rests on is deleted."""
@@ -4305,9 +4818,10 @@ class KnowledgeStore:
                 if outcome == "withdrawn":
                     if evidence in changed and evidence in released:
                         continue    # hidden while withdrawn, its claim's text released (as for a recorded one)
-                    return f"the original {sha[:12]} of evidence {evidence} is no longer permitted here"
+                    # by the evidence, never by an identifier of the original (Paket 8)
+                    return f"the original of evidence {evidence} is no longer permitted here"
                 if outcome != "ok":
-                    return f"the original {sha[:12]} of evidence {evidence} cannot be checked now"
+                    return f"the original of evidence {evidence} cannot be checked now"
         return None
 
     def _statuses_for(self, ids: list, purpose: str) -> dict:
@@ -4351,6 +4865,13 @@ class KnowledgeStore:
                     versions[item["text_version"]] = self._text_version_row(db, item["text_version"])
                 except Exception as error:  # noqa: BLE001 - raised again where the quote is checked
                     versions[item["text_version"]] = error
+        # for ``_status_of``: which of the quotes ``_recheck`` may check today (an older HTML text version, or one that
+        # cannot be read) are hidden now (``_hidden_evidence``), read in this state of the database (#207, Paket 8)
+        hidden = {item["id"] for item in evidence
+                  if item["direction"] == "supports" and item["kind"] == "quote" and item["quote_status"] == "verified"
+                  and (isinstance(versions[item["text_version"]], Exception)
+                       or versions[item["text_version"]]["representation"] == source_text.PAGE_SOURCE)
+                  and self._hidden_evidence(db, item)}
         # the history references of the evidence, as ``history_ref`` gives them but read here, in this state of the
         # database and without bringing anything up to date (that is done before, or not at all for ``_status_now``)
         refs = {}
@@ -4360,23 +4881,36 @@ class KnowledgeStore:
                 if row is None:
                     continue
                 ref = dict(row)
-                hidden = self._block(db, "history_ref", ref["id"]) or self._hidden_evidence(db, item)
-                for key in ("inputs", "processing"):
-                    ref[key] = json.loads(ref[key])
-                ref["snapshot"] = None if hidden else json.loads(ref["snapshot"])
-                ref["hidden"] = hidden or None
-                refs[ref["id"]] = ref
+                ref_hidden = self._block(db, "history_ref", ref["id"]) or self._hidden_evidence(db, item)
+                refs[ref["id"]] = _shown_ref(ref, ref_hidden)
         return {"claim": claim, "state": state, "evidence": evidence, "versions": versions, "refs": refs,
                 "basis": self._basis_rows(db, claim_id), "assessments": self._assessment_rows(db, claim_id),
-                "superseded_by": [r["id"] for r in db.execute("SELECT id FROM claims WHERE supersedes = ?",
-                                                              (claim_id,))]}
+                "superseded_by": self._successors(db, claim_id), "hidden": hidden}
+
+    @staticmethod
+    def _successors(db, claim_id: int) -> list[int]:
+        """The corrected versions that replace ``claim`` now: every claim that names it in ``supersedes``, except
+        those whose replacement a person ended (``end_supersession``). Nothing else ends a replacement: not a
+        decision about the successor, not its block, not its deletion. By the index of ``supersedes`` and the
+        key of the ended pairs."""
+        if not _ends_kept():
+            return [r["id"] for r in db.execute("SELECT id FROM claims WHERE supersedes = ?", (claim_id,))]
+        return [r["id"] for r in db.execute(
+            "SELECT c.id FROM claims c WHERE c.supersedes = ? AND NOT EXISTS (SELECT 1 FROM supersession_ends e "
+            "WHERE e.claim = c.supersedes AND e.successor = c.id) ORDER BY c.id", (claim_id,))]
 
     def _status_of(self, claim_id: int, purpose: str, *, claim: dict, state: dict, evidence: list, versions: dict,
-                   basis: dict, assessments: list, superseded_by: list, refs: dict) -> dict:
+                   basis: dict, assessments: list, superseded_by: list, refs: dict, hidden: set) -> dict:
         """The status of a claim from its rows (``_status_rows``)."""
         supporting = [e for e in evidence if e["direction"] == "supports"]
         today = self._recheck([e for e in supporting if e["kind"] == "quote" and e["quote_status"] == "verified"
                                and e["id"] not in self._unverifiable], purpose, versions)
+        # What today's check found may name the original and the way to make its text version: while the quote is
+        # hidden (``hidden``: blocked itself, through its claim, text version or original, withdrawn or not
+        # checkable) only its state is given out (#207, Paket 8; owner decision 6). Nothing is stored here.
+        today = {e: {**found, "detail": None, **({"text_missing": None} if "text_missing" in found else {})}
+                 if e in hidden else found
+                 for e, found in today.items()}
 
         def quote_state(e):
             if e["quote_status"] != "verified":
@@ -4496,8 +5030,7 @@ class KnowledgeStore:
             here = blocks.among(db, originals) if originals else set()
             for sha256 in originals:
                 if sha256 in here or not self.ctx.may_show(sha256, READ_OPERATIONS, authority=self.authority):
-                    raise KnowledgeError(f"original {sha256[:12]} may not be read here now; nothing is related "
-                                         "to it")
+                    raise KnowledgeError(ORIGINAL_NOT_RELATED)
             for kind, ident in ends:
                 if kind == "entry" and self._block(db, "entry", int(ident)):
                     raise KnowledgeError(f"entry {ident} is blocked; nothing is related to it")
@@ -4560,7 +5093,7 @@ class KnowledgeStore:
             # Nothing is related to an original that may not be read now (blocked here or in the public area,
             # or no partition whose every copy permits): the rule of every reader, ``_permission``.
             if not self.ctx.may_show(ident, READ_OPERATIONS, authority=self.authority):
-                raise KnowledgeError(f"original {ident[:12]} may not be read here now; nothing is related to it")
+                raise KnowledgeError(ORIGINAL_NOT_RELATED)
         return kind, ident
 
     def _ref_exists(self, ref_id: int) -> bool:
@@ -4796,13 +5329,14 @@ class KnowledgeStore:
         when an end is a blocked claim or entry, a claim whose text is hidden (also because its evidence rests
         on a withdrawn or blocked original), a history reference that is hidden (``_ref_hidden``), or an
         original that may not be shown here now (``ScopeContext.show_state``: blocks here and in the public
-        area, and every copy's source rules). The rule of ``quotes_from`` (C1.2): the current permissions are
-        established first (``_sweep_ends``, by the caller, outside ``db``), then nothing hidden is given out."""
+        area, and every copy's source rules); such an original is then not named (its ``from_id`` or ``to_id`` is
+        None). The rule of ``quotes_from`` (C1.2): the current permissions are established first (``_sweep_ends``,
+        by the caller, outside ``db``), then nothing hidden is given out."""
         states: dict[str, str] = {}
         open_ = "permission not checkable"
         for row in rows:
-            causes = []
-            for k, i in ((row["from_kind"], row["from_id"]), (row["to_kind"], row["to_id"])):
+            causes, unnamed = [], []
+            for side, k, i in (("from_id", row["from_kind"], row["from_id"]), ("to_id", row["to_kind"], row["to_id"])):
                 if k in ("claim", "entry") and i.isdigit():
                     causes.append(self._block(db, k, int(i)))
                     if k == "claim":
@@ -4814,6 +5348,8 @@ class KnowledgeStore:
                     if i not in states:
                         states[i] = self.ctx.show_state(i, READ_OPERATIONS, authority=self.authority)
                     causes.append({"ok": None, "unavailable": open_}.get(states[i], states[i]))
+                    if states[i] != "ok":
+                        unnamed.append(side)
             causes = [cause for cause in causes if cause]
             # ``uncheckable``: hidden only because a permission cannot be checked now (it may be shown again);
             # anything else (a block, a withdrawn or deleted original) stays until a person changes it.
@@ -4823,6 +5359,10 @@ class KnowledgeStore:
                 for name in ("note", "reason"):
                     if name in row:
                         row[name] = None
+            # an original that may not be shown is not named either, not even by its SHA-256 (owner decision 6 of
+            # 18.12.2026, #207 Paket 8): the relationship keeps its number, kinds and relation
+            for side in unnamed:
+                row[side] = None
 
     def entry_view(self, ref: str | int) -> dict:
         """An entry with its claims (and their status), the cases they come from and the contradictions
@@ -4837,8 +5377,8 @@ class KnowledgeStore:
                 claim_ids.append(int(other[1]))
             elif other[0] == "case":
                 cases.add(other[1])
-            elif other[0] == "original" and other[1] not in originals:
-                originals.append(other[1])
+            elif other[0] == "original" and other[1] is not None and other[1] not in originals:
+                originals.append(other[1])     # one that may not be shown now is unnamed (``_hide_notes``): left out
         claims = []
         for claim_id in dict.fromkeys(claim_ids):
             claim = self.claim(claim_id)
@@ -4857,7 +5397,7 @@ class KnowledgeStore:
                 if pair not in contradictions:
                     contradictions.append(pair)
                     noted.append({"link": link["id"], "claims": pair, "note": link["note"], "at": link["at"],
-                                  "actor": link["actor"]})
+                                  "actor": link["actor"], "hidden": link["hidden"]})   # an end is hidden
         # ``originals`` are SHA-256 as assigned: whoever shows them asks the library's gate for each.
         # ``case_names`` of the claims count as cases of the entry while that case is present; ``removed``: the notes of
         # removed assignments (reason, who, when), without their own notes.
@@ -4878,6 +5418,20 @@ class KnowledgeStore:
         return {"entry": entry, "claims": claims, "cases": sorted(cases), "contradictions": contradictions,
                 "contradiction_links": noted, "originals": originals, "assignments": assignments,
                 "removed": removed}
+
+    @staticmethod
+    def entry_counts(view: dict) -> dict:
+        """What a list of entries counts of one ``entry_view``: only what may be shown now (Paket 13, wert-listen-2).
+        A claim counts if it is neither blocked nor deleted and its text is not hidden; ``disputed`` among those; a
+        contradiction if neither of its claims is hidden (in the entry or not); a case if it is assigned to the entry
+        or is the case of a claim that counts. Originals are counted by whoever shows them, through the library's
+        gate. Nothing here names or counts what is hidden."""
+        shown = [c for c in view["claims"] if not (c["hidden"] or c["text_hidden"] or c["text"] is None)]
+        cases = {a["ident"] for a in view["assignments"] if a["kind"] == "case"}
+        cases |= {c["case_name"] for c in shown if c["case_present"]}
+        return {"claims": len(shown), "cases": len(cases),
+                "contradictions": sum(1 for link in view["contradiction_links"] if not link["hidden"]),
+                "disputed": sum(1 for c in shown if c["status"]["support"] == "disputed")}
 
     # -- blocking and deletion ------------------------------------------------------------------
 
@@ -4996,10 +5550,10 @@ class KnowledgeStore:
                 indexed = self.ctx.claim_index().texts()
             except (sqlite3.DatabaseError, ValueError, OSError):
                 found.append("the claim index cannot be read (damaged, or not a claim index of this version)")
-        with self._db() as db:
+        with self._db() as db, blocks.reading(db) as read:     # one state; the public area opened once (wert-listen-10)
             planned = [r[0] for r in db.execute("SELECT run FROM erasure_orders WHERE state = 'planned'")]
             needed = {r["sha256"] for r in db.execute("SELECT id, sha256 FROM text_versions").fetchall()
-                      if self._block(db, "text_version", r["id"]) != "deleted"}
+                      if self._block(read, "text_version", r["id"]) != "deleted"}
         found += [f"the erasure of the proof of run {run} is not finished" for run in planned]
         if self.texts.is_dir():
             found += [f"text file {p.name} belongs only to deleted text versions" for p in sorted(self.texts.iterdir())
@@ -5070,6 +5624,9 @@ class KnowledgeStore:
                 raise KnowledgeError(f"no {kind} {target}")
             if self._block(db, kind, target) == "deleted":
                 raise KnowledgeError(f"{kind} {target} is already deleted")
+            # the originals the block reaches as whole documents, read before anything is deleted (#207, Paket 6,
+            # r3-wege-5); what the block says of them is read after the commit (``_ways``)
+            originals = blocks.rests_on(db, kind, target) if kind in blocks.RESTING else set()
             column = {"evidence": "id", "text_version": "text_version", "history_ref": "history_ref",
                       "claim": "claim"}.get(kind)
             evidence = [r["id"] for r in db.execute(f"SELECT id FROM evidence WHERE {column} = ?", (target,))] \
@@ -5113,7 +5670,135 @@ class KnowledgeStore:
                 path.unlink()
                 sqlite_busy.changed(erasure=True)    # the text file is gone: a step of the deletion (4.11)
                 _fsync_directory(path.parent)
-        return {"kind": kind, "id": target, "mode": "deleted" if delete else "blocked", "claims": affected}
+        result = {"kind": kind, "id": target, "mode": "deleted" if delete else "blocked", "claims": affected,
+                  "ways": self._ways(kind, reason, originals)}
+        if kind == "text_version" and delete:
+            unfinished, converted, cleaned = self._remove_derived_of(row["original_sha256"], swept=original is None)
+            if unfinished:
+                result["unfinished"] = unfinished
+            if converted:
+                result["document_index_converted"] = converted
+            if cleaned:
+                result["document_index_cleaned"] = cleaned
+        return result
+
+    def _remove_derived_of(self, original: str, *, swept: bool) -> tuple[list[str], list[str], list[str]]:
+        """After the commit of the deletion of a text version of ``original`` (Paket 11 of #207): what was derived
+        from its text goes at once. Its rows in this scope's document index; for a deletion in the public area also
+        in the document index of every workspace (with or without a knowledge database there) and the workspace's
+        own text files of it (owner decision 3 of 19.12.2026). With ``swept`` (a deletion by a person, not a step of
+        the deletion of an original, which does it itself) also every ended staging of outputs (decision 6). Nothing
+        raises here: the deletion is committed. What failed is returned (numbers and scope labels only), stays
+        visible in ``knowledge verify`` and is finished by ``originals purge-derived --confirm``. Returns what is
+        unfinished and the scopes whose document index was converted, and cleaned of the keys of earlier removals,
+        once on the way."""
+        unfinished, converted, cleaned, contexts = [], [], [], [self.ctx]
+        if not self.ctx.is_private:
+            try:
+                workspaces, invalid = scopes.WorkspaceRegistry(self.ctx.root).list()
+            except Exception as error:  # noqa: BLE001 - reported: the workspaces were not reached
+                workspaces, invalid = [], []
+                unfinished.append(f"the workspaces cannot be listed ({type(error).__name__}); their document "
+                                  "indexes still hold the deleted text")
+            unfinished += [f"workspaces/{name[:40]}: not a valid workspace; its document index was not checked"
+                           for name in invalid]
+            for workspace in workspaces:
+                try:
+                    contexts.append(scopes.ScopeContext.workspace(self.ctx.root, workspace.workspace_id,
+                                                                  rules=self.ctx.rules,
+                                                                  public_providers=self.ctx.public_providers))
+                except Exception as error:  # noqa: BLE001 - reported, never skipped quietly
+                    unfinished.append(f"workspace {workspace.label}: cannot be opened ({type(error).__name__}); "
+                                      "its document index still holds the deleted text")
+        for ctx in contexts:
+            try:
+                done = erasure.remove_deleted(ctx, self.authority, index_originals=[original],
+                                              text_originals=[original] if ctx is not self.ctx else [])
+            except Exception as error:  # noqa: BLE001 - after the commit: reported, finished later
+                unfinished.append(f"{ctx.label}: the deleted text is not yet removed from its document index or "
+                                  f"text files ({type(error).__name__})")
+                continue
+            if done["converted"]:
+                converted.append(ctx.label)
+            if done["cleaned"]:
+                cleaned.append(ctx.label)
+        if swept:
+            from open_intelligence.data import output
+            try:
+                left = output.remove_for_deletion(self.ctx.root)
+                if left.running:
+                    unfinished.append(f"{len(left.running)} output(s) running since before this deletion; their "
+                                      "release is refused, and their staging goes when they end")
+                if left.left:
+                    unfinished.append(f"{len(left.left)} part(s) of ended outputs' staging could not be removed")
+            except Exception as error:  # noqa: BLE001 - reported
+                unfinished.append(f"the staging of outputs could not be swept ({type(error).__name__})")
+        return unfinished, converted, cleaned
+
+    def texts_deleted_in_public(self, originals) -> list[str]:
+        """For a workspace: the names of its own text files of these originals (whose text version the public area
+        deleted) that are still there. A file that a text version of another original also names stays while that
+        one is not deleted here (the same text, gained from another document)."""
+        return [path.name for path in self._texts_of(originals) if path.is_file() or path.is_symlink()]
+
+    def _texts_of(self, originals) -> list[Path]:
+        wanted = sorted(set(originals))
+        if not wanted or not self.path.is_file() or not self.ctx.is_private:
+            return []
+        if self.texts.is_symlink():
+            raise KnowledgeError("the folder of text versions is a symbolic link")
+        with self._db() as db, blocks.reading(db) as read:
+            shas = set()
+            for at in range(0, len(wanted), blocks.PORTION):
+                part = wanted[at:at + blocks.PORTION]
+                shas |= {r[0] for r in db.execute(f"SELECT sha256 FROM text_versions WHERE original_sha256 IN "
+                                                  f"({','.join('?' * len(part))})", part)}
+            # A text version of another original keeps the file only while its text is not deleted for this
+            # workspace: not deleted here, and its original's text version not deleted in the public area either (a
+            # twin of an original the public area deleted earlier holds nothing; finding of the review of part B).
+            gone = set(wanted) | (blocks.deleted_in(self.ctx.root) if shas else set())
+            kept = set()
+            for sha in shas:
+                others = db.execute("SELECT id, original_sha256 FROM text_versions WHERE sha256 = ?", (sha,)).fetchall()
+                if any(o["original_sha256"] not in gone and self._own_block(read, "text_version", o["id"]) != "deleted"
+                       for o in others):
+                    kept.add(sha)
+        return [self._text_path(sha) for sha in sorted(shas - kept)]
+
+    def remove_texts_deleted_in_public(self, originals) -> list[str]:
+        """Remove what ``texts_deleted_in_public`` lists, under the write lock of this database (no text version is
+        written meanwhile) and the exclusive deletion lock; the folder is synchronised. Returns the names removed."""
+        if not scopes.holds_deletion_lock(self.ctx.root, exclusive=True):
+            raise KnowledgeError("text files are removed for a deletion only under the exclusive deletion lock")
+        if not self.path.is_file() or not self.ctx.is_private:
+            return []
+        removed = []
+        with self._transaction():
+            for path in self._texts_of(originals):
+                if path.is_file() or path.is_symlink():
+                    path.unlink()
+                    sqlite_busy.changed(erasure=True)
+                    removed.append(path.name)
+        if removed:
+            _fsync_directory(self.texts)
+        return removed
+
+    def _ways(self, kind: str, reason: str, originals: set[str]) -> dict:
+        """What a block of ``kind`` for ``reason`` resting on ``originals`` reaches, said from the gates the outputs
+        ask, read after the block is committed (#207, Paket 6, r3-wege-5): the whole document is barred
+        (``blocks.passing_on_barred``: this block, an earlier one, or one of the public area a workspace reads) or a
+        text version of it is blocked (``ScopeContext.blocked_among``), here or in the public area. Block data
+        that cannot be read now refuses the outputs (fail closed); the block stands, and its answer says that
+        these ways cannot be told (``unread``) instead of failing after the commit."""
+        if kind not in blocks.RESTING or not originals:
+            return blocks.ways(kind, reason, on_documents=False)
+        try:
+            barred = set(blocks.passing_on_barred(self.ctx, originals))
+            text_blocked = set(self.ctx.blocked_among(originals))
+        except StoreError:
+            return blocks.ways(kind, reason, on_documents=True, unread=True)
+        return blocks.ways(kind, reason, on_documents=True, barred=originals <= barred | text_blocked,
+                           text_blocked=originals <= text_blocked)
 
     def _remove_unneeded_texts(self, *, temporaries: bool = False) -> list[str]:
         """Remove every text file that no **non-deleted** text version names (B-02, ADR-080 section 1): left by a
@@ -5128,8 +5813,9 @@ class KnowledgeStore:
             raise KnowledgeError("the folder of text versions is a symbolic link")
         removed = []
         with self._transaction() as db:  # under the write lock, so no text version is being written meanwhile
-            needed = {r["sha256"] for r in db.execute("SELECT id, sha256 FROM text_versions").fetchall()
-                      if self._block(db, "text_version", r["id"]) != "deleted"}
+            with blocks.reading(db) as read:            # the public area opened once (wert-listen-10)
+                needed = {r["sha256"] for r in db.execute("SELECT id, sha256 FROM text_versions").fetchall()
+                          if self._block(read, "text_version", r["id"]) != "deleted"}
             for path in sorted(self.texts.iterdir()):
                 stale_text = path.suffix == ".txt" and path.stem not in needed
                 stale_temp = temporaries and path.name.startswith(".tmp-")
@@ -5144,9 +5830,17 @@ class KnowledgeStore:
         return removed
 
     def _text_users(self, sha: str, except_id: int) -> list[int]:
+        """The other text versions that keep the text file ``sha``: those not deleted here and, in a workspace,
+        whose original's text version the public area has not deleted (its text is deleted for the workspace,
+        owner decision 3 of 19.12.2026; finding of the review of part B). Block data that cannot be read raises."""
         with self._db() as db:
             rows = db.execute("SELECT id FROM text_versions WHERE sha256 = ? AND id != ?", (sha, except_id)).fetchall()
-            return [r["id"] for r in rows if self._block(db, "text_version", r["id"]) != "deleted"]
+            users = [r["id"] for r in rows if self._block(db, "text_version", r["id"]) != "deleted"]
+            public = blocks.deleted_in(self.ctx.root) if users and self.ctx.is_private else set()
+            if not public:
+                return users
+            return [user for user in users if db.execute("SELECT original_sha256 FROM text_versions WHERE id = ?",
+                                                         (user,)).fetchone()[0] not in public]
 
     def prune(self, *, actor: str, apply: bool = False, original: str | None = None,
               withdrawn: bool = False, temporaries: bool = False) -> list[dict]:
@@ -5158,14 +5852,20 @@ class KnowledgeStore:
         backs it in this scope, ``acquisition/deletion.py``)."""
         cache: dict = {}
         found = []
-        with self._db() as db:
-            versions = [dict(r) for r in db.execute("SELECT * FROM text_versions ORDER BY id")
-                        if self._block(db, "text_version", r["id"]) != "deleted"]
-            refs = [dict(r) for r in db.execute("SELECT * FROM history_refs ORDER BY id")
-                    if self._block(db, "history_ref", r["id"]) != "deleted"]
-        if original is not None:
-            versions = [v for v in versions if v["original_sha256"] == original]
-            refs = [r for r in refs if any(i["sha256"] == original for i in json.loads(r["inputs"]))]
+        # wert-listen-10: the cleanup of one original asks only about its own text versions (by the index on
+        # ``original_sha256``) and the history references that name it; every question in one reading, so the
+        # public area is opened once, not once per row.
+        with self._db() as db, blocks.reading(db) as read:
+            if original is None:
+                version_rows = db.execute("SELECT * FROM text_versions ORDER BY id").fetchall()
+                ref_rows = db.execute("SELECT * FROM history_refs ORDER BY id").fetchall()
+            else:
+                version_rows = db.execute("SELECT * FROM text_versions WHERE original_sha256 = ? ORDER BY id",
+                                          (original,)).fetchall()
+                ref_rows = [r for r in db.execute("SELECT * FROM history_refs ORDER BY id").fetchall()
+                            if any(i["sha256"] == original for i in json.loads(r["inputs"]))]
+            versions = [dict(r) for r in version_rows if self._block(read, "text_version", r["id"]) != "deleted"]
+            refs = [dict(r) for r in ref_rows if self._block(read, "history_ref", r["id"]) != "deleted"]
         def permission(sha):
             if withdrawn and sha == original:
                 return "withdrawn", "the original was deleted here and no permitted copy backs it"
@@ -5230,6 +5930,11 @@ class KnowledgeStore:
                 row["last_check"] = dict(last) if last else None
                 if row["hidden"]:
                     row["quote"] = None
+                    # what a check or a withdrawal found may name the place, the Vorschrift or the original
+                    # (owner decision 6); the result and the cause stay, as codes
+                    for check in (row["invalidated"], row["last_check"]):
+                        if check is not None:
+                            check["detail"] = None
         return rows
 
     def text_notices(self, claim: int) -> list[dict]:

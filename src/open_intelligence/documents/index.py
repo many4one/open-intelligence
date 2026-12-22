@@ -19,6 +19,7 @@ import json
 from pathlib import Path
 import re
 import sqlite3
+import time
 
 from open_intelligence.data import scope as scopes, sqlite_schema
 from open_intelligence.documents.embeddings import checked_profile, model_matches
@@ -88,6 +89,128 @@ PRAGMA user_version = 3;
 # The table as SQLite keeps it. An index of version 3 whose table is another one (the weaker CHECK of the
 # unreleased state before the correction, R5) is refused on opening, as an unknown format is: never written to.
 ABORT_TABLE = ABORT_SCHEMA.strip().split(";")[0]
+
+# Removing what the index holds of an original (Paket 11 of #207; ADR-080, content contract). The full-text table
+# overwrites the entries of a deleted row in its own segments at once (FTS5 'secure-delete'), so a removal needs no
+# rewrite of the whole full-text index ('optimize'), which held every reader and writer of a large index for
+# minutes. A new index has it from its creation. An index made before has deleted entries in its segments that
+# were never merged; it is converted once: 'secure-delete' on and one 'optimize', in one transaction, as a
+# reported step of the first removal (``make_secure``), never on opening. Without that one 'optimize' the old
+# entries would stay in the file and come back as phantom hits (measured, Paket 11 preparation).
+SECURE = "SELECT 1 FROM chunks_fts_config WHERE k = 'secure-delete' AND v = 1"
+SECURE_ON = "INSERT INTO chunks_fts(chunks_fts, rank) VALUES ('secure-delete', 1)"
+# The chunks of an original go in small transactions, each ending after about STEP_SECONDS, with a pause of
+# PAUSE_SECONDS between them, so a removal never holds the file for long; the rows that say the original is
+# indexed (its captures, its document row, its aborted runs) go last, in one transaction. Until then a stopped
+# removal is found again through them and finished (by the deletion journal or ``rebuild-index``).
+# FTS5 knows 'secure-delete' from SQLite 3.42.0 on, but up to 3.46.0 deleting rows from an index of several segments
+# in that mode damages the index (PRAGMA integrity_check: "malformed inverted index"; measured with the SQL of 34
+# tests: 49 of 58 databases damaged with 3.45.1 to 3.46.0, none with 3.46.1, 3.47.0 or 3.55.0; fixed in 3.46.1,
+# 2024-08-13). Owner decision of 20.12.2026: the document index needs 3.46.1. Checked before an index is made,
+# converted, cleaned or anything is removed from it, also from an index made with a newer SQLite, with a message that
+# names the need (review of part A, finding B3): an older library makes no document index, changes none and removes
+# nothing from one (the deletion stays open). Reading and searching need no such version.
+SECURE_SINCE = (3, 46, 1)
+
+# Separator keys (#207 Paket 13, stage E; finding W3 of the review of the wait step). FTS5 keeps, for every leaf page of
+# a segment, a separator key in ``chunks_fts_idx``: the shortest beginning of the page's first term that sorts after
+# the page before. 'secure-delete' removes a deleted term from the page, but leaves that key as it is; a word that
+# occurred only in removed chunks and stood first on a page stayed in plain text in the file (found at 100,000
+# documents). So every step of a removal, before its COMMIT, writes what it deleted out to the segments ('flush'),
+# finds the keys that may have stood for a removed term and puts the page's present first term in place of every key
+# that is no longer its beginning (``_clean_separators``); the key of a page an incremental merge has dropped from the
+# front of its segment (FTS5 keeps those too) goes. Inside the step's transaction: a stopped step leaves no
+# such key behind, a committed one none either. Where a page does not look as FTS5 writes it, the step falls back to
+# one 'rebuild' (the whole full-text table derived again from the chunks; slow on a large index, but it leaves no
+# such key either).
+# The terms of the removed rows come from FTS5's own tokenizer, in a database that lives in memory only.
+# Consumed segments (correction 1 of Paket 13): an incremental merge copies its input segments into its output a few
+# pages per write; an input it has taken over whole is marked empty in FTS5's structure record (first and last page
+# 0), but its pages and keys stay in the file until that merge ends, which can be many writes later. 'secure-delete'
+# overwrites a removed row in the output, where the merge put it; the copy in such a consumed input stayed, every
+# word of it in plain text (also on the code before Paket 13). Nothing reads a consumed input (FTS5 skips a segment
+# whose first page is 0, and deletes its pages itself when the merge ends), so every step of a removal deletes their
+# pages and keys, a portion at a time (``_drop_consumed``), and a removal ends only when none is left: until then
+# the original's document row is still there and the removal is open, like a stopped one.
+# Keys left by removals before that change (owner decision of 20.12.2026, #207 Paket 13): an index whose removals ran
+# without ``_clean_separators`` may still hold such keys, and consumed segments with removed text. It is cleaned once,
+# like the conversion of Paket 11: as a reported step of its first removal of an indexed original, under the exclusive
+# deletion lock, never on opening (``_clean_old_separators``). Every key is looked at, in the steps of a removal
+# (``_step``: each about STEP_SECONDS, a pause between, so readers wait no longer than behind a removal); a key that
+# is not the beginning of its page's present first term is replaced by that term, and a key of a page a merge has
+# dropped goes. Consumed segments left before go with the steps of the removal itself (``_drop_consumed`` runs in
+# every one). Where a page does not look as FTS5 writes it, the step derives the full-text table again ('rebuild'). The mark that it is done (``CLEANED``) is set in the transaction of
+# its last step, so a cleanup that is killed starts again at the next removal; a new index has it from its creation,
+# and 'rebuild' (``rebuild_fts``) sets it, since a table derived again holds no such key.
+CLEANED = "SELECT 1 FROM chunks_fts_config WHERE k = 'oi-separators' AND v = 1"
+CLEANED_ON = "INSERT OR REPLACE INTO chunks_fts_config (k, v) VALUES ('oi-separators', 1)"
+_CLEAN_PORTION = 200                        # keys read in one statement of the one cleanup
+TOKENIZE = "unicode61 remove_diacritics 2"
+_TERMS = "oi_removed_terms"                 # the in-memory database a removal attaches
+_SEGMENT_SHIFT = 37                         # FTS5: rowid of leaf (segid, pgno) in %_data = (segid << 37) + pgno
+_STRUCTURE_ID = 10                          # FTS5: rowid of the structure record in %_data
+_STRUCTURE_V2 = b"\xff\x00\x00\x01"        # FTS5: the mark of the second form of the structure record
+_DROP_PORTION = 64                          # pages or keys of a consumed segment deleted in one statement
+
+_DOCUMENT_COLUMNS = ("sha256, content_type, format, engine, engine_version, status, warnings, byte_basis, pages, "
+                     "configuration, processing_digest, chunk_count, processed_at, duration_seconds")
+_PORTION = 500   # SHA-256 named in one statement of ``documents_of``
+
+
+def sqlite_version() -> tuple:
+    return sqlite3.sqlite_version_info
+
+
+def _varint(data: bytes, at: int) -> tuple[int, int]:
+    """SQLite's varint (also FTS5's) at ``at``: its value and the position after it. IndexError past the end."""
+    value = 0
+    for _ in range(8):
+        byte = data[at]
+        at += 1
+        value = (value << 7) | (byte & 0x7F)
+        if not byte & 0x80:
+            return value, at
+    return (value << 8) | data[at], at + 1
+
+
+def _secure_needed() -> None:
+    if tuple(sqlite_version()) < SECURE_SINCE:
+        raise RuntimeError("the document index needs SQLite 3.46.1 or newer (FTS5 'secure-delete': an older SQLite "
+                           "can damage the index when it deletes from it); this Python uses "
+                           f"SQLite {'.'.join(map(str, sqlite_version()))}. Nothing was made or removed")
+
+
+def secure_delete_refusal() -> str | None:
+    """Why this SQLite may not delete from the document index (``SECURE_SINCE``), or None. Lets a caller refuse
+    early, before long work; the checks inside the index stay the binding ones."""
+    try:
+        _secure_needed()
+    except RuntimeError as error:
+        return str(error)
+    return None
+
+
+# How a step of a removal (``_step``) shares the file (Paket 12, wait step; review of Paket 11, finding B2). In the
+# rollback journal a COMMIT first stops new readers (PENDING) and then waits until every read already running has
+# ended; at 100,000 documents one search reads for seconds, so every reader waited that long behind each commit,
+# and the commit itself failed after the 5 s timeout ("database is locked"; measured, p12w-100k). A step's COMMIT
+# therefore waits only COMMIT_WAITS[attempt] (the last value repeats) for the reads in progress; if they have not
+# ended by then, the step is rolled back (that lets the readers in at once), PAUSE_SECONDS pass and it runs again.
+# So no reader waits behind a removal much longer than the largest of COMMIT_WAITS plus one commit's writing (and,
+# for a refused commit, its rollback). The writing is not bounded here: a step of STEP_SECONDS writes a few MB; at
+# 100,000 documents the longest windows give at least about 0.25 s (0.4 s under heavy load) for it, not measured
+# directly, and other programs writing to the same disk made it 1.6 s and 15 s (second review of the wait step);
+# the first write into a freshly cloned file (an APFS copy) costs about 1.6 to 4 s once, for any writer of the
+# file (p12w-100k/korrektur). The
+# pause is longer than the 100 ms between two tries of SQLite's busy handler, so a reader or writer waiting for the
+# file gets it in a pause (with a shorter one, a reader slept through the gaps between refused commits and waited
+# for all of them; measured in test_p12_wartezeit). A step whose write lock or commit was refused for
+# GIVE_UP_SECONDS fails as before ("database is locked"): the deletion stays open and is finished later.
+STEP_SECONDS = 0.1
+PAUSE_SECONDS = 0.12
+COMMIT_WAITS = (0.25, 0.5, 1.0)
+GIVE_UP_SECONDS = 120
+TIMEOUT_SECONDS = 5         # how long any statement of this index waits for a lock (SQLite's busy timeout)
 
 
 # Function words dropped from any-term queries (otherwise "und", "the", ... match almost
@@ -178,8 +301,11 @@ class DocumentIndex:
             raise scopes.ScopeError("the document index must not be a symbolic link")
         if not self.path.exists() and not create:
             raise FileNotFoundError("no document index in this scope yet")
-        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        db = sqlite3.connect(self.path, timeout=5, isolation_level=None)
+        if not self.path.exists():
+            _secure_needed()            # a new index is made secure from the start: only with a SQLite that can do it
+        for folder in scopes.new_folders(self.path.parent):
+            folder.mkdir(mode=0o700, exist_ok=True)
+        db = sqlite3.connect(self.path, timeout=TIMEOUT_SECONDS, isolation_level=None)
         try:
             db.execute("PRAGMA foreign_keys=ON")
             # Deleted rows are overwritten in the database file itself, not left in free pages (#163;
@@ -191,6 +317,8 @@ class DocumentIndex:
             # private:<32 hex>), so it is safe inside the script.
             sqlite_schema.upgrade(db, FORMAT_VERSION, {
                 0: SCHEMA.replace("PRAGMA user_version = 1;", f"INSERT INTO partition VALUES (1, '{self.scope}');\n"
+                                                              f"{SECURE_ON};\n"   # a new index: secure from the start
+                                                              f"{CLEANED_ON};\n"  # and with no key of a removal before
                                                               "PRAGMA user_version = 1;"),
                 1: EMBEDDING_SCHEMA, 2: ABORT_SCHEMA},
                 unknown=lambda version: ValueError("unsupported document index format"))
@@ -253,6 +381,8 @@ class DocumentIndex:
         with self._db(create=True) as db:
             db.execute("BEGIN IMMEDIATE")
             try:
+                if db.execute("SELECT 1 FROM chunks WHERE sha256 = ? LIMIT 1", (sha256_hex,)).fetchone():
+                    _secure_needed()    # its earlier chunks go from the full-text table: only with a safe SQLite
                 known = [r[0] for r in db.execute("SELECT retrieval_id FROM captures WHERE sha256 = ?", (sha256_hex,))]
                 kept = db.execute("SELECT retrieval_id, provider, record_kind, record_id FROM captures "
                                   "WHERE sha256 = ?", (sha256_hex,)).fetchall()
@@ -282,30 +412,442 @@ class DocumentIndex:
                 db.execute("ROLLBACK")
                 raise
 
-    def remove_capture(self, retrieval_id: str) -> dict:
-        """Forget one retrieval; a document with no remaining capture is removed with its chunks."""
+    def secure(self) -> bool:
+        """Whether a removal overwrites the full-text entries of what it removes at once (``SECURE``): from the
+        creation of the index, or since its one conversion (``make_secure``)."""
         if not self.exists():
-            return {"captures": 0, "documents": 0}
+            return True
         with self._db() as db:
-            db.execute("BEGIN IMMEDIATE")
-            shas = [r[0] for r in db.execute("SELECT sha256 FROM captures WHERE retrieval_id = ?", (retrieval_id,))]
-            removed = db.execute("DELETE FROM captures WHERE retrieval_id = ?", (retrieval_id,)).rowcount
-            db.execute("DELETE FROM aborted WHERE retrieval_id = ?", (retrieval_id,))
-            documents = 0
-            for sha in shas:
-                if not db.execute("SELECT 1 FROM captures WHERE sha256 = ?", (sha,)).fetchone():
-                    db.execute("DELETE FROM chunks WHERE sha256 = ?", (sha,))
-                    documents += db.execute("DELETE FROM documents WHERE sha256 = ?", (sha,)).rowcount
-            if documents:
-                # FTS5 keeps deleted entries in its segments until they are merged: merge them now, so the
-                # removed text is gone from the full-text tables too (secure_delete overwrites the freed pages).
-                db.execute("INSERT INTO chunks_fts(chunks_fts) VALUES ('optimize')")
+            return db.execute(SECURE).fetchone() is not None
+
+    def make_secure(self) -> bool:
+        """The one conversion of an index made before Paket 11: 'secure-delete' on and one 'optimize', in one write
+        transaction, so the entries deleted before are merged out of the file. As long as an index is not
+        converted, no indexed original is removed from it (``remove_capture``, ``remove_documents`` call this first
+        when they remove one, and report it). It takes as long as one rewrite of the whole full-text index (about
+        three minutes at 100,000 documents); the caller holds the exclusive deletion lock (it is a step of a
+        deletion). Returns whether it converted the index now."""
+        if not self.exists():
+            return False
+        with self._db() as db:
+            return self._make_secure(db)
+
+    @staticmethod
+    def _make_secure(db) -> bool:
+        _secure_needed()        # also for an index converted before: what follows removes from it
+        if db.execute(SECURE).fetchone() is not None:
+            return False
+        db.execute("BEGIN IMMEDIATE")       # (run twice by two removals at once, it would only cost the time again)
+        try:
+            db.execute(SECURE_ON)
+            db.execute("INSERT INTO chunks_fts(chunks_fts) VALUES ('optimize')")
             db.execute("COMMIT")
-        return {"captures": removed, "documents": documents}
+        except BaseException:
+            if db.in_transaction:
+                db.execute("ROLLBACK")
+            raise
+        return True
+
+    @staticmethod
+    def _indexed(db, sha256s) -> bool:
+        """Whether any of these originals has a document row here: then its text is or was in the full-text table,
+        and the index is converted before anything of it is removed. An index that holds none of them is left as
+        it is (a public deletion does not convert every workspace's index)."""
+        return any(db.execute("SELECT 1 FROM documents WHERE sha256 = ?", (sha,)).fetchone() for sha in sha256s)
+
+    @staticmethod
+    def _step(db, work):
+        """Run ``work()`` in one write transaction (BEGIN IMMEDIATE) whose COMMIT shuts readers out only briefly (see
+        ``COMMIT_WAITS``): a commit that the reads in progress hold up longer is rolled back and the whole step runs
+        again after ``PAUSE_SECONDS``, as is a write lock another writer holds longer than ``TIMEOUT_SECONDS``. Gives
+        up with SQLite's error once ``GIVE_UP_SECONDS`` have passed. ``work`` must do the same whenever it runs again
+        (a rolled-back step left nothing behind). Returns what the committed ``work()`` returned."""
+        attempt, first = 0, None
+        while True:
+            begun = committing = False
+            try:
+                db.execute("BEGIN IMMEDIATE")
+                begun = True
+                result = work()
+                committing = True
+                db.execute(f"PRAGMA busy_timeout = {round(COMMIT_WAITS[min(attempt, len(COMMIT_WAITS) - 1)] * 1000)}")
+                try:
+                    db.execute("COMMIT")
+                finally:
+                    db.execute(f"PRAGMA busy_timeout = {TIMEOUT_SECONDS * 1000}")
+                return result
+            except sqlite3.OperationalError as error:
+                if db.in_transaction:
+                    db.execute("ROLLBACK")      # also ends the PENDING lock a refused commit keeps
+                # Only a refused write lock or commit runs again; any other error (also a lock a statement of
+                # ``work`` could not get) is raised as before.
+                if getattr(error, "sqlite_errorcode", None) != sqlite3.SQLITE_BUSY or (begun and not committing):
+                    raise
+                first = time.monotonic() if first is None else first
+                if time.monotonic() - first >= GIVE_UP_SECONDS:
+                    raise
+                attempt += 1
+                time.sleep(PAUSE_SECONDS)       # the readers (and a waiting writer) get the file now
+            except BaseException:
+                if db.in_transaction:
+                    db.execute("ROLLBACK")
+                raise
+
+    @staticmethod
+    def _remove_chunks(db, sha256_hex: str) -> int:
+        """Every chunk of one original (its full-text entries and vectors with it), in steps (``_step``) of about
+        ``STEP_SECONDS`` each. Only on a secure index (``SECURE``): there a deleted row is overwritten in its page.
+        Older copies of cells that SQLite left in the unused space of a page when it rebuilt it are not reached
+        (ADR-080 section 5, finding E1) until the store is compacted (``knowledge compact``)."""
+        if db.execute(SECURE).fetchone() is None and \
+                db.execute("SELECT 1 FROM chunks WHERE sha256 = ? LIMIT 1", (sha256_hex,)).fetchone():
+            raise RuntimeError("the document index is not converted; nothing is removed from it before")
+        _secure_needed()        # it writes to the full-text table ('flush', separator keys, consumed segments)
+        removed = 0
+        # The pages a step changes stay in memory until its COMMIT instead of being written out early once they
+        # outgrow the page cache: writing out early takes the exclusive lock, and from then on no reader of the file
+        # gets in until the step ends (one row of a large full-text index on a cold cache can take seconds; review
+        # of part A, finding B2). A step changes few pages, so its memory stays small.
+        db.execute("PRAGMA cache_spill = OFF")
+
+        def some_rows():        # at least one row per transaction, then until the step's time is up
+            began, gone = time.monotonic(), []
+            while True:
+                row = db.execute("SELECT id, text, heading_path FROM chunks WHERE sha256 = ? LIMIT 1",
+                                 (sha256_hex,)).fetchone()
+                if row is not None and db.execute("DELETE FROM chunks WHERE id = ?", (row[0],)).rowcount:
+                    gone.append((row[1], row[2]))
+                if row is None or time.monotonic() - began >= STEP_SECONDS:
+                    # the separator keys of what the step removed, before its COMMIT (W3). The work of FTS5's
+                    # 'secure-delete' moves from the COMMIT into the 'flush' here; the step commits as many rows as
+                    # before. Then the copies in consumed segments; the removal is done only when none is left.
+                    DocumentIndex._clean_separators(db, gone)
+                    left = DocumentIndex._drop_consumed(db)
+                    return len(gone), row is None and not left
+        DocumentIndex._attach_terms(db)
+        try:
+            while True:
+                count, done = DocumentIndex._step(db, some_rows)
+                removed += count
+                if done:
+                    return removed
+                time.sleep(PAUSE_SECONDS)   # whoever waits for the file gets it now
+        finally:
+            DocumentIndex._detach_terms(db)
+
+    @staticmethod
+    def _attach_terms(db) -> None:
+        """An in-memory database with a contentless FTS5 table of the same tokenizer and its vocabulary: the terms
+        of the rows a step removes, as FTS5 indexed them (``_clean_separators``). Outside any transaction."""
+        db.execute(f"ATTACH DATABASE ':memory:' AS {_TERMS}")
+        db.execute(f"CREATE VIRTUAL TABLE {_TERMS}.removed USING fts5(text, heading_path, content='', "
+                   f"tokenize='{TOKENIZE}')")
+        db.execute(f"CREATE VIRTUAL TABLE {_TERMS}.terms USING fts5vocab(removed, row)")
+
+    @staticmethod
+    def _detach_terms(db) -> None:
+        if db.in_transaction:
+            db.execute("ROLLBACK")
+        db.execute(f"DETACH DATABASE {_TERMS}")
+
+    @staticmethod
+    def _clean_separators(db, gone) -> int:
+        """Inside a step, after its rows (``gone``: their text and heading path) were deleted: no separator key of
+        the full-text table may still be the beginning of a removed term unless it is the beginning of its page's
+        present first term (see ``TOKENIZE``). -1: it fell back to 'rebuild'.
+
+        Why it finds every such key: a key was written as the beginning of its page's first term T; FTS5 only
+        changes it when the page goes empty. If T has been removed, the key is, in its segment, the greatest key
+        not after T. So for every removed term and every segment that key is looked at; it is replaced when it is a
+        beginning of the removed term (key and term carry the index's leading byte ``0``) and not of the page's
+        present first term. The present first term itself is a valid key: it sorts after every term of the page
+        before and not after the page's own terms. A key of a page that an incremental merge has already dropped
+        from the front of its segment is read by nothing; it is deleted (``_trimmed``). Returned: keys replaced or
+        deleted."""
+        if not gone:
+            return 0
+        db.execute("INSERT INTO chunks_fts(chunks_fts) VALUES ('flush')")     # the deletions into the segments now
+        db.executemany(f"INSERT INTO {_TERMS}.removed (text, heading_path) VALUES (?, ?)", gone)
+        terms = [bytes(row[0]) for row in db.execute(
+            f"SELECT CAST('0' || term AS BLOB) FROM {_TERMS}.terms ORDER BY 1")]
+        db.execute(f"INSERT INTO {_TERMS}.removed (removed) VALUES ('delete-all')")
+        if not terms:
+            return 0
+        segments, last = [], -1
+        while (row := db.execute("SELECT segid FROM main.chunks_fts_idx WHERE segid > ? ORDER BY segid LIMIT 1",
+                                 (last,)).fetchone()) is not None:
+            last = row[0]
+            segments.append(last)
+        replaced = 0
+        for segment in segments:
+            keys = {}
+            for term in terms:
+                row = db.execute("SELECT term, pgno FROM main.chunks_fts_idx WHERE segid = ? AND term <= ? "
+                                 "ORDER BY term DESC LIMIT 1", (segment, term)).fetchone()
+                if row is not None and row[0] and term.startswith(bytes(row[0])):
+                    keys[bytes(row[0])] = row[1]
+            for key, pgno in keys.items():
+                page = pgno >> 1                                            # pgno: page number << 1 | doclist flag
+                first = DocumentIndex._first_term(db, segment, page)
+                if first is None and DocumentIndex._trimmed(db, segment, page):
+                    # a page an incremental merge has already taken over and dropped from the front of its segment:
+                    # FTS5 starts every search in the segment at its first page that is left, so the key is read by
+                    # nothing any more; it goes
+                    db.execute("DELETE FROM main.chunks_fts_idx WHERE segid = ? AND term = ?", (segment, key))
+                    replaced += 1
+                    continue
+                if first is None or first < key:
+                    # not as FTS5 writes it: the table is derived again from the chunks that stay ('rebuild';
+                    # 'optimize' would leave a table of one segment as it is)
+                    db.execute("INSERT INTO chunks_fts(chunks_fts) VALUES ('rebuild')")
+                    return -1
+                if not first.startswith(key):
+                    try:
+                        db.execute("UPDATE main.chunks_fts_idx SET term = ? WHERE segid = ? AND term = ?",
+                                   (first, segment, key))
+                    except sqlite3.IntegrityError:          # the first term is a key already: not as FTS5 writes it
+                        db.execute("INSERT INTO chunks_fts(chunks_fts) VALUES ('rebuild')")
+                        return -1
+                    replaced += 1
+        return replaced
+
+    @staticmethod
+    def _consumed(db) -> list[int] | None:
+        """The segments FTS5's structure record marks as consumed (first and last page 0: an incremental merge has
+        taken them over whole and not yet ended) and that still have pages or keys in the file. None: the record does
+        not look as FTS5 writes it (its form as SQLite's source describes it: a four-byte cookie, the mark of the
+        second form if any, varints for the number of levels and segments and the write counter, the origin counter
+        in the second form; per level the merge count and the number of its segments; per segment its id, first and
+        last page, and five more varints in the second form)."""
+        row = db.execute("SELECT block FROM main.chunks_fts_data WHERE id = ?", (_STRUCTURE_ID,)).fetchone()
+        if row is None:
+            return []
+        block = row[0]
+        if not isinstance(block, bytes) or len(block) < 4:
+            return None
+        try:
+            at, second = 4, block[4:8] == _STRUCTURE_V2
+            at += 4 if second else 0
+            levels, at = _varint(block, at)
+            total, at = _varint(block, at)
+            _, at = _varint(block, at)
+            if second:
+                _, at = _varint(block, at)
+            found, empty = 0, []
+            for _ in range(levels):
+                _, at = _varint(block, at)
+                count, at = _varint(block, at)
+                for _ in range(count):
+                    segment, at = _varint(block, at)
+                    first, at = _varint(block, at)
+                    last, at = _varint(block, at)
+                    for _ in range(5 if second else 0):
+                        _, at = _varint(block, at)
+                    found += 1
+                    if first == 0 and last == 0:
+                        empty.append(segment)
+        except IndexError:
+            return None
+        if at != len(block) or found != total:
+            return None
+        return [segment for segment in empty if
+                db.execute("SELECT 1 FROM main.chunks_fts_idx WHERE segid = ? LIMIT 1", (segment,)).fetchone() or
+                db.execute("SELECT 1 FROM main.chunks_fts_data WHERE id BETWEEN ? AND ? LIMIT 1",
+                           DocumentIndex._segment_ids(segment)).fetchone()]
+
+    @staticmethod
+    def _segment_ids(segment: int) -> tuple[int, int]:
+        """The rowids in %_data of every page of ``segment`` (leaves and doclist indexes)."""
+        return segment << _SEGMENT_SHIFT, ((segment + 1) << _SEGMENT_SHIFT) - 1
+
+    @staticmethod
+    def _drop_consumed(db) -> bool:
+        """Inside a step: deletes the keys and pages of consumed segments (``_consumed``), a portion at a time, for
+        about STEP_SECONDS (at least one portion). True: some are left for the next step. A record that does not look
+        as FTS5 writes it makes the step derive the full-text table again ('rebuild'), which leaves no consumed
+        segment."""
+        segments = DocumentIndex._consumed(db)
+        if segments is None:
+            db.execute("INSERT INTO chunks_fts(chunks_fts) VALUES ('rebuild')")
+            return False
+        began = time.monotonic()
+        for segment in segments:
+            low, high = DocumentIndex._segment_ids(segment)
+            for sql, values in (
+                    ("DELETE FROM main.chunks_fts_idx WHERE segid = ? AND term IN (SELECT term FROM "
+                     "main.chunks_fts_idx WHERE segid = ? LIMIT ?)", (segment, segment, _DROP_PORTION)),
+                    ("DELETE FROM main.chunks_fts_data WHERE id IN (SELECT id FROM main.chunks_fts_data "
+                     "WHERE id BETWEEN ? AND ? LIMIT ?)", (low, high, _DROP_PORTION))):
+                while db.execute(sql, values).rowcount:
+                    if time.monotonic() - began >= STEP_SECONDS:
+                        return True
+        return False
+
+    @staticmethod
+    def _trimmed(db, segment: int, page: int) -> bool:
+        """Whether leaf ``page`` of ``segment`` is gone because it lies before the first leaf the segment still has
+        (FTS5 drops the pages an incremental merge has consumed from the front of a segment and keeps their keys)."""
+        base = segment << _SEGMENT_SHIFT
+        if db.execute("SELECT 1 FROM main.chunks_fts_data WHERE id = ?", (base + page,)).fetchone() is not None:
+            return False
+        first = db.execute("SELECT min(id) FROM main.chunks_fts_data WHERE id BETWEEN ? AND ?",
+                           (base, base + (1 << 31) - 1)).fetchone()[0]
+        return first is not None and page < first - base
+
+    @staticmethod
+    def _first_term(db, segment: int, page: int) -> bytes | None:
+        """The first term on leaf ``page`` of ``segment`` with the index's leading byte (FTS5's leaf format: two
+        bytes offset of the first rowid, two bytes size of the leaf before its page index; the page index starts
+        with the varint offset of the first term, which is stored whole as a varint length and its bytes). None if
+        the page is missing or does not look so."""
+        row = db.execute("SELECT block FROM main.chunks_fts_data WHERE id = ?",
+                         ((segment << _SEGMENT_SHIFT) + page,)).fetchone()
+        if row is None or not isinstance(row[0], bytes) or len(row[0]) < 4:
+            return None
+        block = row[0]
+        leaf = int.from_bytes(block[2:4], "big")
+        try:
+            offset, _ = _varint(block, leaf)
+            if not 4 <= offset < leaf:
+                return None
+            size, start = _varint(block, offset)
+        except IndexError:
+            return None
+        if size == 0 or start + size > leaf:
+            return None
+        return block[start:start + size]
+
+    @staticmethod
+    def _clean_old_separators(db) -> bool:
+        """The one cleanup of keys and consumed segments that removals before the cleaning of every step left (see
+        ``CLEANED``). Returns whether it ran now. Every key of the full-text table is looked at once, in order of
+        segment and key, in steps (``_step``); a step that is rolled back runs again from the same key. A key put in
+        place of a stale one sorts after it (the page's first term after the removed one) and is looked at again
+        later; then it is the beginning of its page's first term and stays."""
+        _secure_needed()
+        if db.execute(CLEANED).fetchone() is not None:
+            return False
+        db.execute("PRAGMA cache_spill = OFF")      # as in a removal: no exclusive lock before the COMMIT
+        position = [(-1, b"")]                      # the last key looked at, after a committed step
+
+        def portion():
+            began, at = time.monotonic(), position[0]
+            while True:
+                rows = db.execute("SELECT segid, term, pgno FROM main.chunks_fts_idx WHERE (segid, term) > (?, ?) "
+                                  "ORDER BY segid, term LIMIT ?", (*at, _CLEAN_PORTION)).fetchall()
+                for segment, term, pgno in rows:
+                    if at != position[0] and time.monotonic() - began >= STEP_SECONDS:
+                        return at, False            # checked at every key (a page read can be slow), one key at least
+                    key = bytes(term)
+                    at = (segment, key)
+                    if not key:
+                        continue
+                    page = pgno >> 1                                # pgno: page number << 1 | doclist flag
+                    first = DocumentIndex._first_term(db, segment, page)
+                    if first is None and DocumentIndex._trimmed(db, segment, page):
+                        db.execute("DELETE FROM main.chunks_fts_idx WHERE segid = ? AND term = ?", (segment, key))
+                        continue
+                    if first is None or first < key:        # not as FTS5 writes it: derived again from the chunks
+                        db.execute("INSERT INTO chunks_fts(chunks_fts) VALUES ('rebuild')")
+                        db.execute(CLEANED_ON)
+                        return at, True
+                    if not first.startswith(key):
+                        try:
+                            db.execute("UPDATE main.chunks_fts_idx SET term = ? WHERE segid = ? AND term = ?",
+                                       (first, segment, key))
+                        except sqlite3.IntegrityError:      # the first term is a key already: not as FTS5 writes it
+                            db.execute("INSERT INTO chunks_fts(chunks_fts) VALUES ('rebuild')")
+                            db.execute(CLEANED_ON)
+                            return at, True
+                if len(rows) == _CLEAN_PORTION:
+                    continue
+                db.execute(CLEANED_ON)              # every key looked at: the mark, in the last step's transaction
+                return at, True
+        while True:
+            at, done = DocumentIndex._step(db, portion)
+            position[0] = at
+            if done:
+                return True
+            time.sleep(PAUSE_SECONDS)       # whoever waits for the file gets it now
+
+    def remove_capture(self, retrieval_id: str) -> dict:
+        """Forget one retrieval; a document with no remaining capture is removed with its chunks (chunks first,
+        in small transactions; then the capture, its aborted runs and the document row in one). ``converted``:
+        whether this call converted the index first (``make_secure``)."""
+        if not self.exists():
+            return {"captures": 0, "documents": 0, "converted": False, "cleaned": False}
+        with self._db() as db:
+            # The documents this retrieval alone holds. Their chunks go first: while the capture is still there a
+            # stopped removal is found again by the same retrieval.
+            alone = [r[0] for r in db.execute(
+                "SELECT DISTINCT sha256 FROM captures c WHERE retrieval_id = ? AND NOT EXISTS (SELECT 1 FROM captures "
+                "o WHERE o.sha256 = c.sha256 AND o.retrieval_id <> c.retrieval_id) ORDER BY sha256", (retrieval_id,))]
+            converted = self._make_secure(db) if self._indexed(db, alone) else False
+            cleaned = self._clean_old_separators(db) if self._indexed(db, alone) else False
+            for sha in alone:
+                self._remove_chunks(db, sha)
+
+            def rows():
+                removed = db.execute("DELETE FROM captures WHERE retrieval_id = ?", (retrieval_id,)).rowcount
+                db.execute("DELETE FROM aborted WHERE retrieval_id = ?", (retrieval_id,))
+                documents = 0
+                for sha in alone:
+                    # The whole row goes even if a capture came meanwhile (only possible for a writer without the
+                    # deletion lock): its chunks are gone, so it must not stay as an indexed document.
+                    documents += db.execute("DELETE FROM documents WHERE sha256 = ?", (sha,)).rowcount
+                return removed, documents
+            removed, documents = self._step(db, rows)       # one transaction, its commit as short as a step's
+        return {"captures": removed, "documents": documents, "converted": converted, "cleaned": cleaned}
+
+    def remove_documents(self, sha256s) -> dict:
+        """Forget originals whole, whatever retrieval holds them: their chunks (full-text entries and vectors
+        with them) in small transactions, then per original its aborted runs, captures and document row in one.
+        ``converted``: whether this call converted the index first (``make_secure``). The caller holds the
+        exclusive deletion lock."""
+        shas = sorted(set(sha256s))
+        if not self.exists():
+            return {"documents": 0, "captures": 0, "chunks": 0, "converted": False, "cleaned": False}
+        documents = captures = chunks = 0
+        with self._db() as db:
+            converted = self._make_secure(db) if self._indexed(db, shas) else False
+            cleaned = self._clean_old_separators(db) if self._indexed(db, shas) else False
+            for sha in shas:
+                chunks += self._remove_chunks(db, sha)
+
+                def rows(sha=sha):
+                    db.execute("DELETE FROM aborted WHERE sha256 = ?", (sha,))
+                    return (db.execute("DELETE FROM captures WHERE sha256 = ?", (sha,)).rowcount,
+                            db.execute("DELETE FROM documents WHERE sha256 = ?", (sha,)).rowcount)
+                gone = self._step(db, rows)     # one transaction per original, its commit as short as a step's
+                captures, documents = captures + gone[0], documents + gone[1]
+        return {"documents": documents, "captures": captures, "chunks": chunks, "converted": converted,
+                "cleaned": cleaned}
+
+    def holds_any(self, sha256s) -> list[str]:
+        """Which of these originals the index still holds anything of (a document row, a capture, a chunk or an
+        aborted run), asked by key."""
+        if not self.exists():
+            return []
+        found = []
+        with self._db() as db:
+            for sha in sorted(set(sha256s)):
+                if any(db.execute(f"SELECT 1 FROM {table} WHERE sha256 = ? LIMIT 1", (sha,)).fetchone()
+                       for table in ("documents", "captures", "chunks", "aborted")):
+                    found.append(sha)
+        return found
 
     def rebuild_fts(self) -> str:
         with self._db() as db:
-            db.execute("INSERT INTO chunks_fts(chunks_fts) VALUES ('rebuild')")
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                db.execute("INSERT INTO chunks_fts(chunks_fts) VALUES ('rebuild')")
+                if db.execute(SECURE).fetchone() is not None:   # a table derived again holds no key of a removal
+                    db.execute(CLEANED_ON)
+                db.execute("COMMIT")
+            except BaseException:
+                if db.in_transaction:
+                    db.execute("ROLLBACK")
+                raise
             db.execute("INSERT INTO chunks_fts(chunks_fts) VALUES ('integrity-check')")
         return "ok"
 
@@ -314,14 +856,36 @@ class DocumentIndex:
         if not self.exists():
             return []
         with self._db() as db:
-            rows = db.execute("SELECT sha256, content_type, format, engine, engine_version, status, warnings, "
-                              "byte_basis, pages, configuration, processing_digest, chunk_count, processed_at, "
-                              "duration_seconds FROM documents ORDER BY processed_at, sha256").fetchall()
+            rows = db.execute("SELECT " + _DOCUMENT_COLUMNS + " FROM documents ORDER BY processed_at, sha256").fetchall()
             captures = {}
             for sha, rid, provider, kind, record in db.execute(
                     "SELECT sha256, retrieval_id, provider, record_kind, record_id FROM captures ORDER BY retrieval_id"):
                 captures.setdefault(sha, []).append({"retrieval_id": rid, "provider": provider,
                                                      "record_kind": kind, "record_id": record})
+        return self._documents(rows, captures)
+
+    def documents_of(self, sha256s) -> dict[str, dict]:
+        """The rows of ``documents()`` for these originals alone, by SHA-256, read by key in portions (Paket 13,
+        wert-listen-9: a search describes its hits without reading the whole table). Unknown ones are missing."""
+        wanted = sorted(set(sha256s))
+        if not wanted or not self.exists():
+            return {}
+        rows, captures = [], {}
+        with self._db() as db:
+            for start in range(0, len(wanted), _PORTION):
+                portion = wanted[start:start + _PORTION]
+                marks = ", ".join("?" * len(portion))
+                rows += db.execute("SELECT " + _DOCUMENT_COLUMNS + f" FROM documents WHERE sha256 IN ({marks})",
+                                   portion).fetchall()
+                for sha, rid, provider, kind, record in db.execute(
+                        "SELECT sha256, retrieval_id, provider, record_kind, record_id FROM captures "
+                        f"WHERE sha256 IN ({marks}) ORDER BY retrieval_id", portion):
+                    captures.setdefault(sha, []).append({"retrieval_id": rid, "provider": provider,
+                                                         "record_kind": kind, "record_id": record})
+        return {d["sha256"]: d for d in self._documents(rows, captures)}
+
+    @staticmethod
+    def _documents(rows, captures) -> list[dict]:
         keys = ("sha256", "content_type", "format", "engine", "engine_version", "status", "warnings", "byte_basis",
                 "pages", "configuration", "processing_digest", "chunk_count", "processed_at", "duration_seconds")
         out = []
@@ -371,7 +935,7 @@ class DocumentIndex:
             chunk = row(found)
             near = [row(r) for r in db.execute(select + "WHERE sha256 = ? AND sequence BETWEEN ? AND ? ORDER BY sequence",
                                                (chunk["sha256"], chunk["sequence"] - around, chunk["sequence"] + around))]
-        document = next((d for d in self.documents() if d["sha256"] == chunk["sha256"]), {})
+        document = self.documents_of([chunk["sha256"]]).get(chunk["sha256"], {})
         return {"chunk": chunk, "document": document,
                 "previous": [c for c in near if c["sequence"] < chunk["sequence"]],
                 "next": [c for c in near if c["sequence"] > chunk["sequence"]]}
@@ -405,7 +969,7 @@ class DocumentIndex:
         return self._hits(rows)
 
     def _hits(self, rows) -> list[Hit]:
-        documents = {d["sha256"]: d for d in self.documents()}
+        documents = self.documents_of(r[1] for r in rows)   # the rows of these hits alone (Paket 13, wert-listen-9)
         hits = []
         for r in rows:
             document = documents.get(r[1], {})

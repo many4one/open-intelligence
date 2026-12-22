@@ -96,14 +96,46 @@ def _read_content(ctx: ScopeContext, authority, workspace, row: dict) -> dict:
             "_sources": set(found["sources"]), "_inherited": inherited}
 
 
-def received(ctx: ScopeContext, authority) -> list[dict]:
+def received(ctx: ScopeContext, authority, only=None, *, purposes: bool = True) -> list[dict]:
     """Every share addressed to this workspace, oldest first per sharing workspace: ``share`` (its uid),
     ``status``, ``source`` (label of the sharing workspace), ``purpose``, who shared and when; and for an
     ``active`` one the ``claim`` (uid, uid of its evidence state, text, kind, rendering, checks), its
     ``evidence`` (quote, page, document name) and the ``protection`` level that goes with it. Showing quotes
-    of another workspace's sources needs ``Operation.REFERENCE``."""
+    of another workspace's sources needs ``Operation.REFERENCE``. ``only``: just the shares with these uids
+    (asked by their key, with the same checks). The purpose is given as it may be shown (``_shown_purposes``);
+    ``purposes`` false: not asked (for a caller that uses only the uids)."""
     authority.require(Operation.REFERENCE)
-    return _view(ctx, authority)
+    items = _view(ctx, authority, None if only is None else set(only))
+    return _shown_purposes(ctx, authority, items) if purposes else items
+
+
+def _shown_purposes(ctx: ScopeContext, authority, items: list[dict]) -> list[dict]:
+    """``items`` with the purpose of a share ``[gesperrt]`` while it repeats wording hidden in the workspace that
+    shared it or in this one, or while that cannot be checked now (Paket 9, owner decision 7: the purpose is a
+    field typed beside the content; ``articles.field_obstacles``). Hidden wording is hidden everywhere (Paket 8),
+    also when it was hidden after the share was made. Reads only, in each workspace by its own context, as
+    ``_read_content`` does; nothing is recorded, the share itself is not changed, and what may be used is still
+    decided by ``standing`` alone."""
+    from open_intelligence.knowledge.articles import HIDDEN, Articles, field_obstacles   # it imports this module
+    hidden: set[int] = set()
+    by_workspace: dict = {}
+    for index, item in enumerate(items):
+        if isinstance(item.get("purpose"), str) and item["purpose"].strip():
+            for workspace_id in (item["source_id"], None):      # where it was shared from, and here
+                by_workspace.setdefault(workspace_id, []).append(index)
+    for workspace_id, indexes in by_workspace.items():
+        try:
+            with sqlite_schema.reading_only():
+                where = ctx if workspace_id is None else ScopeContext.workspace(
+                    ctx.root, workspace_id, rules=ctx.rules, public_providers=ctx.public_providers)
+                knowledge = KnowledgeStore(where, authority, read_only=True)
+                texts = Articles(knowledge)._hidden_texts(record=False) \
+                    if knowledge.path.is_file() and not knowledge.path.is_symlink() else None
+                hidden |= {index for index in indexes
+                           if field_obstacles({"it": items[index]["purpose"]}, texts, own=False)}
+        except UNREADABLE:
+            hidden |= set(indexes)      # cannot be checked now: not shown, never passed
+    return [{**item, "purpose": HIDDEN} if index in hidden else item for index, item in enumerate(items)]
 
 
 def _view(ctx: ScopeContext, authority, only=None) -> list[dict]:

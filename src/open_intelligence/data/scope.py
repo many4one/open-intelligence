@@ -76,6 +76,18 @@ def fsync_directory(directory) -> None:
         os.close(fd)
 
 
+def new_folders(directory) -> list[Path]:
+    """The folders that are missing up to ``directory``, the outermost first; nothing is created. A caller creates
+    each with ``mkdir(mode=0o700, exist_ok=True)``: so every folder of the store it creates is readable only by
+    the operator, whichever command comes first, and a folder that exists keeps its permissions (Paket 5,
+    abdeckung-11). ``Path.mkdir(mode=0o700, parents=True)`` would give the parents the default permissions."""
+    path, missing = Path(directory), []
+    while not path.exists() and not path.is_symlink() and path.parent != path:
+        missing.append(path)
+        path = path.parent
+    return missing[::-1] or [Path(directory)]       # an existing path: mkdir(exist_ok=True) checks it is a folder
+
+
 class _Hold:
     """One acquisition of the deletion lock: bound to the store's lock file (real path, device, inode), to the
     process, the thread and the opened descriptor. Marked inactive before the lock is released; the object is
@@ -93,18 +105,20 @@ _HELD: contextvars.ContextVar[tuple] = contextvars.ContextVar("deletion_locks_he
 
 
 @contextmanager
-def deletion_lock(root, *, exclusive: bool):
+def deletion_lock(root, *, exclusive: bool, wait: bool = True):
     """Across processes of one store: a deletion and its cleanup hold it exclusively, a write of content
     derived from an original holds it shared from the check that its original is still stored until the
     write is committed. So no write can store anything of an original whose deletion already ran (#163).
+    ``wait`` False: ``BlockingIOError`` at once when another holds it (``knowledge compact`` refuses then).
 
     While it is held, ``holds_deletion_lock`` answers for this thread and this store (K2, A5)."""
     import fcntl
-    Path(root).mkdir(parents=True, exist_ok=True)
+    for folder in new_folders(root):
+        folder.mkdir(mode=0o700, exist_ok=True)
     path = Path(os.path.realpath(Path(root) / DELETION_LOCK))
     fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
+        fcntl.flock(fd, (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | (0 if wait else fcntl.LOCK_NB))
         hold = _Hold(path, fd, exclusive)
         token = _HELD.set(_HELD.get() + (hold,))
         try:
@@ -209,7 +223,8 @@ def _create_identifier(directory: Path) -> None:
     import secrets
     if directory.is_symlink():
         raise ScopeError("the folder of the deletion identifier must not be a symbolic link")
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for folder in new_folders(directory):
+        folder.mkdir(mode=0o700, exist_ok=True)
     temp = directory / f".{IDENTIFIER}.{secrets.token_hex(16)}.neu"
     fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     try:
@@ -236,7 +251,8 @@ def renew_deletion_identity(root, identifier: str | None = None) -> str:
     directory = Path(root) / IDENTIFIER_DIRECTORY
     if directory.is_symlink():
         raise ScopeError("the folder of the deletion identifier must not be a symbolic link")
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for folder in new_folders(directory):
+        folder.mkdir(mode=0o700, exist_ok=True)
     temp = directory / f".{IDENTIFIER}.{secrets.token_hex(16)}.neu"
     fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     try:
@@ -468,7 +484,8 @@ class WorkspaceRegistry:
         workspace = Workspace(uuid.uuid4().hex, label, actor.strip(),
                               datetime.now(timezone.utc).isoformat(), purpose, protection)
         new_store = not self.root.exists()
-        self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        for folder in new_folders(self.directory):
+            folder.mkdir(mode=0o700, exist_ok=True)
         if new_store:                  # the store is created now: its first deletion identifier (E-3, #192 5.1)
             initialize_deletion_identity(self.root)
         directory = self.path(workspace.workspace_id)
@@ -684,17 +701,35 @@ class ScopeContext:
         public area); ``withdrawn`` (proven: not stored any more, or a copy's rules do not permit ``operations``;
         ``refusal`` says what counts as proof; this stays so until someone changes it); ``unavailable`` (block data or a store cannot be read now: the
         answer is open, nothing may be shown meanwhile, and nothing is to be decided or discarded on it)."""
+        return self.show_states([sha256], operations, authority=authority)[sha256]
+
+    def show_states(self, sha256s, operations, *, authority) -> dict[str, str]:
+        """``show_state`` of each of these originals, with one question to the block data for all of them
+        (``blocked_among``): the effort follows the number asked for, not the holdings. Block data that cannot be
+        read leaves every answer open (``unavailable``), as for one."""
         import sqlite3
         from open_intelligence.data.original_store import StoreError
+        wanted = list(dict.fromkeys(sha256s))
         try:
-            if self.original_blocked(sha256):
-                return "blocked"
-            self.permitted_copies(sha256, operations, authority=authority)
+            blocked = self.blocked_among(wanted)
         except StoreError as error:
-            return self.refusal(sha256, error)[0]
+            return {sha256: self.refusal(sha256, error)[0] for sha256 in wanted}
         except (OSError, sqlite3.Error):
-            return "unavailable"
-        return "ok"
+            return dict.fromkeys(wanted, "unavailable")
+        states = {}
+        for sha256 in wanted:
+            if sha256 in blocked:
+                states[sha256] = "blocked"
+                continue
+            try:
+                self.permitted_copies(sha256, operations, authority=authority)
+            except StoreError as error:
+                states[sha256] = self.refusal(sha256, error)[0]
+            except (OSError, sqlite3.Error):
+                states[sha256] = "unavailable"
+            else:
+                states[sha256] = "ok"
+        return states
 
     @staticmethod
     def copies_permit(store, copies, operations, *, authority, configured: bool = False) -> None:

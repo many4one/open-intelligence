@@ -61,6 +61,13 @@ BLOCKED_ORIGINALS = ("SELECT DISTINCT t.original_sha256 FROM text_versions t JOI
 # given once per version; whoever asks collects a set.
 BLOCKED_AMONG = ("SELECT t.original_sha256 FROM text_versions t WHERE t.original_sha256 IN ({marks}) "
                  "AND EXISTS (SELECT 1 FROM blocks b WHERE b.target_kind = 'text_version' AND b.target_id = t.id)")
+# The originals of which a text version is deleted (Paket 11 of #207): their text is gone, so nothing derived from
+# it may stay (the document index of the scope, and of every workspace for a deletion in the public area). Found
+# by the index on ``blocks(target_kind, target_id)`` for every block of a text version and the text version by its
+# rowid: the effort follows the number of blocks, not the holdings. A text version once deleted is never blocked
+# again (``KnowledgeStore._block_rows`` refuses), so a row with mode 'deleted' is its latest.
+DELETED_ORIGINALS = ("SELECT DISTINCT t.original_sha256 FROM blocks b JOIN text_versions t ON t.id = b.target_id "
+                     "WHERE b.target_kind = 'text_version' AND b.mode = 'deleted'")
 PORTION = 500  # SHA-256 per statement
 NO_ORIGINAL = ""  # no SHA-256: asked for when nothing is asked, so the block data is still opened and read
 # The block of one target (the latest row), and whether another text version of the same original with the same
@@ -183,15 +190,17 @@ class Reading:
         if not self._open or not self._db.in_transaction:
             raise _unreliable("the state they were read in has ended")
         if self._rows is None or self._changes != self._db.total_changes:
-            modes, versions, twins, missing = {}, 0, {}, False
+            modes, versions, twins, missing, deleted = {}, 0, {}, False, set()
             for kind, target, mode, version, original, text in self._db.execute(ROWS_BY_TABLE):
                 modes[kind, target] = mode                  # oldest first: the latest block of a target stays
                 if kind == "text_version":
                     versions += 1
                     missing = missing or version is None
                     twins.setdefault((text, original), set()).add(version)
+                    if mode == "deleted":
+                        deleted.add(original)
             self._rows = {"modes": modes, "versions": versions, "twins": twins, "missing": missing,
-                          "originals": {original for _, original in twins},
+                          "deleted": deleted, "originals": {original for _, original in twins},
                           "counted": self._db.execute(COUNTED).fetchone()[0]}
             self._changes = self._db.total_changes
         return self._rows
@@ -216,6 +225,17 @@ class Reading:
         by_table = self._originals()
         by_index = {row[0] for row in self._db.execute(BLOCKED_ORIGINALS)}
         if by_index != by_table:
+            raise _unreliable("the index of the blocks and the tables disagree")
+        return by_index
+
+    def _deleted(self) -> set[str]:
+        table = self._table()
+        if table["missing"]:
+            raise _unreliable("a block names a text version that is not there")
+        if table["counted"] != table["versions"]:
+            raise _unreliable("the index of the blocks and their table disagree")
+        by_index = {row[0] for row in self._db.execute(DELETED_ORIGINALS)}
+        if by_index != table["deleted"]:
             raise _unreliable("the index of the blocks and the tables disagree")
         return by_index
 
@@ -301,6 +321,16 @@ def every(db) -> set[str]:
     if by_index != by_table:
         raise _unreliable("the index of the blocks and the tables disagree")
     return by_index
+
+
+def deleted(db) -> set[str]:
+    """The originals of which a text version is deleted in the knowledge database ``db`` is open on (Paket 11):
+    by the index of the blocks, and by the counter-reading of all blocks (``ROWS_BY_TABLE``); refused where the
+    two differ, and where a block names a text version that is not there (fail closed)."""
+    if isinstance(db, Reading):
+        return db._deleted()
+    with reading(db) as read:
+        return read._deleted()
 
 
 def mode_of(db, kind: str, target) -> str | None:
@@ -391,6 +421,21 @@ def blocked_in(directory) -> set[str]:
     return _read(directory, every)
 
 
+def deleted_in(directory) -> set[str]:
+    """``deleted`` for the knowledge database of the partition stored in ``directory`` (none there: none)."""
+    return _read(directory, deleted)
+
+
+def deleted_for(ctx) -> set[str]:
+    """The originals whose text is deleted for the scope ``ctx``: a text version of them is deleted in its own
+    knowledge database or, for a workspace, in the public area's (a public deletion reaches every workspace,
+    owner decision 3 of 19.12.2026). Block data that cannot be read refuses (fail closed)."""
+    found = deleted_in(ctx.directory)
+    if ctx.is_private:
+        found |= deleted_in(ctx.root)
+    return found
+
+
 def among_statements(sha256s) -> list[tuple]:
     """``BLOCKED_AMONG`` for these SHA-256, in portions SQLite takes as parameters of one statement."""
     wanted = sorted(set(sha256s))
@@ -476,6 +521,52 @@ def _rests_on(db, kind, target) -> set[str]:
     return found
 
 
+def rests_on(db, kind, target) -> set[str]:
+    """The originals a claim, a piece of evidence or a history reference rests on (``_rests_on``), for a caller
+    that holds the knowledge database open: what a block of it reaches as a whole document (``ways``)."""
+    return _rests_on(db, kind, target)
+
+
+# What a block reaches, said when it is made (#207, Paket 6, r3-wege-5): one answer for the command line and the
+# Redaktion, from the same rules the outputs ask (``protection._sources``). The codes name ways, never content:
+#   place            the blocked claim, quote or history comparison itself: shown, cited in articles, exported,
+#                    shared (the knowledge layer's rule for blocked content)
+#   document_text    the text of the document (a blocked text version) and every quote from it
+#   case_package, third_party_copy, external_model
+#                    the whole document in a case package, in a copy or pages for third parties, in a request to a
+#                    model outside this machine (``whole``)
+#   own_use          the whole document in an output for one's own use and in a request to a model on this machine
+#   rest_of_document the other places of the same document, in other claims and in articles
+# ``hint`` names the step that also closes the open ways of the document: blocking its text version.
+# ``unread`` names the ways that cannot be told now, because the block data cannot be read (the outputs refuse
+# them meanwhile, ADR-079).
+WHOLE_WAYS = ("case_package", "third_party_copy", "external_model")
+
+
+def ways(kind: str, reason: str, *, on_documents: bool, barred: bool = False, text_blocked: bool = False,
+         unread: bool = False) -> dict:
+    """{"blocked": [codes], "open": [codes], "unread": [codes], "hint": code or None} for a block of ``kind`` for
+    ``reason``; ``on_documents``: the target rests on at least one original (``rests_on``; not asked for a text
+    version, whose block is one of its document). The state of those originals after the block, as the outputs
+    ask it (``KnowledgeStore._ways``): ``barred``, each of them may not be passed on as a whole
+    (``passing_on_barred``) or has a blocked text version; ``text_blocked``, each has a blocked text version
+    (``blocked_among``; given only with ``barred``); ``unread``, the block data could not be read. A way of a
+    document is said closed only when it is closed for each document the target rests on."""
+    if kind == "text_version":
+        return {"blocked": ["document_text", *WHOLE_WAYS, "own_use"], "open": [], "unread": [], "hint": None}
+    if kind not in RESTING or not on_documents:
+        return {"blocked": ["place"], "open": [], "unread": [], "hint": None}
+    if unread:
+        closed = [*WHOLE_WAYS] if reason in PASSING_ON_BARRED_BY else []
+        rest = [way for way in (*WHOLE_WAYS, "rest_of_document", "own_use") if way not in closed]
+        return {"blocked": ["place", *closed], "open": [], "unread": rest, "hint": None}
+    whole = reason in PASSING_ON_BARRED_BY or barred
+    found = {"blocked": ["place"] + (["document_text"] if text_blocked else []), "open": [], "unread": []}
+    found["blocked" if whole else "open"].extend(WHOLE_WAYS)
+    found["blocked" if text_blocked else "open"].extend(["rest_of_document", "own_use"])
+    return {**found, "hint": None if whole else "block_text_version"}
+
+
 def _barred(db, wanted) -> dict[str, str]:
     """{SHA-256: reason} among ``wanted`` in the knowledge database ``db`` is open on, read both ways: the blocks
     of claims, evidence and history references by the index, and once more from the table alone
@@ -513,6 +604,32 @@ def passing_on_barred(ctx, sha256s) -> dict[str, str]:
     return found
 
 
+def barring_subject(ctx, sha256: str) -> str:
+    """What a refusal of ``passing_on_barred`` names in place of the original ``sha256`` (owner decision 6 of
+    18.12.2026, #207 Paket 8): the blocked claim by its number ("claim 3"; a blocked piece of evidence by the claim
+    it belongs to), a blocked history reference by its number, each "of the public area" when the block is the
+    public area's. Never an identifier of the original. Where the block data cannot be read now, or names nothing
+    that rests on it any more: "a claim or quote" (the refusal itself was decided before)."""
+    for directory in [ctx.directory] + ([ctx.root] if ctx.is_private else []):
+        where = " of the public area" if ctx.is_private and directory == ctx.root else ""
+        try:
+            with _opened(directory) as db:
+                if db is None:
+                    continue
+                for kind, target, reason in [tuple(row) for row in db.execute(RESTING_BY_INDEX)]:
+                    if reason not in PASSING_ON_BARRED_BY or sha256 not in _rests_on(db, kind, target):
+                        continue
+                    if kind == "history_ref":
+                        return f"history reference {target}{where}"
+                    if kind == "evidence":
+                        row = db.execute("SELECT claim FROM evidence WHERE id = ?", (target,)).fetchone()
+                        target = row[0]
+                    return f"claim {target}{where}"
+        except (sqlite3.Error, StoreError, OSError):
+            break
+    return "a claim or quote"
+
+
 def blocked_originals(ctx) -> frozenset[str]:
     """SHA-256 of every original that is blocked for the scope ``ctx``: in its own knowledge database, or in
     that of the public area it reads. Read anew at every call, so a block holds at once."""
@@ -520,3 +637,103 @@ def blocked_originals(ctx) -> frozenset[str]:
     if ctx.is_private:
         found |= blocked_in(ctx.root)
     return frozenset(found)
+
+
+# What of an original is withheld where it may not be shown now (Paket 8, owner decision 6 of 18.12.2026): its
+# names (the record id, for an imported file its file name; the addresses, for an imported file ``local-file:`` and
+# its name; the metadata that names or describes it: original file name, title, author, date, the stated public
+# address, who imported it, the site and the details of its checks) give way, in every view and output; they stay
+# stored. What is no name stays here: retrieval id, SHA-256, length, kind, times, restrictions, and the metadata
+# that states a rule for the original (``GOVERNANCE_METADATA``). Whether an identifier of a hidden original may be
+# shown elsewhere (in a refusal, an output that leaves the store) follows the rule in ``data/protection``, not this
+# list.
+NAMING_FIELDS = ("record_id", "source_url", "final_url")
+METADATA_WITHHELD = {"withheld": "names withheld: the original may not be shown now; of its metadata only its "
+                                 "rules are shown"}
+# The metadata that states a rule for the original, not a name of it: an allow-list, since connectors and imports
+# write free fields (a key added later is withheld until it is named here). Per key: None keeps a plain value (text,
+# yes/no, number) as it is; a tuple keeps those fields of a dict value whose values are plain; a dict is shown in
+# place of a dict value, fixed. ``external_ai`` keeps its decision, not its site(s), the check of the site, its reason
+# or what was not checked (they name the site). ``full_text_ban`` says only that it applies: its source and reason
+# name the site (``full_text_disclosure`` false stays beside it).
+BAN_APPLIES = {"applies": True}
+GOVERNANCE_METADATA = {
+    "external_ai": ("permitted", "opt_in", "rule", "website_permits"),
+    "full_text_disclosure": None,
+    "full_text_ban": BAN_APPLIES,
+    "workspace_protection": None,
+    "terms": None,
+}
+
+
+def _plain(value) -> bool:
+    return value is None or isinstance(value, (str, bool, int, float))
+
+
+def governance_metadata(metadata) -> dict:
+    """Of ``metadata`` (stored with a retrieval) what ``GOVERNANCE_METADATA`` keeps; anything else is left out,
+    also a kept key whose value is not of the kind named there."""
+    if not isinstance(metadata, dict):
+        return {}
+    kept = {}
+    for key, fields in GOVERNANCE_METADATA.items():
+        if key not in metadata:
+            continue
+        value = metadata[key]
+        if fields is None and _plain(value):
+            kept[key] = value
+        elif isinstance(fields, dict) and isinstance(value, dict):
+            kept[key] = dict(fields)
+        elif isinstance(fields, tuple) and isinstance(value, dict):
+            kept[key] = {name: value[name] for name in fields if name in value and _plain(value[name])}
+    return kept
+
+
+def without_names(row: dict) -> dict:
+    """``row`` (a description of a retrieval, ``StoredRetrieval.describe``, or a capture of an index record) as
+    it is shown where its original may not be shown now: each of ``NAMING_FIELDS`` it holds is None, its metadata
+    (if it holds any) is the fixed note ``METADATA_WITHHELD`` with the rules it states (``governance_metadata``);
+    nothing else changes, nothing stored changes. The one rule for every view: ``documents status`` and
+    ``originals list``/``show`` use it."""
+    shown = {**row, **{key: None for key in NAMING_FIELDS if key in row}}
+    if "metadata" in row:
+        shown["metadata"] = {**METADATA_WITHHELD, **governance_metadata(row["metadata"])}
+    return shown
+
+
+# What a line of ``originals list`` and ``legacy-list`` prints in place of a withheld record name: "blocked" only
+# where the block data said so; where it could not be read, every name is withheld and nothing is said about blocks.
+NAME_WITHHELD = "(name withheld: blocked)"
+# Owner decision Q1 (Paket 8): an inventory row (``originals list``/``show``/``verify``, ``documents status``) of an
+# original blocked here is marked as blocked: in JSON by this field (true; absent otherwise, so an output without
+# blocks stays as it was), in a text line by ``BLOCKED_SUFFIX`` at its end.
+BLOCKED_FIELD = "blocked"
+BLOCKED_SUFFIX = "  (blocked)"
+NAME_WITHHELD_OPEN = "(name withheld)"
+
+
+def described_listing(ctx, retrievals) -> tuple[list[dict], str]:
+    """The descriptions of ``retrievals`` (stored retrievals the scope ``ctx`` reads) as ``originals list`` and
+    ``originals show`` give them: a retrieval whose original is blocked for ``ctx`` (``ctx.blocked_among``: its own
+    blocks and the public area's) without its names (``without_names``). Unreadable block data withholds the names
+    of all of them (fail closed); a description without anything blocked is the stored one, unchanged. With the
+    label a text line prints in place of a withheld name (``NAME_WITHHELD``, or ``NAME_WITHHELD_OPEN`` while the
+    block data cannot be read)."""
+    retrievals = list(retrievals)
+    try:
+        blocked = ctx.blocked_among([r.sha256 for r in retrievals]) if retrievals else frozenset()
+    except StoreError:
+        blocked = None
+    rows = [r.describe() if blocked is not None and r.sha256 not in blocked else without_names(r.describe())
+            for r in retrievals]
+    # owner decision Q1 (Paket 8): the row of an original proven blocked is marked so (``"blocked": true``); a row
+    # of an original that is not blocked, or whose block data cannot be read, has no such field and stays as stored
+    for row, retrieval in zip(rows, retrievals):
+        if blocked is not None and retrieval.sha256 in blocked:
+            row[BLOCKED_FIELD] = True
+    return rows, NAME_WITHHELD if blocked is not None else NAME_WITHHELD_OPEN
+
+
+def described(ctx, retrievals) -> list[dict]:
+    """``described_listing`` without the label."""
+    return described_listing(ctx, retrievals)[0]

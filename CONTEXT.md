@@ -176,6 +176,16 @@ Korrektur ist eine neue Aussage, die die alte ersetzt. Ohne verifiziertes Zitat 
 Einordnung.
 _Avoid_: Claim, Fakt, Erkenntnis (für eine einzelne Aussage)
 
+**Korrigierte Fassung**, **Ersetzung beenden**:
+Eine korrigierte Fassung ist eine neue Aussage, die eine ältere ersetzt; die ältere ist ab dem Anlegen nicht
+mehr verwendbar. Verwerfen, Sperren oder Löschen der korrigierten Fassung ändern daran nichts. Zurück geht es
+nur durch die festgehaltene Entscheidung einer Person, die Ersetzung zu beenden: mit Name, Zeit und einem Grund
+aus einer festen Liste (kein freier Text), einmal je Paar, nie geändert oder gelöscht (nur der Name wird beim Löschen
+personenbezogener Daten ersetzt). Die ältere Aussage bekommt
+damit einen neuen Belegstand und ist neu zu prüfen; frühere Prüfvermerke, Passagenprüfungen, Teilungen und
+Freigaben kehren nicht von selbst zurück. Die korrigierte Fassung bleibt, wie sie ist.
+_Avoid_: Rücknahme, Wiederherstellen (es wird nichts zurückgesetzt)
+
 **Beleg**:
 Eine Fundstelle in einem Original oder einer Textfassung, die eine Aussage stützt, ihr widerspricht oder
 sie einordnet, mit Zitat und Ergebnis der Zitatprüfung. Ein Beleg kann ersetzt oder gesperrt werden.
@@ -310,12 +320,19 @@ jedes verwendeten Originals, Gültigkeit von Teilungen und Freigaben, Status der
 Passagenprüfungen. Schlägt sie fehl, entsteht nichts.
 
 **Sperrung**:
-Ein Inhalt wird aus einem genannten Grund nirgends mehr gezeigt, exportiert oder geteilt. Ein gesperrtes, nicht
-gelöschtes Original wird für die Suche nur mit festgehaltener Erlaubnis nach Sperrgrund und Quellregeln
-verarbeitet, sonst ruht die Verarbeitung (Entscheidung vom 17.12.2026; gebaut in Paket 8 des
-Vereinfachungsplans, bis dahin verarbeitet `documents process` es noch, ohne etwas davon zu zeigen). Bei einer
-**Löschung** wird er entfernt; ein Grabstein ohne geschützten Inhalt bleibt, und nach der Löschung wird nichts
-neu indexiert. Nur anhängen hindert beides nicht. Was jede Art genau erreicht, steht im README
+Ein Inhalt wird aus einem genannten Grund nirgends mehr gezeigt, exportiert oder geteilt. Bei einer Aussage, einem
+Zitat oder einem Verlaufsvergleich ist das die gesperrte Stelle; das ganze Dokument geht nur bei den Gründen
+Rechtliche Anforderung, Berechtigung entzogen, Quellbedingungen geändert und Quelle zurückgezogen nicht mehr in
+Fallpakete, Kopien für Dritte und Anfragen an Modelle außerhalb dieses Rechners, sonst erst mit der Sperre seiner
+Textfassung. Die Sperre sagt, welche Wege danach geschlossen sind und welche offen bleiben, nach dem Stand des
+Dokuments (auch frühere Sperren und solche des öffentlichen Bereichs zählen). Ein gesperrtes oder gelöschtes
+Original wird für die Suche nur mit festgehaltener Erlaubnis nach Sperrgrund und Quellregeln verarbeitet, sonst
+ruht die Verarbeitung (Entscheidung vom 17.12.2026, gebaut in Paket 11 des Vereinfachungsplans). Eine solche
+Erlaubnis lässt sich noch nicht festhalten; `documents process`, `rebuild-index --reprocess` und die Redaktion
+lehnen es also ab. Eine Sperre allein hält einen Lauf, der das Original gerade aufbereitet, nicht auf; erst
+der nächste wird abgelehnt. Bei einer **Löschung** wird er entfernt; ein Grabstein ohne geschützten Inhalt bleibt,
+und nach der Löschung wird nichts neu indexiert. Nur anhängen hindert beides nicht. Was jede Art genau erreicht,
+steht im README
 („Deleting an original“ unter „Search and download sources“ und „Knowledge: claims, evidence and
 reviews“).
 

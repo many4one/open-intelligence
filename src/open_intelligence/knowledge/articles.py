@@ -38,14 +38,17 @@ working copy, never a release; releases and publication are B4.
 
 from __future__ import annotations
 
+import contextlib
 from difflib import SequenceMatcher
 from datetime import datetime, timezone
 import json
 from pathlib import Path
 import re
 
-from open_intelligence.cases.report import markdown_blocks, token_kind, token_spans
-from open_intelligence.core.foundation import digest
+from open_intelligence.cases.report import (SHOWN_QUOTE, SHOWN_QUOTE_BLOCK, mark_place, markdown_blocks,
+                                            shown_quote_problems, token_kind, token_spans)
+from open_intelligence.cases.store import CaseError
+from open_intelligence.core.foundation import Operation, digest
 from open_intelligence.knowledge import erasure, hash_rules, marks, shared
 from open_intelligence.data import output, protection
 from open_intelligence.data.original_store import StoreError
@@ -54,8 +57,9 @@ from open_intelligence.data.scope import PROTECTION_LEVELS
 from open_intelligence.knowledge.history_refs import canonical
 from open_intelligence.knowledge import store as knowledge_store
 from open_intelligence.knowledge.store import (repeats, ARTICLE_LABELS, ARTICLE_STATUSES, BASIS_HOLDS, MIN_REUSE_CHARS,
-                                              KnowledgeError,
-                                              KnowledgeStore, marks_open, marks_within, row_number)
+                                              UID_PATTERN, KnowledgeError, superseded_note,
+                                              KnowledgeStore, marks_open, marks_wanting, marks_within,
+                                              row_number)
 
 PARSER = "article-passages-v2"
 KINDS = ("artikel", "dossier", "kapitel", "notiz")
@@ -83,10 +87,47 @@ _CLAIM_NUMBER = re.compile(r"\d+")
 _SHARE_UID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 _SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 _FRONT_KEYS = {"titel": "title", "title": "title", "hilfsmittel": "tools", "autorin": "author", "autor": "author",
-               "erstellt von": "author", "stand": "date", "geprüft durch": "reviewed_by", "kurzname": "slug"}
+               "erstellt von": "author", "stand": "date", "geprüft durch": "reviewed_by", "kurzname": "slug",
+               "version": "version"}
 # Moves a person may make; ``withdrawn`` is possible from every status but itself. An approved version
 # may be approved again for a further purpose.
 TRANSITIONS = {"draft": {"in_review"}, "in_review": {"draft", "approved"}, "approved": {"draft", "approved"}}
+# What the internal working copy writes for a version without tools (``_working_copy``); read back as empty.
+NO_TOOLS_GIVEN = "keine angegeben"
+
+
+def moves(status: str) -> list[str]:
+    """The statuses a version in ``status`` may move to, in the order of ``ARTICLE_STATUSES`` (``TRANSITIONS``, and
+    ``withdrawn`` from every status but itself). A withdrawn version moves nowhere: a new version starts as draft."""
+    return [s for s in ARTICLE_STATUSES
+            if s in TRANSITIONS.get(status, set()) or (s == "withdrawn" and status != "withdrawn")]
+
+
+def _way(current: str, status: str) -> list[str]:
+    """The shortest series of moves from ``current`` to ``status`` (``status`` last), or [] if there is none."""
+    paths, seen = [[current]], {current}
+    while paths:
+        path = paths.pop(0)
+        for step in moves(path[-1]):
+            if step == status:
+                return path[1:] + [step]
+            if step not in seen:
+                seen.add(step)
+                paths.append(path + [step])
+    return []
+
+
+def tools_given(field: str | None, meta: dict) -> str | None:
+    """The tools a save names (#207, Paket 6): the entry as typed (``field``; empty clears it), else the
+    ``Hilfsmittel`` line of the text's facts block, else ``None`` – not given, so the latest version's entry stays
+    (``Articles.save``). An empty ``field`` with a facts block that names tools takes the facts block. The working
+    copy's „keine angegeben“ reads as empty."""
+    named = meta.get("tools")
+    if named is not None and named.strip().lower() == NO_TOOLS_GIVEN:
+        named = ""
+    if field is None:
+        return named
+    return field.strip() or named or ""
 
 
 def _now() -> str:
@@ -104,7 +145,7 @@ def _text(text: str) -> str:
 
 
 def front_matter(text: str) -> tuple[dict, str]:
-    """({title, tools, author, date, reviewed_by, slug}, body) of a Markdown text with an optional
+    """({title, tools, author, date, reviewed_by, slug, version}, body) of a Markdown text with an optional
     facts block between two ``---`` lines at the top (as reports have)."""
     lines = text.replace("\r\n", "\n").split("\n")
     if not lines or lines[0].strip() != "---":
@@ -217,7 +258,20 @@ MARK_FORMS = ("a claim is cited as [[A<number>]] or [[A<number>|shown text]], a 
               "begin a mark, also in a code span: write [ [ with a space instead (the page then shows [ [, not [[)")
 
 
-def malformed_marks(text: str) -> list[str]:
+INVISIBLE_MARK = "[[ with invisible characters between the brackets (a page shows [[ without a mark)"
+LINK_LABEL_MARK = "[[ in the label of a link (a page shows [[ without a mark)"
+
+
+def link_label_marks(token: str) -> list[str]:
+    """Of a link token (``token_kind``: ``"link"``): ``[[`` in its label as a reader sees it (``marks.opens_mark``,
+    also with invisible characters between), which the page shows unchanged as the label of the link, beside the
+    mark the checks read after it (Paket 9). A label that begins with ``[`` is ``malformed_marks``' own case (a mark
+    not closed before a link). Never the wording of the label."""
+    label = token[1:token.index("]")]
+    return [LINK_LABEL_MARK] if not label.startswith("[") and marks.opens_mark(label) else []
+
+
+def malformed_marks(text: str, block_quote: bool = False) -> list[str]:
     """What in ``text`` the checks and the pages would not read alike (#201), as short descriptions without the
     text around it. One answer for every way: saving, importing and proposing refuse such a text, a stored
     version holding one has a problem (no approval, an earlier approval no longer holds, no export).
@@ -232,38 +286,56 @@ def malformed_marks(text: str) -> list[str]:
     - a mark that begins like a claim mark (``A`` and a digit, white space before it included) or a share mark
       (``G:``) but is not, as a whole, one in its exact form (``claim_mark``, ``share_mark``): white space inside
       the brackets or before ``|``, ``]`` or a link in the shown text;
-    - a code span that holds ``[[`` (the checks would read a mark there, the page shows code).
+    - a code span that holds ``[[`` (the checks would read a mark there, the page shows code);
+    - ``[[`` that only invisible characters (Unicode category Cf: zero width space, soft hyphen …) keep apart
+      (``marks.opens_mark``): no check reads a mark there, the page shows ``[[`` (Paket 9);
+    - ``[[`` in the label of a link (``link_label_marks``, Paket 9);
+    - a source mark with a shown text that is not part of its quote, in a text that holds a double quotation mark
+      anywhere (``cases.report.shown_quote_problems``; Paket 9, owner decision 7, strict rule of 19.12.2026): a
+      reader may take it for a verified quote; in a block quote (``block_quote``: the text of a ``>`` passage, which
+      a page shows as a quotation) also without one (owner decision of 19.12.2026).
 
     Linear in ``len(text)``, as ``token_spans``; each token is read once more."""
     found, last = [], 0
-    for start, end in token_spans(text):
-        if "[[" in text[last:start]:
+    quoted = shown_quote_problems(text, block_quote)
+
+    def between(gap: str) -> None:
+        if "[[" in gap:
             found.append("a mark is not closed with ]] on its line")
+        elif marks.opens_mark(gap):
+            found.append(INVISIBLE_MARK)
+    for start, end in token_spans(text):
+        between(text[last:start])
         token, last = text[start:end], end
         kind = token_kind(token)
         if kind == "code":
-            if "[[" in token:
+            if marks.opens_mark(token):
                 found.append("[[ inside a code span")
         elif kind == "link":
             if token.startswith("[["):
                 found.append("a mark is not closed before a link")
+            found += link_label_marks(token)
         else:
             inside = token[2:-2]
             spec = inside.partition("|")[0]
             # A third bracket (``[[[A1]]``, ``[[ [A1]]``) or ``[[`` inside: the checks could read a mark that the
             # page, which begins the token at the first ``[[``, does not. A single ``[`` later in a source mark is
             # its text (a quote is verbatim); claim and share marks are held to their exact form below.
-            if spec.lstrip().startswith("[") or "[[" in inside:
+            if marks.seen(spec).lstrip().startswith("[") or marks.opens_mark(inside):
                 found.append("a mark inside a mark or with three brackets")
             elif _CLAIM_LIKE.match(spec) and claim_mark(token) is None:
                 found.append(f"the claim mark of {_CLAIM_LIKE.match(spec).group(1)} is not in its exact form")
             elif _SHARE_LIKE.match(spec) and share_mark(token) is None:
                 found.append("a share mark is not in its exact form")
-    if "[[" in text[last:]:
-        found.append("a mark is not closed with ]] on its line")
+            elif not _CLAIM_LIKE.match(spec) and not _SHARE_LIKE.match(spec) and start in quoted:
+                found.append(f"{mark_place(spec)}: {SHOWN_QUOTE_BLOCK if block_quote else SHOWN_QUOTE}")
+    between(text[last:])
     return found
 
 
+TITLE_HIDDEN = ("the article's title is hidden or repeats hidden wording with the text; begin the text with a new "
+                "title line '# …'")
+TITLE_REPEATS_HIDDEN = "the title repeats hidden wording; choose another title"
 TITLE_MARK = "a source mark in the title (a title is shown as plain text and carries no note: cite the source in the text)"
 
 
@@ -277,6 +349,12 @@ def title_marks(text: str) -> list[str]:
     approval no longer holds, no export); nothing is taken out of the text. Never the wording of the mark."""
     # white space joined first: a page shows a line break of a title as a space, and a mark ends at a line end
     return [TITLE_MARK] if marks.specs_in_plain_text(" ".join((text or "").split())) else []
+
+
+def _title_marks_first(title: str | None) -> bool:
+    """Whether ``[[`` in a title given beside the text is the field rule's (``field_obstacles``): not when the title
+    holds a source mark, which ``title_marks`` names first (with its own message, before the field rule asks)."""
+    return not marks.specs_in_plain_text(" ".join((title or "").split()))
 
 
 def _anchors(lines: list[str]) -> tuple[str | None, list[tuple]]:
@@ -310,11 +388,14 @@ def parts(body: str) -> list[str]:
     """The parts of a body that a page shows one by one, as texts: a paragraph or block quote with its lines
     joined, a heading, a list item with its sub-items, and every cell of a table line on its own. Marks are read
     in these (``malformed_marks`` in ``read``, ``marks.specs``), never across two of them."""
-    found = []
-    for _, kind, text, _, cells in _anchors(body.split("\n"))[1]:
-        if kind != "hr":
-            found += cells if cells is not None else [text]
-    return found
+    return [part for found in passage_parts(body) for part in found]
+
+
+def passage_parts(body: str) -> list[list[str]]:
+    """``parts`` of a body by passage: one list per passage of ``read``, in the order of their positions (a
+    table line gives its cells, every other passage its one text)."""
+    return [cells if cells is not None else [text]
+            for _, kind, text, _, cells in _anchors(body.split("\n"))[1] if kind != "hr"]
 
 
 def read(body: str) -> tuple[str | None, list[dict]]:
@@ -345,7 +426,9 @@ def read(body: str) -> tuple[str | None, list[dict]]:
         start, end = offsets[number - 1], offsets[end_line - 1] + len(lines[end_line - 1])
         # What the pages would read otherwise than the checks, in the parts the pages show one by one: each cell
         # of a table line (the joined line could close in one cell a mark opened in another).
-        malformed = [m for part in (cells if cells is not None else [text]) for m in malformed_marks(part)]
+        # A block quote is read as quoted (``malformed_marks``' ``block_quote``); every other part as before.
+        malformed = [m for part in (cells if cells is not None else [text])
+                     for m in (malformed_marks(part, True) if kind == "quote" else malformed_marks(part))]
         if kind == "title":
             malformed += title_marks(text)
         text = " ".join(text.split())
@@ -381,6 +464,75 @@ def word_diff(old: str, new: str) -> list[dict]:
             for op, i1, i2, j1, j2 in SequenceMatcher(None, a, b, autojunk=False).get_opcodes() if op != "equal"]
 
 
+# The one rule for the fields shown beside or around the text of an article (Paket 9, owner decision 7): a title
+# given beside the body, the tools entry, the purpose of an approval or an export, the title of a collection, the
+# label of a case document a page names. Each field is named in a message, never its wording.
+FIELD_MARK = ("holds [[ (also with invisible characters between), which a page would show as the opening of a mark; "
+              "write [ [ with a space")
+FIELD_UNCHECKED = "cannot be checked against hidden wording now (the marks of the wordings are not complete); try " \
+                  "again later"
+SHARES_UNREADABLE = ("the shares addressed to this workspace cannot be read now, so the text cannot be checked "
+                     "against them")
+
+
+def field_obstacles(fields: dict, texts: "HiddenWordings | None", shares=None, *, own=True) -> list[str]:
+    """Why fields shown as plain text beside or around the text of an article may not stand as they are (Paket 9):
+    the one rule for every field, asked where a field is typed (``Articles.create``, ``save``, ``set_status``,
+    ``Collections``, ``CaseStore.correct``), where a version is judged (``Articles.problems``, ``approval``) and
+    at every way out (the preflight and the last check of an export, the protection decision of a subject).
+
+    ``fields``: ``{name: text}``, the name saying which field it is (``the tools entry``); empty fields are
+    skipped. Each field is judged on its own:
+
+    - typed by a person (``own``: True, False or the names of such fields): ``[[`` as a reader sees it
+      (``marks.opens_mark``, also with invisible characters between) – the page would show the opening of a mark
+      that no check read;
+    - it repeats hidden wording (``texts``, ``HiddenWordings``; None when the workspace has no knowledge database):
+      the hidden claims and quotes it repeats, by their number;
+    - it repeats the wording of a shared claim (``shares``: a function giving ``(uid, wording)`` of the shares to
+      compare with, the shares the text cites or rests on; nothing of another workspace is copied, ADR-077).
+
+    One search for the candidates of all fields. When the wording marks are not complete (``StoreError``) or the
+    shares cannot be read, the obstacle says that the fields cannot be checked now: never a pass, never a crash.
+    Reads only; the messages name the field and the claim, never the wording."""
+    given = {name: text for name, text in fields.items() if isinstance(text, str) and text.strip()}
+    found: list[str] = []
+    if not given:
+        return found
+    for name, text in given.items():
+        if (own if isinstance(own, bool) else name in own) and marks.opens_mark(text):
+            found.append(f"{name} {FIELD_MARK}")
+    normalized = {name: _text(text) for name, text in given.items()}
+    if texts is not None:
+        try:
+            texts.look_up(list(normalized.values()))          # one search for all of them (#204)
+            for name, text in normalized.items():
+                found += [f"{name} repeats {what}" for what, _ in texts.within(text)]
+        except StoreError:
+            found.append(f"{' and '.join(given)} {FIELD_UNCHECKED}")
+    if shares is not None:
+        try:
+            for uid, wording in shares():
+                found += [f"{name} repeats the wording of the shared claim of share {uid}"
+                          for name, text in normalized.items() if repeats(_norm(wording), text)]
+        except shared.UNREADABLE:
+            found.append(SHARES_UNREADABLE)
+    return list(dict.fromkeys(found))
+
+
+def plain_field_obstacles(ctx, authority, fields: dict, *, own=True) -> list[str]:
+    """``field_obstacles`` for fields that leave outside an article (a package, a share, what is typed into a case):
+    against the hidden wordings of the workspace, read only, and the wording of every claim shared with it."""
+    knowledge = KnowledgeStore(ctx, authority, read_only=True)
+    texts = Articles(knowledge)._hidden_texts(record=False) \
+        if knowledge.path.is_file() and not knowledge.path.is_symlink() else None
+
+    def received():
+        uids = [item["share"] for item in shared.received(ctx, authority, purposes=False)] if ctx.is_private else []
+        return shared.wording(ctx, authority, uids) if uids else ()
+    return field_obstacles(fields, texts, received, own=own)
+
+
 def foreign_text_obstacles(ctx, authority, text: str) -> list[str]:
     """Why a text that was written outside the knowledge layer (a Markdown report handed to a package) must
     not leave with the content of this workspace. Reasons only, never the wording that was found:
@@ -394,7 +546,9 @@ def foreign_text_obstacles(ctx, authority, text: str) -> list[str]:
     - it repeats the wording of a claim another workspace shared with this one (ADR-077: nothing of it is
       copied).
 
-    Reads only. What a person writes in their own words about protected content cannot be recognized here."""
+    The last two are ``plain_field_obstacles`` for the one field ``it`` (a report holds source marks, so ``[[`` is
+    no obstacle here). Reads only. What a person writes in their own words about protected content cannot be
+    recognized here."""
     found = []
     normalized = _text(text)
     if _norm(INTERNAL_EXPORT) in normalized:
@@ -403,18 +557,7 @@ def foreign_text_obstacles(ctx, authority, text: str) -> list[str]:
     if claim_marks(text) or any_share_marks(text):
         found.append("it cites claims or shares of the knowledge layer ([[A…]], [[G:…]]), which a package does "
                      "not resolve")
-    knowledge = KnowledgeStore(ctx, authority, read_only=True)
-    if knowledge.path.is_file() and not knowledge.path.is_symlink():
-        for what, _ in Articles(knowledge)._hidden_texts(record=False).within(normalized):
-            found.append(f"it repeats {what}")
-    try:
-        uids = [item["share"] for item in shared.received(ctx, authority)] if ctx.is_private else []
-        for uid, wording in shared.wording(ctx, authority, uids) if uids else ():
-            if repeats(_norm(wording), normalized):
-                found.append(f"it repeats the wording of the shared claim of share {uid}")
-    except shared.UNREADABLE:
-        found.append("the shares addressed to this workspace cannot be read now, so the text cannot be checked "
-                     "against them")
+    found += plain_field_obstacles(ctx, authority, {"it": text}, own=False)
     return list(dict.fromkeys(found))
 
 
@@ -558,6 +701,19 @@ class HiddenWordings:
         return self._answers[normalized]
 
 
+
+def case_of_claims(knowledge, claims) -> str | None:
+    """The one case of these claims in ``knowledge``, or None (none, several, or none readable). A function, not a
+    method, so ``Articles.case_of`` asks nothing else of its object than ``k`` (as before Paket 6)."""
+    cases = set()
+    for claim in claims:
+        try:
+            cases.add(knowledge.claim(claim)["case_name"])
+        except KnowledgeError:
+            pass
+    cases.discard("")
+    return cases.pop() if len(cases) == 1 else None
+
 class Articles:
     """The articles of one scope, kept in its knowledge database and read with the same authority.
 
@@ -610,15 +766,16 @@ class Articles:
                 return self._hidden_claim(claim)
             return f"cites claim A{claim} ({now[claim]['hidden']})" if now[claim]["hidden"] else None
         whole = _text(body)
-        texts.look_up([whole, *(_text(p["text"]) for p in passages)])    # one search for all of them (#204)
-        for p in passages:
+        normed = [_text(p["text"]) for p in passages]       # each passage's text in both forms, made once per call
+        texts.look_up([whole, *normed])                     # one search for all of them (#204)
+        for p, text in zip(passages, normed):
             reason = next((r for r in (hidden_claim(c) for c in p["claims"]) if r), None)
             if reason is None:
-                reason = next((f"repeats {what}" for what, _ in texts.within(_text(p["text"]))), None)
+                reason = next((f"repeats {what}" for what, _ in texts.within(text)), None)
             if reason:
                 hidden[p["position"]] = reason
         across = next((f"repeats {what}" for what, text in texts.within(whole)
-                       if not any(repeats(text, _text(p["text"])) for p in passages)), None)
+                       if not any(repeats(text, shown) for shown in normed)), None)
         return hidden, across
 
     def _protect(self, body: str, passages: list[dict]) -> None:
@@ -633,6 +790,83 @@ class Articles:
         for p in passages:   # #201: a mark the pages would read otherwise than these checks
             if p.get("malformed_marks"):
                 raise KnowledgeError(f"passage {p['position']}: {p['malformed_marks'][0]}; {MARK_FORMS}")
+
+    def title_hidden(self, title: str | None, texts: "HiddenWordings | None" = None) -> bool:
+        """Whether a title (of a version, of an article without one, of a collection part) repeats hidden
+        wording now: asked as a passage is (``_shown``), whether or not a passage carries it. ``texts``: see
+        ``_hidden``; without, read only (no sweep, no record), so it may be asked anywhere, also inside the
+        transaction of a release."""
+        if not (title or "").strip():
+            return False
+        if texts is None:
+            texts = self._hidden_texts(record=False)
+        return bool(texts.within(_text(title)))
+
+    def shown_title(self, title: str | None, texts: "HiddenWordings | None" = None) -> str | None:
+        """A stored title as it may be shown and written out: ``[gesperrt]`` while it repeats hidden wording."""
+        return HIDDEN if self.title_hidden(title, texts) else title
+
+    def shown_field(self, text: str | None, texts: "HiddenWordings | None" = None) -> str | None:
+        """A stored field beside the text (a purpose in a list of exports) as it may be shown: ``[gesperrt]`` while it
+        repeats hidden wording or this cannot be checked now (``field_obstacles``), else as stored."""
+        if not (text or "").strip():
+            return text
+        found = field_obstacles({"it": text}, texts if texts is not None else self._hidden_texts(record=False),
+                                own=False)
+        return HIDDEN if found else text
+
+    def shown_fields(self, values: list, texts: "HiddenWordings | None" = None) -> list:
+        """``shown_field`` of each of many stored fields (a listing over the whole store), their candidates found in
+        one search (``HiddenWordings.look_up``) instead of one per field. Where that search fails, each field is
+        asked on its own and so says it cannot be checked now (``[gesperrt]``), as ``shown_field`` does."""
+        texts = texts if texts is not None else self._hidden_texts(record=False)
+        given = [_text(value) for value in values if isinstance(value, str) and value.strip()]
+        if given:
+            with contextlib.suppress(StoreError):
+                texts.look_up(given)
+        return [self.shown_field(value, texts) for value in values]
+
+    def _shares_of(self, passages: list[dict]) -> list[str]:
+        """The shares a version cites (``[[G:…]]``) or rests on through the claims it cites (their bases, now or
+        earlier): the shares a text and the fields beside it are compared with (``_protect_shares``)."""
+        through = set()
+        for claim in sorted({c for p in passages for c in p["claims"]}):
+            try:
+                through |= {b["share"] for b in self.k._basis_now(claim)["bases"]}
+            except KnowledgeError:
+                continue
+        return sorted({uid for p in passages for uid in p.get("shares", [])} | through)
+
+    def share_wordings(self, uids):
+        """For ``field_obstacles``: a function giving ``(uid, wording)`` of the shares ``uids`` (``_shares_of``),
+        read with their checks at its first call and kept for that one call; None when there are none."""
+        uids = sorted(uids or ())
+        if not uids:
+            return None
+        read: list = []
+
+        def wordings():
+            if not read:
+                read.append(list(shared.wording(self.k.ctx, self.k.authority, uids)))
+            return read[0]
+        return wordings
+
+    def field_obstacles(self, fields: dict, passages: list[dict] | None = None, *, own=True,
+                        texts: "HiddenWordings | None" = None) -> list[str]:
+        """``field_obstacles`` (the one rule) for fields beside an article version: against the hidden wordings
+        (``texts``, else read only now) and the wording of the shares the version's ``passages`` cite or rest on."""
+        return field_obstacles(fields, texts if texts is not None else self._hidden_texts(record=False),
+                               self.share_wordings(self._shares_of(passages or [])), own=own)
+
+    def _protect_title(self, title: str, body: str) -> None:
+        """A title that is not the body's own heading (given beside it, or the article's; r3-alltag-3): stored
+        apart from the body, it is never one of the passages ``_shown`` hides, so it is checked here as the body is.
+        It is read as the first heading of the body it will stand above; hidden wording in it, or running from it
+        into the body, refuses the save. The message names no wording."""
+        composed = f"# {title}\n\n{body}"
+        hidden, across = self._hidden(composed, read(composed)[1])
+        if hidden or across:
+            raise KnowledgeError(TITLE_HIDDEN)
 
     def _standing(self, uids) -> dict[str, dict]:
         """Whether each of these shares may be used here now: ``knowledge.shared.standing``, the one answer."""
@@ -656,16 +890,11 @@ class Articles:
                                          "now; only a valid share is cited")
         # The same holds on the way share -> claim of this workspace -> passage: a text that cites a claim
         # resting (now or earlier) on a share must not repeat that share's wording either.
-        through = set()
-        for claim in sorted({c for p in passages for c in p["claims"]}):
-            try:
-                through |= {b["share"] for b in self.k._basis_now(claim)["bases"]}
-            except KnowledgeError:
-                continue
-        if not cited and not through:
+        compared = self._shares_of(passages)
+        if not compared:
             return
         whole = _text(body)
-        for uid, text in shared.wording(self.k.ctx, self.k.authority, sorted(set(cited) | through)):
+        for uid, text in shared.wording(self.k.ctx, self.k.authority, compared):
             if repeats(_norm(text), whole):
                 raise KnowledgeError(f"the text repeats the wording of the shared claim of share {uid}; a passage "
                                      "on a shared claim is written in your own words, nothing of it is copied")
@@ -686,6 +915,12 @@ class Articles:
     # -- articles and versions ------------------------------------------------------------------
 
     def create(self, slug: str, *, title: str, actor: str, kind: str = "artikel") -> int:
+        """A new article with its own ``title``, given beside any text (Paket 9: the field rule applies to it)."""
+        return self._create(slug, title=title, actor=actor, kind=kind, beside=True)
+
+    def _create(self, slug: str, *, title: str, actor: str, kind: str, beside: bool) -> int:
+        """``create``; ``beside`` false when the title is the first heading of a body that is saved next (an
+        imported file): that heading is a passage and keeps the rules of a passage (a claim mark in it stays)."""
         if not _SLUG.fullmatch(slug or ""):
             raise KnowledgeError("article name: lowercase letters, digits and hyphens, at most 64 characters")
         if kind not in KINDS:
@@ -694,6 +929,13 @@ class Articles:
             raise KnowledgeError("an article needs a title")
         if title_marks(title):
             raise KnowledgeError(title_marks(title)[0])
+        texts = self._hidden_texts()
+        if self.title_hidden(title, texts):   # the message names no wording
+            raise KnowledgeError(TITLE_REPEATS_HIDDEN)
+        if beside:      # the one rule for a field beside the text (Paket 9); hidden wording was asked just above
+            obstacles = self.field_obstacles({"the title": title}, texts=texts, own=_title_marks_first(title))
+            if obstacles:
+                raise KnowledgeError(obstacles[0])
         with self.k._transaction() as db:
             if db.execute("SELECT 1 FROM articles WHERE slug = ?", (slug,)).fetchone():
                 raise KnowledgeError(f"an article {slug} already exists")
@@ -732,13 +974,57 @@ class Articles:
             latest = self._raw_version(row["slug"])
             latest = self._shown(latest, texts)[0] if latest else None
             row["latest"] = {"number": latest["number"], "status": latest["status"]} if latest else None
-            if latest:  # the title the latest version gives itself (its first "# " heading)
-                row["title"] = HIDDEN if latest["protected"] else (latest["title"] or row["title"])
+            # The title as the article page shows it (r3-alltag-10, owner decision of 18.12.2026): the latest
+            # version's title as ``_shown`` gives it, hidden only when the title itself repeats hidden wording, its
+            # title passage is hidden or hidden wording runs across passages; a hidden body passage alone leaves it.
+            # Without a version (or a title), the article's own title, asked the same way.
+            row["title"] = latest["title"] if latest and latest["title"] else self.shown_title(row["title"], texts)
+            # Whether something of the latest version is hidden now (no reason and no text: only that it is)
+            row["protected"] = bool(latest and latest["protected"])
             if latest and latest["status"] == "approved":
                 # The recorded status is not the answer to „is it approved now“ (B-17, #198 4.12): whether the
                 # approvals of an approved version hold is asked from ``approval``, as for a collection.
                 row["latest"]["holds"] = self.approval(row["slug"], latest["number"], texts=texts)["holds"]
         return rows
+
+    def waiting(self) -> list[dict]:
+        """The work list of articles (r3-alltag-10): each article as ``articles`` lists it whose latest version
+        waits for a person, with ``problems`` (the number of obstacles, ``problems``) and ``lapsed``: a draft or
+        a version in review with obstacles, and an approved version whose approval no longer holds (its
+        exports are affected as well; whether an approval holds is asked from ``approval``)."""
+        found = []
+        for article in self.articles():
+            latest = article["latest"]
+            if not latest:
+                continue
+            lapsed = latest["status"] == "approved" and not latest.get("holds", True)
+            if latest["status"] in ("draft", "in_review") or lapsed:
+                problems = self.problems(article["slug"])
+                if problems or lapsed:
+                    found.append({**article, "problems": len(problems), "lapsed": lapsed})
+        return found
+
+    def shared_claims(self, uids) -> list[dict]:
+        """The shared claims these share uids stand for, one item per uid in the order given, as a page shows
+        them beside a passage or a text that cites them (r3-alltag-5). Read now through ``knowledge.shared``
+        with all its checks, nothing kept: an ``active`` share with its ``claim``, ``evidence``, ``purpose``,
+        ``source`` and ``protection``; any other (revoked, changed, unavailable, not addressed to this
+        workspace, unreadable) with its state and **no content**. Showing another workspace's claim and
+        quotes needs ``Operation.REFERENCE`` (``shared.received``). For showing only; what may be used is
+        still asked from ``_standing`` at every use."""
+        uids = list(dict.fromkeys(uids))
+        if not uids:
+            return []
+        self.k.authority.require(Operation.REFERENCE)
+        wanted = {uid for uid in uids if isinstance(uid, str) and UID_PATTERN.fullmatch(uid)}
+        try:
+            items = {item["share"]: item for item in shared.received(self.k.ctx, self.k.authority, only=wanted)} \
+                if wanted else {}
+        except shared.UNREADABLE:   # the share records cannot be read: nothing is shown (fail closed)
+            items = {}
+        nothing = {"status": shared.UNAVAILABLE, "claim": None, "evidence": [], "source": None, "purpose": None,
+                   "protection": None}
+        return [items.get(uid) or {"share": uid, **nothing} for uid in uids]
 
     def _raw_version(self, slug: str, number: int | None = None) -> dict | None:
         """A version as stored (body unredacted) with its status; for internal use only."""
@@ -785,13 +1071,23 @@ class Articles:
     def _shown(self, version: dict, texts: "HiddenWordings | None" = None) -> tuple[dict, list[dict]]:
         """A version and its passages as they may be shown: hidden passages without text, the body with
         ``[gesperrt]`` in their place (no body at all if hidden wording runs across passages), the title
-        only if the title passage is shown, status and approval notes only while nothing is hidden.
-        ``texts``: see ``_hidden``."""
+        only if the title passage is shown and the title repeats no hidden wording (a title without heading is
+        no passage), status and approval notes only while nothing is hidden. ``texts``: see ``_hidden``."""
+        if texts is None:
+            texts = self._hidden_texts()
         passages = self._raw_passages(version)
         hidden, across = self._hidden(version["body"], passages, texts=texts)
+        # The title is asked as a passage is, also when no passage carries it (r3-alltag-10).
+        title_hidden = bool(texts.within(_text(version["title"] or "")))
+        # The tools entry is a field beside the text (Paket 9): hidden while it repeats hidden wording.
+        tools_hidden = self.title_hidden(version.get("tools"), texts)
         shown = dict(version)
         shown["hidden_passages"] = hidden
-        shown["protected"] = across or (f"{len(hidden)} passages hidden" if hidden else None)
+        shown["protected"] = across or (f"{len(hidden)} passages hidden" if hidden else None) \
+            or ("the title is hidden" if title_hidden else None) \
+            or ("the tools entry is hidden" if tools_hidden else None)
+        if tools_hidden:
+            shown["tools"] = HIDDEN
         if across:
             shown["body"] = None
         elif hidden:
@@ -800,8 +1096,20 @@ class Articles:
                 body = body[:p["start"]] + f"{HIDDEN} (Passage {p['position']})" + body[p["end"]:]
             shown["body"] = body
         hidden_heads = [p["text"] for p in passages if p["position"] in hidden and p["kind"] in STRUCTURE]
-        if across or any(p["kind"] == "title" and p["position"] in hidden for p in passages):
+        if across or title_hidden or any(p["kind"] == "title" and p["position"] in hidden for p in passages):
             shown["title"] = HIDDEN
+        # The purpose of an approval is a field beside the text (Paket 9): ``[gesperrt]`` in every list of the
+        # version while it repeats hidden wording or cannot be checked now (``approval`` lets such an approval lapse).
+        if any(e.get("purpose") for e in shown["events"]):
+            purposes = {e["purpose"]: self.shown_field(e["purpose"], texts) for e in shown["events"] if e.get("purpose")}
+
+            def masked(event):
+                return {**event, "purpose": purposes[event["purpose"]]} if event.get("purpose") else event
+            shown["events"] = [masked(e) for e in shown["events"]]
+            shown["approvals"] = [masked(a) for a in shown["approvals"]]
+            shown["lapsed_approvals"] = [masked(a) for a in shown["lapsed_approvals"]]
+            if shown["status_event"]:
+                shown["status_event"] = masked(shown["status_event"])
         if shown["protected"]:
             if shown["status_event"]:
                 shown["status_event"] = {**shown["status_event"], "note": None}
@@ -830,6 +1138,17 @@ class Articles:
         version = self._raw_version(slug, number)
         return self._shown(version) if version else (None, [])
 
+    def editable(self, slug: str) -> tuple[dict | None, list[dict], str]:
+        """The latest version and its passages (as ``shown`` gives them) and the text a person goes on writing
+        from (r3-alltag-3): its body as shown, hidden passages as ``[gesperrt] (Passage n)``, so a block never
+        takes the rest of the text away. Nothing at all when hidden wording runs across passages (the shown body
+        is None): then the text starts empty. Without a version: the article's title as a first heading. This is
+        exactly what the article page and the working copy already show; saving checks the new text as always."""
+        version, passages = self.shown(slug)
+        if version is None:
+            return None, [], f"# {self.shown_title(self.article(slug)['title'])}\n\n"
+        return version, passages, version["body"] if version["body"] is not None else ""
+
     def versions(self, slug: str) -> list[dict]:
         article = self.article(slug)
         with self.k._db() as db:
@@ -843,10 +1162,13 @@ class Articles:
         return self.shown(slug, number)[1]
 
     def save(self, slug: str, body: str, *, actor: str, title: str | None = None, origin: str = "written",
-             tools: str = "", source_name: str = "", source_sha256: str = "", basis: int | None = None) -> dict:
+             tools: str | None = None, source_name: str = "", source_sha256: str = "",
+             basis: int | None = None) -> dict:
         """Save ``body`` as the next version (nothing new if it equals the latest). The title is the
-        body's first ``# `` heading, else ``title``, else the article's. A version saved by someone else
-        in the meantime is never built upon unnoticed: ``basis`` (see the class) is checked, and so is the
+        body's first ``# `` heading, else ``title``, else the article's. ``tools`` (the „Hilfsmittel“ the released
+        page names) as given, ``""`` included; ``None`` keeps the latest version's. A version differs from the latest
+        by its text, its title or its tools; a new one starts as draft (#207, Paket 6). A version saved by someone
+        else in the meantime is never built upon unnoticed: ``basis`` (see the class) is checked, and so is the
         latest version this method read."""
         article = self.article(slug)
         if not isinstance(body, str) or not body.strip():
@@ -855,6 +1177,8 @@ class Articles:
         heading, passages = read(body)
         self._protect(body, passages)
         title = (heading or title or article["title"]).strip()
+        if heading is None:
+            self._protect_title(title, body)
         if title_marks(title):   # the title as it will be stored and shown, also when it is not the body's
             raise KnowledgeError(title_marks(title)[0])
         sha = hash_rules.article_version(body)
@@ -862,8 +1186,17 @@ class Articles:
         latest_number = latest["number"] if latest else 0
         if basis is not None and latest_number != basis:
             raise _conflict(basis, latest_number)
-        if latest and latest["sha256"] == sha and latest["title"] == title:
+        tools = (latest["tools"] if latest else "") if tools is None else tools.strip()
+        if latest and latest["sha256"] == sha and latest["title"] == title and latest["tools"] == tools:
             return {**self.version(slug), "unchanged": True}
+        # The one rule for the fields beside the text (Paket 9, owner decision 7): the tools entry, and the title
+        # when it is not the body's own heading (that one is a passage). After ``title_marks``, so a source mark in
+        # the title is named as before; against hidden wording and the shares the text cites or rests on.
+        obstacles = self.field_obstacles({"the title": title if heading is None else None, "the tools entry": tools},
+                                         passages, texts=self._hidden_texts(),
+                                         own={"the tools entry"} | ({"the title"} if _title_marks_first(title) else set()))
+        if obstacles:
+            raise KnowledgeError(obstacles[0])
         with self.k._transaction() as db:
             now = self._hold(db, article["id"], basis)
             if now != latest_number:  # saved meanwhile: this body was not written on it
@@ -872,7 +1205,7 @@ class Articles:
             version = db.execute(
                 "INSERT INTO article_versions (article, number, parent, title, body, sha256, origin, tools, source_name, "
                 "source_sha256, parser, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (article["id"], number, latest["id"] if latest else None, title, body, sha, origin, tools.strip(),
+                (article["id"], number, latest["id"] if latest else None, title, body, sha, origin, tools,
                  source_name, source_sha256, PARSER, _now(), actor)).lastrowid
             for p in passages:
                 db.execute("INSERT INTO passages (version, position, kind, text, label, section, table_head, claims, "
@@ -889,8 +1222,15 @@ class Articles:
                         kind: str = "artikel") -> dict:
         """A Markdown file (e.g. written with ChatGPT or Claude) as a new version, created as an article
         if needed. The file itself is not changed; its name and SHA-256 are recorded, and the tools
-        from ``tools`` or its ``Hilfsmittel`` line. Its passages start unreviewed unless an identical
-        passage in the same context was reviewed in this article before."""
+        from ``tools`` or its ``Hilfsmittel`` line; with neither, the latest version's stay (``tools_given``). Its
+        passages start unreviewed unless an identical
+        passage in the same context was reviewed in this article before.
+
+        A working copy of this article (its facts block names this ``Kurzname`` and a ``Version`` the article
+        has) is a change made on that version: it is refused like a change in the editor if a newer version was
+        saved since (``basis``, ``VersionConflict``), never stored over it unnoticed (#207, Paket 6). A file
+        without these lines, or naming another article or a version this article does not have, is checked
+        against nothing."""
         try:
             text = raw.decode("utf-8")
         except UnicodeDecodeError:
@@ -901,9 +1241,41 @@ class Articles:
         try:
             self.article(slug)
         except KnowledgeError:
-            self.create(slug, title=heading or meta.get("title") or slug, actor=actor, kind=kind)
-        return self.save(slug, body, actor=actor, title=meta.get("title"), origin="imported",
-                         tools=tools or meta.get("tools", ""), source_name=name, source_sha256=digest(raw))
+            title = heading or meta.get("title") or slug
+            if heading is None:     # checked before anything is written: a refused file leaves no article behind
+                self._protect_title(title, body)
+            given = tools_given(tools if tools and tools.strip() else None, meta)
+            obstacles = self.field_obstacles({"the title": title if heading is None else None,
+                                              "the tools entry": (given or "").strip()}, passages,
+                                             texts=self._hidden_texts(),
+                                             own={"the tools entry"} | ({"the title"} if _title_marks_first(title)
+                                                                        else set()))
+            if obstacles:
+                raise KnowledgeError(obstacles[0])
+            self._create(slug, title=title, actor=actor, kind=kind, beside=heading is None)
+            basis = None
+        else:
+            basis = self._basis_of_working_copy(slug, meta)
+        try:
+            return self.save(slug, body, actor=actor, title=meta.get("title"), origin="imported",
+                             tools=tools_given(tools if tools and tools.strip() else None, meta), source_name=name,
+                             source_sha256=digest(raw),
+                             basis=basis)
+        except VersionConflict:
+            if basis is None:
+                raise
+            latest = self._raw_version(slug)
+            raise VersionConflict(f"the file is a working copy of version {basis}, the article is now at version "
+                                  f"{latest['number'] if latest else '–'}; nothing was imported. Look at the newer "
+                                  "version first; to import the file anyway, remove its line 'Version:'") from None
+
+    def _basis_of_working_copy(self, slug: str, meta: dict) -> int | None:
+        """The version a working copy of article ``slug`` was made from (``import_markdown``), or None."""
+        named = meta.get("version", "")
+        if meta.get("slug") != slug or not re.fullmatch(r"[0-9]{1,9}", named):
+            return None
+        latest = self._raw_version(slug)
+        return int(named) if latest and 1 <= int(named) <= latest["number"] else None
 
     def export_markdown(self, slug: str, number: int | None = None, *, with_comments: bool = False) -> str:
         """The **internal** editable Markdown copy of a version: a facts block that says so, and the body
@@ -952,7 +1324,7 @@ class Articles:
         reviewers = sorted({r["actor"] for r in self._valid_reviews(raw).values() if r and r["result"] == "ok"})
         facts = ["---", f"Titel: {version['title']}", f"Kurzname: {slug}", f"Version: {version['number']}",
                  f"Status: {version['status']}", f"Zweck: {INTERNAL_EXPORT}", f"Stand: {version['created_at'][:10]}",
-                 f"Autorin: {version['created_by']}", f"Hilfsmittel: {version['tools'] or 'keine angegeben'}",
+                 f"Autorin: {version['created_by']}", f"Hilfsmittel: {version['tools'] or NO_TOOLS_GIVEN}",
                  f"Geprüft durch: {', '.join(reviewers) or 'noch nicht geprüft'}"]
         if version["hidden_passages"]:
             facts.append(f"Gesperrt: Passagen {', '.join(map(str, version['hidden_passages']))} ausgelassen")
@@ -1131,13 +1503,15 @@ class Articles:
         "position", "status"}``. For showing what depends on a share; whether the share may be used is asked
         from ``_standing``, never read from here."""
         found: dict[str, list[dict]] = {}
+        texts = self._hidden_texts(record=False)
         for article in self.articles():
             version = self._raw_version(article["slug"])
             if version is None:
                 continue
             for p in self._raw_passages(version):
                 for uid in p["shares"]:
-                    found.setdefault(uid, []).append({"slug": article["slug"], "title": version["title"],
+                    found.setdefault(uid, []).append({"slug": article["slug"],
+                                                      "title": self.shown_title(version["title"], texts),
                                                       "version": version["number"], "position": p["position"],
                                                       "status": version["status"], "via": None})
         return found
@@ -1155,14 +1529,16 @@ class Articles:
             for claim in claims:
                 through.setdefault(claim, []).append(uid)
         if through:
+            texts = self._hidden_texts(record=False)
             for article in self.articles():
                 version = self._raw_version(article["slug"])
                 for p in self._raw_passages(version) if version is not None else []:
                     for claim in p["claims"]:
                         for uid in through.get(claim, []):
                             found[uid]["passages"].append({
-                                "slug": article["slug"], "title": version["title"], "version": version["number"],
-                                "position": p["position"], "status": version["status"], "via": claim})
+                                "slug": article["slug"], "title": self.shown_title(version["title"], texts),
+                                "version": version["number"], "position": p["position"], "status": version["status"],
+                                "via": claim})
         return found
 
     def _version_standing(self, passages: list[dict]) -> dict[str, dict]:
@@ -1408,12 +1784,31 @@ class Articles:
         # #201: a mark the pages would read otherwise than these checks. Read again from the stored body, as a
         # version saved before the correction may hold one; such a version cannot be approved, an earlier approval
         # no longer holds (``approval``) and no export is made of it (``Exporter.preflight``).
-        malformed = {p["position"]: p["malformed_marks"] for p in read(version["body"])[1]}
+        heading, read_passages = read(version["body"])
+        malformed = {p["position"]: p["malformed_marks"] for p in read_passages}
         # The title as stored and shown, when the body's own heading did not already say so (a title from the
         # article or given beside the body; a version stored before the rule).
+        # A title that repeats hidden wording and is no hidden passage (no heading: the article's, or given beside
+        # the body): ``_shown`` hides it, and it may not be approved, an earlier approval no longer holds and no
+        # export is made of it.
+        if self.title_hidden(version["title"], texts) \
+                and not any(p["kind"] == "title" and p["hidden"] for p in passages):
+            found.append({"position": None, "code": "protected", "detail": "the title is hidden",
+                          "problem": "the title is hidden"})
         if title_marks(version["title"]) and not any(TITLE_MARK in found_in for found_in in malformed.values()):
             found.append({"position": None, "code": "malformed_mark",
                           "problem": f"malformed mark: {TITLE_MARK} ({MARK_FORMS})"})
+        # The fields beside the text (Paket 9, owner decision 7), as stored, also by a version saved before the rule:
+        # tools that repeat hidden wording (``_shown`` hides them), and ``[[`` in the tools or in a title that is not
+        # the body's own heading (a heading is a passage: its marks are read above).
+        if self.title_hidden(version["tools"], texts):
+            found.append({"position": None, "code": "protected", "detail": "the tools entry is hidden",
+                          "problem": "the tools entry is hidden"})
+        for name, text in (("the title", version["title"] if heading is None else None),
+                           ("the tools entry", version["tools"])):
+            if marks.opens_mark(text) and (name != "the title" or _title_marks_first(text)):
+                found.append({"position": None, "code": "malformed_mark",
+                              "problem": f"malformed mark: {name} {FIELD_MARK} ({MARK_FORMS})"})
         for p in passages:
             where = p["position"]
             if p["hidden"]:
@@ -1437,8 +1832,11 @@ class Articles:
                                   "finding": status["finding"], "basis": status["basis"],
                                   "shares": [b["share"] for b in status["bases"] if not b["holds"]
                                              and not b["released"]],
+                                  # the reason a person can act on, also when every other value is good (r3-alltag-2)
+                                  "superseded_by": list(status["superseded_by"]),
                                   "problem": f"claim A{claim} not usable (support "
                                   f"{status['support']}, quote {status['quote']}, finding {status['finding']}"
+                                  + superseded_note(status["superseded_by"])
                                   + (", the share it rests on may not be used" if status["basis"] == "affected"
                                      else ", a basis was ended and no person decided that the claim stands "
                                      "without it" if status["basis"] == "ended" else "") + ")"})
@@ -1488,18 +1886,101 @@ class Articles:
                     continue      # a claim that cannot be read is an obstacle already (``problems``)
         return found
 
+    def passing_on_notices(self, slug: str, number: int | None = None, *, texts=None, passages=None) -> list[dict]:
+        """What a version rests on that may not be passed on, because a stored copy of the original is an internal
+        upload (``protection.internal_upload``, ``protection.internal_copy``: the rule the export applies, over every
+        copy), with the original's stated title and its retrieval, so a person learns it **before** the approval.
+        The originals are collected as the export collects them (``Exporter.preflight``):
+
+        - the active supporting quotes of every cited claim (``via`` ``quote``);
+        - the inputs of its active supporting Verlauf findings (``history``: the Fassungen the finding was computed
+          from, ``history_ref.inputs``);
+        - the document and quote marks (``[[S1]]``, ``[[T2 > …]]``, ``via`` ``mark``) of every shown passage,
+          resolved by key as the approval and the export resolve them (``marks.documents``) in the case of the
+          cited claims (``case_of``); ``mark`` is the key alone, never the quoted wording.
+
+        One notice per passage, claim or mark and original. A notice, not an obstacle: the approval stays possible
+        and the export decides again and refuses. A hidden passage, a claim that is not usable and hidden evidence
+        give none (no title behind a hidden place); they are obstacles already (``problems``). Nothing is listed for
+        a version that is not shown.
+
+        Limits: a Vorschrift mark (``[[§ 1]]``) is not looked at here, because its Fassungen are known only from the
+        Verlauf computed again (the export computes it and refuses); a version whose marks name another case than
+        that of its cited claims (an approval given ``--case``) is looked at in the case of its claims, and one
+        without cited claims has no case here. ``texts``: see ``_hidden``. ``passages``: the passages of the latest
+        version as ``page`` has shown them already, so the page reads the hidden wordings once (#198 4.5)."""
+        if passages is None:
+            version = self._raw_version(slug, number)
+            if version is None:
+                return []
+            shown, passages = self._shown(version, texts)
+            if shown["body"] is None:
+                return []
+        found, internal, seen = [], {}, set()
+
+        def note(p: dict, sha: str, via: str, claim: int | None = None, mark: str | None = None) -> None:
+            if sha not in internal:
+                try:
+                    # a blocked original is shown nowhere (``KnowledgeStore.blocked_originals``): no notice names it
+                    internal[sha] = None if self.k.ctx.original_blocked(sha) else \
+                        protection.internal_copy(self.k.ctx, sha, authority=self.k.authority)
+                except (StoreError, OSError):
+                    internal[sha] = None    # unreadable now (block data or copies): the export refuses on its own
+            copy, key = internal[sha], (p["position"], claim, mark, sha)
+            if copy is None or key in seen:
+                return
+            seen.add(key)
+            meta = copy.metadata or {}
+            what = f"claim A{claim}" if claim is not None else f"source mark {mark}"
+            found.append({"code": "passing_on_not_settled", "position": p["position"], "claim": claim, "mark": mark,
+                          "via": via, "original_sha256": sha, "retrieval_id": copy.retrieval_id,
+                          "title": meta.get("title") or meta.get("original_filename") or copy.record_id,
+                          "problem": f"{what} rests on original {sha[:12]}, an internal upload without a public "
+                                     "origin; passing it on is not settled"})
+
+        shown_passages = [p for p in passages if not p["hidden"]]
+        for p in shown_passages:
+            for claim in p["claims"]:
+                try:
+                    if not self.k.status(claim)["usable"]:
+                        continue
+                    evidence = self.k.evidence(claim)
+                except KnowledgeError:
+                    continue      # a claim that cannot be read is an obstacle already (``problems``)
+                for item in evidence:
+                    if not item["active"] or item["hidden"] or item["direction"] != "supports":
+                        continue
+                    if item["kind"] == "quote":
+                        note(p, self.k.text_version(item["text_version"])["original_sha256"], "quote", claim=claim)
+                    elif item["kind"] == "history":
+                        try:
+                            ref = self.k.history_ref(item["history_ref"])
+                        except KnowledgeError:
+                            continue
+                        if ref["hidden"]:
+                            continue
+                        for entry in ref["inputs"]:
+                            note(p, entry["sha256"], "history", claim=claim)
+        wanted = {p["position"]: marks.specs(p["text"] or "") for p in shown_passages}
+        if any(wanted.values()):
+            case = case_of_claims(self.k, {c for p in passages for c in p["claims"]})
+            try:
+                docs = marks.documents(self.k.ctx, case) if case else {}
+            except (CaseError, StoreError, OSError):
+                docs = {}         # the approval and the export name this case as an obstacle
+            for p in shown_passages:
+                for spec in wanted[p["position"]]:
+                    quote = marks.QUOTE.match(spec)
+                    key = quote.group(1) if quote else spec if marks.DOC.match(spec) else None
+                    if key is not None and key in docs:
+                        note(p, docs[key]["sha256"], "mark", mark=key)
+        return found
+
     def case_of(self, body: str, case: str | None = None) -> str | None:
         """The case source marks refer to: ``case`` if given, else the one case of the cited claims."""
         if case:
             return case
-        cases = set()
-        for claim in {row_number(c) for c in claim_marks(body)}:
-            try:
-                cases.add(self.k.claim(claim)["case_name"])
-            except KnowledgeError:
-                pass
-        cases.discard("")
-        return cases.pop() if len(cases) == 1 else None
+        return case_of_claims(self.k, {row_number(c) for c in claim_marks(body)})
 
     def set_status(self, slug: str, status: str, *, actor: str, note: str = "", purpose: str = "",
                    case: str | None = None, basis: int | None = None) -> dict:
@@ -1520,13 +2001,26 @@ class Articles:
                 raise KnowledgeError("this version is already withdrawn")
             if not note.strip():
                 raise KnowledgeError("a withdrawal needs a note")
-        elif status not in TRANSITIONS.get(current, set()):
-            raise KnowledgeError(f"a version that is {current} cannot become {status}")
+        elif status not in moves(current):
+            way = _way(current, status)
+            raise KnowledgeError(f"a version that is {current} cannot become {status}; "
+                                 + (f"first {way[0]}" if way else "only a new version starts again as draft"))
         if status == "approved":
             if not purpose.strip():
                 raise KnowledgeError("an approval states its purpose, e.g. 'Weitergabe an …' or 'Veröffentlichung'")
             if any(a["purpose"] == purpose.strip() for a in version["approvals"]):
                 raise KnowledgeError(f"this version is already approved for {purpose.strip()!r}")
+            # Every wording has its mark (#207 Paket 12, owner decision 8 of 19.12.2026): a text without one would
+            # be overlooked by every look for hidden wording below, so nothing is approved while one is missing.
+            with self.k._db() as db:
+                wanting = marks_wanting(db)
+            if wanting:
+                raise StoreError("store_unavailable", wanting)
+            # the purpose is a field beside the text (Paket 9): it goes out with every export for it
+            obstacles = self.field_obstacles({"the purpose": purpose.strip()}, self._raw_passages(version),
+                                             texts=self._hidden_texts())
+            if obstacles:
+                raise KnowledgeError(f"cannot approve: {obstacles[0]}")
             problems = self.problems(slug)
             if problems:
                 raise KnowledgeError(f"cannot approve: {len(problems)} problems, e.g. passage "
@@ -1575,13 +2069,24 @@ class Articles:
         version = self._raw_version(slug, number)
         if version is None:
             raise KnowledgeError(f"article {slug} has no version")
+        if texts is None:
+            texts = self._hidden_texts()      # one reading for the problems and the purposes
         problems = self.problems(slug, version["number"], texts=texts)
         holds = version["status"] == "approved" and not problems
+        # An approval whose purpose repeats hidden wording now (or cannot be checked) no longer holds (Paket 9,
+        # owner decision 7): the purpose goes out with every export for it. Its purpose is given as ``[gesperrt]``,
+        # so nothing that asks for an approval by its purpose (an export, a collection) finds it.
+        lapsed = {a["purpose"]: bool(field_obstacles({"the purpose": a["purpose"]}, texts, own=False))
+                  for a in version["approvals"]}
+        if lapsed and all(lapsed.values()):
+            holds = False         # every approval of the version lapsed so
         return {"version": version["number"], "version_id": version["id"], "sha256": version["sha256"],
                 "status": version["status"], "holds": holds, "problems": problems,
-                "approvals": [{"purpose": a["purpose"], "version_sha256": a["version_sha256"], "at": a["at"],
+                "approvals": [{"purpose": HIDDEN if lapsed[a["purpose"]] else a["purpose"],
+                               "version_sha256": a["version_sha256"], "at": a["at"],
                                "actor": a["actor"], "binding": a["binding"], "uid": a["uid"],
-                               "holds": holds and a["version_sha256"] == version["sha256"]}
+                               "holds": holds and a["version_sha256"] == version["sha256"]
+                               and not lapsed[a["purpose"]]}
                               for a in version["approvals"]]}
 
     # -- comments and proposals -----------------------------------------------------------------

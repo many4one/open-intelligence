@@ -292,7 +292,7 @@ def test_a_verbatim_claim_from_a_document_without_a_case(root, data):
     knowledge = KnowledgeStore(context(root, "fall"), AUTHORITY)
     status = knowledge.status(claim_id)
     assert status["wording"] == "technisch_geprueft" and status["usable"] and not knowledge.claim(claim_id)["case_name"]
-    assert "Gutachten der Kommission" in knowledge.claim(claim_id)["text"]
+    assert "Laut gutachten.txt: „" in knowledge.claim(claim_id)["text"]
     refused = post(c, f"{document}/woertlich", c.get(document).text, quote="Das steht dort nicht.")
     assert refused.status_code == 400 and len(knowledge.claims()) == 2  # nothing made of a quote that is not there
 

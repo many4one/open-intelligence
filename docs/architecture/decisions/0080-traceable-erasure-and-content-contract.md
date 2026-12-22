@@ -76,6 +76,18 @@ and cannot be reused to change a historical row again. A second deletion that to
 record with a new cause. The triggers protect against program errors, not against someone who can edit the database
 file; `knowledge verify` recomputes the current hash of every erased row and compares it with the last `after`.
 
+**What `knowledge verify` covers (Paket 12, owner decisions of 19 December 2026).** Because the triggers protect only
+against program errors, `knowledge verify` also says whether the store is whole: before anything opens them it checks
+every database its area reads with SQLite's full `integrity_check`, read only (`data/store_check.py`), names a damaged
+one with its file (nothing is repaired; the way back is the last full backup) and rolls an interrupted write back to
+the last saved state through the store's own connection, only while no other program writes and without bringing a
+database to a newer schema. It then compares the whole structure of every database of its area, every table, index
+and trigger (not only the erasure triggers), with a recorded catalog shipped in the package and held equal by a test
+to what the schema steps make. The same integrity check runs before every output to third parties for the databases
+that output reads (never the document index) and refuses the output on any finding; an interrupted write is refused
+there, not restored. Not covered: foreign keys, the content of the full-text indexes against their texts, the files
+that are not databases.
+
 **What the record does not store.** It never stores the deleted wording, and it never stores a new hash of a value
 that had no stored hash before. A hash of a short value (a title, a purpose, a note) would let anyone holding the
 database confirm a guessed text. Where a stored hash already existed (version, passage, manifest), recording it as
@@ -108,7 +120,7 @@ vectors, full-text index data) and JSON stored in text columns:
 | Classification | Meaning | Handling on deletion |
 |---|---|---|
 | wording | free text that may repeat a source's wording | erased (`WORDING`), inside JSON strings for JSON columns |
-| content of the row | content of an original or derived from it (quotes, chunks, snapshots, vectors, full-text index data) | the row is deleted or emptied; full-text indexes are optimised afterwards |
+| content of the row | content of an original or derived from it (quotes, chunks, snapshots, vectors, full-text index data) | the row is deleted or emptied; full-text indexes are optimised afterwards (the document index: overwritten at once instead, see the amendment of Paket 11) |
 | without content | codes, hashes, times, uids, names of the operator | kept |
 | exception | free text that is kept, with a written reason | kept, reason in the code |
 
@@ -129,6 +141,23 @@ overwritten, after the commit; `secure_delete` overwrites freed pages in the dat
 file system, on SSDs, in backups or in Time Machine. All stores use the journal mode `DELETE`. If step D introduces
 WAL, deleted content stays in the `-wal` file until a checkpoint; that decision belongs to D and must add a
 `wal_checkpoint(TRUNCATE)` after every deletion.
+
+Limit at file level, unused page space (finding E1 of Paket 13; owner decision of 20 December 2026, way B): when
+SQLite rebuilds a page of a table it can leave older copies of cells of rows that are still there in the unused space
+of that page (between its cell pointers and its cell content). `secure_delete` overwrites a row where it is when it is
+deleted, not such an older copy, so a piece of a deleted text can stay in the bytes of any database file although no
+row holds it. This is recorded as a limit, like the journal: what this ADR promises about deleted content holds for
+the rows of every store (no row, no hit, no vector, no key holds it), not for every byte of the file. Every deletion's
+output (command line and Redaktion) says so in one German sentence that names the command that closes it.
+`knowledge compact` writes every database of the scope anew (`VACUUM` in place, through each store's own connection,
+under the exclusive deletion lock taken without waiting): afterwards no such piece is left in the database files. It
+refuses, changing nothing, while a deletion runs or is open, while another program writes a database and when the
+free space is too small; it changes no content (row counts compared, a table whose row ids `VACUUM` would number anew
+is not compacted, `integrity_check` after each database; a count changed by another program's write between counting
+and `VACUUM`, which SQLite reports, is said as such and is not taken for damage; a database written anew whose
+check after it could not run is said as compacted and not checked, never as unchanged); an ended run leaves each database either as it was (its
+rollback journal brings it back) or compacted. The rollback journal of the compaction itself, the file system, SSDs
+and backups keep what this section says above.
 
 ### 6. Implementation conditions for K2 (owner, 28 November 2026)
 
@@ -220,3 +249,92 @@ explicit release) ADR-080 is **aktiv** in **Geltungsstatus heute**.
 | D4 | An erasure record of a database cell has its `expected` cleared when it becomes `applied` (amendment E-2 point 4 says "every other field equal"); a cell with a stored hash keeps `before` and `after`. Otherwise the record would keep the erased text, and with it wording of a later deletion. | **accepted** |
 | D5 | (core of a proof: `operation` as an identifier of the caller's choice, `permit` 16–64 hex characters) | **withdrawn** after finding P3-R2: `operation` and `permit` are 32 hexadecimal characters as the system makes them; a model request with another operation is refused when it is decided, a core with another value is no proof |
 | D6 | (`KnowledgeStore.propose` with an optional `since`) | **withdrawn** after finding P3-R3: `since` is required; a result of a run with a proof is also bound to the deletion identifier its proof recorded, on the path of success and on the path of a failed run |
+
+## Amendment Paket 11 (accepted by the owner on 19 December 2026)
+
+Section 4 says that full-text indexes are optimised after a deletion. In the document index (`documents.sqlite3`)
+that one `optimize` rewrites the whole full-text table in one transaction and holds every reader and writer: about
+9 s at 10,000 documents and 37 s at 30,000, with "database is locked" for every other program after 5 s (measured
+for Paket 11). It is replaced there, without weakening what a deletion leaves:
+
+- The full-text table of the document index overwrites the entries of a deleted row in its own segments at once
+  (FTS5 `secure-delete`). A new index has it from its creation. An index made before is converted once: `secure-delete`
+  on and one `optimize`, in one transaction, as a reported step of the first removal of an indexed original from it,
+  under the exclusive deletion lock; never silently on opening. Until it is converted nothing indexed is removed from
+  it, so a deletion that cannot convert stays unfinished.
+- The chunks of an original go in small transactions (about 0.1 s each); the rows that say the original is indexed
+  (its captures, its aborted runs, its document row) go last, in one transaction, so a stopped removal is found again
+  and finished.
+- The marker test of section 4 holds unchanged: after a removal the deleted text is in no chunk, no full-text hit and
+  no vector. (This amendment also said "nowhere in the bytes of the database file"; that does not hold for single
+  words, see the amendment of Paket 13, and not for unused page space, the limit at file level in section 5.)
+- FTS5 knows `secure-delete` from SQLite 3.42.0 on. With an older library no document index is made and nothing is
+  removed from an older one (the deletion stays unfinished); the command says why.
+  *Note of 20.12.2026:* the minimum is now SQLite 3.46.1. Up to 3.46.0 deleting from an FTS5 index in
+  `secure-delete` mode can damage the index (found on Linux with SQLite 3.45.1; the boundary was measured with
+  3.45.1 to 3.47.0). The rule is the same, only the version is higher; see `docs/documents.md`.
+
+The other full-text tables keep the rule of section 4.
+
+## Amendment Paket 13, stage E: separator keys of the full-text index (20 December 2026, for the owner's acceptance of Paket 13)
+
+The amendment of Paket 11 promised that a removed text is nowhere in the bytes of the document index. That did not
+hold for single words (finding W3 of the review of the wait step, also on the code before Paket 12): FTS5 keeps,
+for every leaf page of a segment, a separator key in `chunks_fts_idx`, the beginning of the page's first term (up to
+the character that sets it apart from the page before, often the whole word). `secure-delete` removes a deleted term
+from the page but leaves that key. FTS5 also keeps the keys of pages that an incremental merge has taken over and
+dropped from the front of a segment. So a word that occurred only in a removed original could stay in plain text in
+the file, as a whole word or its beginning; on the synthetic index of 100,000 documents one marker word of three
+removed documents did.
+
+Decided and built (no change to section 4; the promise of the amendment of Paket 11 that the bytes of the file hold
+nothing of a removed text does not hold for one case, E1 below, recorded in section 5 as a limit at file level and
+closed by `knowledge compact`):
+
+- Every step of a removal (`DocumentIndex._remove_chunks`), after it has deleted its chunks and before its COMMIT,
+  writes the deletions into the segments (`flush`), takes the terms of the deleted text and heading path from
+  FTS5's own tokenizer (in a database that lives in memory only and is emptied after every step), and for every
+  removed term and every segment looks at the key that could have stood for it. A key that is the beginning of a
+  removed term but not of its page's present first term is replaced by that first term; a key of a page a merge has
+  dropped is deleted (FTS5 starts every search in a segment at its first page left). The leaf pages are read in
+  FTS5's file format as SQLite's source describes it; where a page does not look so, the step derives the whole
+  full-text table again from the chunks (`rebuild`), which leaves no such key either but is slow on a large index.
+- It is part of the step's transaction: a step that is stopped leaves nothing committed, a committed one leaves no
+  such key. A removal that is killed stays open (the index still holds the original, `knowledge verify` and the
+  deletion journal find it) until it is run again; the next run finishes it.
+- Consumed segments (correction 1 of Paket 13). An incremental merge takes its input segments over into its output
+  a few pages per write and marks an input it has taken over whole as empty in FTS5's structure record (first and
+  last page 0); its pages and keys stay in the file until the merge ends, which can be many writes later.
+  `secure-delete` overwrites a removed row in the output, where the merge put it, not the copy in the consumed
+  input, so every word of a removed original that such an input held stayed in plain text (also before Paket 12; in
+  a synthetic test 86 of 576 words of three removed originals). Nothing reads a consumed input (FTS5 skips a segment
+  whose first page is 0 and deletes its pages itself when the merge ends), so every step of a removal deletes the
+  pages and keys of consumed segments, a portion at a time within the step's time; a removal ends only when none is
+  left, and until then the original's document row is there and the removal is open, like a stopped one. The
+  structure record is read in FTS5's format as SQLite's source describes it; a record that does not look so makes
+  the step derive the full-text table again (`rebuild`).
+- What the tests show: after a removal no row of the full-text table (no page, no key) and no chunk holds a word of
+  the removed original, also not as a key or the beginning of one; tests give the index small pages so that many
+  keys fall on such words. No row holds it; the bytes of the file can still hold pieces of it in unused page space
+  (E1, below), also without another program writing beside the removal.
+- The claim index (`aussagenindex.sqlite3`, `claims_fts`) is never thinned out: every block or deletion removes the
+  file and it is built again from what is usable, so it has no such key. No other database has a full-text table.
+
+Keys and consumed segments that removals before this change left in an index are cleaned once, automatically
+(owner decision of 20.12.2026): as a reported step of the next removal of an indexed original from that index, under
+the exclusive deletion lock, never on opening, like the conversion of Paket 11. Every key is looked at in the steps
+of that removal; a key that is not the beginning of its page's first term is replaced by it, a key of a dropped page
+goes; a page that does not look as FTS5 writes it makes it derive the table again (`rebuild`; the owner accepted
+that this reads FTS5's file format). Its last step sets a mark in FTS5's configuration table; one that is ended starts
+again at the next removal. `documents rebuild-index` sets the mark too. The journal and the file system keep what
+section 5 says.
+
+Decided by the owner on 20 December 2026, way B (finding E1 of the review of stage E, also before Paket 11): SQLite itself,
+when it rebalances the pages of a table, can leave old copies of cells in the unused space of a page. `secure_delete`
+overwrites a cell that is deleted, not such a copy of it made earlier. So a piece of a removed text (a few words of a
+chunk, or a term of the full-text table) can stay in the bytes of `documents.sqlite3` although no row holds it; it
+happened in 3 of 26 runs of the reviewer's probe of stage E and in 1 of 20 runs of the probe of correction 1, both
+without a second program writing beside the removal. The promise of the amendment of Paket 11 ("nowhere in the
+bytes of the database file") does not hold for this case. It is recorded in section 5 as a limit at file level, for
+every database; every deletion says so, and `knowledge compact` rewrites the files (`VACUUM`; at 100,000 documents
+the document index of 49 GB is held for the time docs/deployment.md and README give).

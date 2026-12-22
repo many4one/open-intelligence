@@ -27,20 +27,71 @@ class Rules:
             return False
         parts = urllib.parse.urlsplit(url)
         target = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
-        best = None
+        # In doubt, refuse (#207, Paket 5): a Disallow applies when it matches in the wide comparison, an Allow
+        # only when it matches in the narrow one. The longest rule decides.
+        disallowed, allowed = None, None
         for allow, pattern in self.rules:
-            if pattern and _matches(pattern, target):
-                key = (len(pattern), allow)
-                if best is None or key > best:
-                    best = key
-        return True if best is None else best[1]
+            if not pattern:
+                continue
+            # An Allow counts with its shorter, decoded length, a Disallow with its longer, narrow one.
+            if allow and _matches(pattern, target, keep_reserved=True):
+                allowed = max(allowed or 0, len(_octets(pattern, keep_reserved=False)))
+            elif not allow and _matches(pattern, target, keep_reserved=False):
+                disallowed = max(disallowed or 0, len(_octets(pattern, keep_reserved=True)))
+        if disallowed is None:
+            return True
+        return allowed is not None and allowed >= disallowed     # Allow wins a tie
 
 
-def _matches(pattern: str, target: str) -> bool:
+_UNRESERVED = frozenset(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+_ESCAPE = re.compile(r"%([0-9A-Fa-f]{2})")
+
+
+def _octets(text: str, *, keep_reserved: bool) -> bytes:
+    """``text`` (a rule piece or a path) as octets for the comparison of RFC 9309 2.2.2: raw characters as UTF-8,
+    escapes of unreserved and of non-ASCII octets decoded. ``keep_reserved`` (the narrow form): an escape of a
+    reserved or other ASCII character stays an escape with upper-case hex, so ``%2F`` is not ``/``. Without it
+    (the wide form) every escape is decoded. Octets are compared, never decoded text: two different
+    non-UTF-8 escapes (``%E4``, ``%F6``) never become the same character. In the narrow form a ``%`` that begins
+    no escape is the escape ``%25``, so a rule ending in ``%2`` does not reach into a kept ``%2F``."""
+    out, position = bytearray(), 0
+
+    def raw(piece: str) -> bytes:
+        octets = piece.encode("utf-8", "surrogatepass")
+        return octets.replace(b"%", b"%25") if keep_reserved else octets
+    for escape in _ESCAPE.finditer(text):
+        out += raw(text[position:escape.start()])
+        octet = int(escape.group(1), 16)
+        if keep_reserved and octet < 0x80 and octet not in _UNRESERVED:
+            out += b"%" + escape.group(1).upper().encode()
+        else:
+            out.append(octet)
+        position = escape.end()
+    out += raw(text[position:])
+    return bytes(out)
+
+
+def _matches(pattern: str, target: str, *, keep_reserved: bool) -> bool:
     anchored = pattern.endswith("$")
     body = pattern[:-1] if anchored else pattern
-    regex = "".join(".*" if c == "*" else re.escape(c) for c in body)
-    return re.match(regex + ("$" if anchored else ""), urllib.parse.unquote(target)) is not None
+    # The raw ``*`` and the final ``$`` are the only operators; ``%2A`` and ``%24`` are characters.
+    regex = b".*".join(re.escape(_octets(piece, keep_reserved=keep_reserved)) for piece in body.split("*"))
+    regex = re.compile(regex + (b"$" if anchored else b""), re.DOTALL)
+    if keep_reserved:
+        return regex.match(_octets(target, keep_reserved=True)) is not None
+    # The wide form (a Disallow) applies when it matches the address decoded once or after any further decoding
+    # up to eight (``%2541`` is ``%41`` and then ``A``): a server that decodes twice serves what it names. In
+    # doubt, the exclusion applies.
+    seen = set()
+    level = _octets(target, keep_reserved=False)
+    for _ in range(8):
+        seen.add(level)
+        decoded = urllib.parse.unquote_to_bytes(level)
+        if decoded == level:
+            break
+        level = decoded
+    seen.add(level)
+    return any(regex.match(form) is not None for form in seen)
 
 
 def parse(text: str, agent: str) -> Rules:

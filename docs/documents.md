@@ -57,7 +57,8 @@ uv run open-intelligence documents rebuild-index --actor NAME [--workspace W] [-
 - `status`: lists processed documents with extraction status and warnings, embedding coverage, and stale entries (original deleted or no longer permitted).
 - `rebuild-index`
   - Rebuilds the full-text table from the stored chunks.
-  - Removes entries whose originals are gone or no longer permit processing.
+  - Removes entries whose originals are gone or no longer permit processing, as a deletion does: under the
+    exclusive deletion lock, in small transactions (about 0.1 s each), the full-text entries overwritten at once.
   - With `--reprocess`, re-extracts every indexed original.
   - Originals are only read, never changed.
 - Exit codes: 0 success, 1 nothing found, 2 usage or authorization error, 3 partial (some originals not extractable), 4 failed.
@@ -252,7 +253,121 @@ uv run --group documents --group embeddings python scripts/measure_devices.py \
 - `documents.sqlite3` lives next to `index.sqlite3` in the partition directory: the store root for the public area, `workspaces/<id>/` for a workspace.
 - It records its scope when created; opening it with another scope fails.
 - Processing a public original inside a workspace writes the workspace index; the derived data stays private.
-- Deleting an original with `originals delete` removes it from the document index of every affected scope at once: the scope it was stored in and, for an original of the public area, every workspace (`acquisition/deletion.py`). Nothing is indexed again after a deletion.
+- Deleting an original with `originals delete` removes it from the document index of every affected scope at once: the scope it was stored in and, for an original of the public area, every workspace (`acquisition/deletion.py`). Where no copy backs it (ADR-080: a public copy never backs a workspace's deletion), the original goes from that index whole, whatever capture still holds it there; where a copy backs it, only the deleted capture goes. Processing refuses a blocked or deleted original (see "Blocked and deleted originals are not processed" below), so nothing of a deleted original's text is indexed again.
+- Deleting a text version (`knowledge block text_version ID --reason … --delete`, also in the Redaktion and by `knowledge prune --apply`) takes its original out of the scope's document index at once, after the deletion has committed. A deletion in the public area also takes it out of every workspace's index, with or without a knowledge database there, and removes the workspace's own text files of that original (owner decision 3 of 19.12.2026); ended stagings of outputs are swept as well (decision 6). A step that fails does not undo the deletion: the command says what is left (numbers and scope names only), `knowledge verify` reports it, and `originals purge-derived --confirm` finishes it; so does `documents rebuild-index` for the index. The same finder reports and removes what deletions before Paket 11 left in an index: after the update `knowledge verify` names it once.
+- A removal from the index (`DocumentIndex.remove_capture`, `remove_documents`) deletes the chunks of an original in
+  small transactions of about 0.1 s with a short pause between them, then its captures, aborted runs and document
+  row in one, so a stopped removal is found again and finished. The full-text table overwrites the entries of a
+  deleted chunk at once (FTS5 `secure-delete`, ADR-080 amendment of Paket 11): the removed text is in no chunk, hit
+  or vector afterwards (pieces can remain in unused page space until `knowledge compact`, see below), and no removal
+  rewrites the whole index. A new index has this from its
+  creation. An index made before is converted once (`secure-delete` on and one `optimize`, as long as one rewrite of
+  the whole full-text table: about three minutes at 100,000 documents, during which other programs on that index
+  fail after their 5 s wait) at the first removal of an indexed original from it, under the exclusive deletion
+  lock; `originals delete` and `rebuild-index` say so. Opening or reading an index never converts it.
+- Separator keys (Paket 13, stage E; ADR-080 amendment of Paket 13). FTS5 keeps for every page of a segment a key
+  in `chunks_fts_idx`: the beginning of the page's first term, often the whole word. `secure-delete` removes a
+  deleted term from its page but not that key, and FTS5 keeps the keys of pages an incremental merge has dropped
+  from the front of a segment, so a word found only in a removed original could stay in plain text in the file (on
+  the index of 100,000 documents one of three removed documents' marker words did). Every step of a removal now,
+  before its commit, writes its deletions into the segments (`flush`), takes the terms of what it deleted from
+  FTS5's own tokenizer in a database in memory, and replaces every key that begins such a term but not its page's
+  present first term by that first term; a key of a dropped page goes. It is part of the step's transaction, so a
+  stopped removal leaves no such key committed and stays open until it is run again. A page that does not look as
+  FTS5 writes it makes the step derive the whole full-text table again (`rebuild`: slow on a large index, and it
+  runs inside the step, whose changed pages stay in memory until its COMMIT, so at 100,000 documents it would need
+  memory for the whole new table and hold the file for the whole rewrite; it did not happen in any test or
+  measurement, because FTS5 does not write such pages). The claim index has no such keys (it is removed whole by
+  every block or deletion). An index from which originals were removed before 20.12.2026 can still hold such
+  keys. They are cleaned once, automatically (owner decision of 20.12.2026), like the conversion above: at the next
+  removal of an indexed original from that index, under the exclusive deletion lock, never on opening. Every key is
+  looked at in the steps of that removal (each about 0.1 s, a pause between, so readers wait no longer than behind a
+  removal); a key that is not the beginning of its page's present first term is replaced by it, a key of a dropped
+  page goes, and consumed segments go with the removal's own steps. A page that does not look as FTS5 writes it makes
+  it derive the full-text table again (`rebuild`, as above). The mark that it is done (`oi-separators` in FTS5's
+  configuration table) is set by its last step, so a cleanup that is ended starts again at the next removal. A new
+  index has the mark from its creation, and `documents rebuild-index` sets it (a table derived again holds no such
+  key). `originals delete`, `rebuild-index`, `knowledge block … --delete` and the Redaktion say once that it ran.
+- Consumed segments (correction 1 of Paket 13; ADR-080 amendment of Paket 13). An incremental merge marks an input
+  segment it has taken over whole as empty, but its pages and keys stay until the merge ends; they still held the
+  words of a removed original in plain text, since `secure-delete` overwrites the row where the merge put it. Every
+  step of a removal now deletes the pages and keys of such segments as well, a portion of 64 at a time within the
+  step's time, and the removal ends only when none is left (until then the original's document row stays and the
+  removal is open). A structure record that does not look as FTS5 writes it makes the step derive the table again.
+- Unused page space (finding E1 of the review of stage E; owner decision of 20.12.2026, ADR-080 section 5): SQLite
+  can leave older copies of cells in the unused space of a page when it rebuilds a page of a table; `secure_delete`
+  does not reach them, so a piece of a removed text can stay in the bytes of this file (and of any other database)
+  although no row holds it. It is a limit at file level: every deletion says so in one German sentence, and
+  `knowledge compact` writes the files anew, after which none is left (docs/deployment.md, "When to compact").
+- Measured for the separator keys on the same index of 100,000 documents (Paket 13, stage E): after removing the three
+  documents of finding W3 the byte search over the whole file finds the marker word once before (as a key) and not
+  at all after. Without other programs the removal of the three took 15.7 s and 13.9 s before and 14.3 s and 14.3 s
+  after. With a search, a retrieval and a writer running beside it (cold cache, one original each, few runs): the
+  longest commit, so the longest time the removal shut readers out, was 0.31 s to 1.16 s before and 0.65 s to
+  1.16 s after; one search overlapped commits of the removal for up to 1.17 s before and 2.25 s after; a removal
+  took 9.5 s to 50 s before and 26 s to 62 s after, with more refused commits (2 to 7 before, 4 to 11 after): the
+  step now does FTS5's work before its commit and is therefore longer. Two of the runs after failed with "database
+  is locked" while opening the index, 5 s to 7 s in, before any step; that comes from the writer beside it and
+  happened to the code before as well.
+- Measured on a synthetic index of 100,000 documents (49 GB, about 100 chunks each; Paket 11): removing one
+  original took 188 s and 222 s in one transaction before, and every search, retrieval and write on the index
+  failed meanwhile; after the conversion it takes 6 s to 14 s in 17 or 18 transactions. Each chunk takes 20 ms to
+  40 ms, but the first chunk of a removal can take 3 s to 5 s while the file is not in the memory cache (the index
+  is larger than the memory), so a program that waits its 5 s for the file can still fail once then. The removing
+  connection keeps the pages of a step in memory until its commit (`cache_spill` off), so readers are not shut out
+  early while that first chunk is being removed. Measured again with it (three removals): no program failed, the
+  longest transaction was 4 s, but a reader still waited up to 4.99 s; staying under 5 s is not shown at this size.
+- Readers wait only briefly behind a removal (Paket 12). A commit stops new readers and then waits for every read
+  already running; at 100,000 documents one search reads for seconds, so every reader waited that long behind each
+  commit of a removal, and the commit itself often failed after 5 s ("database is locked"). Each step's commit now
+  waits at most 0.25 s, then 0.5 s, then 1 s for the reads in progress; if they go on longer, the step is rolled back,
+  the readers get in, and after a pause of 0.12 s (longer than the 100 ms between two tries of SQLite's lock wait) it
+  runs again. The last transaction of a removal does the same. A write lock another writer holds past 5 s is waited
+  for again the same way. A step that cannot commit within 120 s fails as before; the deletion stays open and is
+  finished later. That happens whenever a single search reads longer than 120 s, also at low load: at 100,000
+  documents a search for a frequent word read 145 s and 150 s (second review of the wait step).
+- So a reader waits behind a removal at most the longest commit wait (1 s) plus the writing of one commit, and,
+  for a refused commit, its rollback. The writing is not bounded by the code; a step writes a few MB. A reader that
+  arrives at the start of a window waits as long as the window, so the bound for one reader is the window, not the
+  longest wait measured for a retrieval.
+- Measured on the same index with three to five programs searching (cold cache), retrieving and in part writing
+  (Paket 12 correction; 11 removals at a load of about 1.5 and 8 at a load of about 15, the second with the index
+  file read over and over beside it): the longest time one removal shut readers out was between 0.61 s and
+  1.24 s at low load (median of all windows 0.6 s) and at most 1.73 s under load (median 1.2 s); a retrieval
+  waited at most 1.29 s and 1.31 s behind a removal. A twelfth removal at low load, without the first write into
+  the cloned file paid beforehand (see below), shut readers out for 1.81 s. The writing of a commit was not measured
+  directly: the window minus its commit wait gives at least about 0.25 s and 0.4 s for the longest, and at most the
+  whole window. Before, with the same programs, a removal shut readers out for 3.1 s to 5.5 s, and 4 of 5 failed
+  after 7.8 s to 14 s ("database is locked").
+- Writing of other programs to the same disk makes the writing of a commit longer, and then the bound above does not
+  hold (second review of the wait step, few runs): with one program writing 1 GB with fsync over and over beside
+  it, a commit wrote at least 1.6 s and readers were shut out up to 2.6 s; with two such programs a commit wrote at
+  least 15 s and readers were shut out up to 16 s. The removal finished in both; before, it failed after 5.7 s to
+  6.2 s under the same load.
+- The first write into a freshly cloned file (an APFS copy, as made by `cp -c` or a copy in the Finder) costs
+  about 1.6 s to 4 s once, for whichever program writes first, independent of the removal (measured with plain
+  file writes). In the first measurement of this step it was counted as the writing of the removal's first
+  commit; up to 2.8 s were reported then. Whether a local APFS snapshot (Time Machine) brings this cost back after
+  every snapshot was not measured.
+- The price of the short waits: while searches keep running, most commits of a removal are refused and readers are
+  shut out about 70 % to 80 % of the time the removal runs, each new read up to about 1.2 s. Under heavy load
+  (load of 15, the index file read beside it) only 1 of 8 removals finished (in 192 s); in 5 a step found the
+  reads ended within 1 s in none of its tries for 120 s, so the removal failed and stayed open, one of them only
+  after 639 s in which it removed part of the chunks; 2 failed at their first read after 5 s, as before.
+- Not changed by this: a reader still waits up to 5 s or more behind the commit of another writer of the index
+  (processing, a new capture), which waits for the same long searches in the same way; and a removal whose first
+  read cannot get the file within 5 s fails as before.
+- The document index needs SQLite 3.46.1 or newer (FTS5 `secure-delete`; up to 3.46.0 deleting from the full-text
+  index in that mode can damage it, fixed in 3.46.1). With an older library no index is made, none is converted,
+  no original is processed again into an existing index, and nothing is removed from any index, also not from one
+  made with a newer SQLite; the command says so, and a deletion stays open. Removing an original whole
+  (`remove_documents`: the deletion of an original, the leftovers of deleted text versions, `rebuild-index`) is
+  refused even when it has no chunks, and that deletion stays open. Removing a single capture or kept abort that
+  deletes no chunk still works below 3.46.1, because it does not touch the full-text table. Processing an original again
+  that has chunks is refused before its extraction. `documents rebuild-index` re-derives the full-text table from the
+  stored chunks first and refuses only then, when it would remove something. Searching still works with SQLite 3.42
+  to 3.46.0. With an SQLite older than 3.42 an index from which anything was ever removed cannot be read at all: the
+  first removal raises the format version of the full-text table (from 4 to 5), which FTS5 before 3.42 refuses.
 
 ## Limitations
 
@@ -330,13 +445,30 @@ uv run --group documents --group embeddings python scripts/measure_devices.py \
     is kept as before F6, in English and possibly with text of the document (open point O-3); the reasons of an
     abort are fixed codes with German sentences. Because a warning may repeat text, it is shown only where its
     original may be shown: `documents status` (also `--json`) prints one fixed note instead of the warnings of an
-    original that is blocked or no longer permitted (the decision of the search for an index record), and
-    `documents process` prints that note for an original whose text version is blocked or deleted in the
-    knowledge layer. The index keeps the warnings with the row, as it keeps the chunks; a block does not remove
-    them, `originals delete` does. A blocked, not deleted original is still processed when asked; the owner's
-    decision of 17.12.2026 (decision 8 of the simplification plan) is that it may be processed for search only with
-    a documented permission by block reason and source rules, otherwise processing is suspended. That rule is built
-    in package 8; until then this sentence describes the code.
+    original that is blocked or no longer permitted (the decision of the search for an index record), and for the
+    same original `documents status --json` gives no record id of any of its captures (for an imported file that is
+    its file name; the document stays listed with SHA-256, retrieval ids, status and counts; the index keeps the
+    record id; a record whose decision cannot be made, for example because block data cannot be read, is withheld
+    the same way and listed as not permitted, and the report goes on), and
+    `documents process` prints that note for an original that is blocked while that run extracts it (see below).
+    The index keeps the warnings with the row, as it keeps the chunks; a block does not remove them, deleting the
+    text version or `originals delete` does.
+  - **Blocked and deleted originals are not processed** (owner decision 8 of 17.12.2026, built in Paket 11 of
+    #207): an original whose text version is blocked or deleted in the knowledge layer of the scope (for a
+    workspace also in the public area) may be processed for search only with a recorded permission by block
+    reason and source rules. No such permission can be recorded yet, so `documents process` (also `--force`),
+    `documents rebuild-index --reprocess` and the job of the Redaktion refuse it (`refused`, a fixed message
+    without wording or path): nothing is extracted, no row, capture or aborted run is written. Block data that
+    cannot be read refuses as well (fail closed). The blocks are asked once at the start under the shared deletion
+    lock; at each write (a capture added, an aborted run kept, the index written) they are asked again under the
+    same lock only if the deletion identifier changed since the start, that is, if a deletion ran meanwhile (or
+    the identifier cannot be read). So a deletion during the extraction leaves nothing in the index. **Limit:** a
+    block alone does not change the identifier: a block set while one run extracts the original does not stop
+    that run; its row is written and withheld wherever it is read, and the next run is refused.
+    Because `documents process --all` takes every stored original, each blocked or deleted original is refused
+    on every such run: as long as one is stored, the run does not end with success but as partial (or as failed
+    if nothing else is processed). A regular run (cron, monitoring) cannot tell a new failure from the exit code
+    alone and should read the list of outcomes.
   - A document index of format 3 cannot be opened by a program from before F6 (“unsupported document index
     format”); it can be rebuilt from the originals (`rebuild-index --reprocess`).
 - Separation of scopes is for one local operator, as everywhere in the store. It is not access control between users.

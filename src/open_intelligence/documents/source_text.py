@@ -247,6 +247,11 @@ _UNISOLATED = "was not started: the child process could not be isolated on this 
 _FAILED_CODES = {1: "pdf_not_opened", 3: "pdf_text_not_permitted"}
 
 
+# The refusal for the text of a blocked original names no identifier of it (decision 6, #207 Paket 8); the
+# caller names what the operator asked for (a member, a document of a comparison, a text version).
+TEXT_BLOCKED = "the text of this original is blocked here"
+
+
 class OriginalError(ValueError):
     """A stored original that is not found here, or has no text in the form asked for."""
 
@@ -902,9 +907,28 @@ def read_permitted(ctx, authority, digest: str, operations=(Operation.READ,)):
     ``StoreError`` if it is stored but may not be read so."""
     _, found = find_by_sha(ctx, authority, digest)
     if ctx.original_blocked(found.sha256):  # the knowledge layer's blocks: here or in the public area
-        raise OriginalError(f"the text of original {found.sha256[:12]} is blocked here")
+        raise OriginalError(TEXT_BLOCKED)
     copies = ctx.permitted_copies(found.sha256, operations, authority=authority)
     holder, retrieval = max(copies, key=lambda copy: copy[1].retrieved_at)
+    return holder.read(retrieval.retrieval_id, authority=authority)
+
+
+def read_named(ctx, authority, retrieval_id: str, operations=(Operation.READ,)):
+    """(retrieval, bytes) of the stored retrieval ``retrieval_id`` (a prefix) names, read **through that
+    retrieval**, with the refusals of ``read_permitted``: an original blocked for this scope in the knowledge
+    layer (here or in the public area) is not read (``OriginalError``; unreadable block data raises
+    ``StoreError``), nor one of which a copy of the same bytes in the retrieval's own partition does not permit
+    ``operations`` (``ScopeContext.permitted_copies``: the strictest copy of a partition decides; ``StoreError``).
+    For a caller that names one retrieval rather than an original (the pair comparison of
+    ``scripts/text_reuse.py``) and reports what that retrieval records."""
+    holder, retrieval = ctx.find_original(retrieval_id, authority=authority)
+    if ctx.original_blocked(retrieval.sha256):  # the knowledge layer's blocks: here or in the public area
+        raise OriginalError(TEXT_BLOCKED)    # the caller named the retrieval; nothing of the original is said
+    copies = ctx.permitted_copies(retrieval.sha256, operations, authority=authority)
+    if not any(store.scope == holder.scope for store, _ in copies):
+        from open_intelligence.data.original_store import StoreError
+        raise StoreError("restricted", "a stored copy of this original in the partition of this retrieval does not "
+                         "permit this use")
     return holder.read(retrieval.retrieval_id, authority=authority)
 
 

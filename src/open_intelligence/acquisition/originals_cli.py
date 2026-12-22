@@ -9,6 +9,7 @@ with ``--allow-external-processing``, and refused if the stated website forbids 
 """
 
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -18,14 +19,17 @@ from open_intelligence.acquisition.deletion import (PURGE_OPERATIONS, delete_ori
 from open_intelligence.acquisition.imports import ImportRefused, import_original
 from open_intelligence.acquisition.sources import TERMS, TRUSTED_RESTRICTIONS
 from open_intelligence.cli_common import (
-    FAILED, INTEGRITY, NOTHING, OK, add_common, context, operator_authority,
+    FAILED, INTEGRITY, NOTHING, OK, PARTIAL, add_common, context, operator_authority,
 )
 from open_intelligence.core.foundation import Operation
-from open_intelligence.data import output, protection
+from open_intelligence.data import blocks, output, protection
+from open_intelligence.data.compaction import FREE_SPACE
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import PROTECTION_LEVELS, ScopeContext, WorkspaceRegistry
 
 OPERATIONS = (Operation.READ, Operation.PERSIST, Operation.DELETE)
+# ``originals list`` and ``legacy-list``: in place of the name of an original blocked here (``blocks``)
+NAME_WITHHELD = blocks.NAME_WITHHELD
 
 
 def add_parsers(sub):
@@ -110,6 +114,15 @@ def _import_file(args, ctx: ScopeContext, authority) -> int:
     else:
         print("    external model processing not permitted (internal file). Give the public address with "
               "--public-url URL; to permit external processing, use --allow-external-processing")
+    for copy in done.earlier:   # the same bytes where this workspace reads, never another workspace (Paket 6)
+        print(f"    same file already stored: id {copy.retrieval.retrieval_id[:12]} in "
+              f"{'the public area' if copy.scope == 'public' else ctx.label}, stored {copy.retrieval.stored_at[:10]}")
+    if done.passing_on_change == "now_barred":
+        print("    note: this copy states no public origin, so no copy of these bytes may be passed on while it is "
+              "stored (outputs citing it become affected); to undo, delete it: "
+              f"originals delete {r.retrieval_id[:12]} --workspace {args.workspace} --confirm")
+    elif done.passing_on_change == "still_barred":
+        print("    note: an earlier copy without a public origin stays stored and still bars passing these bytes on")
     return OK
 
 
@@ -131,17 +144,21 @@ def _legacy(args, ctx: ScopeContext, authority) -> int:
                     r.retrieval_id, authority=authority, trusted=TRUSTED_RESTRICTIONS[r.provider],
                     basis="operator classification of an original stored before scopes: trusted public "
                           "source, unchanged trusted restrictions, SHA-256 verified").retrieval_id)
+    # The rows as ``originals list`` gives them: one whose bytes are blocked here is shown without its names (Paket 8).
+    shown, withheld = blocks.described_listing(ctx, [r for r, _ in plan])
     if args.json:
-        print(json.dumps([{**r.describe(), "classifiable": p is None, "problem": p,
-                           "classified_now": r.retrieval_id in done} for r, p in plan], indent=2, ensure_ascii=False))
+        print(json.dumps([{**row, "classifiable": p is None, "problem": p,
+                           "classified_now": r.retrieval_id in done} for row, (r, p) in zip(shown, plan)],
+                         indent=2, ensure_ascii=False))
         return OK if plan else NOTHING
     if not plan:
         print("No unclassified originals: everything stored before scopes has been classified.")
         return NOTHING
-    for r, problem in plan:
+    for row, (r, problem) in zip(shown, plan):
         state = ("CLASSIFIED PUBLIC" if r.retrieval_id in done else "can become public") if problem is None \
             else f"stays unclassified: {problem}"
-        print(f"{r.retrieval_id[:12]}  {r.provider:<8} {r.record_kind[:30]:<30} {r.record_id[:30]:<30} {state}")
+        record = withheld if row["record_id"] is None else row["record_id"][:30]
+        print(f"{r.retrieval_id[:12]}  {r.provider:<8} {r.record_kind[:30]:<30} {record:<30} {state}")
     ready = sum(1 for _, p in plan if p is None)
     if apply:
         print(f"Classified {len(done)} original(s) as public (recorded with actor, time and basis); "
@@ -166,8 +183,9 @@ def originals(args) -> int:
     store = ctx.originals()
     if action == "list":
         rows = store.list(authority=authority, provider=args.provider) if store.exists() else []
+        shown, withheld = blocks.described_listing(ctx, rows)   # an original blocked here: without its names (Paket 8)
         if args.json:
-            print(json.dumps([r.describe() for r in rows], indent=2, ensure_ascii=False))
+            print(json.dumps(shown, indent=2, ensure_ascii=False))
             return OK
         if not rows:
             print(f"No stored originals in {ctx.label}.")
@@ -177,15 +195,17 @@ def originals(args) -> int:
                       "review them with 'originals legacy-list'.")
             return NOTHING
         print(f"{'id':<12}  {'provider':<8} {'kind':<34} {'record':<34} {'bytes':>11}  retrieved (UTC)")
-        for r in rows:
-            print(f"{r.retrieval_id[:12]}  {r.provider:<8} {r.record_kind:<34} {r.record_id[:34]:<34} "
-                  f"{r.byte_length:>11,}  {r.retrieved_at[:19]}")
+        for r in shown:
+            record = withheld if r["record_id"] is None else r["record_id"][:34]
+            print(f"{r['retrieval_id'][:12]}  {r['provider']:<8} {r['record_kind']:<34} {record:<34} "
+                  f"{r['byte_length']:>11,}  {r['retrieved_at'][:19]}")
         return OK
     if not args.id and action not in ("verify", "purge-derived"):
         raise SystemExit(f"originals {action} needs a retrieval id")
     if action == "show":
         _, retrieval = ctx.find_original(args.id, authority=authority)
-        print(json.dumps(retrieval.describe(), indent=2, ensure_ascii=False))
+        [shown] = blocks.described(ctx, [retrieval])   # blocked here: without its names (Paket 8)
+        print(json.dumps(shown, indent=2, ensure_ascii=False))
         return OK
     if action == "verify":
         if args.repair:
@@ -193,23 +213,48 @@ def originals(args) -> int:
             with deletion_lock(ctx.root, exclusive=True):
                 renew_deletion_identity(ctx.root)
             print("A new deletion identifier is written; outputs and model runs that began before have to be made again.")
+        # Every database this scope reads, before anything opens it (#207 Paket 12): a damaged one is named and not
+        # opened, an interrupted write is restored through its store's own connection and said so.
+        from open_intelligence.data import store_check
+        from open_intelligence.knowledge.store import READ_OPERATIONS, wholeness
+        whole = wholeness(ctx, operator_authority(args.actor, READ_OPERATIONS))   # opening the knowledge database too
+        for found in whole.findings:
+            print(f"{'DAMAGED' if found.state == store_check.DAMAGED else 'NOT CHECKED'}  {found.line()}")
+        for note in whole.note_lines() + whole.not_checked:   # the document index's content: by default not (stage D)
+            print(f"NOTE    {note}")
+        unsettled = PARTIAL if whole.unsettled else OK
+        if whole.names("index.sqlite3"):
+            print(f"Verified no retrieval: the index of originals of {ctx.label} was not read")
+            return INTEGRITY if whole.damaged else unsettled
         results = store.verify(authority=authority, retrieval_id=args.id)
         bad = [(r, code) for r, code in results if code != "ok"]
+        try:   # owner decision Q1: the line of an original blocked here is marked so; unreadable block data marks none
+            if whole.names("wissen.sqlite3") or whole.names("wissen.sqlite3", "public area"):
+                raise StoreError("store_unavailable")      # named above: not opened, so nothing waits for it
+            blocked = ctx.blocked_among([r.sha256 for r, _ in results]) if results else frozenset()
+        except StoreError:
+            blocked = frozenset()
         for r, code in results:
             print(f"{'OK  ' if code == 'ok' else 'FAIL'}  {r.retrieval_id[:12]}  sha256 {r.sha256}"
-                  + ("" if code == "ok" else f"  ({code})"))
+                  + ("" if code == "ok" else f"  ({code})") + (blocks.BLOCKED_SUFFIX if r.sha256 in blocked else ""))
         orphans = [] if args.id else store.orphans()
         for path in orphans:   # bytes no retrieval refers to (B-25): reported, never removed here
             print(f"ORPHAN  {path}  (no retrieval refers to it)")
         if not args.id:        # files of a kind the content contract does not know (L22): reported, never removed
             from open_intelligence.data import content_contract
             unknown = content_contract.unclassified_files(ctx.root)
+            if ctx.is_private:    # its own partition and the public area's files, never another workspace's
+                others = f"workspaces{os.sep}"
+                unknown = [p for p in unknown
+                           if not p.startswith(others) or p.startswith(f"{others}{ctx.directory.name}{os.sep}")]
             for path in unknown:
                 print(f"UNKNOWN {path}  (a kind of file the content contract does not know)")
             orphans = orphans + unknown
         print(f"Verified {len(results)} retrieval(s): {len(results) - len(bad)} ok, {len(bad)} failed"
               + (f"; {len(orphans)} file(s) without a retrieval" if orphans else ""))
-        return INTEGRITY if bad or orphans else OK if results else NOTHING
+        if bad or orphans or whole.damaged:
+            return INTEGRITY
+        return unsettled if whole.unsettled else OK if results else NOTHING
     if action == "export":
         if not args.output:
             raise SystemExit("originals export needs --output FILE")
@@ -229,6 +274,9 @@ def originals(args) -> int:
             asking, way = operator_authority(args.actor, {Operation.READ}), protection.Output.INTERNAL
             purpose = "personal working copy of a stored original (not for passing on)"
         with output.staging(ctx) as stage:             # before the original is read (E-3)
+            if args.for_third_parties:      # the index of originals and the blocks are whole (#207 Paket 12, decision 7)
+                from open_intelligence.knowledge import store as knowledge_store   # the marks of the wordings
+                stage.check_whole(("index.sqlite3", "wissen.sqlite3"), also=knowledge_store.passing_on_marks)
             holder, retrieval = ctx.find_original(args.id, authority=authority)
             retrieval, content = holder.read(retrieval.retrieval_id, authority=authority)
             (stage.path / target.name).write_bytes(content)
@@ -283,11 +331,22 @@ def _report_deletion(done, args) -> int:
             if scope.case_members:
                 kept += f"; named as a member of case(s) {', '.join(scope.case_members)} (case metadata kept)"
             print(f"  {scope.scope}: removed " + ", ".join(parts) + kept)
+            if scope.deleted_text:
+                print(f"  {scope.scope}: removed what was still held of deleted text versions: document index "
+                      f"{scope.deleted_text.get('documents', 0)} original(s), text files "
+                      f"{scope.deleted_text.get('texts', 0)}")
+            if scope.document_index.get("converted") or scope.deleted_text.get("converted"):
+                print(f"  {scope.scope}: the document index was converted once; from now on a removal overwrites the "
+                      "deleted search entries at once (secure-delete), and no removal rewrites the whole index")
+            if scope.document_index.get("cleaned") or scope.deleted_text.get("cleaned"):
+                print(f"  {scope.scope}: the document index was cleaned once: search keys holding words of removed "
+                      "originals, left by removals before, are gone")
         reports = sum(len(scope.reports) for scope in done.scopes)
         if reports:
             print(f"Removed {reports} stored report(s) that used it")
         print("Kept: " + "; ".join(done.kept))
         print("Not reached: " + "; ".join(done.not_covered))
+        print(FREE_SPACE)               # E1 (#207 Paket 13): until the store is compacted
     if done.complete:
         return OK
     for error in done.errors + [f"{s.scope}: {e}" for s in done.scopes for e in s.errors]:

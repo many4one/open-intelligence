@@ -270,8 +270,10 @@ Empfänger und Stand und werden als betroffen gemeldet (veroeffentlichen-4; eine
 weiter nicht erkannt). Ein verschobener Ordner ist ein eigener Zustand, nicht „betroffen“, auch bei Artikeln (B-12).
 **Maße:** Wege zu Dritten, die ihre freien Felder prüfen: 0 auf 5 von 5, zusammen mit Paket 9. **Nachweis:**
 wie Paket 9. Nach einer Korrektur bleiben frühere Nummern und Nachweise nachvollziehbar. Eine geänderte
-Ausgabe braucht ihre eigene Prüfung und Freigabe. (Zusagen: ADR-045, ADR-079, Abnahmen.) **Tests (T12):** eine Erwartung in
-`tests/test_redaktion_writing.py`; die vollständige Liste braucht einen Lauf.
+Ausgabe braucht ihre eigene Prüfung und Freigabe. (Zusagen: ADR-045, ADR-079, Abnahmen.) **Tests (T12):** zwei
+Erwartungen, je eine in `tests/test_redaktion_writing.py` und `tests/test_redaktion_library.py` (der Quellenhinweis
+nennt den Dateinamen statt der getippten Bezeichnung oder des getippten Titels), und ein neuer Eintrag in
+`tests/cli_contract.json` (`knowledge claim typed-sources`); alle drei am 19.12.2026 freigegeben.
 
 ### Paket 11: Löschen erreicht den Dokumentindex
 
@@ -279,7 +281,8 @@ Beim Löschen einer Textfassung mit `knowledge block text_version … --delete` 
 und Vektoren des Dokumentindexes entfernt. Die Verarbeitung legt sie nicht neu an
 (regel-loeschen-1). Reste einer öffentlichen Löschung in einem Arbeitsbereich werden gefunden und entfernt, auch
 ohne Wissensdatenbank dort (neue-fehler-5). Ordner eines neuen Originals werden gegen Stromausfall gesichert
-(datenschicht-1). Das Löschen fragt nur noch nach den betroffenen Textfassungen (wert-listen-10).
+(datenschicht-1). Das Löschen fragt die öffentliche Datenbank einmal statt je Textfassung; das Aufräumen eines
+Originals fragt nur dessen Textfassungen (wert-listen-10).
 
 **Bedingung:** Vorher wird mit Dokumenten üblicher Länge gemessen, wie lange das Leeren Suche und Abruf aufhält.
 Geschätzt sind es bei großen Beständen mehrere zehn Sekunden, andere Programme warten nur fünf. Ist es zu lang, gilt
@@ -411,6 +414,13 @@ Verfahren, bei dem ein neuer Schritt die Tests der alten nicht mehr ändert (aen
   auf deren Prüfungen baut. Sie braucht eine Ergänzung von ADR-068. Empfehlung für den Anfang: Tatsachenpassagen
   ohne zitierte Aussage ablehnen, die Stufen in einer Sammlung nicht mischen.
 - **Quellenbewertung (Q1)**: mit dem nächsten Schemaschritt, nach den Rechercheschritten R1 bis R4.
+- **Texte in der Redaktion bequem ändern** (Entscheidungen A bis E, angenommen am 19.12.2026): kein grafischer
+  Editor, sondern acht eigene Editorschritte 0 bis 7. Markdown bleibt der einzige gespeicherte Text, jede Änderung
+  geht über `Articles.save`. Reihenfolge: Pakete 9 bis 13 und Aufräumpaket, dann Editorschritte 0 bis 3 und 7
+  (HTMX, Absatz ändern, Absatz und Abschnitt einfügen und Absatz löschen, Kennzeichnung per Auswahl, neuer Artikel
+  mit Gerüst), dann Pakete 14 und 15, dann Editorschritte 4 bis 6 (Probe-Prüfen und Vorschau, Aussagen einfügen,
+  Zitat aus dem Original). Listenpunkte und Tabellenzeilen erst bei Bedarf, vorerst kein neues Kommando. Jeder
+  Schritt beginnt erst mit deiner Freigabe.
 
 ### Bewusst nicht
 
@@ -486,6 +496,235 @@ Nötig sind zuerst 1 bis 4 und 8. Die übrigen fallen mit ihrem Paket an.
 Anfragen an Modelle außerhalb dieses Rechners) verbieten Sperren einer Aussage oder eines Zitats aus den Gründen
 „Rechtliche Anforderung“, „Berechtigung entzogen“, „Quellbedingungen geändert“ und „Quelle zurückgezogen“.
 Datenschutz, Sonstiger Grund und Redaktioneller Rückzug behalten ihren Umfang: nur die gesperrte Stelle.
+
+**Nummer 5 angenommen am 17.12.2026**, mit der Empfehlung. Einzelheiten am 18.12.2026: Der Grund für das Beenden
+einer Ersetzung kommt aus einer festen Liste („Korrektur irrtümlich angelegt“, „Falsche Aussage als ersetzt
+angegeben“, „Korrektur verworfen, die frühere Fassung gilt“, „Neue Aussage ist eigenständig, keine Korrektur“), kein
+freier Text. Ist die alte Aussage gesperrt, gelöscht oder ihr Text verborgen, lässt sich die Ersetzung nicht beenden;
+eine gesperrte oder gelöschte neue Fassung hindert es nicht. Gebaut in Paket 6 (Schemaversion 18).
+
+**Nummer 6 angenommen am 18.12.2026**, mit der Empfehlung: Titel, Beschriftungen, Notizen, Quellennamen und Kennungen
+gesperrter oder verborgener Dokumente und Aussagen, auch Anfänge ihrer Prüfsumme und Dateinamen, und die Einzelheiten
+ihrer Prüfungen verschwinden aus jeder Ansicht und Ausgabe; gespeichert bleiben sie, und aus dem Entitätsspeicher wird
+nichts gelöscht. Einzelheiten am selben Tag: Eine Ablehnung oder Problemmeldung nennt ein gesperrtes Original nie
+mit seiner Prüfsumme, sondern mit dem, womit man handeln kann (S1 oder T1, Nummer des Falldokuments, der Aussage oder
+der Textfassung), oder nur „ein Original“; ein Sammellauf sagt nur, dass ein gefundenes Dokument hier gesperrt ist.
+`case project` lehnt eine Entscheidung über eine Gruppe auf einem verborgenen Original ab, `graph import` ein
+gesperrtes Original, und `graph show` antwortet auf eine Suche, deren Treffer alle auf gesperrten Originalen
+beruhen, genau wie auf eine Suche ohne Treffer; ebenso auf einen Namen, den nur ein gesperrtes Original nennt. Das
+Löschen der Bezeichnungen von Verlaufsbezügen aus dem Speicher kommt in das Aufräumpaket. Die Bestandslisten
+`originals list`, `show` und `legacy-list` zeigen von einem gesperrten Original keine Namen (Dateiname, Titel,
+Adressen und die Metadaten, die es benennen oder beschreiben); von seinen Metadaten bleiben nur die Regeln, und ein
+Verbot der Weitergabe als Ganzes (`full_text_ban`) steht dort nur als „gilt“, ohne Quelle und Grund. Ebenfalls am
+18.12.2026 entschieden: Diese Bestandslisten für die Betreiberin (`originals list`, `show`,
+`legacy-list`, `verify` und die Dokumentzeilen von `documents status`, als Text und mit `--json`) nennen ein
+gesperrtes Original weiter mit Prüfsumme und Abrufnummer, weil sie damit handeln muss; seine Namen zeigen sie nicht
+(in den Textzeilen von `originals list` und `legacy-list` steht an ihrer Stelle „(name withheld: blocked)“, solange
+die Sperrdaten nicht lesbar sind nur „(name withheld)“); die STALE-Zeile von `documents status` nennt keine
+Prüfsumme eines gesperrten Originals, der Eintrag in `stale_or_not_permitted` von `documents status --json` behält sie.
+Die Zeile eines gesperrten Originals in diesen Bestandslisten ist als gesperrt gekennzeichnet (Text: „(blocked)“ am
+Zeilenende, JSON: `"blocked": true`). Bewusst so gelassen: Ein Exporthindernis zu einem gesperrten internen
+Upload kann es noch mit dem Anfang seiner Prüfsumme nennen; drei Messtests aus K3a bleiben dafür unverändert. Ablehnungen zu einem zurückgezogenen oder
+gelöschten, aber nicht gesperrten Original behalten ihren jetzigen Wortlaut.
+
+**Nummer 7 angenommen am 18.12.2026**, mit der Empfehlung. Freie Felder neben dem Text dürfen zur Ablehnung führen,
+wenn sie gesperrten oder geteilten Wortlaut wiederholen oder `[[` enthalten, auch mit unsichtbaren Zeichen
+dazwischen. Das sind der Titel neben dem Artikeltext, die Hilfsmittel, der Zweck einer Freigabe, Titel und Zweck
+einer Sammlung, Empfänger, Zweck, Bereitstellung und die Begründungen für Volltexte eines Pakets, der Zweck einer
+Teilung sowie Bezeichnungen, Titel, Fragen und Suchen eines Falls. Steht in einer Quellenmarke ein angezeigter Text
+in Anführungszeichen, muss er Teil des Zitats sein, das in derselben Marke geprüft wird; sonst wird die Marke
+abgelehnt. Bestehende Freigaben können dadurch verfallen.
+
+**Nummer 17 angenommen am 18.12.2026**, mit der Empfehlung. Ein Titel, der nicht im Artikeltext steht, darf
+freigegeben werden. Er wird auf gesperrten Wortlaut geprüft, und die freigegebene Seite sagt nicht mehr, er sei als
+Passage geprüft worden.
+
+**Zu Paket 9 bestätigt und entschieden am 19.12.2026:**
+
+- Zwecke in der Versionsgeschichte, verfallene Freigaben und Probleme einer Sammlung stehen als `[gesperrt]` da,
+  wenn sie gesperrten Wortlaut wiederholen.
+- Der Zweck einer Teilung steht in beiden Arbeitsbereichen als `[gesperrt]` da, wenn er später gesperrten Wortlaut
+  wiederholt. Ebenso der Grund, mit dem eine Teilung widerrufen wurde, im Arbeitsbereich, der geteilt hat. Die
+  Teilung selbst ändert sich dadurch nicht. Ein Widerruf wird wegen seines Grundes nicht abgelehnt.
+- Bezeichnungen der Falldokumente werden geprüft, wo sie hinausgehen (Export und letzte Prüfung), nicht schon bei
+  der Freigabe eines Artikels.
+- Notizen von Falldokumenten und Suchen werden auf gesperrten und geteilten Wortlaut geprüft, nicht auf `[[`.
+- **Strenge Regel für Anführungszeichen** (ersetzt das Paaren der Anführungszeichen aus Nummer 7): Steht in einer
+  Passage oder einem Absatz eines Fallberichts irgendwo ein doppeltes Anführungszeichen, darf jede Quellenmarke mit
+  eigenem angezeigtem Text dort nur einen Teil ihres eigenen geprüften Zitats zeigen. Eine Marke mit angezeigtem
+  Text und ohne Zitat wird dort abgelehnt. Wo die Anführungszeichen stehen, spielt keine Rolle. Ohne
+  Anführungszeichen ändert sich nichts. Dafür werden manche Marken abgelehnt, die niemand für ein Zitat hielte.
+  Text außerhalb der Marken prüft die Regel nicht. Einfache Anführungszeichen zählen nicht, ebenso wenig der
+  Ersatz `,,…''` von der Tastatur. Eine Quellenmarke ohne angezeigten Text, deren Zitat selbst ein
+  Anführungszeichen enthält, zählt mit, weil die Seite es zeigt. Die Zeichen „ und “, die die Seite um ein Zitat
+  setzt, zählen nicht: Sonst würden gewöhnliche Berichte wie „[[S1 > "…"]] und der [[T1|Gesetzentwurf]]“
+  abgelehnt. Ebenso wenig zählen Anführungszeichen in der Bezeichnung eines Dokuments, die die Seite für [[S1]]
+  zeigt (deine Entscheidung vom 19.12.2026, im README als Grenze genannt).
+- **Blockzitate** (deine Entscheidung vom 19.12.2026): Ein Blockzitat (`> …`) zählt in Artikeln und Fallberichten
+  wie eine Passage mit Anführungszeichen. Eine Marke mit eigenem angezeigtem Text darf dort nur einen Teil ihres
+  geprüften Zitats zeigen; ältere gespeicherte Fassungen mit einer solchen Marke verlieren ihre Freigabe.
+- **Eine Bestimmung, wer eine Bezeichnung getippt hat:** Eine Bezeichnung gilt als getippt, wenn das Dokument von
+  Hand in den Fall kam (`case add`, Hochladen und „Dem Fall zuordnen“ in der Redaktion), aus einem
+  Vergleichsauftrag (`case import`) oder wenn eine Person sie mit `case correct` berichtigt hat. Ausnahme: „Dem Fall
+  zuordnen“ übernimmt den gespeicherten Titel des Dokuments, den auch ein Connector vergeben haben kann. Er gilt
+  trotzdem als getippt; das ist die strengere Seite, `[[` darin hält eine Ausgabe auf. Diese Bestimmung gilt für die Regel
+  gegen `[[` und später für die Quellenangabe in Paket 10.
+- Wird ein Text des Falls geändert, während ein Paket, eine Auftragsdatei, eine Abdeckungsseite oder die
+  Vergleichsseiten entstehen (Titel, Frage, Bezeichnung, Notiz oder Link eines Dokuments, eine Suche), wird die
+  Ausgabe abgelehnt und muss neu erstellt werden. Die Ausgabe entsteht nur aus dem Stand des Falls, der zu Beginn
+  gelesen wurde. Ein Text, der zwischendurch geändert und wieder zurückgeändert wird, kommt deshalb nie hinein.
+
+**Zu Paket 10 angenommen am 19.12.2026**, alles mit der Empfehlung:
+
+- **Nummer 15:** Neue wörtliche Aussagen nennen im Quellenhinweis („Laut …“) nur, was eine Quelle geliefert hat: die
+  Bezeichnung eines Abrufwegs (DIP, Lobbyregister, Anhörung, Konsultation), wenn niemand sie getippt oder berichtigt
+  hat; bei hochgeladenen Dateien den Dateinamen; sonst den Titel aus dem Abruf, dann den Dateinamen. Was getippt
+  ist, bestimmt die eine Regel aus Paket 9. Deine Bezeichnung bleibt neben dem Zitat als Name des Dokuments. Autor
+  und Datum, die du beim Hochladen tippst, bleiben draußen. Bestehende Aussagen bleiben unverändert; der lesende
+  Befehl `knowledge claim typed-sources` listet die, deren Hinweis heute anders lautete (Nummer, Fall, alter und
+  neuer Hinweis; verborgene nur mit Nummer und „verborgen“). Aussagen aus einem Verlauf bleiben, wie sie sind.
+  Freigegeben sind dazu genau zwei Änderungen bestehender Tests (Redaktion: Aussage im Fall, Aussage ohne Fall) und
+  ein Eintrag in der Befehlsliste der Tests.
+- **Nummer 16:** Der Nachweis freigegebener Pakete verschwindet vorerst mit dem Fall; das README sagt es. Die Datei
+  `freigabe.json` im Paketordner bleibt. Die unbenutzte Methode `record_release()` ist entfernt.
+- Vergleichsauftrag als Datei und Abdeckungsseite prüfen den ganzen Fall wie ein Paket; die Ablehnung nennt das
+  Feld, nie den Wortlaut. Der Link eines Dokuments im Fall wird nur auf verborgenen Wortlaut geprüft, nicht auf `[[`.
+- Freigegebene Pakete erscheinen in `case show` und auf der Fallseite der Redaktion mit Empfänger, Zweck, Datum und
+  „gilt“ oder „betroffen – Grund“, immer mit dem Satz, dass Dateien im Paketordner nicht geprüft werden. Eine neuere
+  Fassung eines Dokuments ist nur ein Hinweis. Wiederholen Empfänger oder Zweck inzwischen verborgenen Wortlaut, heißt
+  das Paket „betroffen“, und das Feld steht als [gesperrt] da.
+- Ein verschobener oder nicht erreichbarer Exportordner eines Artikels oder einer Sammlung heißt „Ordner nicht
+  gefunden oder nicht erreichbar (verschoben?) – Dateien nicht geprüft“, weder „gilt“ noch „betroffen“.
+- Auftragsdatei und Abdeckungsseite werden nicht aufgezeichnet; das steht als Grenze im README.
+
+**Zu Paket 11 angenommen am 19.12.2026** („Paket 11 alles wie empfohlen“):
+
+- **Verarbeitung:** Ein gesperrtes oder gelöschtes Original wird nicht für die Suche aufbereitet (Entscheidung 8
+  vom 17.12.; eine festgehaltene Erlaubnis gibt es noch nicht). Geprüft wird einmal zu Beginn; wer die Sperrdaten
+  nicht lesen kann, lehnt ab. An den drei Schreibstellen wird nur dann noch einmal gefragt, wenn seit dem Beginn
+  gelöscht wurde. Das gilt für `documents process`, `rebuild-index --reprocess` und den Auftrag der Redaktion.
+  Freigegeben sind dazu genau 14 Änderungen bestehender Tests in drei Dateien (Liste in der Vorbereitung von
+  Paket 11).
+- **Suchindex:** Er löscht Zeile für Zeile und überschreibt dabei sofort (`secure-delete`), in kleinen Schritten.
+  Jeder vorhandene Suchindex wird einmal umgestellt, bei der ersten Löschung und mit Meldung, nicht still beim
+  Öffnen. Dieselbe Regel gilt beim Löschen eines Originals und beim Neuaufbau. ADR-080 bekommt dazu eine kurze
+  Ergänzung.
+- **Öffentliche Löschung:** Wird die Textfassung eines öffentlichen Dokuments gelöscht, verschwindet sie sofort aus
+  dem öffentlichen Suchindex und aus den Suchindexen aller Arbeitsbereiche, auch dort, wo ein Arbeitsbereich keine
+  Wissensdatenbank hat. Die eigene Textdatei des Arbeitsbereichs zu diesem Dokument geht mit. Bricht ein Schritt ab,
+  steht das im Ergebnis; `originals purge-derived --confirm` führt ihn zu Ende.
+- **Arbeitsbereich löscht seine Kopie:** Hat der öffentliche Bereich dieselbe Datei, verschwindet das Dokument
+  trotzdem aus dem Suchindex des Arbeitsbereichs.
+- **Stromausfall:** Jetzt werden nur die Ordner neuer Originale fest auf die Platte geschrieben. Textfassungen,
+  Löschjournal und neue Arbeitsbereiche folgen im Aufräumpaket.
+- **Zwischenordner:** Auch das Löschen einer Textfassung räumt liegengebliebene Zwischenordner.
+
+**Zu Paket 12 angenommen am 19.12.2026** („Alles wie empfohlen“, Fragen 1 bis 13 der Vorbereitung):
+
+- **Entscheidung 13:** `verify` vergleicht den ganzen Aufbau jeder Datenbank. Nach einem beendeten Programm stellt es
+  den letzten gespeicherten Stand wieder her, aber nur, wenn kein anderes Programm schreibt, und nur über die eigene
+  Verbindung des jeweiligen Speichers. Dieselbe Prüfung läuft vor jedem Export an Dritte.
+- **Woher der richtige Aufbau kommt:** Eine Liste liegt als Datei im Programm. Ein neuer Test hält sie gleich dem, was
+  das Programm frisch anlegt.
+- **Eine Teständerung:** In `test_k3a_text_failures.py` erwartet test_10 jetzt drei statt zwei Meldungen. Die dritte
+  nennt den fehlenden Schutzauslöser. Andere bestehende Tests ändern sich nicht.
+- **Alte Spalte im Register der Originale:** Die bekannte Abweichung bei `retrievals.scope` ist zugelassen und
+  benannt. Deine Kopie zeigte sie nicht; sie bleibt nur für alte Bestände.
+- **Ergebnis und Exit-Code:** Ein Schaden ergibt in beiden Kommandos Exit 5. Ein unterbrochener Schreibvorgang, der
+  wiederhergestellt wurde, ist nur ein Hinweis. Nicht wiederhergestellt, oder ein anderes Programm schreibt gerade:
+  Exit 3.
+- **Arbeitsbereich:** `verify --workspace` darf einen unterbrochenen Schreibvorgang in den öffentlichen Datenbanken
+  wiederherstellen, die er liest, und sagt es.
+- **Vor dem Export an Dritte:** Jeder der sieben Wege prüft die Datenbanken, die er liest, im eigenen Bereich und die
+  beiden des öffentlichen Bereichs, die ein Arbeitsbereich liest. Der FtM-Export prüft auch den Entitätsspeicher, die
+  Kopie nur das Register der Originale und die Sperrdaten. Den großen Dokumentindex prüft kein Export. Geprüft wird
+  vollständig, jede Datenbank für sich. Schreibt gerade ein anderes Programm, wartet die Prüfung bis 5 Sekunden.
+- **Unterbrochen beim Export:** Der Export lehnt ab und verweist auf `knowledge verify`; er stellt selbst nichts
+  wieder her. Fehlen Wortlautmarken, lehnen schon die Freigabe und jeder Export ab, je Art benannt (Aussagen,
+  Zitate). Eine nicht lesbare Markentabelle ergibt eine klare Ablehnung statt eines rohen Datenbankfehlers.
+- **Nicht geprüft:** Der Inhalt des Suchindex wird nicht mit den Texten abgeglichen. Die Ausgabe sagt das. Es gibt
+  keine zusätzliche Gegenlesung bei jeder Frage. Ist SQLite älter als 3.44 (etwa im Docker-Abbild), sagt die Ausgabe,
+  dass die Suchindizes nicht geprüft wurden; das Abbild wird im Aufräumpaket umgestellt.
+- **Nicht in Paket 12:** die handgeführten Tabellenlisten (wert-speicher-6); sie gehen ins Aufräumpaket.
+- **Umfang:** Das öffentliche `verify` prüft alle Arbeitsbereiche, nur auf Unversehrtheit und mit ihrer Kennung. Das
+  `verify` eines Arbeitsbereichs prüft ihn selbst und die öffentlichen Datenbanken, die er liest.
+  `originals verify --workspace` nennt keine unbekannten Dateien anderer Arbeitsbereiche.
+- **Rückfall:** Hat ein Weg die Prüfung vor dem Export an Dritte nicht ausgeführt, führt die Freigabe sie selbst aus.
+  Sie lehnt nie nur deshalb ab, weil die Prüfung nicht lief.
+
+**Zu Paket 13 angenommen am 20.12.2026** („Alles wie empfohlen“):
+
+- **Entscheidung 14, ja zu allen drei Teilen:**
+  - Der NeuRIS-Abruf endet nach 20 Seiten oder wenn der Dienst eine Seite nennt, die er schon geschickt hat. Die
+    Ausgabe sagt es in einer Notiz.
+  - `/themen` zählt nur, was gezeigt werden darf: keine gesperrten oder gelöschten Aussagen, keine mit verborgenem
+    Text, keine Widersprüche mit solchen Aussagen und keinen Fall, den nur eine solche Aussage einbringt. Die Seite
+    des Themas selbst bleibt, wie sie ist; dort können also mehr Kästen stehen, als `/themen` zählt.
+  - Die Vorschau überschreibt keine fremden Dateien in `kern/`. Liegt dort etwas anderes als die Dateien dieser
+    Software, lehnt sie ab, bevor die Seite entsteht. Fehlende Dateien legt sie nur neu an und ersetzt nie etwas.
+    Nach einem Update mit geänderten KERN-Dateien braucht eine neue Vorschau deshalb einen neuen Ordner.
+- **Eine Teständerung:** In `tests/test_ways_out.py` (`INVENTORY`) steigt die Zahl für `comparison/pages.py` von 11
+  auf 18. Die sieben neuen Stellen dienen nur dem sicheren Ablegen der KERN-Dateien neben der Vorschau; keine
+  Stelle fällt weg.
+- **Ein neuer Eintrag** in der Befehlsliste der Tests (`tests/cli_contract.json`) für die neue Prüfoption der
+  Stufe D ist freigegeben und eingetragen (`knowledge verify --documents-index`).
+- **Stufe D, `verify` ohne Dokumentindex (entschieden und gebaut am 20.12.2026):** `knowledge verify` prüft den
+  Inhalt des Dokumentindex (`documents.sqlite3`) ohne Option nicht mehr auf Schäden und sagt das in einer deutschen
+  Zeile. Mit `--documents-index` prüft es ihn mit (Exit 5 bei Schaden). Bei 100.000 Dokumenten dauert diese
+  Prüfung etwa 8 bis 9 Minuten, und das Einlesen wartet so lange. Nur `knowledge verify` bekommt die Option.
+  `originals verify` lässt die Prüfung auch aus und verweist auf `knowledge verify --documents-index` (mit demselben
+  `--workspace`). Weiter ohne Option gefunden werden: eine Datei, die keine Datenbank ist, eine abgeschnittene Datei,
+  ein unterbrochenes Schreiben und ein anderes Programm, das gerade schreibt.
+- **Vier freigegebene Teständerungen** in `tests/test_p12_wholeness.py`: die Fälle `[documents.sqlite3-page]`,
+  `[documents.sqlite3-index]` und `[documents.sqlite3-fts]` von
+  `test_every_damage_of_every_database_is_named_with_its_file_and_nothing_is_repaired` sowie
+  `[documents.sqlite3-page]` von `test_originals_verify_finds_it_too_and_restores_an_interrupted_write`. Sie
+  erwarteten Exit 5 ohne Option; jetzt erwarten sie ohne Option Exit 0 mit der Zeile und Exit 5 mit der Option.
+  Andere bestehende Tests ändern sich nicht.
+- **W3, Wörter gelöschter Dokumente im Volltextindex:** wird vor der Abnahme behoben. Gebaut: Nach einer Löschung
+  steht kein Wort des gelöschten Dokuments mehr als Trennschlüssel oder in einem verbrauchten Segment des
+  Volltextindex.
+- **E1, Reste im freien Platz der Seiten (entschieden am 20.12.2026, Weg B, gebaut):** SQLite kann beim Umbau seiner
+  Seiten ältere Kopien von Zeilen im ungenutzten Platz einer Seite lassen; die erreicht `secure_delete` nicht. Das
+  steht jetzt in ADR-080 Abschnitt 5 als Grenze auf Dateiebene, für jede Datenbank; jedes Versprechen über die Bytes
+  ist darauf eingeengt (Nachtrag Paket 11, Stufe E, docs/documents.md, README, Beschreibungen der Tests dieses
+  Zweigs). Jede Löschung sagt es in einem deutschen Satz (`originals delete` und `purge-derived`,
+  `knowledge block … --delete`, `knowledge prune --apply`, `documents rebuild-index`, wenn es etwas entfernt,
+  `case delete`, die Redaktion). Der neue Befehl `knowledge compact` schreibt jede Datenbank des Bereichs neu
+  (`VACUUM`; im öffentlichen Bereich auch die der Arbeitsbereiche): unter der exklusiven Löschsperre, ohne zu warten;
+  er lehnt ab, ohne etwas zu ändern, solange eine Löschung läuft oder offen ist, ein anderes Programm schreibt oder
+  der freie Platz fehlt; er ändert keinen Inhalt und nennt Größe vorher und nachher und Zeit je Datenbank.
+  docs/deployment.md sagt, wann man verdichtet.
+  Nach dem Abschluss-Prüfbericht (20.12.2026): Hat ein anderes Programm eine Datenbank zwischen dem Zählen und dem
+  `VACUUM` beschrieben (SQLite meldet das, `PRAGMA data_version`), ist eine andere Zeilenzahl kein Schaden; das
+  Verdichten sagt es in einem eigenen Satz und endet mit Exit 3. Exit 5 bleibt für eine andere Zeilenzahl ohne
+  solches Schreiben und für einen Befund der Prüfung danach (vorläufig so gebaut; Frage 5 an die Eigentümerin).
+  Bleibt die Zeilenzahl trotz eines solchen Schreibens gleich, gilt die Datenbank als verdichtet.
+  Eine Tabelle gilt auch dann als neu nummeriert, wenn eine Zeilennummer 0 oder kleiner ist.
+  Nach dem Prüfbericht zur Abschluss-Korrektur 1 (20.12.2026): Scheitert ein Schritt erst nach dem `VACUUM` (meist
+  hält ein anderes Programm die Datei länger als 5 Sekunden), sagt das Verdichten „verdichtet, doch die Prüfung danach
+  ließ sich nicht ausführen; nicht geprüft“ mit Größe vorher und nachher, nie „nichts geändert“, und endet mit Exit 3
+  ohne Schlusssatz (vorläufig so gebaut; Frage 6 an die Eigentümerin: Exit 3 oder 5).
+  Nach dem Prüfbericht zur Abschluss-Korrektur 2 (20.12.2026): Scheitert das `VACUUM` selbst, weil ein anderes
+  Programm die Datei hält, heißt es bei jeder Datenbank „nicht verdichtet: ein anderes Programm benutzt die Datei;
+  nichts geändert“, auch bei `index.sqlite3`, dessen Speicher SQLites Fehler einpackt. Der Hinweis auf „knowledge
+  verify --documents-index“ sagt jetzt, dass es nur den Aufbau prüft und die Zahl der Zeilen vorher nicht kennt. In
+  der JSON-Ausgabe sagt `rewritten`, ob die Datei neu geschrieben wurde, auch wenn `state` „refused“ ist (die Form
+  der JSON-Ausgabe bleibt eine spätere Frage).
+- **Ein neuer Eintrag** in `tests/cli_contract.json` für `knowledge compact` ist freigegeben und eingetragen.
+- **Alte Trennschlüssel (entschieden und gebaut am 20.12.2026):** Was Löschungen vor diesem Schritt im Volltextindex
+  an Trennschlüsseln und verbrauchten Segmenten hinterlassen haben, wird einmal automatisch bereinigt: als
+  gemeldeter Schritt der nächsten Löschung eines indexierten Originals aus diesem Index, unter der exklusiven
+  Löschsperre, nie beim Öffnen, wie die Umstellung von Paket 11. Die Bereinigung läuft in kurzen Schritten mit
+  Pausen, sodass Leser nicht länger warten als bei einer Löschung; abgebrochen beginnt sie bei der nächsten Löschung
+  neu. Sieht eine Seite nicht so aus, wie FTS5 sie schreibt, wird der Volltextindex aus den Abschnitten neu
+  abgeleitet. `originals delete`, `documents rebuild-index`, das Löschen einer Textfassung und die Redaktion sagen
+  einmal, dass sie lief.
+- **Geänderte Tests nur in Dateien dieses Zweigs** (keine Freigabe nötig, T12): `tests/test_p11_index_removal.py`
+  (sechs Vergleiche des Ergebnisses einer Entfernung bekommen den Schlüssel `cleaned`) und
+  `tests/test_p11_text_deletion.py` (vier Ersatzfunktionen geben drei statt zwei Listen zurück, ein Vergleich bekommt
+  `cleaned`) und `tests/test_p11_index_kill.py` (ein alter Index hat jetzt einen Commit mehr, die Bereinigung; die
+  Abbruchfälle reichen bis zu ihm).
 
 | Nr. | Frage | Empfehlung | Für Paket |
 |---|---|---|---|

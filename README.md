@@ -48,7 +48,15 @@ python scripts/source_pilot.py examples/pilot-cum-cum.json STORE OUT   # query f
   search API; candidates come from its official table of contents
   (court, date, file number), terms are matched locally in the downloaded
   XML, and only matching decisions are stored. That site refuses many cloud
-  networks.
+  networks. A NeuRIS search ends after 20 pages, or when the service names a
+  page it already sent; the output then says so in a note („stopped after 20
+  pages, the search may have more results“). A field of a result in an
+  unexpected format is passed over, not read as something else.
+- Every fetch ends: an attempt that takes longer than 15 minutes is broken off
+  and not retried, and a body cut short is never stored as complete. When a
+  stored copy had failed verification and the fetched bytes replace it, the
+  output says „replaced a stored copy that had failed verification“; in a case
+  collection the note names no title.
 - Decision date, document date, distribution date, record update and retrieval
   time are kept as separate fields.
 - Repeated acquisition does not fetch a document part again while its source
@@ -162,6 +170,56 @@ uv run open-intelligence originals verify --actor "your-name"
 uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
 ```
 
+- **Is the store whole?** (#207, Paket 12) `knowledge verify` and `originals verify` first check, read only and before
+  anything opens them, every database the area reads: its own six (`index`, `documents`, `wissen`, `cases`, `graph`,
+  `aussagenindex`), for a workspace also the public `index.sqlite3` and `wissen.sqlite3`, for the public area also
+  every workspace's (for wholeness only, each named by its id). Each database gets SQLite's full `integrity_check`,
+  except the document index (`documents.sqlite3`): by default it is only opened and its catalog read (a header that
+  is no database, a file cut short, an interrupted write, another program writing it are found), and one line says
+  „Der Dokumentindex … wurde nicht auf Schäden geprüft“; `knowledge verify --documents-index` checks its content too
+  (exit 5 on damage; minutes at 100,000 documents). `originals verify` never checks its content and points to
+  `knowledge verify --documents-index` (with the same `--workspace`) (#207 Paket 13, stage D).
+  A damaged one is named with its file and not opened (exit 5; nothing is repaired, the way back is the last full
+  backup); an interrupted write (a program that wrote was ended) is rolled back to the last saved state through the
+  store's own connection, only while no other program writes, and said in a note; a database another program writes
+  now, or one that cannot be opened for lack of permission, is "not checked" without waiting (exit 3).
+  `originals verify --workspace NAME` names no file of another workspace. `knowledge verify` then compares the
+  whole structure of every database of its area (each table, index and trigger) with the list shipped in the
+  program (`data/schema_catalog.json`): a missing, changed or unknown object is a problem; a database of an older
+  schema version is not compared (a note). **Before every output to third parties** (article and collection
+  export, case package, comparison order, coverage page, FtM export, copy of an original to hand on) the same
+  integrity check runs for the databases that output reads (never the document index), waiting up to 5 s for a
+  writer, together with a check that every claim text and quote has the mark of its wording; anything found refuses
+  the output with the file named, and nothing is written. An article's approval is refused too while a mark is
+  missing (a collection's approval is not; its export is).
+  **Limits:** foreign keys are not checked; the content of the search indexes is not compared with their texts
+  (the output says „Inhaltsabgleich des Suchindex nicht geprüft“); with SQLite older than 3.44 (possibly in the
+  Docker image) the search indexes are not checked at all, and the output says so; the files that are not databases
+  (the deletion journal `deletions/*.json`, `workspace.json`, `research_releases/*.json`) are not checked; on a
+  network drive SQLite's locks may not hold, so "nobody writes now" cannot be relied on there. A workspace's verify
+  does not check the public `documents.sqlite3`, although the workspace's search reads it; the check before an export
+  does not check the knowledge database of another workspace whose share it reads (one that cannot be read refuses
+  the export as "unavailable"). The full check reads
+  every page: with 100,000 documents `knowledge verify --documents-index` takes minutes because of the document
+  index (without the option a fraction of a second); the check before an export reads only the smaller databases. What to do after a killed program: `docs/deployment.md`.
+- **Names of a blocked original** (Paket 8): `originals list` (also `--json`) and `originals show ID` list an
+  original whose text is blocked here in the knowledge layer (its own block or the public area's) by retrieval id,
+  SHA-256, length, kind, times and restrictions only; its names (record id, for an imported file the file name, the
+  addresses, and the metadata that names or describes it: file name, title, author, date, stated public address,
+  who imported it, the site and the details of its checks) are withheld in the output and stay stored. Of its
+  metadata only the rules stay visible (an allow-list: the decision on external AI without its site and reason, the
+  ban on passing on in full (that it applies, without its source and reason), the workspace protection level, the
+  source's terms). If the block data cannot be read, every name is withheld and the text line says „(name withheld)“
+  without claiming a block. `documents status` uses the same rule for the captures of its records. These are
+  inventory listings for the operator, who needs to act on the original: `originals list`, `show`, `legacy-list`
+  and `verify`, and the document lines of `documents status` (text and `--json`), keep its SHA-256 and retrieval
+  id; a blocked original's `STALE` line of `documents status` names no SHA-256 („(blocked original)“, with the
+  same hint to run `documents rebuild-index`), while its entry in `stale_or_not_permitted` of `documents status
+  --json` keeps it. In these listings the row of a blocked original is marked as blocked: „(blocked)“ at the end of
+  its line of `originals verify` and of its document line of `documents status`, `"blocked": true` in `originals
+  list --json`, `show` and the `documents_detail` of `documents status --json` (absent for any other original, and
+  while the block data cannot be read). Known limit, kept by the owner's decision of 18.12.2026: an export obstacle
+  for a blocked internal upload may still name it by the first digits of its SHA-256.
 - **Deleting an original** (`originals delete ID --confirm`) works on three levels; keep them apart:
   1. *Logical deletion of the original*: its retrieval is removed from the store, and its bytes too once
      no other retrieval references them.
@@ -200,7 +258,22 @@ uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
      before any deletion can run, so nothing of a deleted original is stored again.
   3. *Physical destruction* is kept apart, in two parts:
      - inside the database files, SQLite `secure_delete` overwrites deleted rows (original store, document
-       index, knowledge layer, entity store), and the full-text index merges its segments after a removal;
+       index, knowledge layer, entity store). The full-text table of the document index overwrites the
+       entries of a removed original at once (FTS5 `secure-delete`) and removes it in small transactions, so
+       a deletion holds no other program for long; an index made before 19.12.2026 is converted once, at its
+       first removal, and the command says so (it needs SQLite 3.46.1 or newer, docs/deployment.md). Each
+       step also replaces the separator keys FTS5 keeps per page of the index, so no word of the removed
+       original stays there as a key, and deletes the segments a running merge has already copied (since
+       20.12.2026; what removals before left is cleaned once, at the next removal from that index, and the
+       command says so, docs/documents.md).
+       A limit at file level (ADR-080 section 5): older copies of cells that SQLite leaves in the unused
+       space of its pages when it rebuilds them are not overwritten, so pieces of a deleted text can stay in
+       the bytes of a database file although no row holds them. Every deletion says so in one German
+       sentence; `knowledge compact` writes every database of the scope anew (`VACUUM`), after which none
+       is left (docs/deployment.md, "When to compact"). It refuses, changing nothing, while a deletion runs
+       or is open, another program writes or the free space is too small (about twice the largest
+       database), and changes no content. At 100,000 documents the document index (49 GB) took 16 minutes,
+       during which nothing else can use it, and needed about 100 GB of free space;
      - on the storage medium (journal files that were already deleted, file-system copies, SSD cells,
        backups) nothing is guaranteed.
 
@@ -223,7 +296,9 @@ uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
   - in the knowledge layer: the SHA-256, size and page count of the text version, character positions,
     the retrieval id and the Vorschrift labels of history references;
   - in the journal, until the cleanup is complete: retrieval id, SHA-256, scope, time and actor;
-  - case members naming the original (label, note, address), which are reported, not removed.
+  - case members naming the original (label, note, address), which are reported, not removed; they stay stored,
+    but the case page, its document pickers and `case show` do not show them, and `case order` refuses while a
+    member names such an original (see „Fälle“ and „Documents that may not be shown“).
 
   This metadata is no content, but it can confirm that a known document was used. Quotes shorter than 20
   characters are deleted with their evidence but not searched for elsewhere.
@@ -281,6 +356,9 @@ uv run open-intelligence graph import <ID> --workspace case-1 --actor "your-name
 
 - Without `--workspace` every command works in the **public area** (the store
   root). Only the official public sources above can be stored there.
+- Every folder the store creates is readable only by its operator (mode 0700), also the parent folders of a
+  store path that does not exist yet, whichever command comes first (also an export refused on a missing store); a folder that exists already keeps its
+  permissions. The Redaktion's default export folder `exporte/` is ignored by Git (#207, Paket 5).
 - `originals import` stores a file you chose in a workspace through the one import core
   (`acquisition/imports.py`), which the Redaktion uses as well. Its content type is decided from
   its content, not its name, and only the file's own name is kept.
@@ -337,7 +415,11 @@ uv run --group embeddings open-intelligence documents search 'Wer ist verantwort
 Local extraction (HTML/XML/text/JSON deterministic; PDF and DOCX with the optional Docling
 group), structure-aware chunks and a SQLite FTS5 index per scope; optional semantic and
 hybrid search with a local embedding model. Results are shown only
-if their originals are still stored and permitted. Details, formats and the offline
+if their originals are still stored and permitted. An original whose text version is blocked or deleted in the
+knowledge layer (in the scope, or for a workspace in the public area) is not processed: `documents process`,
+`documents rebuild-index --reprocess` and the Redaktion refuse it (`REFUSED`, without its wording), because the
+owner's decision of 17.12.2026 allows it only with a recorded permission and none can be recorded yet. A deletion
+while an original is extracted leaves nothing of it in the index. Details, formats and the offline
 Docling installation: [docs/documents.md](docs/documents.md).
 
 Embedding compatibility checks the model files and the full profile (including prefixes
@@ -459,11 +541,43 @@ why (as `case project --confirm` does for a whole Regelungsvorhaben).
 A collection run (`case collect`, `case hearing`, `case consultation`) adds nothing twice; when it
 finds an original that is already a member in the same role but was found another way, its notes
 name that member and how it was found.
+When a run stores a **newer version** of a document that is already a member (a corrected Drucksache, a
+changed register statement, a new `v=` version of a ministry statement, or a register statement whose text
+was missing at first and is published later), the member keeps the version it has, so comparisons and
+packages stay reproducible, but never silently: the run's output names the member („member 5 (…): the
+source has a newer version …“ or „the register now has a text for this statement“), once per member, also a
+member the run did not find again (a register statement the newly stored entry no longer contains: „… no
+longer contains it“) and also when a source ended the run half way, and so do `case show`
+(a `note:` line under the member, `newer_versions` in `--json`), the case page of the Redaktion and
+`case package` (a note before the package is made, and the section „Neuere Fassungen der Quellen“ in the
+release note, `newer_versions` in `freigabe.json`, without the newer original's checksum). A register
+statement is compared field by field (found again by its number), so a change of another statement of the
+same entry is not named. To use the newer version, remove the member (`case remove … --reason`) and collect
+again: the newer version is proposed for confirmation. Nothing is said about a newer version that may not be
+shown here (blocked, withdrawn, or not readable now), nor about a member that may not be shown; hand imports
+are never compared. Every source that holds the member's bytes is looked at (the same Drucksache reached
+through DIP and through a hearing page, or also imported by hand), and in a run also the source of the
+document it just stored if it is of the same kind (DIP's full text beside a member's PDF is another part of the
+same document, not a newer version of it), but of each source only its newest stored version. Only the confirmed sources and
+targets a package compares are named in the package and its release note.
 `case compare` compares confirmed sources against confirmed targets (targets with a date in
 date order, so the earliest version comes first) and writes the generated order
 (`auftrag.json`) next to the pages. Membership in a case only says that a document was
 collected for the question; it does not say the author took part in the law. `case delete`
-removes a case and its member list; the stored originals stay.
+removes a case and its member list; the stored originals stay. It also removes the record of the packages
+released from the case (owner decision 16 of 19.12.2026): they are no longer listed or checked anywhere. The
+release note `freigabe.json` in each package folder stays as it was.
+`case correct NAME` corrects what was typed into a case in place: `--title` and `--question` of the case,
+`--label` and `--note` of a member (`--member ID`), `--query` and `--note` of a recorded search (`--search N`,
+counted from 1). Member ids, S1, T1 … and every decision on a member stay; earlier packages and their release
+notes keep what they said. A corrected label is recorded as a person's; for a DIP document the printed-matter
+number of its old label is kept, so `case collect` still finds the bill's versions by it; a number a person types
+into a label never drives a search. A member whose document may not be shown here now (blocked, withdrawn or
+deleted, or a copy whose rules no longer permit reading) is not corrected; the message points to `case remove`.
+Every corrected field is one line: no control character and no line or paragraph separator. A corrected field that
+repeats hidden or shared wording, or holds `[[`, is refused (see „Fields beside the text“ below). A corrected member
+records who corrected it last and when (with its Fundweg); what it said before is not kept, and a correction of the
+case's title or question or of a search is not recorded at all (known limit; no schema step in Paket 9).
 
 The pages follow the German UX standard KERN (<https://www.designsystem.gov.de>): Fira Sans,
 KERN colours in light and dark mode, and a visible keyboard focus. `case compare` copies the
@@ -539,7 +653,10 @@ it is certain or a proposal to confirm. Each step has a state: `neu`, `geändert
 one word differs; page headers, page numbers, hyphenation and spacing from the extraction do not
 count), `redaktionell geändert` (only a listed spelling differs, as above), `unverändert`
 or `gestrichen`, a word diff, and splits (`split_from`) and merges (`merged_into`) are
-named rather than assigned to one side (`comparison/history.py`, without a model).
+named rather than assigned to one side (`comparison/history.py`, without a model). A line with a
+long run of spaces or tabs (an extraction artefact) no longer stalls the Verlauf or the search for
+references: the patterns for page headers, page numbers, headings and citations take time linear in the
+line and find what they found before (#207, Paket 5).
 
 Each step of a Vorschrift's history also lists the statements that refer to it
 (`statements`, `comparison/references.py`, without a model):
@@ -651,7 +768,8 @@ addresses. A page with several hearings is split into blocks (agenda, record, ex
 `--block` takes one of them. The document's `resource/blob` id is its version marker, so a repeated
 run downloads and adds nothing twice. Then every hearing statement is matched with the case's other
 sources (5-word shingles): *already in the case* (Jaccard ≥ 0.8), *another version of a paper in the
-case* (≥ 50 % of the shorter), or *new to the case*; `--match-only` repeats the match without network.
+case* (≥ 50 % of the shorter), or *new to the case*; `--match-only` repeats the match without network (the
+page is not fetched, and a note says so).
 Terms of bundestag.de (checked 23.11.2026): content may be downloaded for private use only; written
 statements are works of their authors, analysed in a private workspace (text and data mining, § 44b
 UrhG), quoted within § 51 UrhG and never passed on in full (packages show excerpts). The terms do not
@@ -665,12 +783,22 @@ or links to other sites. Each statement is stored with ministry, bill, date of t
 the link names; the `v=` marker of the download link is its version, so a repeated run downloads and
 adds nothing twice and a new version on the site is downloaded again. The statements are matched with
 the case's other sources as hearing statements are (*already in the case*, *another version*, *new to
-the case*; `--match-only` without network). `case consultation NAME` without URL lists the ministry
+the case*; `--match-only` without network: also with a URL the page is not fetched, and a note says so).
+`case consultation NAME` without URL lists the ministry
 pages that the case's register entries name for their draft bills (no request). The connector reads
 each site's robots.txt first, also that of a site a link redirects to (bmj.de now redirects to
 bmjv.de), fetches nothing it excludes (bmas.de excludes every address with a query, so its download
 links are not fetched) and waits 180 seconds between requests, as bundesfinanzministerium.de asks;
-nothing is read from a site asking for longer or whose robots.txt cannot be read. A statement whose
+nothing is read from a site asking for longer or whose robots.txt cannot be read. Rules and addresses are
+compared as octets after percent-decoding, as RFC 9309 asks (`Disallow: /geschützt/` also excludes
+`/gesch%C3%BCtzt/`); in doubt the site's exclusion wins: a `Disallow` also applies when it matches only once
+reserved escapes such as `%2F` are decoded, or only once an address encoded twice (`%25C3%25BC`) is decoded
+again, an `Allow` only opens what it names exactly (`Allow: /a%2Fb/` does not open `/a/b/`, and an escape that is
+not UTF-8, such as `%E4`, stays its own octet). The longest rule decides: an `Allow` counts with its decoded
+length, a `Disallow` with its length as written; `Allow` wins a tie. A `%2A` or `%24` in a rule is a character,
+not a wildcard. An answer that arrives
+compressed (`Content-Encoding` other than `identity`, also when the header is repeated) is refused and not
+stored, because its bytes are not the original (#207, Paket 5). A statement whose
 link redirects to such an address is not fetched and is listed as a problem ("redirected to
 www.bmjv.de: robots.txt of the site excludes this address"). Terms (checked 23.11.2026): the
 imprint of bundesfinanzministerium.de forbids reproducing or distributing its texts without consent;
@@ -721,6 +849,15 @@ something else (they are not compared, and a later collection does not propose t
 and groups nobody decided stay open. Every decision is recorded per paper with the project,
 the person, the time and the note.
 
+A rejection stays until a person names the paper again. `case confirm NAME --role source`
+confirms only papers nobody has decided yet; papers whose latest decision is a rejection are left
+out, and the output says how many (`2 member(s) confirmed; 2 rejected left out …`). If only
+rejected papers remain, it records nothing and ends with an error that names their number. To
+confirm a rejected paper, name its member id (`case confirm NAME 9`) or confirm its group with
+`case project NAME RV… --confirm --yes`. `case show` marks such a paper `[verworfen]` (`state:
+rejected` with `--json`), and the case page of the Redaktion shows it as „verworfen“ and counts it
+separately; the decision under each status is named in German too („verworfen von …“, „bestätigt von …“).
+
 `case coverage NAME [--out abdeckung.html] [--json]` shows the source coverage of a case,
 computed only from what is stored: which organisations from the register the case knows,
 grouped into compared (a confirmed statement), to confirm, rejected, statement without text in the
@@ -734,6 +871,17 @@ unchecked); and the sources without a connector (lists of experts, papers to oth
 stay unchecked. Cases
 collected before searches were recorded say so. Every package contains the page as
 `abdeckung.html`, linked from the start page; the release note records the counts.
+
+**Documents that may not be shown.** Coverage, `case projects`, `case project`, and the matches of
+`case hearing` and `case consultation` are computed over every member, as before; then a finished row that
+names a document that may not be shown here now (blocked in the knowledge layer, withdrawn, or not checkable at
+the moment) is left out whole: an organisation's row, a line of same or contained papers, a Regelungsvorhaben, a
+match whose statement or closest paper is such a document. No number changes; the output says how many rows it
+leaves out (on the error output for lists), and nothing more about them. `case project NAME RV…` for such a group
+refuses to show or decide it. `case order` (with or without `--output`) refuses when the order would name such a
+document and names the members by number only. The coverage page written with `case coverage --out` and case
+packages are not filtered: their release decision refuses them as before when the case holds such a document.
+Label, note, link and Fundweg stay stored.
 
 Each document also gets a page with its full stored text as compared (`text-S1.html` …),
 with page breaks and every shared range highlighted; document names in the overview and on
@@ -779,6 +927,26 @@ it. Every page carries `noindex`. The release is recorded in the
 case. `--out` must be new or empty; recipient and purpose are required. Uploading or sending
 the folder is up to you. The local `case compare` view is unchanged.
 
+Released packages are listed in `case show` (and its `--json`, key `releases`) and in the section
+„Freigegebene Pakete“ of the case page in the Redaktion: recipient, purpose, date and whether the package still
+holds, read now from its stored release note (owner decisions 5 to 7 of 19.12.2026). A package is *betroffen*,
+with the reasons, when the workspace's protection level no longer lets anything out to third parties, when one of
+its documents is blocked (here or in the public area), withdrawn, deleted or cannot be checked now, when the
+decision would now refuse to pass one of its documents on (the source rules, a claim or quote on it blocked for a
+reason that forbids passing it on, a full text that may no longer go out), or when its recipient, purpose, hosting
+or the reason for a full text now repeats hidden wording (that field is then shown as `[gesperrt]`). A document that
+may not be shown here is named only by its key and state (`S1: gesperrt`, `entzogen`, `derzeit nicht prüfbar`),
+never by its label or SHA-256. The other documents of the case that the package names on its coverage page (a hint
+from a register, by its name and link) are checked the same way: one that is blocked, withdrawn, cannot be checked now
+or may no longer be passed on makes the package *betroffen*, counted („weitere Dokumente des Falls im Paket
+(Abdeckungsseite): 1 gesperrt“), never named. A package released before this check was added carries the notice that
+these documents are not checked. A newer stored version of a document in the package is a notice, not a reason. If
+the shares addressed to the workspace cannot be read, recipient and purpose are shown as `[gesperrt]`. Limits: the
+package folder is not recorded, so its files are not checked („Dateien im Paketordner werden nicht geprüft“; in
+`--json` the key `files`); a file changed or removed there afterwards is not noticed. The case title and the labels,
+notes and links of the documents that went out with the package are not checked again: a package stays *gilt* when
+one of them repeats wording hidden later, as long as its document may still be shown.
+
 `--keep-page-names OLD/ergebnis.json` keeps the page names of a package already handed out:
 every Vorschrift gets the page name (`geaendert-A20.html`, `vorschrift-V3.html`) it had there,
 new ones get the next free numbers, and a page that no longer has a Vorschrift of its own points
@@ -819,8 +987,11 @@ Compares two stored originals (for example a lobby submission and a draft law) a
 every passage of the source that reappears exactly or nearly in the target, with retrieval
 id, SHA-256, character and byte ranges and PDF page on both sides, plus every changed,
 dropped or inserted word. No language model; deterministic (`documents/reuse.py`). Reads
-DIP full text, PDFs with a text layer and plain text; a PDF without one (an image only) needs OCR first. The store
-defaults to `$OI_STORE`. Shared wording shows that text is shared, not who wrote it first,
+DIP full text, PDFs with a text layer and plain text; a PDF without one (an image only) needs OCR first. PDFs are
+read by the same guarded `pdftotext` child as everywhere else (isolated, within limits; without isolation it is not
+started). Each id is read through the retrieval it names; an original blocked here in the knowledge layer, or one of
+whose copies in the same partition does not permit reading and processing, is refused and nothing of it is printed.
+An id that names no stored retrieval here is told so (not as a refusal). The store defaults to `$OI_STORE`. Shared wording shows that text is shared, not who wrote it first,
 why, or what effect it had. Worked example:
 [docs/fallbeispiel-jstg2007.md](docs/fallbeispiel-jstg2007.md).
 
@@ -851,6 +1022,21 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   takes no assessment, evidence, link or successor from anywhere until its text is released
   (`claim release N`); blocking, deleting, releasing and `show --verify` stay possible. Evidence for a
   claim of a case comes only from a confirmed document of that case.
+- **A corrected version replaces at once.** `claim add --supersedes N` (in the Redaktion „Korrigierte Fassung
+  anlegen“) makes claim N unusable from that moment, before the new claim has evidence or a decision: approvals
+  of articles citing N no longer hold and their exports are affected. Rejecting, blocking or deleting the new
+  claim does not bring N back. The form warns before, both entry points say it after, and an article obstacle
+  names the successor („superseded by A6“, „ersetzt durch A6“).
+- **The way back is a recorded decision, never automatic** (owner decision 5). `claim end-supersession --claim N
+  --successor M --reason CODE` (in the Redaktion „Ersetzung beenden“ next to „Ersetzt durch“, with an explicit
+  confirmation) records who ended the replacement of N by M, when, and why: a code of a fixed list
+  (`korrektur_irrtuemlich`, `falsche_aussage_ersetzt`, `korrektur_verworfen`, `eigenstaendige_aussage`), no free
+  text. It is refused unless M is a corrected version of N, the pair was not ended before and N is neither blocked
+  nor protected. N is then no longer replaced by M (other corrected versions of N still replace it) and gets a new
+  evidence state: its earlier review decisions, the reviews of passages citing it and its shares were made for the
+  earlier state, so N needs a person's decision again and no article approval comes back by itself. M keeps
+  everything it has. The decision is kept (schema 18, table `supersession_ends`: never changed or deleted; only the person's name is replaced when personal data are erased) and
+  shown in `show N`, `show M` and on both pages.
 - **Evidence** is a quote looked up in the document's stored **text version** (`--doc S58` names
   the document as the case pages do), or a **history reference** to a finding of a Verlauf. The
   text version is stored as a file (`wissen/texte/`) with tool and tool version, so a quote check
@@ -1057,7 +1243,13 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   case now; `--result ergebnis.json` takes the finding from a file and leaves it *ungeprüft* until
   `show --verify` computes the case and finds the same finding. A different finding invalidates the
   reference for good. `show` reports quotes (*Zitat*) and computed findings (*Verlaufsbefund*)
-  separately.
+  separately. The finding is compared by what it says, not by how the result numbers its documents: a
+  document key in it (the Fassung a Zuordnung, split or merge names, `T1`) counts as that Fassung's SHA-256,
+  the Fassung it is compared against counts too, and who confirmed a Zuordnung and when does not count
+  (whether it is certain does). Adding an earlier Fassung to the case, or confirming with `case match --same`
+  a Zuordnung the finding rests on that was already certain, leaves an unchanged finding usable. Confirming a
+  proposed, uncertain Zuordnung makes it certain, and that is a change: the claim must be reviewed again.
+  Another previous Fassung, Zustand, similarity, certainty or wording is a change too (#207, Paket 7). The stored snapshot is not changed.
 - Each change of a claim's evidence makes a new **evidence state**; an assessment names the state
   it judged (`--state`, shown by `show`), and is only accepted for the current one. **A confirmation
   is accepted only once the evidence is technically verified** (quote found, finding recomputed);
@@ -1081,8 +1273,18 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   is shown nowhere (text, quotes, snapshots and the review notes that judged it read as
   `[gesperrt]`). The reason is a fixed code (`source_withdrawn`, `permission_revoked`,
   `terms_changed`, `privacy`, `legal_requirement`, `editorial_withdrawal`, `other`), never free text.
+  The answer names which ways the block closed and which stay open (the blocked place; case packages, copies
+  for third parties and requests to models outside this machine with the whole document; the document for one's
+  own use; the other places of the document), on the command line and in the Redaktion, whose block form says
+  the same per reason before; `--json` gives the codes under `ways`.
   `--delete` also removes that content from the database (with SQLite `secure_delete`) and the text
-  files; the block row stays as a tombstone with the code. **Limit:** this does not reach copies outside
+  files; the block row stays as a tombstone with the code. Deleting a text version also takes its original
+  out of the document index of the scope at once and, for a deletion in the public area, out of every
+  workspace's index together with the workspace's own text files of it; ended stagings of outputs are
+  swept. If one of these steps fails, the deletion still stands: the answer says what is left (numbers and
+  scope names, never wording or paths), `knowledge verify` reports it, and `originals purge-derived --confirm`
+  finishes it (`documents rebuild-index` too, for the index). What deletions before 19.12.2026 left in an
+  index is reported once by `knowledge verify` and removed the same way. **Limit:** this does not reach copies outside
   the database file (backups, Time Machine, file-system or SSD remnants); complete physical deletion
   and tenant isolation follow in the later security work.
   `prune` lists text versions and history references whose original is gone or no longer permitted
@@ -1102,6 +1304,11 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   `knowledge migrate` applies it on request and shows that no row or value was lost (row counts and
   checksums before and after, every row with a valid uid, no uid changed). A uid opens nothing: every
   read is checked as before.
+- **Schema version 18** (#207, owner decision 5) adds the table `supersession_ends`: one row per ended
+  replacement of a claim by its corrected version (claim, successor, reason code, time, person), never changed
+  or deleted (only the person's name is replaced when personal data are erased). The step adds the empty table with its index and triggers and changes no other row; it runs when
+  a workspace is next opened for writing or with `knowledge migrate`. Until then a store that is only read
+  refuses the database, as at every schema step.
 - **Schema version 17** (#204, ADR-081) adds a mark for every claim text and every quote: a short fingerprint of
   the beginning of its wording, in a table of its own that the database keeps in step with the texts. With it,
   the check „does this text repeat a hidden wording“ looks up the few claims and quotes whose beginning occurs
@@ -1198,7 +1405,40 @@ uv run open-intelligence knowledge article export altersvorsorge --out ENTWURF.m
   version stored earlier with one has a problem, so it is not approved, an earlier approval no longer holds and it
   is not exported; the text itself is never changed. Two `[` in a row always begin a mark, also inside a code span (an index such as `x[[0]]`,
   or the form of a mark itself). `[ [` with a space is accepted instead, but only as a substitute: the page shows
-  `[ [`, not `[[`; a passage cannot show `[[` unchanged. A version saved
+  `[ [`, not `[[`; a passage cannot show `[[` unchanged: also not in the label of a link (`[a [[S1|](…)`) and not
+  with invisible characters (zero width space, soft hyphen …) between the two brackets, which the page does not
+  show (#207, Paket 9). **Quotation marks and shown texts** (owner decision of 19.12.2026, a strict rule): when a
+  passage holds a double quotation mark anywhere, every source mark with a shown text of its own (`[[S16|…]]`,
+  `[[S16 > "…"|…]]`) in it may show only a part of the quote of the same mark, from word boundary to word boundary
+  (`*`, `_`, `~` and quotation marks are left out on both sides, white space is joined; `„liste um Aktien“` is not
+  part of „Positivliste um Aktienfonds“). A mark with a shown text and no quote (`[[S16|Stellungnahme]]`, a
+  Vorschrift) is refused in such a passage. A shown text that holds a quotation mark itself is held to the same.
+  A block quote (a passage of `>` lines, in an article and in a report of a case) counts the same, since a page
+  shows it as a quotation: `> [[S16|frei erfunden]]` is refused, `> [[S16 > "…"]]` and `> [[S16 > "…"|part of the
+  quote]]` are kept (owner decision of 19.12.2026). Outside a block quote and without any double quotation mark in
+  the passage nothing changes. Read as quotation marks are the double forms `"`
+  `«` `»` `“` `”` `„` `‟`, the fullwidth `＂`, the CJK `〝` `〞` `〟`, `⹂` and the double comma ornaments `❝` `❞` `❠`
+  (U+1F676–U+1F678), wherever they stand: in the text, in a shown text, in a link (label and target) and in a code
+  span; only the inside of a mark before `|` (its key and quote) is not read. Where they stand and how they pair is
+  not read, so this refuses more than a reader would take for a quote (false refusals): `„Zitat“ [[S16|so der
+  Verband]]`, `[[S16|…]]“ und weiter`, `Ein 5"-Display und [[S16|…]]`, a mark far from the quotation marks or in
+  another sentence of the passage. A source mark without a shown text whose quote itself holds a double quotation
+  mark (`[[S16 > "sagte „"]]`) counts as one, since the page shows it. Not read: the „ and “ the page draws around
+  the quote of a mark without a shown text, so `[[S16 > "…"]] und [[S16|frei erfunden]]` is kept although the page
+  shows „…“ next to it (the invented text stands outside the drawn marks, as text outside the marks does); a
+  quotation mark in the label of a document or Vorschrift the page shows for `[[S16]]`; single quotation marks
+  (`‚…‘`, `‹…›`, `'…'`, also doubled: `‘‘…’’`, `‚‚…‘‘`) and look-alike signs (`″` U+2033, `〃`, `ʺ`, `ˮ`, the corner
+  brackets `「」` `『』`, `‶` U+2036, `¨`, `˝`) and the keyboard substitutes `,,…''`, `''…''` (two ASCII
+  apostrophes) and ``` ``…'' ``` (`,,frei erfunden [[S16|x]]''` is kept); text outside the marks: the rule checks
+  only the shown text of each mark, not other words between the quotation marks (`„frei erfunden [[S16 >
+  "…"|Positivliste]]“` is kept when „Positivliste“ is part of the quote); a mark
+  without a shown text (`„[[S16]]“` shows its quote or the label of the document, which may be one a person typed);
+  claim and share marks; a table cell is a passage of its own, and in reports each list item too. Reports of a case read the same, each part
+  `Renderer.inline` shows. That a shown part keeps the meaning of the
+  quote (a dropped „nicht“) is semantic support, which no check here assesses. A message about a mark that holds
+  `>` names its key and `> …` (`[[S16 > …]]`), never what follows; a mark that is neither a short key (`[[S16]]`)
+  nor a Vorschrift with `§` and a number (`[[MinStG § 87]]`) or an `Anlage` (`[[Anlage 3]]`) is named `[[…]]`. The last guard of a released page refuses a part with such a mark on its own, also when the checks
+  before it let it pass. A version saved
   before this rule that holds one has the problem „fehlerhafte Marke“: it is not approved, an earlier approval
   no longer holds, and it is not exported (K3a, #201). A released page never refers to a claim the check before the export did not check.
 - **Every passage is reviewed**, not only marked ones: does it assert a checkable fact, and on what
@@ -1211,9 +1451,66 @@ uv run open-intelligence knowledge article export altersvorsorge --out ENTWURF.m
   Unchanged passages keep their review in a new version. Nothing is inferred automatically.
 - **Status**: draft → in_review → approved (only without `problems`), back to draft, or withdrawn
   (with a note). An approval is for one version (by SHA-256) and a stated purpose (`--purpose`); an
-  approved version can be approved for a further purpose. A new version starts as draft. `approval`
-  checks again whenever it is read: a claim blocked after approval makes it no longer hold. Approval
+  approved version can be approved for a further purpose. A new version starts as draft. A withdrawn version
+  stays withdrawn; a new version (a changed text or changed tools) starts again as draft. The Redaktion offers
+  only the steps possible from the present status, and a refused step names the way (#207, Paket 6).
+  `approval` checks again whenever it is read: a claim blocked after approval makes it no longer hold. Approval
   is neither export nor publication (B4).
+- **Tools** („Hilfsmittel“, named on the released page): an entry given replaces the latest version's, an empty
+  entry in the Redaktion clears it, and an entry not given keeps it (command line without `--tools` and without a
+  `Hilfsmittel` line; a `Hilfsmittel: keine angegeben` line, as the working copy writes it, clears it). Changed
+  tools alone make a new version: unchanged passages keep their review, the version needs a new approval.
+- **Fields beside the text** (#207, Paket 9, owner decisions 7 and 17): a title given beside the text (not the
+  text's own `# ` heading, which is a passage), the tools entry, the purpose of an approval or export, the title and
+  purpose of a collection, and the case labels a released page names (one per document and per Vorschrift mark) follow
+  one rule. A field may not repeat hidden wording or the wording of a share the text cites or rests on, and a field a person typed may not hold
+  `[[`, also with invisible characters (zero width space, soft hyphen …) between the brackets. Saving, approving
+  and creating refuse such a field and name the field, never its wording. What was stored before: a version whose
+  tools repeat hidden wording shows them as `[gesperrt]` and has the problem „the tools entry is hidden“, `[[` in
+  its tools or in a title beside the text is a malformed mark (no approval, an earlier one lapses, no export); an
+  approval whose purpose repeats hidden wording no longer holds and is listed as `[gesperrt]`, in every view of the
+  version (its approvals, lapsed approvals, status changes and their problems). The preflight and the last check of
+  an export (inside the transaction that records it) ask again, against hidden wording and the shares the version
+  (for a collection: its parts) cites or rests on: the purpose, the label of every case document and Vorschrift the
+  page and the manifest name, the title and purpose of a collection; a case label that repeats hidden wording holds the
+  export until it is corrected with `case correct`. The label and Fassung of a stored Verlauf finding are printed
+  neutrally instead (the unit key, the kind of the Fassung or the beginning of its SHA-256); the stored snapshot is
+  not changed. When the wording marks are incomplete, a field cannot be checked and is refused („cannot be checked
+  now“), never passed. A released page whose title is not a passage says that the title was checked for hidden
+  wording, not reviewed as a passage. The same rule holds for what leaves outside an article: the recipient,
+  purpose, hosting and every `--full-text` reason of an Auswertungspaket, and what was typed into its case (title,
+  question, the labels, notes and links of its members, the queries and notes of its searches; `[[` only where a
+  person typed it: not in a label a source gave, in a note or in a link), asked before the package is built and again
+  by the decision inside the transaction that records the release. The order file (`case order --output`) and the
+  coverage page (`case coverage --out`) check the whole case the same way (Paket 10, owner decision 3 of 19.12.2026),
+  also a field they do not show (a coverage page is refused for a member's note too), once before the file is made and
+  again in the decision; the way out is `case correct` (a link cannot be corrected: remove the member and add it
+  again). A member's link is checked for hidden and shared wording only, not for `[[` (owner decision 4), as written and as a reader decodes it (`%20`, `+`, and `-` or `_` between words); other encodings (twice encoded, HTML entities) are not decoded (a limit). A label counts as typed by a person (one definition,
+  `CaseStore.typed_label`, owner decision of 19.12.2026) when its document came in by hand (`case add`, the
+  Redaktion's upload and „Dem Fall zuordnen“), from a comparison order (`case import`), or when a person corrected it
+  (`case correct`); a label a connector gave (DIP, Lobbyregister, hearing, consultation) is a source's. In the
+  Redaktion, a document added to a case keeps the title it has as its label, also one a connector stored: it counts
+  as typed all the same (it fails closed: `[[` there holds the output). A text of the case corrected while a package,
+  an order file (`case order --output`), a coverage page (`case coverage --out`) or the comparison pages are made (the
+  case's title or question, a member's label, note or link, a search's query or note, or a search added) refuses
+  that output: the decision compares them with what they were when it was begun; make it again. The output is made
+  from the case as read when it was begun, never from what is stored later, so a text changed and changed back
+  meanwhile never enters it; the rule of typed fields is asked for that reading and for the case as stored at the
+  decision. And the purpose of a share, asked when it is requested and
+  again right before it is stored. A message names the field (`the label of member 3`), never the wording.
+  The purpose of a share that repeats wording hidden later, in the workspace that shared it or in the one it is
+  shared with, or that cannot be checked now, is shown as `[gesperrt]` where the share is read and where the shares
+  of a workspace are listed and in what revoking it gives back (`knowledge share revoke`, also with `--json`); the
+  share itself and whether it may be used do not change. The reason typed when a share is revoked is shown the same
+  way in the workspace that shared (`knowledge share list`, the claim page of the Redaktion); the other workspace
+  never reads it. Case labels are checked
+  where they leave (the export and its last check), not when an article is approved. Notes of members and searches
+  are checked for hidden and shared wording, not for `[[`. Limits: look-alike brackets (U+FF3B, U+27E6) are not `[`;
+  they never open a mark on a page. Invisible format characters other than between two brackets (a right-to-left
+  override in a label) are not refused. The order file and the coverage page are not recorded anywhere once they are
+  written (owner decision 11 of 19.12.2026): unlike a package or an export, they are never reported as affected when
+  a document or a wording in them is hidden later. The name of a case (a slug, `a-z`, `0-9` and `-`) is not
+  checked.
 - **No change over a newer version.** Every change of an article (save, review, joint review, comment,
   proposal and its decision, status, restore) can name the version it was made on (`--basis-version N`;
   the Redaktion always sends the version its page showed). It is compared with the latest version in the
@@ -1263,7 +1560,19 @@ uv run open-intelligence knowledge article export altersvorsorge --out ENTWURF.m
   versions a passage that
   cites such a claim (whatever its wording) or repeats it is hidden on every reading path – body
   (`[gesperrt]`), passages, comparison, internal export, comments, review notes, proposals, status
-  notes and JSON output – and the version cannot be restored.
+  notes and JSON output – and the version cannot be restored. The same holds for a version title that repeats
+  such wording, also one taken from the article because the text has no `# ` heading: it is shown as
+  `[gesperrt]` (article page, versions, command line, the parts of a collection, the uses of a share). The
+  list of articles (`/artikel`, `article list`) shows the title as the article page does: the real title, and
+  `[gesperrt]` only when the title itself repeats hidden wording, its heading passage is hidden or hidden wording
+  runs across passages; a hidden passage of the body alone leaves the title shown (r3-alltag-10). Such a
+  version cannot be approved („der Titel ist gesperrt“), an earlier approval no longer holds, the export
+  preflight refuses it, and the protection decision refuses an output whose title was hidden while it was
+  made; a manifest names a title only as it may be shown. The stored title of an article without a version is
+  asked the same way (list, article page, the editor's first line).
+  A new title that repeats such wording is refused – when an article is created, as a title given beside a text
+  without heading, and as the `Titel` line of an imported file (for a new article before anything is stored);
+  the message names no wording. The title of a collection itself is not checked this way.
 
 ## Preview and released export
 
@@ -1282,7 +1591,12 @@ uv run open-intelligence knowledge article exports --workspace fall-altersvorsor
 
 - **Preview**: the page as it would look, marked *Vorschau – nicht freigegeben, nicht zur Weitergabe*,
   with the review as it stands (*3 von 7 Passagen gültig fachlich geprüft, 4 offen*); any version,
-  hidden passages as `[gesperrt]`, source marks not checked, not recorded.
+  hidden passages as `[gesperrt]`, source marks not checked, not recorded. The page needs the software's
+  `kern/` folder beside it: files already there with the same content stay, missing ones are only added, and
+  anything else at their place (another file, a link, a folder) stops the preview before the page is written;
+  after an update with changed KERN files, use a new folder; a page named `kern` is refused. A target in the
+  store leaves no folder there, also when it is spelled otherwise (`…/STORE/…` for `…/store/…` on a Mac): every
+  output, the preview, the export and the case package compare the folders themselves, not only the path.
 - **Approval binds the source marks**: `article status SLUG approved --purpose … [--case NAME]`
   records what each mark means then – the case, the document's SHA-256 (and text field), the quote's
   place and the SHA-256 of its text, for a Vorschrift the SHA-256 of every Fassung and a digest of the
@@ -1315,6 +1629,11 @@ uv run open-intelligence knowledge article exports --workspace fall-altersvorsor
   may no longer be passed on, a file differs from the manifest, or `manifest.json` itself is missing or
   differs from the manifest recorded with the export, or the evidence state of a cited claim differs
   from the one recorded at export (confirming the claim again on other evidence does not revive it).
+  A folder that is not found where it was written (moved, or not reachable now) is neither *gilt* nor, for its
+  files alone, *betroffen*: the list says „Ordner nicht gefunden oder nicht erreichbar (verschoben?) – Dateien nicht
+  geprüft“ (owner decision 8 of 19.12.2026, B-12), the same for `collection exports`, the Redaktion's export pages
+  and the collection page; the article page lists only exports that are really affected. What the content gives
+  still makes such an export *betroffen*. The recorded folder cannot be pointed at a new place.
   A failure before the export is recorded removes the folder again. An export is never a publication.
 
 ## Redaktion: the local editorial workplace
@@ -1328,7 +1647,16 @@ opens it in the browser (`--no-browser` only prints it, `--port` fixes the port)
 
 - **Fälle**: every case of the workspace with its question, documents and claims; a case page lists the
   claims with their checks (quote, finding, support, usable) and the documents with key (S1, T1 …),
-  role, Fundweg, status and review; documents can be searched by label.
+  role, Fundweg, status and review; documents can be searched by label. A document whose original may not be
+  shown here now (blocked, withdrawn, deleted, or not checkable at the moment) keeps its row, key, role and
+  status, but its label, note, address, Fundweg details and SHA-256 are not shown („[gesperrt]“, or
+  „[derzeit nicht prüfbar]“); the label search does not find it, and the document pickers of the case and
+  claim pages leave it out without renumbering the others. `case show` (also `--json`, where the member
+  gains `hidden` and `uncheckable` and its naming fields are null) follows the same rule
+  (`CaseStore.members_shown`); neither names a newer version of such a member. The list of removed documents
+  shows neither the reason nor the SHA-256 of such an original, and a message that a member or a document of a
+  comparison cannot be read names it by its number and the state only. The values stay stored and come back when
+  the block ends.
 - **Aussagen prüfen**: a claim with its status and its evidence; next to each quote the stored text
   version of the original, opened at the quote and marked, with page, tool version and SHA-256 (the
   whole text version is one click away). Record an assessment for the current evidence state (confirm
@@ -1355,10 +1683,17 @@ without a case (uploads and what the connectors fetched into it); the public are
   shows is derived from the bytes; the strictest copy decides).
 - Blocks hold everywhere, read in one place (`data/blocks.py`): an original whose text version is blocked in
   the knowledge layer is shown by no library page, text version, claim, evidence view, stored-original
-  view or search (`documents search` and every other caller, [docs/documents.md](docs/documents.md)). Two
-  exceptions stand until package 8 of the simplification plan: a blocked, not deleted original is still
-  processed into the document index (nothing of it is shown), and `graph show` still prints values and quotes
-  derived from it; do not take a blocked original in with `graph import`. A block set in the public area holds for every workspace that reads it; a
+  view or search (`documents search` and every other caller, [docs/documents.md](docs/documents.md)), and by
+  no `graph` command: `graph show` and `graph export-ftm` refuse, `graph import` and `graph import-analysis`
+  do not take it in (see Entity store). No refusal or problem message names a blocked original by its SHA-256 or a
+  part of it: it names what you can act on (S1/T1, a member, claim, piece of evidence or text version by its number)
+  or just "an original". A relationship of the knowledge layer to an original that may not be shown now keeps its
+  number, kind and relation, but names the original by nothing (`knowledge show --json`, `entry show --json`, the
+  Redaktion); the topic's list of originals leaves it out. The inventory listings for the operator are the
+  exception (`originals list`, `show`, `legacy-list` and `verify`, and the document lines of `documents status`;
+  see „Names of a blocked original“ above): they keep its SHA-256 and retrieval id, never its names. A blocked or
+  deleted original is not processed into the document index (Paket 11; a row written before the block stays and
+  is withheld; a block set while one run extracts the original does not stop that run, the next is refused). A block set in the public area holds for every workspace that reads it; a
   workspace's own block holds in that workspace. If block data cannot be read, nothing is shown. Every
   question about blocks is read twice, through the indexes and from the tables alone; if the two readings
   differ for what is asked, the block data counts as damaged and the question is refused instead of
@@ -1423,12 +1758,25 @@ without a case (uploads and what the connectors fetched into it); the public are
   deleted case's assignments. If `case delete` stops half way, `case list` names the unfinished deletion and
   repeating `case delete NAME` finishes it.
 - `case add` (and every other way into a case) takes only a document that may be read now and is not blocked.
+  In a collection run (`case collect`, `case hearing`, `case consultation`) such a document ends nothing: it is
+  not added and is reported as a problem of this one document ("original 1a2b3c4d5e6f may not be read here now
+  (blocked) …", once per original, never with its title or label); the run goes on with the rest, prints its
+  report and ends as partial (exit code 3). This holds also for a document that is already a member and was
+  blocked since: it is refused, not found again. A register entry refused so contributes none of its statements
+  and no draft bill it names, also where the draft bills are taken from the entries already stored
+  (`case collect … --no-lobbyregister --draft-bill`, and `case consultation NAME` without URL, which then also
+  ends as partial); a refused DIP target's printed-matter number starts no register search. `case add` by hand still ends with the error. When it cannot be checked now
+  whether a document may be read (the answer is open), the run ends with an error: nothing is decided on it.
 - A topic's page lists and counts only documents that may be read now and are not blocked (the library's
   gate); a claim whose text is hidden is listed without text, and the note of a relationship is hidden with
   either of its ends. The same holds for the reason of a removal (of an assignment, a contradiction or a
   case member): it is shown only while what it is about may be shown, by the one check of every reader
   (`ScopeContext.may_show` for originals). When an original, a claim or an entry is deleted, the notes and
   removal reasons of its relationships are erased; who removed what and when stays.
+- The list of topics („Themen“, `/themen`) counts only what may be shown: claims that are not blocked, not
+  deleted and whose text is not hidden („strittig“ only among them), contradictions only between such claims,
+  and cases only when they are assigned to the topic or are the case of a counted claim. A topic's page can
+  therefore show more claims (a blocked one as a box without text) than the list counts.
 - Deleting a case ends its assignments to topics with a note, so a new case of the same name inherits none.
 - Rules live in `KnowledgeStore` (`add_topic`, `assign`, `contradict`, `unlink`) and `CaseStore.remove`; the
   Redaktion (`redaktion/topics.py`) and the command line (`knowledge entry add`, `knowledge link`, `knowledge
@@ -1454,6 +1802,9 @@ and of the public area.
 - Each workspace is asked with its own rules: a document that is blocked or may not be read there now, and a
   claim that is not usable there now (not evidenced, not decided, superseded, text hidden), is no hit and is
   not counted, in any number, facet or topic. What this workspace blocked is no hit from another one either.
+- At most 200 claims are shown per workspace (and for the public area), in the order of the claim index; the
+  topic filter is applied before that limit. If more usable claims match, the area says „weitere Treffer
+  möglich; die Suche enger fassen“, as the document search does. Claims that are not usable never lead to it.
 - Claims are found through a claim index per workspace (derived data, `knowledge claim-index` rebuilds it);
   every hit is checked again in its workspace at the moment of the search, so a block or a new decision
   takes effect without rebuilding. A hit names workspace, case, the checks, the evidence with its place and
@@ -1555,10 +1906,24 @@ article versions of one workspace; it holds no text of its own and never has mor
   name; Word, PowerPoint, Excel, JSON and binary files are refused, because a quote from them could not be
   verified yet.
 - Title, author and date are stored as you state them; so is an optional public address. Without an
-  address the document is internal and confidential. The date is a year, a month or a day that exists
-  (`2026`, `2026-11`, `2026-11-20`; no month 13, no 30 February), the same in `originals import --date`.
+  address the document is internal and confidential: its page and the lists say „Weitergabe: nicht geklärt“ while
+  any stored copy of the same bytes is such an internal upload, and no export passes anything of it on. Before an
+  approval, the article page and `knowledge article problems` name each passage that rests on one, as the export
+  collects the originals: a supporting quote of a cited claim, the Fassungen of a cited Verlauf finding, and a
+  document or quote mark (`[[S1]]`, named by its key, never with the quoted words). Nothing is named for a hidden
+  passage or hidden evidence. Limit: a Vorschrift mark (`[[§ 1]]`) is checked only by the export, because its
+  Fassungen are known only from the Verlauf computed again; marks are read in the case of the cited claims. The
+  date is a year, a month or a day that exists (`2026`, `2026-11`, `2026-11-20`; no month 13, no 30 February), the
+  same in `originals import --date`.
 - External AI processing is allowed only if you choose it explicitly. A stated address never allows it by
   itself (ADR-072); a website that forbids it, or the workspace level `keine_externe_ki`, refuses it.
+- If the same file is already stored where this workspace reads (its own documents or the public area, never
+  another workspace), the message after the upload names the earlier copies the library shows, by upload date
+  and page, and warns when the new copy changes what may be passed on: a copy without a public address bars
+  passing on every copy of these bytes, so it names the command that deletes the new copy again
+  (`originals delete ID --workspace NAME --confirm`). `originals import` prints the earlier copies and the
+  same warning; like `originals list`, it also names copies the library hides. The file is stored
+  either way; if the earlier copies cannot be looked up, only the hint is left out (#207, Paket 6).
 - Optionally the document becomes a confirmed member of a case, so a quote from it can be added to the
   case's claims at once.
 - Its text version (for verified quotes) and its search index are made as a background job with a
@@ -1622,6 +1987,7 @@ Part two (B6), in the same Redaktion under **Artikel**:
   still hold. Nothing is published or uploaded.
 - **Review effort by kind of rendering** (C1.0d, ADR-068). The machine checks wording; people judge content.
   - **Verbatim claims:** A *verbatim claim* is made from a quote (or from a computed history finding). The system writes its text (source reference and quote) and checks it against the stored original. It is usable without a review of its wording, and only as a source statement, never as a fact. It stops being usable as soon as its quote, source or evidence state changes, or a person rejects it, doubts it or asks for more research.
+  - **Where „Laut …“ comes from** (Paket 10, owner decision 15 of 19.12.2026). The source reference of a new verbatim claim names only what a source delivered, never what you typed: the label a connector gave the document in the case (DIP, Lobbyregister, hearing, consultation) if nobody corrected it; for a file you imported (Redaktion upload, `originals import`), its file name, never the title, author or date typed at the import; otherwise the title the connector stored, then the file name. A label you typed (`case add --label`, the Redaktion's upload or „Dem Fall zuordnen“, `case import`, `case correct`) still stands beside the quote as the document's name, but is not the source reference. So give files telling names: the file name, too, was chosen by a person (a limit). A claim from a history finding names the case's Verlauf. Existing claims keep their reference; `knowledge claim typed-sources [--json]` lists, read only, those whose stored reference differs from the one a new claim would get (number, case, stored and new reference; a hidden claim by number and „verborgen“ only, a reference that repeats hidden wording as [gesperrt]). It reads every verbatim claim once (about a minute for 100,000) and records nothing; what happens to each is your decision.
   - **Own claims:** Every claim in a person's own words states its rendering: paraphrase, summary, interpretation (conclusion or assessment) or cross-source analysis. Such claims, claims from before this change (rendering unknown) and model proposals need a person's decision, however many of their quotes are verified.
   - **Review view:** The claim page shows each original passage with context, the document title and page, and links to the stored text and the original document (a PDF opens at that page; other originals are shown as plain text, never as a web page).
   - **More research:** a new decision. The claim stays unusable and is listed under „Offene Prüfungen“ with its note.
@@ -1641,7 +2007,18 @@ Part two (B6), in the same Redaktion under **Artikel**:
 Protection for local use: requests for other host names than 127.0.0.1/localhost are refused; without
 the start token's session cookie (`HttpOnly`, `SameSite=Strict`) nothing is shown; every form carries
 a CSRF token and must come from the same origin; pages are escaped and sent with a strict
-Content-Security-Policy, no caching and no referrer to other sites. Every request builds its own store
+Content-Security-Policy, no caching and no referrer to other sites. These headers come with every answer,
+also with refusals, 404 pages, static files and the answer to an unexpected error; an answer that sets a
+stricter policy of its own (a PDF original) keeps it. A message in the address (`?ok=`) is shown only if the
+Redaktion made it; a text someone puts into a link is not shown as a message of the program. Two Redaktionen
+started in the same browser (for example on two ports) no longer lock each other out: the cookie keeps the
+sessions of up to eight of them, and each opens only with its own. Foreign characters in the start token, the
+cookie or the form key are refused, never a server error. A form may carry up to 100,000 fields (a joint review
+of a long article) and a text field up to 12 MB as sent (an article as long as an importable one, URL-encoded,
+in any script and with any line ends); the limit of the whole request stays. The page „Original“ shows a text
+original that is not UTF-8 (for example windows-1252) with its umlauts, in the charset its content type names
+or else as windows-1252 (a `charset=` written inside a plain text is not taken); the stored bytes are unchanged
+(#207, Paket 5). Every request builds its own store
 for the one workspace chosen at start. It is **not** a multi-user application and does not protect
 against other users of the same machine; users, roles and tenants are a later layer (docs/plan.md).
 The start address works once: it opens a session with a token of its own, and using the address
@@ -1687,6 +2064,26 @@ uv run open-intelligence graph revoke-source <sha256> --actor "your-name"
   original in the original store (operations `read` and `reference`) and refuse
   the whole output if one is not permitted or no longer stored. `--actor` is
   not authentication.
+- Blocks of the knowledge layer hold here too (here and, for a workspace, in the
+  public area): `show` and `export-ftm` refuse the whole output if one
+  contributing original is blocked; a `show` whose matches all rest on blocked
+  originals answers exactly as one that matches nothing (`No entity matches`,
+  same exit code), and so does a name, alias or earlier name that only a blocked
+  original gives, even where other originals say other things about the entity.
+  The originals that name a relationship's two ends (the names printed beside
+  it) get the full disclosure check too, not only the block check: if one of
+  them does not permit `read` and `reference` here, `show` refuses. `import` and `import-analysis` refuse a
+  blocked original (asked before its bytes are read and again just before
+  anything is written). A refusal does not name a blocked original, not even by
+  its SHA-256; it says how many contributing originals are blocked. A relationship
+  counts the originals that name its two ends too. **A plain block deletes nothing
+  from `graph.sqlite3`:** values and quotes imported before the block stay stored.
+  `knowledge block ... --delete` erases there only the wording it removes from the
+  knowledge layer (see the K2 erasure paragraph above); everything else derived
+  from the original (entities, relationships, register values, locators) stays
+  until `graph revoke-source <sha256>` removes it, with the SHA-256 of the
+  original whose text version you blocked. `stats` and `revoke-source` keep
+  working. If block data cannot be read, the commands refuse.
 - Demo without network: `python scripts/tether_graph_demo.py DIR`.
 - Mapping, identity rules and what FtM cannot carry: [docs/ftm-mapping.md](docs/ftm-mapping.md).
 
