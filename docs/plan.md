@@ -144,6 +144,15 @@ Kennungen, Prüfaufwand nach Art der Wiedergabe), Plan in [c1-plan.md](c1-plan.m
   Buchprojekte, Exporte), in der Mitte der aktive Arbeitsbereich, rechts der Kontext (Belege,
   Originaltext, Prüfentscheidungen, KI-Textvorschläge); noch nicht gebaute Bereiche sind in der
   Navigation als „Phase C“ gekennzeichnet.
+- **Fließtext mit unveränderbaren Zitaten** (Entscheidung der Eigentümerin vom 22.12.2026,
+  [ADR-082](architecture/decisions/0082-flowing-text-with-locked-quotes.md)): aktiver Baustein, zweite Textart
+  neben den Artikeln. Ein Modell schreibt den Entwurf, ein zweites meldet Hinweise, die Autorin ändert im
+  Editor und gibt den ganzen Text einmal frei. Der wörtliche Abgleich jedes Dokument-Zitats, Sperren und
+  Weitergaberegeln bleiben erzwungen. Die Hinweise des prüfenden Modells sind Vorschläge und kein
+  automatisches Urteil über semantische Stützung; dieses Ziel bleibt aufgegeben, und ein freigegebener Text
+  weist die Stützung als nicht einzeln von einer Person bestätigt aus. Reihenfolge: Modellanschluss
+  (Schreiber, Prüfer), Rechercheauftrag mit Funden, Lücken und fehlenden Quellen, Editor in der Redaktion,
+  Druckfassung mit Fußnoten und SEO-Angaben. Die Artikel mit Passagenprüfung bleiben unverändert.
 - Aus der bisherigen Planung: G2 als Vorschlagsquelle, G3 als Akteursübersicht (Organisationen),
   Monitoring-Anschluss, öffentliche Bibliothek und Upload erst nach Lobbyregister-Compliance und
   rechtlicher Prüfung.
