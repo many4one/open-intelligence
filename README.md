@@ -117,6 +117,7 @@ python scripts/lobby_pilot.py examples/pilot-lobby-registers.json STORE OUT
   **Redaktion** in the browser (127.0.0.1 only). The command line and the Redaktion use the same rules.
   On macOS `scripts/redaktion-starten.sh STORE_DIR` starts it without typing: a dialog offers the public area,
   the store's private workspaces or a new workspace with its protection level.
+  For a double click, put a file `NAME.command` on the desktop that calls the script with the store directory.
   `scripts/uebungsbestand-anlegen.sh NEW_DIR` makes a practice store with three invented documents and a case;
   a short guide in German is [docs/redaktion-kurzanleitung.md](docs/redaktion-kurzanleitung.md).
 - **Entity store** (SQLite) with FollowTheMoney export; equal names are never merged (kept, no active

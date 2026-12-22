@@ -70,13 +70,13 @@ def start(store, tmp_path, *answers):
         if address:
             process.terminate()               # as closing its window does
         code = process.wait(timeout=120)
+        if address:                           # the Redaktion ended with its launcher: nothing listens any more
+            with socket.socket() as probe:
+                assert probe.connect_ex(("127.0.0.1", int(address))) != 0, "the Redaktion is still running"
     finally:
         guard.cancel()
         end()
         process.wait()
-    if address:                               # the Redaktion ended with its launcher: nothing listens any more
-        with socket.socket() as probe:
-            assert probe.connect_ex(("127.0.0.1", int(address))) != 0, "the Redaktion is still running"
     said = "".join(said)
     offered = next((line[len("Auswahl: "):].split("|") for line in said.splitlines() if line.startswith("Auswahl: ")),
                    None)
