@@ -47,9 +47,10 @@ from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.protection import Output
 from open_intelligence.data.scope import PROTECTION_LEVELS
 from open_intelligence.knowledge import store as knowledge_store
-from open_intelligence.knowledge import erasure, marks as marks_module, texts
+from open_intelligence.knowledge import erasure, flowtext, marks as marks_module, texts
 from open_intelligence.knowledge import shared
 from open_intelligence.knowledge import articles as articles_module
+from open_intelligence.knowledge.articles import FLOW_NO_EXPORT
 from open_intelligence.knowledge.articles import (HIDDEN, LABEL, Articles, claim_mark, claim_marks, field_obstacles,
                                                   malformed_marks, share_mark, share_marks)
 from open_intelligence.knowledge.store import BASIS_HOLDS, KnowledgeError, row_number
@@ -205,6 +206,10 @@ class Exporter:
         raw = self.articles._raw_version(slug, number)
         if raw is None:
             raise KnowledgeError(f"article {slug} has no version")
+        if flowtext.form_of(raw["parser"]):
+            # Fail closed (ADR-082): nothing is checked, verified or recorded for an export that cannot be made.
+            return {"version": raw, "approval": None, "claims": [], "marks": {}, "sources": [], "shares": [],
+                    "notices": [], "obstacles": [FLOW_NO_EXPORT]}
         try:
             self.k.authority.require(Operation.REFERENCE)
         except StoreError:
@@ -637,6 +642,8 @@ class Exporter:
         raw = self.articles._raw_version(slug, number)
         if raw is None:
             raise KnowledgeError(f"article {slug} has no version")
+        if flowtext.form_of(raw["parser"]):     # the page states the review of single passages (ADR-082)
+            raise KnowledgeError(f"no preview: {FLOW_NO_EXPORT}")
         shown, _ = subject.shown()
         if shown["body"] is None:
             raise KnowledgeError(f"version {raw['number']} {shown['protected']}; no preview")

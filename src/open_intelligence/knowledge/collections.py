@@ -31,8 +31,9 @@ from open_intelligence.core.foundation import digest
 from open_intelligence.data import output
 from open_intelligence.data.scope import PROTECTION_LEVELS
 from open_intelligence.knowledge import store as knowledge_store
-from open_intelligence.knowledge import erasure, hash_rules, texts
-from open_intelligence.knowledge.articles import HIDDEN, _SLUG, Articles, VersionConflict, field_obstacles
+from open_intelligence.knowledge import erasure, flowtext, hash_rules, texts
+from open_intelligence.knowledge.articles import (FLOW_NO_PART, HIDDEN, _SLUG, Articles, VersionConflict,
+                                                  field_obstacles)
 from open_intelligence.knowledge.export import (ExportError, Exporter, _e, affected_by_deletion, folder_found,
                                                not_recorded, release, verify_files)
 from open_intelligence.knowledge.store import COLLECTION_KINDS, KnowledgeError
@@ -218,6 +219,8 @@ class Collections:
             raw = self.articles._raw_version(article_slug, number)
             if raw is None:
                 raise KnowledgeError(f"part {position}: article {article_slug} has no version")
+            if flowtext.form_of(raw["parser"]):
+                raise KnowledgeError(f"part {position}: {FLOW_NO_PART}")
             listed.append({"article_uid": article["uid"], "slug": article_slug, "version": raw["number"],
                            "version_uid": raw["uid"], "sha256": raw["sha256"], "title": raw["title"]})
         latest = self._version(slug)

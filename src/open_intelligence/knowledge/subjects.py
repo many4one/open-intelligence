@@ -28,8 +28,8 @@ from __future__ import annotations
 
 from open_intelligence.data import protection
 from open_intelligence.data.protection import Facts
-from open_intelligence.knowledge import marks as marks_module
-from open_intelligence.knowledge.articles import HIDDEN, field_obstacles
+from open_intelligence.knowledge import flowtext, marks as marks_module
+from open_intelligence.knowledge.articles import FLOW_NO_EXPORT, HIDDEN, field_obstacles
 from open_intelligence.knowledge.store import BASIS_HOLDS, KnowledgeError
 
 _TOKEN = protection.resolver_token(__name__)
@@ -136,6 +136,9 @@ class ArticleVersionSubject:
         else:
             levels = (level,)
         granted = None
+        if self._purpose is not None and flowtext.form_of(raw["parser"]):
+            # Fail closed (ADR-082): no released output of a flowing text is built yet, by whatever way it is asked.
+            obstacles.append(f"version {raw['number']} of {self._slug}: {FLOW_NO_EXPORT}")
         if self._purpose is not None:
             granted = next((a for a in raw["approvals"] if a["purpose"] == self._purpose), None)
             if raw["status"] != "approved" or granted is None or granted["version_sha256"] != raw["sha256"]:

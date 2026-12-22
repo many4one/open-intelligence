@@ -64,3 +64,19 @@ what the machine can prove: that a quoted wording stands in the stored original.
 - A measurement on real documents of how many such errors pass belongs to the acceptance of the checker.
 - Open, each an owner decision: the citation style for print, a second checker from another provider,
   fetching from arbitrary addresses and web search, figures from statistics and calculations made from them.
+
+## Implementation: store layer (22.12.2026)
+
+Built without a schema step, as a second reading of articles (`knowledge/flowtext.py`, `knowledge/articles.py`):
+
+- A Fließtext is an article whose versions carry `fliesstext-v1/<form>` in `article_versions.parser`. An article
+  never holds both kinds. The form is part of the version; the opinion line is derived from it.
+- A document quote is a verbatim claim cited as `[[A<number>]]` alone, resting on exactly one quote. Its place
+  is read again at every save, in `problems()` and inside the release. Source marks, shown texts and shares are
+  refused in a Fließtext. Blocking, withdrawal and erasure act on it as on every claim and article.
+- An interview quote is a block quote that cites nothing and whose last line is `— Name, JJJJ-MM-TT`.
+- A hint is a text proposal with an encoded first line (kind, explanation) and an optional replacement. The
+  release is refused while any hint or proposal of any version of the article is undecided.
+- Fail closed until built: export, preview, collections and every released output refuse a Fließtext.
+- Not built yet: which paragraph is by the author and which by a model (point 2), the rule for drafts sent to a
+  model, pages and export, the editor.

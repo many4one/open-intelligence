@@ -672,6 +672,53 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^not reviewed$", "noch nicht geprüft"),
     (r"^no label$", "keine Kennzeichnung"),
     (r"^review lapsed .*$", "Prüfung verfallen: Text, Kontext oder Belege haben sich geändert"),
+    # a flowing text with locked quotes (ADR-082): the rules of its body, its locked quotes, its hints
+    (r"^a flowing text has exactly one title: .*$",
+     "Ein Fließtext hat genau einen Titel: eine Überschrift der Ebene 1 („# …“) mit Text."),
+    (r"^a flowing text cites a document only through a locked quote .*$",
+     "Ein Fließtext zitiert ein Dokument nur über ein gesperrtes Zitat ([[A<Nummer>]] einer wörtlichen Aussage); "
+     "eine Quellenmarke ist darin nicht möglich."),
+    (r"^a locked quote is cited as \[\[A<number>\]\] alone: .*$",
+     "Ein gesperrtes Zitat wird nur als [[A<Nummer>]] zitiert: sein Wortlaut kommt aus dem gespeicherten Original, "
+     "ein angezeigter Text ist nicht möglich."),
+    (r"^a flowing text cites no share .*$", "Ein Fließtext zitiert keine Teilung ([[G:…]])."),
+    (r"^a block quote of a flowing text is one locked quote .*$",
+     "Ein Blockzitat im Fließtext ist ein gesperrtes Zitat ([[A<Nummer>]] allein) oder ein Interviewzitat, das "
+     "nichts zitiert und dessen letzte Zeile „— Name, JJJJ-MM-TT“ lautet."),
+    # with its ending only: the bare sentence is the one of an ordinary article (``Articles._changed_since``)
+    (r"^claim A(\d+) is not usable now; a flowing text cites only locked quotes$",
+     "A\\1 ist derzeit nicht verwendbar; ein Fließtext zitiert nur gesperrte Zitate."),
+    (r"^claim A(\d+) is no verbatim claim: .*$",
+     "A\\1 ist keine wörtliche Aussage: nur ein Wort für Wort aus einem gespeicherten Original übernommenes Zitat "
+     "ist ein gesperrtes Zitat."),
+    (r"^claim A(\d+) does not rest on exactly one quote\b.*$", "A\\1 beruht nicht auf genau einem Zitat."),
+    (r"^claim A(\d+) is not verbatim: .*$",
+     "A\\1 ist nicht wörtlich belegt: das Zitat steht nicht mehr an der gespeicherten Stelle."),
+    (r"^claim A(\d+) cannot be verified now\b.*$",
+     "Das Zitat von A\\1 lässt sich jetzt nicht prüfen (Textfassung oder Original nicht lesbar, oder das Zitat "
+     "ist gesperrt)."),
+    (r"^the source of claim A(\d+) may not be passed on: (.+)$",
+     "Die Quelle von A\\1 darf nicht weitergegeben werden: {any:2}"),
+    (r"^(\d+) hints or proposals are not decided, e\.g\. (\d+); .*$",
+     "\\1 Hinweise oder Vorschläge sind noch nicht entschieden (zum Beispiel Nr. \\2); bitte jeden übernehmen "
+     "oder so lassen."),
+    (r"^hint (\d+) proposes no new wording; it can only be left as it is$",
+     "Hinweis \\1 schlägt keinen neuen Wortlaut vor; er lässt sich nur so lassen."),
+    (r"^the passage of proposal (\d+) \(version (\d+)\) is not found unchanged in version (\d+); .*$",
+     "Die Passage zu Vorschlag \\1 (Version \\2) steht in Version \\3 nicht mehr unverändert; er lässt sich "
+     "nur so lassen."),
+    (r"^(?:no review of a passage|no joint review): a flowing text .*$",
+     "Ein Fließtext hat keine Prüfung einzelner Passagen."),
+    (r"^(?:no preview: )?a flowing text \(ADR-082\) cannot be exported or previewed yet: .*$",
+     "Ein Fließtext lässt sich noch nicht exportieren oder als Vorschau zeigen: die freigegebene Seite eines "
+     "Artikels sagt, jede Passage sei einzeln geprüft, und das gilt für ihn nicht."),
+    (r"^a flowing text \(ADR-082\) cannot be part of a collection yet: .*$",
+     "Ein Fließtext kann noch kein Teil einer Sammlung sein."),
+    (r"^this article is a flowing text; .*$",
+     "Dieser Artikel ist ein Fließtext; eine Version eines gewöhnlichen Artikels (eine importierte Datei, eine "
+     "übernommene Aussage) kann nicht folgen."),
+    (r"^this article has versions of an ordinary article; a flowing text is a new article$",
+     "Dieser Artikel hat Versionen eines gewöhnlichen Artikels; ein Fließtext ist ein neuer Artikel."),
 )]
 STATUS = {"draft": "Entwurf", "in_review": "in fachlicher Prüfung", "approved": "freigegeben",
           "withdrawn": "zurückgezogen"}

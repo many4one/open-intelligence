@@ -52,6 +52,8 @@ HEAVY = frozenset({
     "test_p13_alte_trennschluessel_kill", "test_p13_verdichten_kill",
     # the start dialog and the practice store, 5 seconds or more
     "test_starter",
+    # flowing text with locked quotes (ADR-082), 5 seconds or more
+    "test_flowtext",
 })
 
 
