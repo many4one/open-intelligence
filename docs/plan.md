@@ -153,6 +153,9 @@ Kennungen, Prüfaufwand nach Art der Wiedergabe), Plan in [c1-plan.md](c1-plan.m
   weist die Stützung als nicht einzeln von einer Person bestätigt aus. Reihenfolge: Modellanschluss
   (Schreiber, Prüfer), Rechercheauftrag mit Funden, Lücken und fehlenden Quellen, Editor in der Redaktion,
   Druckfassung mit Fußnoten und SEO-Angaben. Die Artikel mit Passagenprüfung bleiben unverändert.
+  Stand: Schreiber und Prüfer lassen sich über `scripts/fliesstext.sh` am Übungsbestand starten, mit
+  Kostenschätzung vor dem Senden und einer Obergrenze je Auftrag
+  ([Kurzanleitung](redaktion-kurzanleitung.md)); in der Redaktion gibt es dafür noch keine Seite.
 - Aus der bisherigen Planung: G2 als Vorschlagsquelle, G3 als Akteursübersicht (Organisationen),
   Monitoring-Anschluss, öffentliche Bibliothek und Upload erst nach Lobbyregister-Compliance und
   rechtlicher Prüfung.

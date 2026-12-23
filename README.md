@@ -120,6 +120,9 @@ python scripts/lobby_pilot.py examples/pilot-lobby-registers.json STORE OUT
   For a double click, put a file `NAME.command` on the desktop that calls the script with the store directory.
   `scripts/uebungsbestand-anlegen.sh NEW_DIR` makes a practice store with three invented documents and a case;
   a short guide in German is [docs/redaktion-kurzanleitung.md](docs/redaktion-kurzanleitung.md).
+  The writer and the checker of a flowing text (ADR-082) are started with `scripts/fliesstext.sh`: an order to a
+  model outside this machine is estimated first, and sent only with a stated upper limit of its cost; the guide
+  says how, and how the key is entered with `scripts/claude-schluessel.sh`.
 - **Entity store** (SQLite) with FollowTheMoney export; equal names are never merged (kept, no active
   user today).
 - **Docker** setup with a mounted data directory: [docs/deployment.md](docs/deployment.md).

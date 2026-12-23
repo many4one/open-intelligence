@@ -1348,6 +1348,56 @@ class Articles:
                                                "read")
         return None
 
+    def offerable(self, case: str) -> list[dict]:
+        """The verbatim claims of ``case`` a writer of a flowing text can be offered (ADR-082, point 3), in the
+        order of their ids: ``{claim, text, problem}``. ``problem``: why the claim is no locked quote now
+        (``_locked_quote``), or None; ``text``: as ``KnowledgeStore.claims`` shows it (None while hidden). Reads
+        only, and only the claims of the one case."""
+        if not isinstance(case, str) or not case.strip():
+            raise KnowledgeError("name the case whose verbatim claims are listed")
+        from open_intelligence.cases.store import CaseStore
+        CaseStore(self.k.ctx).get(case)        # a case that does not exist is said so, not shown as empty
+        found = []
+        for row in self.k.claims(case=case):
+            if row.get("rendering") != "woertlich":
+                continue
+            problem = self._locked_quote(row["id"])
+            found.append({"claim": row["id"], "text": row["text"], "problem": problem["problem"] if problem else None,
+                          "external": None if problem else self._not_external(row["id"])})
+        return found
+
+    def _not_external(self, claim: int) -> str | None:
+        """Why the rules of a source of claim ``claim`` do not let its wording go to a model outside this
+        machine, or None: the stored and the current rules of every stored copy of every original the claim
+        rests on, asked as the store asks them (``OriginalStore._permitted``). Information for the list of
+        ``offerable`` only: it reads, decides nothing and looks at neither blocks nor the protection level; the
+        guard of the order decides (``data.protection.decide_model_request``)."""
+        authority = self.k.authority
+        try:
+            for sha in self.k.rests_on([claim])[claim]["originals"]:
+                for holder in self.k.ctx.readable():
+                    if not holder.exists():
+                        continue
+                    for retrieval in holder.list(authority=authority, sha256=sha):
+                        holder._permitted(retrieval, authority, Operation.EXTERNAL_PROCESS)
+        except StoreError as error:
+            return error.detail or error.code
+        except (KnowledgeError, OSError, sqlite3.Error):
+            return "its source cannot be checked now"
+        return None
+
+    def open_drafts(self, slug: str) -> list[int]:
+        """The proposals on the latest version of an article that are no hints and that no person decided
+        yet, by id. Reads only, and no wording."""
+        article = self.article(slug)
+        with self.k._db() as db:
+            rows = db.execute(
+                "SELECT p.id, p.text FROM text_proposals p JOIN article_versions v ON v.id = p.version LEFT JOIN "
+                "proposal_decisions d ON d.proposal = p.id WHERE v.article = ? AND d.proposal IS NULL AND "
+                "v.number = (SELECT MAX(number) FROM article_versions WHERE article = ?) ORDER BY p.id",
+                (article["id"], article["id"])).fetchall()
+        return [row["id"] for row in rows if flowtext.decode_hint(row["text"]) is None]
+
     def _not_passable(self, claim: int) -> dict | None:
         """Why the source of a locked quote may not be passed on now (ADR-082, point 3: the share rules of each
         source), as ``{code, claim, problem}``, or None: the rule of the export for excerpts of an original

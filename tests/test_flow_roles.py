@@ -22,7 +22,8 @@ from open_intelligence.knowledge.flowroles import FlowRunError, check_draft, wri
 from open_intelligence.knowledge.store import DISCARDED_RUN, KnowledgeError, KnowledgeStore
 from open_intelligence.redaktion.messages import german
 
-from flow_model_helpers import KEY, LOCAL, WITH_CONSENT, Net, answer, hints, hosted, local, register, rows
+from flow_model_helpers import (KEY, LIMIT, LOCAL, WITH_CONSENT, Net, answer, hints, hosted, local, priced, register,
+                                rows)
 from test_flowtext import ACTOR, AUTH, PURPOSE, Q1, Q2, Q3, Q4, body, flow, ordinary, s  # noqa: F401
 
 OPEN = "Ein offenes Papier nennt eine Quote von vierzig Prozent für alle Gremien"
@@ -381,16 +382,17 @@ def test_an_external_run_is_recorded_as_external_from_its_proof(s, net):
     outside = Articles(KnowledgeStore(s["ctx"], WITH_CONSENT))
     net.addresses = ("203.0.113.5",)
     net.replies = [answer(f"Ein Satz [[A{claim}]].")]
-    fails(lambda: write_draft(articles, "text", hosted(), actor=ACTOR, instruction="Schreibe.", offered=[claim],
-                              env={}), "not_sent")                       # no consent for the run
+    fails(lambda: write_draft(articles, "text", priced(), actor=ACTOR, instruction="Schreibe.", offered=[claim],
+                              env={}, limit_usd=LIMIT), "not_sent")                       # no consent for the run
     assert net.posted == [] and runs(s) == [] and proof_files(s) == []
-    made = write_draft(outside, "text", hosted(), actor=ACTOR, instruction="Schreibe.", offered=[claim], env={})
+    made = write_draft(outside, "text", priced(), actor=ACTOR, instruction="Schreibe.", offered=[claim], env={},
+                       limit_usd=LIMIT)
     row, = runs(s)
     assert row["external"] == 1 and row["inputs"] == [free.sha256] and made["proposals"]
     assert row["configuration"]["run_proof"]["endpoint_classes"] == ["external"]
     # the next run may not go outside with a quote of an original that forbids it, offered now …
-    fails(lambda: write_draft(outside, "text", hosted(), actor=ACTOR, instruction="Schreibe.", offered=[s["q1"]],
-                              env={}), "not_sent")
+    fails(lambda: write_draft(outside, "text", priced(), actor=ACTOR, instruction="Schreibe.", offered=[s["q1"]],
+                              env={}, limit_usd=LIMIT), "not_sent")
     assert len(net.posted) == 1
 
 
@@ -1108,7 +1110,8 @@ def test_a_failed_run_at_an_external_endpoint_is_recorded_as_external(s, net, mo
     net.addresses = ("203.0.113.5",)
 
     def write():
-        return write_draft(outside, "text", hosted(), actor=ACTOR, instruction="Schreibe.", offered=[claim], env={})
+        return write_draft(outside, "text", priced(), actor=ACTOR, instruction="Schreibe.", offered=[claim], env={},
+                           limit_usd=LIMIT)
     net.replies = [answer(f"Ein Satz [[A{s['q3']}]].")]
     error = fails(write, "answer")
     row = runs(s)[-1]

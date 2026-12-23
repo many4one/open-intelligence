@@ -91,6 +91,15 @@ def hosted() -> ModelConfig:
     return ModelConfig(HOSTED, "m", api_key=KEY, provider="anthropic")
 
 
+LIMIT = 5.0       # USD: above the upper bound of every order of these tests at the prices of ``priced``
+
+
+def priced() -> ModelConfig:
+    """``hosted`` with prices, so that the cost of an order can be bounded (``knowledge.flowcost``)."""
+    return ModelConfig(HOSTED, "m", api_key=KEY, provider="anthropic", price_input_per_mtok=3.0,
+                       price_output_per_mtok=15.0)
+
+
 def rows(path, sql: str, *args) -> list[dict]:
     with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as db:
         db.row_factory = sqlite3.Row

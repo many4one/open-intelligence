@@ -1,6 +1,8 @@
 #!/bin/bash
-# Makes a practice store: a private workspace "uebung" with the three invented documents of examples/uebung/
-# and a case "musterrente" that holds them. Everything in it is invented; nothing is fetched from the network.
+# Makes a practice store: a private workspace "uebung" with the three invented documents of examples/uebung/,
+# a case "musterrente" that holds them, four verbatim claims (A1 to A4) and the stub of a flowing text
+# "musterrente-bericht" to try the writer and the checker on (scripts/fliesstext.sh). Everything in it is
+# invented; nothing is fetched from the network.
 #
 #     scripts/uebungsbestand-anlegen.sh NEW_STORE_DIR [ACTOR]
 #
@@ -17,14 +19,17 @@ fi
 if [ -n "${OI_STARTER_PYTHON:-}" ]; then python=("$OI_STARTER_PYTHON"); run=("$OI_STARTER_PYTHON" -m open_intelligence)
 else python=(uv run --project "$here" python); run=(uv run --project "$here" open-intelligence); fi
 oi() { "${run[@]}" "$@" --store "$store" --actor "$actor"; }
+fl() { "${python[@]}" -m open_intelligence.redaktion.fliesstext_cli "$@" --store "$store" --workspace uebung --actor "$actor"; }
 # the folder is new and ours: a step that fails takes it away again, so the next try starts clean
 trap 'code=$?; [ "$code" = 0 ] || { rm -rf "$store"; echo "Der Übungsbestand wurde nicht angelegt; $store wurde wieder entfernt." >&2; }' EXIT
 
 oi workspace create uebung --protection standard >/dev/null
 add() {  # file, title, author, date, role, label
     local sha
+    # --allow-external-processing: these three texts are invented, so they may go to a model outside this
+    # machine; without it the guard refuses every order of the writer and the checker to such a model
     sha="$(oi originals import "$here/examples/uebung/$1" --workspace uebung --title "$2" --author "$3" --date "$4" \
-           --json | "${python[@]}" -c 'import json,sys; print(json.load(sys.stdin)["sha256"])')"
+           --allow-external-processing --json | "${python[@]}" -c 'import json,sys; print(json.load(sys.stdin)["sha256"])')"
     oi case add musterrente "$sha" --workspace uebung --role "$5" --label "$6" >/dev/null
     oi knowledge text prepare "$sha" --workspace uebung >/dev/null      # the text version quotes are checked against
 }
@@ -37,4 +42,12 @@ add 02-stellungnahme-versichererverband.md "Stellungnahme des Verbands Musterlä
 add 03-stellungnahme-verbraucherinitiative.md "Stellungnahme der Verbraucherinitiative Musterland (Übung)" \
     "Verbraucherinitiative Musterland e. V." 2031-01-20 source "Verbraucherinitiative"
 oi documents process --workspace uebung --all >/dev/null
-echo "Übungsbestand angelegt: $store (Arbeitsbereich „uebung“, Fall „musterrente“, drei erfundene Dokumente)."
+# four verbatim claims (A1 to A4), each checked against the stored text, and the stub the writer starts from
+quote() { fl zitat-anlegen --case musterrente --doc "$1" --quote "$2" >/dev/null; }
+quote S1 "Die geplante Kostengrenze lehnen wir ab."
+quote S1 "Ein staatlich verwalteter Vorsorgefonds ist abzulehnen."
+quote S2 "Eine Garantie von 80 Prozent ist vertretbar, wenn die Kosten deutlich sinken."
+quote T1 "Der Wechsel zu einem anderen Anbieter ist nach fünf Jahren kostenfrei."
+fl anlegen musterrente-bericht --title "Übung: Was die Verbände zur Musterrente fordern" --form bericht >/dev/null
+echo "Übungsbestand angelegt: $store (Arbeitsbereich „uebung“, Fall „musterrente“, drei erfundene Dokumente," \
+     "vier wörtliche Aussagen (A1 bis A4) und der Fließtext „musterrente-bericht“, der bisher nur aus seinem Titel besteht)."

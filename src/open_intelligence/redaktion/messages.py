@@ -7,6 +7,7 @@ matched against known forms; a message that matches none is shown unchanged, nev
 
 from __future__ import annotations
 
+import math
 import re
 
 from open_intelligence.data import sqlite_busy
@@ -187,6 +188,7 @@ def _passing_on_forms() -> list[tuple[str, str]]:
     return forms
 
 
+_DISCARDED = "Der Lauf ist als fehlgeschlagen verzeichnet; kein Vorschlag wurde gespeichert."
 _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     # the one rule for the fields beside the text (Paket 9, ``articles.field_obstacles``): the field, never its wording
     (rf"^{_FIELD} holds \[\[ \(also with invisible characters between\), which a page would show as the opening "
@@ -722,6 +724,47 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     # the draft of a flowing text for a model (ADR-082): what a writer or a checker reports, and why nothing was sent
     (r"^flowing draft \((?:writer|checker)\): not sent: (.+)$", "Nichts wurde an das Modell gesendet: {any:1}"),
     (r"^flowing draft \((?:writer|checker)\): not sent$", "Nichts wurde an das Modell gesendet."),
+    # why the cost rule did not send an order (``knowledge.flowcost``), the missing key, the missing consent
+    (r"^no price per million tokens is configured for the model, so the cost of this order cannot be bounded$",
+     "Für das Modell ist kein Preis je Million Token eingerichtet; die Kosten lassen sich so nicht begrenzen. "
+     "Trage die Preise mit scripts/claude-schluessel.sh ein."),
+    (r"^an order to a model outside this machine needs an upper limit of its cost$",
+     "Ein Auftrag an ein Modell außerhalb dieses Rechners braucht eine Obergrenze für seine Kosten (im Kommando: "
+     "--hoechstens-usd BETRAG, zum Beispiel --hoechstens-usd 0,50)."),
+    (r"^the upper limit of the cost of an order is an amount above zero$",
+     "Die Obergrenze für die Kosten eines Auftrags ist ein Betrag über null (im Kommando: --hoechstens-usd "
+     "BETRAG, zum Beispiel --hoechstens-usd 0,50)."),
+    # the quotes of the order that rest on the original a refusal names (``flowroles._of_claims``)
+    (r"^claims (A\d+): (original .+)$", "Zitat \\1: {any:2}"),
+    (r"^claims (A\d+(?:, A\d+)+): (original .+)$", "Zitate \\1: {any:2}"),
+    (r"^a first draft is already proposed \(proposal (\d+)\); adopt it or reject it before another one is "
+     r"ordered$",
+     "Für diesen Text liegt schon ein erster Entwurf als Vorschlag vor (Nummer \\1). Übernimm ihn oder lehne ihn "
+     "ab; erst danach kann ein neuer bestellt werden."),
+    # what a person meets on the command line of a flowing text (``redaktion.fliesstext_cli``)
+    (r"^no proposal (\d+)$", "Es gibt keinen Vorschlag und keinen Hinweis mit der Nummer \\1."),
+    (r"^proposal (\d+) is already decided$", "Vorschlag \\1 ist schon entschieden."),
+    (r"^no claim (\d+) in .+$", "Es gibt keine Aussage A\\1 in diesem Bereich."),
+    (r"^no case (\S+) in .+$", "Es gibt keinen Fall \\1 in diesem Bereich."),
+    (r"^case (\S+) has no confirmed document (\S+)$", "Der Fall \\1 hat kein bestätigtes Dokument \\2."),
+    (r"^the quote was not found verbatim in the stored text; a verbatim claim needs a verified quote$",
+     "Das Zitat steht so nicht im gespeicherten Text. Eine wörtliche Aussage braucht ein Zitat, das Wort für "
+     "Wort stimmt."),
+    (r"^no such workspace; create it with 'workspace create'$", "Diesen Arbeitsbereich gibt es nicht."),
+    (r"^a model name is required \(--model or OI_MODEL\)$", "Der Name des Modells fehlt."),
+    (r"^no model endpoint configured \(--base-url or OI_MODEL_BASE_URL\)$", "Die Adresse des Modells fehlt."),
+    (r"^(OI_MODEL\w*) must be a number$", "\\1 ist keine Zahl."),
+    (r"^(.+): No such file or directory$", "Die Datei \\1 gibt es nicht."),
+    (r"^(.+): the instruction is no UTF-8 text$", "Die Datei \\1 ist kein Text in UTF-8."),
+    (r"^the order could cost up to (\d+)\.(\d+) USD \((\d+) requests of at most (\d+) input and (\d+) output tokens "
+     r"each\), the limit is (\d+)\.(\d+) USD$",
+     "Der Auftrag könnte bis zu \\1,\\2 US-Dollar kosten (höchstens \\3 Anfragen mit je höchstens \\4 Eingabe- und "
+     "\\5 Ausgabe-Token); deine Obergrenze ist \\6,\\7 US-Dollar."),
+    (r"^no key is configured for the model$",
+     "Für das Modell ist kein Schlüssel hinterlegt. Trage ihn mit scripts/claude-schluessel.sh ein."),
+    (r"^operator authority does not permit external-process$",
+     "Deine Erlaubnis für diesen einen Auftrag fehlt: Das Modell läuft außerhalb dieses Rechners (im Kommando: "
+     "--extern-erlauben)."),
     (r"^model error \(([a-z_]+)\)$", "der Zugang zum Modell meldet einen Fehler (\\1)."),
     (r"^flowing draft \((?:writer|checker)\): the instruction has at most (\d+) characters$",
      "Die Anweisung an das Modell hat höchstens \\1 Zeichen."),
@@ -729,12 +772,48 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
      "Zitate werden nur dem schreibenden Modell angeboten."),
     (r"^flowing draft \((?:writer|checker)\): a model is named by its configuration$",
      "Das Modell ist nicht eingerichtet."),
+    (r"^flowing draft \((?:writer|checker)\): model error \(auth\)$",
+     "Der Anbieter hat den Schlüssel nicht angenommen (auth). Trage ihn mit scripts/claude-schluessel.sh neu "
+     "ein. Der Lauf ist als fehlgeschlagen verzeichnet; am Text wurde nichts geändert."),
+    (r"^flowing draft \((?:writer|checker)\): model error \(not_found\)$",
+     "Der Anbieter kennt dieses Modell oder diese Adresse nicht (not_found). Prüfe den Namen des Modells mit "
+     "scripts/claude-schluessel.sh. Der Lauf ist als fehlgeschlagen verzeichnet; am Text wurde nichts geändert."),
+    (r"^flowing draft \((?:writer|checker)\): model error \(truncated\)$",
+     "Das Modell hat die erlaubte Länge seiner Antwort verbraucht, bevor es Text schrieb (truncated). Der Lauf "
+     "ist als fehlgeschlagen verzeichnet; am Text wurde nichts geändert."),
+    (r"^flowing draft \((?:writer|checker)\): model error \(refused\)$",
+     "Das Modell hat den Auftrag abgelehnt (refused). Der Lauf ist als fehlgeschlagen verzeichnet; am Text wurde "
+     "nichts geändert."),
     (r"^flowing draft \((?:writer|checker)\): model error \(([a-z_]+)\)$",
      "Das Modell hat nicht geantwortet oder einen Fehler gemeldet (\\1). Der Lauf ist als fehlgeschlagen "
      "verzeichnet; am Text wurde nichts geändert."),
+    # why an answer was discarded (``flowroles``: W1 to W4, C1 to C4): the reason in words, the rule behind it
+    (r"^flowing draft \((?:writer|checker)\): the answer was refused \(W1: .*\)$",
+     "Die Antwort des Modells wurde verworfen: Sie war leer oder zu lang (Regel W1). " + _DISCARDED),
+    (r"^flowing draft \((?:writer|checker)\): the answer was refused \(W2: .*\)$",
+     "Die Antwort des Modells wurde verworfen: Sie bricht mitten im Text ab, weil die erlaubte Länge der Antwort "
+     "erreicht war (Regel W2). " + _DISCARDED),
+    (r"^flowing draft \((?:writer|checker)\): the answer was refused \(W3: .*\)$",
+     "Die Antwort des Modells wurde verworfen: Sie nennt ein Zitat, das dem Modell nicht angeboten war (Regel W3). "
+     + _DISCARDED + " Du kannst es noch einmal versuchen."),
+    (r"^flowing draft \((?:writer|checker)\): the answer was refused \(W4: .*\)$",
+     "Die Antwort des Modells wurde verworfen: Mit ihr würde der Text die Regeln eines Fließtexts verletzen, etwa "
+     "durch eine zweite Überschrift der Ebene 1 oder durch eine Passage, die keine einzelne Passage ist "
+     "(Regel W4). " + _DISCARDED),
+    (r"^flowing draft \((?:writer|checker)\): the answer was refused \(C1: .*\)$",
+     "Die Antwort des Modells wurde verworfen: Sie hat nicht die verlangte Form einer Liste von Hinweisen "
+     "(Regel C1). " + _DISCARDED + " Du kannst es noch einmal versuchen."),
+    (r"^flowing draft \((?:writer|checker)\): the answer was refused \(C2: .*\)$",
+     "Die Antwort des Modells wurde verworfen: Sie enthält zu viele Hinweise oder einen Hinweis in falscher Form "
+     "(Regel C2). " + _DISCARDED),
+    (r"^flowing draft \((?:writer|checker)\): the answer was refused \(C3: .*\)$",
+     "Die Antwort des Modells wurde verworfen: Ein Hinweis nennt eine Passage, die es nicht gibt, eine unbekannte "
+     "Art oder hat keine brauchbare Erklärung (Regel C3). " + _DISCARDED + " Du kannst es noch einmal versuchen."),
+    (r"^flowing draft \((?:writer|checker)\): the answer was refused \(C4: .*\)$",
+     "Die Antwort des Modells wurde verworfen: Ein vorgeschlagener neuer Wortlaut ist kein Text (Regel C4). "
+     + _DISCARDED),
     (r"^flowing draft \((?:writer|checker)\): the answer was refused \((\w+): .*\)$",
-     "Die Antwort des Modells wurde verworfen (Regel \\1). Der Lauf ist als fehlgeschlagen verzeichnet; kein "
-     "Vorschlag wurde gespeichert."),
+     "Die Antwort des Modells wurde verworfen (Regel \\1). " + _DISCARDED),
     (r"^flowing draft \((?:writer|checker)\): the answer could not be stored$",
      "Die Antwort des Modells konnte nicht gespeichert werden; am Text wurde nichts geändert."),
     (r"^flowing draft \((?:writer|checker)\): the answer was not stored; the run is recorded as failed$",
@@ -797,3 +876,145 @@ def german(message: str) -> str:
 
 def german_list(messages) -> list[str]:
     return [german(m) for m in messages]
+
+
+# -- the writer and the checker of a flowing text on the command line (``redaktion.fliesstext_cli``) ---------------
+
+FLOW_ROLES = {"writer": "Schreiber", "checker": "Prüfer"}
+FLOW_ENDPOINTS = {"external": "außerhalb dieses Rechners", "administratively trusted": "als eigene Technik eingetragen",
+                  "local": "lokal"}
+FLOW_COST_UNKNOWN = "Kosten unbekannt"
+# after a failed run without counts: the request may have been answered and billed, or never have arrived
+FLOW_COST_NOT_REPORTED = (FLOW_COST_UNKNOWN + ": Zu diesem Lauf wurde kein Verbrauch gemeldet. Die Anfrage kann "
+                          "trotzdem berechnet worden sein.")
+FLOW_DECISIONS = {"adopted": "übernommen", "rejected": "abgelehnt"}
+
+
+_USAGE_FORMS = [(re.compile(p), g) for p, g in (
+    (r"^the following arguments are required: (.+)$", "Im Kommando fehlt: \\1."),
+    (r"^one of the arguments (.+) is required$", "Im Kommando fehlt eine dieser Angaben: \\1."),
+    (r"^unrecognized arguments: (.+)$", "Das gehört nicht in dieses Kommando: \\1. Jede Angabe wird ganz "
+                                        "ausgeschrieben."),
+    (r"^argument (\S+): invalid int value: '(.*)'$", "\\1 ist eine Zahl, nicht „\\2“."),
+    (r"^argument (\S+): invalid _amount value: '(.*)'$", "\\1 ist ein Betrag in US-Dollar, zum Beispiel 0,50, "
+                                                         "nicht „\\2“."),
+    (r"^argument (\S+): ein Betrag .*$", "\\1 ist ein Betrag in US-Dollar, zum Beispiel 0,50."),
+    (r"^argument (\S+): expected one argument$", "Nach \\1 fehlt die Angabe."),
+    (r"^argument (\S+): not allowed with argument (\S+)$", "\\1 und \\2 gehen nicht zusammen."),
+    (r"^argument (\S+): invalid choice: '(.*)' \(choose from (.+)\)$", "„\\2“ gibt es bei \\1 nicht; möglich "
+                                                                       "ist: \\3."),
+)]
+
+
+def flow_usage(message: str) -> str:
+    """What the command line of a flowing text says about a command it cannot read (the sentences of argparse);
+    one it does not know is said as it is, after a German lead."""
+    for pattern, wording in _USAGE_FORMS:
+        match = pattern.match(message)
+        if match:
+            return match.expand(wording)
+    return f"Das Kommando ist so nicht zu lesen ({message})."
+
+
+def flow_decision_line(done: dict) -> str:
+    """What deciding a proposal or a hint says (``Articles.decide``)."""
+    said = f"Vorschlag {done['proposal']}: {FLOW_DECISIONS.get(done['decision'], done['decision'])}"
+    return said + (". Der Text hat eine neue Version." if done.get("version") else ". Der Text bleibt, wie er ist.")
+
+
+def usd(value) -> str:
+    """An amount in US dollars with four decimals, as a German text."""
+    return f"{value:.4f}".replace(".", ",")
+
+
+def _usd_up(value) -> str:
+    """An upper bound: rounded up, never down."""
+    return usd(math.ceil(round(value * 10000, 6)) / 10000)
+
+
+def flow_estimate_lines(result: dict) -> list[str]:
+    """What an estimate of a writer's or a checker's order says (``flowroles`` with ``estimate_only``): to whom
+    what would go, the upper bounds, and whether the order would be sent."""
+    est, local = result["estimate"], result["endpoint"] == "local"
+    priced = est["usd_max"] is not None
+    one = f"höchstens {_usd_up(est['request_usd_max'])} US-Dollar" if priced else "keine Preise eingerichtet"
+    whole = f"höchstens {_usd_up(est['usd_max'])} US-Dollar" if priced else "keine Preise eingerichtet"
+    lines = [f"Schätzung ({FLOW_ROLES.get(result['role'], result['role'])}, Version {result['version']}). "
+             "Gesendet wurde nichts.",
+             f"Empfänger: {result['provider']}, Modell {result['model']}, {result['host']} "
+             f"({FLOW_ENDPOINTS.get(result['endpoint'], result['endpoint'])}).",
+             f"Inhalt: {result['quotes']} Zitate, {est['chars']} Zeichen (Auftragstext, Entwurf, Anweisung und "
+             "Zitate).",
+             f"Eine Anfrage: höchstens {est['input_tokens_max']} Eingabe- und {est['output_tokens_max']} "
+             f"Ausgabe-Token, {one}.",
+             f"Der ganze Auftrag: höchstens {est['requests_max']} Anfragen (nach einem Verbindungsfehler wird "
+             f"wiederholt), {whole}."]
+    if result["refusal"] and result["limit_usd"] is None and priced:
+        # an estimate without a limit is the usual first step, not a failure: say what the order needs
+        lines.append(f"Zum Senden nennst du eine Obergrenze, die mindestens so hoch ist wie {_usd_up(est['usd_max'])} "
+                     "US-Dollar (im Kommando: --hoechstens-usd BETRAG statt --schaetzen).")
+    elif result["refusal"]:
+        lines.append("Der Auftrag würde nicht gesendet: " + german(result["refusal"]))
+    elif local:
+        lines.append("Das Modell läuft auf diesem Rechner; der Auftrag braucht keine Obergrenze und würde gesendet.")
+    else:
+        lines.append(f"Deine Obergrenze: {usd(result['limit_usd'])} US-Dollar. Der Auftrag würde gesendet.")
+    return lines
+
+
+def flow_cost_line(tokens: dict, cost_usd, estimate: dict | None = None) -> str:
+    """What a run counted and cost; a count the endpoint did not report is said as unknown."""
+    def count(value):
+        return "unbekannt viele" if value is None else str(value)
+    cost = FLOW_COST_UNKNOWN if cost_usd is None else f"Kosten {usd(cost_usd)} US-Dollar"
+    if cost_usd is not None and estimate and estimate.get("usd_max") is not None:
+        cost += f" (geschätzt waren höchstens {_usd_up(estimate['usd_max'])})"
+    return f"Verbrauch: {count(tokens.get('input'))} Eingabe-Token, {count(tokens.get('output'))} Ausgabe-Token; {cost}."
+
+
+def flow_run_lines(result: dict) -> list[str]:
+    """What a run of a writer or a checker that stored its answer says."""
+    made = result["proposals"]
+    numbers = ", ".join(str(n) for n in made)
+    if not made:
+        first = f"Lauf {result['run']}: kein Hinweis."
+    elif len(made) == 1:
+        first = f"Lauf {result['run']}: 1 Vorschlag gespeichert (Nummer {numbers}). Am Text wurde nichts geändert."
+    else:
+        first = (f"Lauf {result['run']}: {len(made)} Vorschläge gespeichert (Nummern {numbers}). Am Text wurde "
+                 "nichts geändert.")
+    lines = [first, flow_cost_line(result["tokens"], result["cost_usd"], result["estimate"])]
+    if result["unanswered"]:
+        lines.append(f"{result['unanswered']} Anfrage(n) blieben ohne Antwort; sie können zusätzlich berechnet "
+                     "worden sein.")
+    counted = result["tokens"].get("input")
+    if type(counted) is int and counted > result["estimate"]["input_tokens_max"]:
+        lines.append("Achtung: Das Modell hat mehr Eingabe-Token gezählt als geschätzt.")
+    return lines
+
+
+FLOW_DECIDED = {"adopted": "übernommen", "rejected": "abgelehnt", None: "offen"}
+FLOW_HINT_KINDS = {"abweichung": "Abweichung vom Zitat", "ohne_beleg": "ohne Beleg",
+                   "rechtschreibung": "Rechtschreibung", "kritik": "Kritik"}
+
+
+def flow_proposal_lines(proposals: list[dict], hints: list[dict]) -> list[str]:
+    """The proposals and hints of a flowing text, each with its number, its passage and its decision. A hidden
+    wording is not shown."""
+    by_id = {h["id"]: h for h in hints}
+    lines = []
+    for row in proposals:
+        state = FLOW_DECIDED.get(row.get("decision"), row.get("decision"))
+        head = f"{row['id']} (Version {row['number']}, Passage {row['position']}, {state})"
+        hint = by_id.get(row["id"])
+        if row["hidden"]:
+            lines.append(f"{'Hinweis' if hint else 'Vorschlag'} {head}: [gesperrt]")
+        elif hint:
+            lines.append(f"Hinweis {head}: {FLOW_HINT_KINDS.get(hint['kind'], hint['kind'])}: {hint['explanation']}")
+            if (hint["replacement"] or "").strip():
+                lines += ["  Neuer Wortlaut:"] + [f"  | {line}" for line in hint["replacement"].splitlines()]
+            else:
+                lines.append("  Ohne neuen Wortlaut: lässt sich nur ablehnen (so lassen).")
+        else:
+            lines += [f"Vorschlag {head}:"] + [f"  | {line}" for line in (row["text"] or "").splitlines()]
+    return lines or ["Keine Vorschläge und keine Hinweise."]

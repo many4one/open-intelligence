@@ -47,18 +47,69 @@ Für Sparerinnen und Sparer wäre das ein Nachteil. {: .einordnung}
 
 Wähle im Startdialog **„Arbeitsbereich: uebung“**. Der öffentliche Bereich des Übungsbestands ist leer.
 
-Der Übungsbestand enthält den Arbeitsbereich **uebung** mit dem Fall **„Übung: Musterrente“** und drei erfundenen Dokumenten: einem Referentenentwurf und zwei Stellungnahmen. Zwei Sätze der Versicherer stehen fast wörtlich im Entwurf.
+Der Übungsbestand enthält den Arbeitsbereich **uebung** mit dem Fall **„Übung: Musterrente“** und drei erfundenen Dokumenten: einem Referentenentwurf und zwei Stellungnahmen. Zwei Sätze der Versicherer stehen fast wörtlich im Entwurf. Im Fall sind schon vier wörtliche Aussagen angelegt (A1 bis A4), und es gibt den Fließtext **musterrente-bericht**, der bisher nur aus seinem Titel besteht (siehe unten: „Mit Claude schreiben und prüfen“).
 
 Zum Ausprobieren:
 
 1. Im Fall eine wörtliche Aussage anlegen, etwa aus S1: „Ein kostenfreier Wechsel sollte frühestens nach zehn Jahren möglich sein.“
 2. Ein Wort im Zitat ändern und noch einmal versuchen. Das System lehnt ab (die Meldung ist noch englisch).
-3. Einen Artikel anlegen, die Aussage mit `[[A1]]` zitieren und die Passagen prüfen.
+3. Einen Artikel anlegen, die Aussage mit ihrer Nummer zitieren und die Passagen prüfen. Die Nummer steht im Fall; im Übungsbestand ist deine erste eigene Aussage A5, also `[[A5]]`.
 4. Unter **Quellen** eine eigene Datei hochladen.
 
 Du kannst dort nichts kaputt machen. Der Übungsbestand lässt sich neu anlegen: den alten Ordner wegschieben, dann `scripts/uebungsbestand-anlegen.sh` mit dem Ordnernamen aufrufen.
 
 Die wörtliche Aussage nennt im Übungsbestand den Dateinamen („Laut 02-stellungnahme-….md“), nicht den Titel.
+
+## Mit Claude schreiben und prüfen (zum Üben)
+
+Ein Modell schreibt einen Entwurf, ein zweiter Lauf prüft ihn. Beides sind nur Vorschläge: Am Text ändert sich erst etwas, wenn du einen Vorschlag übernimmst. Dafür gibt es noch keine Seite in der Redaktion. Der Fließtext **musterrente-bericht** steht dort zwar in der Liste der Artikel, und du kannst ihn dort lesen und seinen Text ändern. Die Seite bietet bei ihm aber auch „Passage prüfen“ an; das gilt für einen Fließtext nicht und wird abgelehnt. Zum Schreiben und Prüfen tippst du Kommandos in ein Terminal-Fenster, im Ordner des Programms. Jede Angabe schreibst du ganz aus (`--schaetzen`, nicht `--schaetz`). Jedes Kommando beginnt so:
+
+```
+scripts/fliesstext.sh DEIN-UEBUNGSORDNER uebung …
+```
+
+`DEIN-UEBUNGSORDNER` ist der Ordner deines Übungsbestands.
+
+**Was das kostet:** Jeder Auftrag an Claude kostet Geld. Deshalb wird vor dem Senden geschätzt, und du nennst bei jedem Auftrag eine Obergrenze. Liegt die Schätzung darüber, wird nichts gesendet.
+
+**Was gesendet wird:** der Entwurf, deine Anweisung und der Wortlaut der angebotenen Zitate. Die drei Übungsdokumente sind erfunden und tragen deshalb die Erlaubnis für externe KI. Bei deinen echten Dokumenten entscheidest du das für jedes Dokument selbst.
+
+1. **Übungsbestand neu anlegen.** Ein älterer Übungsbestand hat den Fließtext noch nicht: den alten Ordner wegschieben, dann `scripts/uebungsbestand-anlegen.sh DEIN-UEBUNGSORDNER` aufrufen.
+2. **Schlüssel eintragen.** Rufe `scripts/claude-schluessel.sh` auf. Das Fenster fragt nach deinem Claude-Schlüssel. Beim Einfügen siehst du nichts; das ist richtig so. Der Mac fragt zweimal. Danach fragt es nach dem Namen des Modells und nach den beiden Preisen (Eingabe und Ausgabe, je Million Token, in US-Dollar). Beides steht auf der Preisseite des Anbieters. Nennt die Preisseite für lange Eingaben einen höheren Preis, trage den höheren ein: Die Schätzung rechnet mit genau diesen beiden Preisen.
+   - Den Schlüssel gibst du nur in dieses Fenster ein, nie in einen Chat und nie in eine Datei.
+   - Er liegt danach im Schlüsselbund deines Macs. Löschen kannst du ihn in der App „Schlüsselbundverwaltung“, Eintrag `open-intelligence-claude`.
+   - Solange ein Auftrag läuft, können andere Programme, die unter deinem Namen auf dem Mac laufen, den Schlüssel lesen. Ein Auftrag dauert meist unter einer Minute; er kann aber einige Minuten dauern.
+   - Der Schlüssel geht nur an die Adresse von Claude (`https://api.anthropic.com/v1`). Steht in den Einstellungen eine andere Adresse, läuft der Auftrag ohne Schlüssel.
+3. **Zitate ansehen.** Welche wörtlichen Aussagen du dem Modell anbieten kannst:
+   ```
+   scripts/fliesstext.sh DEIN-UEBUNGSORDNER uebung zitate --case musterrente
+   ```
+   Steht unter einer Aussage „Nur für ein Modell auf diesem Rechner“, dann erlauben die Regeln ihrer Quelle keine externe KI. Biete sie Claude nicht an; der Auftrag würde abgelehnt. Bei den vier Übungsaussagen steht das nicht.
+4. **Schätzen.** Dabei wird nichts gesendet:
+   ```
+   scripts/fliesstext.sh DEIN-UEBUNGSORDNER uebung schreiben musterrente-bericht --anweisung-datei examples/uebung/anweisung-schreiber.txt --zitat 1 --zitat 2 --zitat 3 --zitat 4 --extern-erlauben --schaetzen
+   ```
+   Du siehst, an wen der Auftrag ginge, wie viele Zitate und Zeichen er enthält und was er höchstens kosten kann. Die Zahl ist eine Obergrenze für den ungünstigsten Fall; meist kostet es deutlich weniger. Die letzte Zeile sagt, welche Obergrenze du zum Senden mindestens nennen musst. `--extern-erlauben` ist deine Erlaubnis für diesen einen Auftrag. Die Anweisung steht in der Datei `examples/uebung/anweisung-schreiber.txt`; du kannst sie ändern.
+5. **Schreiben lassen.** Dasselbe Kommando ohne `--schaetzen`, dafür mit deiner Obergrenze in US-Dollar. Wähle einen Betrag über der Schätzung und schreibe ihn statt `BETRAG`, zum Beispiel `0,50` (mit Komma oder Punkt):
+   ```
+   scripts/fliesstext.sh DEIN-UEBUNGSORDNER uebung schreiben musterrente-bericht --anweisung-datei examples/uebung/anweisung-schreiber.txt --zitat 1 --zitat 2 --zitat 3 --zitat 4 --extern-erlauben --hoechstens-usd BETRAG
+   ```
+   Am Ende steht, wie viele Token gezählt wurden und was der Lauf gekostet hat. Auch ein Lauf, dessen Antwort verworfen wird, kostet Geld; dann steht dabei, warum.
+   Es gibt immer nur einen ersten Entwurf als Vorschlag. Gefällt er dir nicht, lehne ihn ab (Schritt 6); erst danach kannst du einen neuen bestellen.
+6. **Vorschlag ansehen und übernehmen.**
+   ```
+   scripts/fliesstext.sh DEIN-UEBUNGSORDNER uebung vorschlaege musterrente-bericht
+   scripts/fliesstext.sh DEIN-UEBUNGSORDNER uebung uebernehmen NUMMER
+   scripts/fliesstext.sh DEIN-UEBUNGSORDNER uebung zeigen musterrente-bericht
+   ```
+   `NUMMER` ist die Zahl, mit der der Vorschlag in der Liste beginnt. Ein Zitat steht im Text nur als Marke, etwa `[[A1]]`. Seinen Wortlaut kann das Modell nicht ändern.
+7. **Prüfen lassen.** Auch das kostet; du kannst zuerst mit `--schaetzen` schätzen.
+   ```
+   scripts/fliesstext.sh DEIN-UEBUNGSORDNER uebung pruefen musterrente-bericht --extern-erlauben --hoechstens-usd BETRAG
+   ```
+8. **Hinweise entscheiden.** Mit `vorschlaege` siehst du die Hinweise. Jeden Hinweis entscheidest du mit `uebernehmen NUMMER` oder `ablehnen NUMMER`. Ein Hinweis ohne neuen Wortlaut lässt sich nur ablehnen; das heißt: Der Text bleibt an dieser Stelle, wie er ist.
+
+Ein Hinweis des Modells ist kein Urteil. Ob ein Satz wirklich zu seinem Zitat passt, entscheidest du.
 
 ## Gut zu wissen
 

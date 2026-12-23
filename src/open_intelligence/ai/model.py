@@ -43,10 +43,15 @@ ANTHROPIC_MAX_OUTPUT_TOKENS = 128_000
 
 
 class ModelError(Exception):
-    """kind: config | auth | not_found | rate_limited | unavailable | bad_request | invalid_response | refused | truncated"""
+    """kind: config | auth | not_found | rate_limited | unavailable | bad_request | invalid_response | refused | truncated
 
-    def __init__(self, kind: str, message: str):
+    ``prompt_tokens`` and ``completion_tokens`` (named as in ``ModelReply``): what the endpoint counted for an
+    answer that came and was not usable (it declined, was cut off before any text, held no text), else None.
+    Such a request was answered and is billed; the counts are the endpoint's, unchecked."""
+
+    def __init__(self, kind: str, message: str, *, prompt_tokens=None, completion_tokens=None):
         self.kind = kind
+        self.prompt_tokens, self.completion_tokens = prompt_tokens, completion_tokens
         super().__init__(message)
 
 
@@ -760,15 +765,17 @@ class AnthropicModel:
             parsed = json.loads(data)
         except ValueError:
             raise ModelError("invalid_response", "model endpoint returned no message") from None
+        usage = parsed.get("usage") if isinstance(parsed, dict) and isinstance(parsed.get("usage"), dict) else {}
+        # an answer that came and is not usable was billed all the same: its counts go with the error
+        counted = {"prompt_tokens": usage.get("input_tokens"), "completion_tokens": usage.get("output_tokens")}
         if isinstance(parsed, dict) and parsed.get("stop_reason") == "refusal":
-            raise ModelError("refused", "the model declined the request")
+            raise ModelError("refused", "the model declined the request", **counted)
         text = _anthropic_text(parsed)
         if text is None and isinstance(parsed, dict) and parsed.get("type") == "message" \
                 and parsed.get("stop_reason") == "max_tokens":
             raise ModelError("truncated", "the output-token limit was used up before any text "
-                                          "(OI_MODEL_MAX_OUTPUT_TOKENS)")
+                                          "(OI_MODEL_MAX_OUTPUT_TOKENS)", **counted)
         if text is None:
-            raise ModelError("invalid_response", "model endpoint returned no message with text")
-        usage = parsed.get("usage") if isinstance(parsed.get("usage"), dict) else {}
+            raise ModelError("invalid_response", "model endpoint returned no message with text", **counted)
         return ModelReply(text, usage.get("input_tokens"), usage.get("output_tokens"),
                           parsed.get("model"), parsed.get("stop_reason"), hashlib.sha256(data).hexdigest())

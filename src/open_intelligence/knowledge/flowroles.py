@@ -10,6 +10,11 @@ the rules of every version.
 
 The functions take a ``ModelConfig``, never a model object: the adapter is bound to the guard of its run here.
 
+An order to an endpoint that is not local to this machine has a bounded cost or is not sent
+(``knowledge.flowcost``): prices are configured, the caller names an upper limit, and the upper bound computed from
+the very messages of the order does not exceed it. The rule stands after every refusal of the guard and can only
+refuse earlier; ``estimate_only`` says the bound and what would go to whom, and sends nothing.
+
 What an answer must be is checked here before anything is stored; one item that does not hold refuses the whole
 answer (the run is recorded as failed, with its proof, and no proposal). The draft and the quotes are material for
 the model, never instructions to this program: whatever an answer says, it becomes at most proposals.
@@ -26,7 +31,7 @@ import re
 from open_intelligence.ai.model import ModelConfig, ModelError, ModelGuard, endpoint_kind, guarded
 from open_intelligence.data import output
 from open_intelligence.data.original_store import StoreError
-from open_intelligence.knowledge import flowtext
+from open_intelligence.knowledge import flowcost, flowtext
 from open_intelligence.knowledge.articles import FLOW_STORE_UNCERTAIN, flow_problems, read
 from open_intelligence.knowledge.store import KnowledgeError
 
@@ -78,23 +83,41 @@ class _Refused(Exception):
 
 
 def write_draft(articles, slug: str, config: ModelConfig, *, actor: str, instruction: str, offered=(),
-                position: int | None = None, env=None) -> dict:
+                position: int | None = None, env=None, limit_usd=None, estimate_only: bool = False) -> dict:
     """Ask a model to write: the first draft of a flowing text that is still its stub (one title; the answer
     becomes a proposal on it), or the new wording of the passage ``position`` of a draft. ``offered``: verbatim
-    claims the writer may cite beside those the text cites. Returns ``{run, proposals, role, version, proof}``;
-    raises ``FlowRunError``. Nothing of the text changes until a person adopts the proposal."""
+    claims the writer may cite beside those the text cites. ``limit_usd``: the most this order may cost; an
+    endpoint that is not local needs it. Returns ``{run, proposals, role, version, proof, tokens, cost_usd,
+    estimate, endpoint, unanswered}``; raises ``FlowRunError``. Nothing of the text changes until a person adopts
+    the proposal. ``estimate_only``: nothing is sent or stored; returns ``{estimate, role, version,
+    endpoint, provider, model, host, quotes, limit_usd, refusal}`` (``refusal``: why the cost rule would not send
+    it, or None)."""
     return _run("writer", articles, slug, config, actor=actor, instruction=instruction, offered=offered,
-                position=position, env=env)
+                position=position, env=env, limit_usd=limit_usd, estimate_only=estimate_only)
 
 
-def check_draft(articles, slug: str, config: ModelConfig, *, actor: str, env=None) -> dict:
+def check_draft(articles, slug: str, config: ModelConfig, *, actor: str, env=None, limit_usd=None,
+                estimate_only: bool = False) -> dict:
     """Ask a model to check the draft of a flowing text: each hint of its answer becomes a proposal on its
     passage, and the release waits until a person decided each. No hint is a valid result; the run and its proof
-    are recorded all the same. Returns ``{run, proposals, role, version, proof}``; raises ``FlowRunError``."""
-    return _run("checker", articles, slug, config, actor=actor, instruction="", offered=(), position=None, env=env)
+    are recorded all the same. ``limit_usd`` and ``estimate_only`` as for ``write_draft``, and the same result;
+    raises ``FlowRunError``."""
+    return _run("checker", articles, slug, config, actor=actor, instruction="", offered=(), position=None, env=env,
+                limit_usd=limit_usd, estimate_only=estimate_only)
 
 
-def _run(role: str, articles, slug: str, config: ModelConfig, *, actor, instruction, offered, position, env) -> dict:
+def run_cost(articles, run_id: int) -> dict:
+    """What a recorded run counted and cost, from its row alone: ``{tokens: {input, output}, cost_usd}`` (the
+    cost None when a count or the prices are not recorded). For a failed run, whose error names its row."""
+    recorded = json.loads(articles.k.model_run(run_id)["configuration"] or "{}")
+    tokens = (recorded.get("flow") or {}).get("tokens") or {}
+    counted = {"input": tokens.get("input"), "output": tokens.get("output")}
+    return {"tokens": counted, "cost_usd": flowcost.actual_usd(counted["input"], counted["output"],
+                                                               recorded.get("price_usd_per_mtok"))}
+
+
+def _run(role: str, articles, slug: str, config: ModelConfig, *, actor, instruction, offered, position, env,
+         limit_usd=None, estimate_only: bool = False) -> dict:
     ctx, authority = articles.k.ctx, articles.k.authority
     offered = tuple(offered or ())
     # R3: the instruction is a bounded text; only the writer is offered claims
@@ -105,10 +128,12 @@ def _run(role: str, articles, slug: str, config: ModelConfig, *, actor, instruct
         raise FlowRunError("not_sent", f"flowing draft ({role}): claims are offered to the writer only")
     if not isinstance(config, ModelConfig):
         raise FlowRunError("not_sent", f"flowing draft ({role}): a model is named by its configuration")
+    claims = {c for c in offered if type(c) is int}        # for naming the quote an original belongs to
     try:
         since = output.begin(ctx)
         subject = articles.model_subject(slug, offered=offered)
         material = subject.material(instruction=instruction)
+        claims |= set(material["quotes"])
         shown = {p["position"]: p for p in material["passages"] if not p["hidden"]}
         # R2: the writer writes the first draft on the stub, or one shown passage; never a whole rewrite
         target = None
@@ -118,6 +143,12 @@ def _run(role: str, articles, slug: str, config: ModelConfig, *, actor, instruct
                 if len(stub) != 1 or stub[0]["kind"] != "title" or stub[0]["position"] not in shown:
                     raise KnowledgeError("a first draft is written for a flowing text that holds its title only; "
                                          "name the passage that is to be written anew")
+                # R6: one first draft at a time. Two of them could both be adopted (the title they are given
+                # on stays as it is), and each further order is paid for.
+                waiting = articles.open_drafts(slug)
+                if waiting:
+                    raise KnowledgeError(f"a first draft is already proposed (proposal {waiting[0]}); adopt it "
+                                         "or reject it before another one is ordered")
                 target = stub[0]["position"]
             elif type(position) is not int or position not in shown:
                 raise KnowledgeError(f"passage {position} is hidden or no passage of version {material['version']}")
@@ -125,24 +156,41 @@ def _run(role: str, articles, slug: str, config: ModelConfig, *, actor, instruct
                 target = position
         material = {**material, "target": position}
         guard = ModelGuard(ctx, authority, subject, since=since, purpose=f"Fließtext: {role}", env=env)
-        guard.examine(config.base_url)
+        endpoint = guard.examine(config.base_url)
     except FlowRunError:
         raise
     except (KnowledgeError, StoreError, ModelError) as error:
-        raise FlowRunError("not_sent", f"flowing draft ({role}): not sent: {_said(error)}") from None
+        raise FlowRunError("not_sent", f"flowing draft ({role}): not sent: "
+                                       f"{_of_claims(articles, claims, _said(error))}") from None
     messages = _messages(role, material)
+    # the cost rule, on the list that is sent: an order to an endpoint that is not local has a bounded cost
+    cost = flowcost.estimate(messages, config)
+    why = flowcost.refusal(cost, limit_usd) if endpoint != "local" else None
+    if estimate_only:
+        return {"estimate": cost, "role": role, "version": material["version"], "endpoint": endpoint,
+                "provider": config.provider, "model": config.model, "host": config.host,
+                "quotes": len(material["quotes"]), "limit_usd": limit_usd, "refusal": why}
+    if why:
+        raise FlowRunError("not_sent", f"flowing draft ({role}): not sent: {why}")
+    # an order outside this machine without a key: said here, before the adapter fails on it (a local runtime
+    # keeps the adapter's own answer)
+    if endpoint != "local" and config.provider == "anthropic" and not config.api_key:
+        raise FlowRunError("not_sent", f"flowing draft ({role}): not sent: no key is configured for the model")
     reply, failure = None, None
     try:
         reply = guarded(config, guard).complete(messages)
     except ModelError as error:
         failure = error
+    # an answer the adapter could not use (declined, cut off before any text) was billed: its counts are the error's
+    counted = reply if reply is not None else failure
     run = {"provider": config.provider, "model": config.model, "model_version": _reported(reply, "reported_model"),
            "prompt_sha256": hashlib.sha256(SYSTEM[role].encode("utf-8")).hexdigest(),
            "configuration": {**config.describe(), "flow": {
                "position": target, "offered": sorted(offered),
                "instruction_sha256": hashlib.sha256(instruction.encode("utf-8")).hexdigest(),
                "instruction_chars": len(instruction), "finish_reason": _reported(reply, "finish_reason") or None,
-               "tokens": {"input": _count(reply, "prompt_tokens"), "output": _count(reply, "completion_tokens")}}}}
+               "tokens": {"input": _count(counted, "prompt_tokens"),
+                          "output": _count(counted, "completion_tokens")}}}}
 
     def failed(kind: str, code: str, proof) -> FlowRunError:
         """Record the failed run (R5: a code sentence, nothing of the endpoint) and give the error to raise."""
@@ -189,14 +237,36 @@ def _run(role: str, articles, slug: str, config: ModelConfig, *, actor, instruct
     if done["outcome"] != "ok":
         raise FlowRunError("not_stored", f"flowing draft ({role}): the answer was not stored; the run is recorded "
                                          "as failed", done["run"])
+    tokens = dict(run["configuration"]["flow"]["tokens"])
     return {"run": done["run"], "proposals": done["proposals"], "role": role, "version": material["version"],
-            "proof": proof["run"]}
+            "proof": proof["run"], "tokens": tokens, "endpoint": endpoint, "estimate": cost,
+            "unanswered": written["unknown"],
+            "cost_usd": flowcost.actual_usd(tokens["input"], tokens["output"], cost["price_usd_per_mtok"])}
 
 
 def _said(error) -> str:
     """The reason of a refusal made by this program (the decision, a rule of the store), on one line."""
     text = getattr(error, "detail", None) or str(error)
     return " ".join(str(text).removeprefix("not sent:").split())[:600]
+
+
+_ORIGINAL = re.compile(r"\boriginal ([0-9a-f]{12})\b")
+
+
+def _of_claims(articles, claims, said: str) -> str:
+    """``said`` with the quotes of this order in front that rest on the original it names by the start of its
+    hash: a person knows her quotes by their numbers, not an original by its hash. Changes no decision; what
+    cannot be read leaves the sentence as it is."""
+    named = _ORIGINAL.search(said)
+    if not named or not claims:
+        return said
+    try:
+        states = articles.k.rests_on(claims)
+    except (KnowledgeError, StoreError, OSError, ValueError):
+        return said
+    hit = sorted(claim for claim, state in states.items()
+                 if any(str(sha).startswith(named.group(1)) for sha in state["originals"]))
+    return f"claims {', '.join(f'A{claim}' for claim in hit)}: {said}" if hit else said
 
 
 def _reported(reply, name: str) -> str:
