@@ -719,6 +719,53 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
      "übernommene Aussage) kann nicht folgen."),
     (r"^this article has versions of an ordinary article; a flowing text is a new article$",
      "Dieser Artikel hat Versionen eines gewöhnlichen Artikels; ein Fließtext ist ein neuer Artikel."),
+    # the draft of a flowing text for a model (ADR-082): what a writer or a checker reports, and why nothing was sent
+    (r"^flowing draft \((?:writer|checker)\): not sent: (.+)$", "Nichts wurde an das Modell gesendet: {any:1}"),
+    (r"^flowing draft \((?:writer|checker)\): not sent$", "Nichts wurde an das Modell gesendet."),
+    (r"^model error \(([a-z_]+)\)$", "der Zugang zum Modell meldet einen Fehler (\\1)."),
+    (r"^flowing draft \((?:writer|checker)\): the instruction has at most (\d+) characters$",
+     "Die Anweisung an das Modell hat höchstens \\1 Zeichen."),
+    (r"^flowing draft \((?:writer|checker)\): claims are offered to the writer only$",
+     "Zitate werden nur dem schreibenden Modell angeboten."),
+    (r"^flowing draft \((?:writer|checker)\): a model is named by its configuration$",
+     "Das Modell ist nicht eingerichtet."),
+    (r"^flowing draft \((?:writer|checker)\): model error \(([a-z_]+)\)$",
+     "Das Modell hat nicht geantwortet oder einen Fehler gemeldet (\\1). Der Lauf ist als fehlgeschlagen "
+     "verzeichnet; am Text wurde nichts geändert."),
+    (r"^flowing draft \((?:writer|checker)\): the answer was refused \((\w+): .*\)$",
+     "Die Antwort des Modells wurde verworfen (Regel \\1). Der Lauf ist als fehlgeschlagen verzeichnet; kein "
+     "Vorschlag wurde gespeichert."),
+    (r"^flowing draft \((?:writer|checker)\): the answer could not be stored$",
+     "Die Antwort des Modells konnte nicht gespeichert werden; am Text wurde nichts geändert."),
+    (r"^flowing draft \((?:writer|checker)\): the answer was not stored; the run is recorded as failed$",
+     "Die Antwort des Modells wurde nicht gespeichert (der Text wurde inzwischen geändert oder freigegeben, oder "
+     "ein Vorschlag darf nicht gespeichert werden). Der Lauf ist als fehlgeschlagen verzeichnet."),
+    (r"^flowing draft \((?:writer|checker)\): whether the answer was stored is not certain; .*$",
+     "Beim Speichern der Antwort des Modells trat ein Fehler auf. Ob der Lauf und seine Vorschläge gespeichert "
+     "wurden, ist nicht sicher; bitte die Vorschläge am Text ansehen."),
+    (r"^flowing draft \((?:writer|checker)\): the proof of the run could not be recorded; .*$",
+     "Der Nachweis des Modelllaufs konnte nicht geschrieben werden; von der Antwort wurde nichts behalten."),
+    (r"^version (\d+) of (\S+): only the draft of a flowing text \(ADR-082\) goes to a model for writing and "
+     r"checking$", "Nur der Entwurf eines Fließtexts geht zum Schreiben und Prüfen an ein Modell."),
+    (r"^only the draft of a flowing text \(ADR-082\) goes to a model for writing and checking$",
+     "Nur der Entwurf eines Fließtexts geht zum Schreiben und Prüfen an ein Modell."),
+    (r"^version (\d+) of (\S+) is no draft now \(.*\); only a draft goes to a model$",
+     "Version \\1 ist kein Entwurf mehr (freigegeben, zurückgezogen, oder es gibt eine neuere Version); nur ein "
+     "Entwurf geht an ein Modell."),
+    (r"^version (\d+) of (\S+) was not prepared for a request to a model$",
+     "Version \\1 wurde nicht für eine Anfrage an ein Modell vorbereitet."),
+    (r"^version (\d+) of (\S+) holds hidden wording \(.*\); nothing of it is sent to a model$",
+     "Version \\1 enthält gesperrten Wortlaut (eine Passage, der Titel oder Wortlaut über Passagen hinweg); "
+     "nichts davon wird an ein Modell gesendet."),
+    (r"^version (\d+) of (\S+) breaks the rules of a flowing text; save it anew first$",
+     "Version \\1 verletzt die Regeln eines Fließtexts; bitte zuerst neu speichern."),
+    (r"^a first draft is written for a flowing text that holds its title only; .*$",
+     "Ein erster Entwurf wird nur für einen Fließtext geschrieben, der allein aus seinem Titel besteht; bitte die "
+     "Passage nennen, die neu geschrieben werden soll."),
+    (r"^passage (\S+) is hidden or no passage of version (\d+)$",
+     "Passage \\1 ist gesperrt oder keine Passage von Version \\2."),
+    (r"^this was resolved for a request to a model; nothing of it leaves as an output$",
+     "Dieser Entwurf wurde für eine Anfrage an ein Modell bereitgestellt; er wird nicht ausgegeben."),
 )]
 STATUS = {"draft": "Entwurf", "in_review": "in fachlicher Prüfung", "approved": "freigegeben",
           "withdrawn": "zurückgezogen"}

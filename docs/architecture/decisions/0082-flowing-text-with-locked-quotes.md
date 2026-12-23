@@ -78,5 +78,56 @@ Built without a schema step, as a second reading of articles (`knowledge/flowtex
 - A hint is a text proposal with an encoded first line (kind, explanation) and an optional replacement. The
   release is refused while any hint or proposal of any version of the article is undecided.
 - Fail closed until built: export, preview, collections and every released output refuse a Fließtext.
-- Not built yet: which paragraph is by the author and which by a model (point 2), the rule for drafts sent to a
-  model, pages and export, the editor.
+- Not built yet: which paragraph is by the author and which by a model (point 2), pages and export, the editor,
+  the research role (point 9).
+
+## Implementation: the draft to a model (22.12.2026)
+
+Built without a schema step and without a new kind of subject (`data/protection.py`, `knowledge/subjects.py`,
+`knowledge/articles.py`, `knowledge/store.py`, `knowledge/flowroles.py`):
+
+- **The rule.** A flowing text that is a draft (the latest version, `draft` or `in_review`) may go to a model
+  for writing and checking, together with the wording of its locked quotes. It goes into no output
+  (`Facts.model_only`). Every claim the text ever *used* must be usable now, and every original behind those
+  claims must permit the request for the class of the endpoint. A claim is used if any version cites or cited
+  it, if it was offered to the writer (now, or in an earlier run whose proposals are stored: the inputs of that
+  run count), or if the draft, its title, the instruction or the wording of a sent quote repeats its text or one
+  of its quotes word for word. The originals counted are those of all evidence of a used claim, active or not.
+- **Refused, nothing masked and sent:** an ordinary article; a version that is released, withdrawn or no longer
+  the latest; a draft with hidden wording or a stored body that breaks the flow rules; a sent claim that is no
+  locked quote now or whose wording is that of a hidden quote; any used claim that is hidden or whose basis does
+  not hold; an earlier run that was not stored with its proof by this way; an instruction that repeats hidden
+  wording. The decision itself (ADR-079) then asks, unchanged, for the level, the operator's consent for an
+  external run and the rules and blocks of every stored copy of every original.
+- **An interview quote** goes with the draft, also to an external model (the owner's decision of 22.12.2026),
+  under the same rules as the rest of the draft: the level, the operator's consent for an external run, and the
+  rules and blocks of the originals behind the claims the text used. It brings no level and no rule of its own.
+- **Writer and checker** (`flowroles.write_draft`, `check_draft`) take a model configuration and make one
+  request through the guard of the adapter. The writer writes the first draft of a text that holds its title
+  only, or one passage; the checker returns hints as one JSON object. An answer that is cut off, cites a claim
+  that was not offered, breaks the flow rules or is not the asked form is refused whole. What holds is stored
+  as proposals a person decides (`Articles.store_model_result`): the run and its proposals in one transaction,
+  with the proof of the run, only while the version is still the draft the requests were decided for. A model
+  changes no text and releases nothing.
+- **Recorded per run** in `model_runs`: provider, model, whether it was external (from the proof), the
+  originals the requests were decided for, the SHA-256 of the role's prompt, and in the configuration the marker
+  `flow` (role, article, version and its SHA-256, passage, offered claims, number of proposals, length and
+  SHA-256 of the instruction, the proof). No wording, no key, no text of the endpoint. A failed run is recorded
+  with a code sentence; a refusal before sending leaves nothing. If the database fails at or after the commit,
+  the result says that whether the run and its proposals were stored is not certain (never "not stored"); if
+  it cannot be written at all, nothing is stored, no run is recorded and the proof stays unused.
+- **Limits.** Not recognised: a paraphrase of a source the text never cited, wording under 20 characters, text
+  of a stored original that is no claim or quote, and the lineage of a body copied into a new text. Wording is
+  compared as the check for hidden wording compares it (Markdown and composed characters only, Paket 2c), so a
+  stored quote is also not recognised when only a part of it is repeated, when an inline HTML tag or a character
+  entity (`&#32;`) interrupts it, or when it is split over two list items; such a draft can reach an external
+  endpoint although the quote's original forbids it. No rule of a source is stored for an interview
+  (no original, no restriction, no block), so nothing here keeps a single interview from an external endpoint:
+  the level `keine_externe_ki` of the workspace is the only way to keep one local, and it holds for every text
+  of that workspace. The SHA-256 of the instruction is not salted
+  and stays in the run after an original was erased, so wording an instruction repeated can still be confirmed
+  by guessing it (open: the owner's decision whether to keep the digest). A common
+  phrase that equals a stored quote binds the draft to that source. No hint text is sent, so a repeated check
+  can repeat a hint. The marker `flow` is a convention of the code, not of the schema. Whether a proposal is
+  what the answer held is checked by `flowroles`, not by the store. No command and no page starts a run yet, and
+  no run with a real model was made: that needs the owner's go.

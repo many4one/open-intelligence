@@ -1949,6 +1949,30 @@ class KnowledgeStore:
                                 "hidden": hidden}
         return found
 
+    def sources_ever(self, claims) -> dict[int, list[str] | None]:
+        """Per claim the SHA-256 of every original any of its evidence rests or rested on: active, replaced,
+        changed or withdrawn, of every direction (``_sources`` of every row of the claim, by the index
+        ``evidence_claim``). ``None`` for a claim one of whose rows names no original that can be read from this
+        database (a text version or a Verlauf reference that is gone, an entry that is no SHA-256): what cannot be
+        established is never counted as nothing. Reads only (ADR-082: the draft of a flowing text for a model)."""
+        found: dict[int, list[str] | None] = {}
+        with self._db() as db:
+            for claim in sorted({int(c) for c in claims}):
+                named: set[str] = set()
+                try:
+                    for row in db.execute("SELECT id, kind, text_version, history_ref FROM evidence WHERE claim = ? "
+                                          "ORDER BY id", (claim,)).fetchall():
+                        sources = self._sources(db, row)
+                        if not sources or any(not isinstance(sha, str) or not re.fullmatch("[0-9a-f]{64}", sha)
+                                              for sha in sources):
+                            raise ValueError("no original")
+                        named |= set(sources)
+                except (TypeError, ValueError, KeyError, IndexError):
+                    found[claim] = None
+                    continue
+                found[claim] = sorted(named)
+        return found
+
     def output_subject(self, claims):
         """The subject for claims that are to leave this scope (ADR-079): made here, asked by the decision."""
         from open_intelligence.knowledge import subjects
@@ -2479,7 +2503,7 @@ class KnowledgeStore:
             return claim["text"] == f"{claim['attribution']}: {history_refs.describe(ref)}."
         return False
 
-    def propose(self, run: dict, proposals: list[dict], *, actor: str, since: tuple) -> dict:
+    def propose(self, run: dict, proposals: list[dict], *, actor: str, since: tuple, also=None) -> dict:
         """Store the outcome of one model run: the run itself and, if it succeeded, its proposals as
         claims of origin ``model`` with their quote evidence. Proposals are never confirmed. If the
         run failed, or storing any proposal fails, no proposal is stored and the run is recorded as
@@ -2498,8 +2522,15 @@ class KnowledgeStore:
         ``since`` (required, P3-R3): the identity of the deletion identifier the run took before its first read
         (``output.begin``). A run with a proof is also compared with the identifier its proof recorded. If an
         original was deleted since either, or a deletion is open, nothing of the caller is stored: the run is
-        recorded as failed with values of the code only (``DISCARDED_RUN``)."""
+        recorded as failed with values of the code only (``DISCARDED_RUN``).
+
+        ``also`` (ADR-082; ``Articles.store_model_result``): a function ``also(db, run_id, proof)`` called inside
+        the write transaction, after the run and its claims are written and before the proof is marked as used.
+        ``proof`` is the proof of the run as it was read under the lock (None for a run without one). What it
+        writes is stored with the run or not at all: an error in it rolls everything back like any other, the run
+        is recorded as failed and the proof stays unused."""
         marked: list = []
+        proof = None            # the proof of the run as read under the lock below; handed to ``also``
         seen, early = {}, None
         received = len(proposals)
         # Why a run is not taken over, as its record keeps it (``TAKEOVER``): codes and numbers only.
@@ -2570,6 +2601,8 @@ class KnowledgeStore:
                                                    actor, None)
                             claims.append(claim)
                         position = None
+                        if also is not None:
+                            also(db, run_id, proof)
                         # Last step, with everything written and only the commit left: the proof of the run is
                         # marked as used, once and for good (``protection.use_run``). An error before this point
                         # rolls back and sets no mark; from here on the proof stays used whatever happens.

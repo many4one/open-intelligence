@@ -22,6 +22,14 @@ decision asks (a block set in between), the subject says so and nothing leaves.
 An article version resolved without a purpose is a **working** subject: for a preview or a working copy.
 Source marks are not resolved for it (a preview does not check them), so its sources are not known
 completely; the decision lets it out as an internal working output only.
+
+**The draft of a flowing text for a model** (ADR-082; ``article_model``, ``ArticleVersionSubject._model_facts``)
+is a third reading of an article version: the latest version of a flowing text that is a draft, with the wording
+of its locked quotes, as the content of requests to a model that writes or checks. It goes into no output
+(``Facts.model_only``). Every claim the text ever **used** must be usable now, and every original behind those
+claims must permit the request: a claim is used if any version cites or cited it, if it was offered to the
+writer (now, or in an earlier run, whose inputs count), or if the content repeats its wording or one of its
+quotes word for word. Nothing hidden is masked and sent: a draft with hidden wording is refused whole.
 """
 
 from __future__ import annotations
@@ -29,7 +37,9 @@ from __future__ import annotations
 from open_intelligence.data import protection
 from open_intelligence.data.protection import Facts
 from open_intelligence.knowledge import flowtext, marks as marks_module
-from open_intelligence.knowledge.articles import FLOW_NO_EXPORT, HIDDEN, field_obstacles
+from open_intelligence.knowledge.articles import (FLOW_DRAFT_STATUSES, FLOW_NO_EXPORT, FLOW_ONLY, HIDDEN,
+                                                  field_obstacles, flow_problems)
+from open_intelligence.knowledge.articles import _text as normalized_text
 from open_intelligence.knowledge.store import BASIS_HOLDS, KnowledgeError
 
 _TOKEN = protection.resolver_token(__name__)
@@ -50,9 +60,14 @@ def _mark_originals(entries: dict) -> set[str] | None:
 class ArticleVersionSubject:
     kind = "article_version"
 
-    def __init__(self, token, articles, slug: str, number: int | None, purpose: str | None):
+    def __init__(self, token, articles, slug: str, number: int | None, purpose: str | None, *,
+                 for_model: bool = False, offered: tuple[int, ...] = ()):
         if token is not _TOKEN:
             raise protection.refused("a subject is made by its resolver (Articles.output_subject)")
+        # M1: a draft for a model is neither a released export (a purpose) nor anything but the two readings
+        if type(for_model) is not bool or (for_model and purpose is not None) or (offered and not for_model):
+            raise protection.refused("a draft for a model has no purpose of a release; claims are offered to a "
+                                     "model only with a draft for it (Articles.model_subject)")
         raw = articles._raw_version(slug, number)
         if raw is None:
             raise KnowledgeError(f"article {slug} has no version")
@@ -63,7 +78,12 @@ class ArticleVersionSubject:
         self._shown_tools_hidden = False                 # whether the tools entry was hidden then
         self._shown_claims: dict = {}                    # claim -> (evidence state, originals) at that moment
         self._shown_approval: str | None = None          # uid of the approval for the purpose at that moment
-        self.reference = f"{articles.article(slug)['uid']}/{raw['number']}" + ("" if purpose else "/working")
+        self._for_model = for_model                      # the draft of a flowing text for a model (ADR-082)
+        self._offered = tuple(offered)                   # claims offered to the writer beside those it cites
+        self._bound: dict | None = None                  # ``material``: claim -> (evidence state, originals)
+        self._instruction = ""                           # ``material``: the instruction that goes with the draft
+        self.reference = f"{articles.article(slug)['uid']}/{raw['number']}" + (
+            "/model" if for_model else "" if purpose else "/working")
 
     def shown(self) -> tuple[dict, list[dict]]:
         """The version and its passages as they may be shown now (``Articles._shown``); what leaves is made
@@ -82,7 +102,130 @@ class ArticleVersionSubject:
         self._shown_approval = granted["uid"] if granted else None
         return shown, passages
 
+    def material(self, *, instruction: str = "") -> dict:
+        """What a request to a model is made from (ADR-082), once per subject: ``{form, title, body, passages,
+        quotes, instruction, version, version_sha256}`` of the version as it may be shown now (``shown``).
+        ``quotes``: the wording of every claim a shown passage cites and of every offered claim, by its number.
+        The evidence state of each of them and the instruction are bound here: ``facts`` refuses when a state
+        changed since, and checks the instruction like the text. A claim whose wording may not be shown raises
+        ``KnowledgeError``; so does a second call (the content of a run is made once)."""
+        if not self._for_model:
+            raise protection.refused("only a draft resolved for a model gives material for a request")
+        if self._bound is not None:
+            raise KnowledgeError("the material of this draft was made already; resolve the draft again")
+        if not isinstance(instruction, str):
+            raise KnowledgeError("the instruction to a model is a text")
+        shown, passages = self.shown()
+        k = self._articles.k
+        cited = {c for p in passages for c in p["claims"]}
+        quotes = {}
+        for claim in sorted({c for p in passages if not p["hidden"] for c in p["claims"]} | set(self._offered)):
+            text = k.claim(claim)["text"]
+            if text is None:
+                raise KnowledgeError(f"the wording of claim A{claim} may not be shown now")
+            quotes[claim] = text
+        self._instruction = instruction
+        self._bound = {claim: (state["state_uid"], tuple(state["originals"]))
+                       for claim, state in k.rests_on(cited | set(self._offered)).items()}
+        return {"form": flowtext.form_of(shown["parser"]), "title": shown["title"], "body": shown["body"],
+                "passages": [{"position": p["position"], "kind": p["kind"], "text": p["text"], "claims": p["claims"],
+                              "start": p["start"], "end": p["end"], "hidden": bool(p["hidden"])} for p in passages],
+                "quotes": quotes, "instruction": instruction, "version": shown["number"],
+                "version_sha256": shown["sha256"]}
+
+    def _model_facts(self, ctx, authority) -> Facts:
+        """``facts`` of the draft of a flowing text for a model (ADR-082). Read now, nothing is written. The
+        conditions carry the names of the design (M2 to M18)."""
+        articles, k = self._articles, self._articles.k
+        raw = articles._raw_version(self._slug, self._number)
+        if raw is None or raw["sha256"] != self._sha256:
+            return Facts(k.ctx.scope, self.reference, (), False)
+        where = f"version {raw['number']} of {self._slug}"
+        obstacles, complete, levels, originals = [], True, [], set()
+        if not flowtext.form_of(raw["parser"]):                                                      # M2
+            obstacles.append(f"{where}: {FLOW_ONLY}")
+        if raw["status"] not in FLOW_DRAFT_STATUSES or articles._raw_version(self._slug)["number"] != raw["number"]:
+            obstacles.append(f"{where} is no draft now (released, withdrawn, or a later version was saved); "    # M3
+                             "only a draft goes to a model")
+        if self._bound is None:                                                                      # M4
+            obstacles.append(f"{where} was not prepared for a request to a model")
+        bound = self._bound or {}
+        passages = articles._raw_passages(raw)
+        texts = articles._hidden_texts(record=False)
+        hidden, across = articles._hidden(raw["body"], passages, record=False, texts=texts)
+        if hidden or across or articles.title_hidden(raw["title"], texts):                           # M5
+            obstacles.append(f"{where} holds hidden wording (a passage, the title, or wording across passages); "
+                             "nothing of it is sent to a model")
+        if flow_problems(raw["body"]):                                                               # M6
+            obstacles.append(f"{where} breaks the rules of a flowing text; save it anew first")
+        sent = {c for p in passages for c in p["claims"]} | set(self._offered)
+        now = k.rests_on(sent)
+        for claim in sorted(sent):
+            problem = articles._locked_quote(claim, recorded=True)                                   # M7
+            if problem:
+                obstacles.append(f"{problem['problem']}; only locked quotes go to a model with a draft")
+            else:
+                # the wording that is sent hands on nothing hidden (as an article that cites the claim must not)
+                handed = k.hands_on_hidden(claim, texts)
+                if handed:
+                    obstacles.append(f"claim A{claim} may not be sent: {handed}")
+            if claim not in bound or bound[claim][0] != now[claim]["state_uid"]:                     # M8
+                obstacles.append(f"the evidence of claim A{claim} changed while the request was made, or the "
+                                 "claim was not prepared for it; make it again")
+        # Every claim the text ever used: cited in any version, offered, or repeated word for word in what is
+        # sent (the body, the title, the instruction, the wording of the quotes).                      M14
+        used = articles.cited_ever(self._slug) | sent
+        content = [raw["body"], raw["title"] or "", self._instruction]
+        with k._db() as db:
+            content += [row["text"] for row in (db.execute("SELECT text FROM claims WHERE id = ?", (claim,)).fetchone()
+                                                for claim in sorted(sent)) if row]
+        for text in content:
+            used |= texts.repeated_claims(normalized_text(text))
+        for claim, state in k.rests_on(used).items():                                                # M9
+            if state["uid"] is None:
+                complete = False
+            elif state["hidden"]:
+                obstacles.append(f"claim A{claim}, which this text uses or used, may not be shown "
+                                 f"({state['hidden']})")
+            originals |= set(state["originals"])                                                     # M11
+            originals |= set(bound.get(claim, (None, ()))[1])
+            try:                                                                                     # M10
+                basis = k._basis_now(claim)
+            except KnowledgeError:
+                complete = False
+                continue
+            if basis["state"] not in BASIS_HOLDS:
+                obstacles.append(f"a share claim A{claim} rests on may not be used here now")
+            elif basis["state"] != "none":
+                levels.append(basis["protection"])         # None (not known) refuses in the decision
+        for found in k.sources_ever(used).values():                                                  # M12
+            if found is None:
+                complete = False
+            else:
+                originals |= set(found)
+        for run in articles.proposal_runs(self._slug):                                               # M13
+            if not run["established"]:
+                complete = False
+            else:
+                originals |= set(run["inputs"])
+        obstacles += [f"{o} ({where})" for o in articles.field_obstacles(                            # M15
+            {"the instruction": self._instruction}, passages, own=False, texts=texts)]
+        try:                                                                                         # M16
+            level = articles.protection(self._slug, self._number)
+        except KnowledgeError:
+            level = None
+        if level is None:
+            obstacles.append(f"nothing of {where} may leave now (no protection level, or a share it rests on may "
+                             "not be used)")
+        else:
+            levels.append(level)
+        return Facts(k.ctx.scope, self.reference, tuple(sorted(originals)), complete, levels=tuple(levels),   # M18
+                     obstacles=tuple(dict.fromkeys(obstacles)), version_sha256=raw["sha256"], working=False,
+                     model_only=True)
+
     def facts(self, ctx, authority) -> Facts:
+        if self._for_model:
+            return self._model_facts(ctx, authority)
         articles, k = self._articles, self._articles.k
         raw = articles._raw_version(self._slug, self._number)
         obstacles, complete = [], True
@@ -180,6 +323,18 @@ def article_version(articles, slug: str, number: int | None, purpose: str | None
     if purpose is not None and (not isinstance(purpose, str) or not purpose.strip()):
         raise protection.refused("a released export names its purpose")
     return ArticleVersionSubject(_TOKEN, articles, slug, number, purpose)
+
+
+def article_model(articles, slug: str, offered=()) -> ArticleVersionSubject:
+    """The latest version of a flowing text as the content of requests to a model (ADR-082), with the claims
+    ``offered`` to the writer beside those the text cites."""
+    try:
+        wanted = tuple(sorted({int(claim) for claim in offered if type(claim) is int}))
+        if len(wanted) != len(set(offered)):
+            raise ValueError
+    except (TypeError, ValueError):
+        raise protection.refused("claims are offered to a model by their numbers") from None
+    return ArticleVersionSubject(_TOKEN, articles, slug, None, None, for_model=True, offered=wanted)
 
 
 class CollectionVersionSubject:

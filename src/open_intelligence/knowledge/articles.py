@@ -44,6 +44,7 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 import re
+import sqlite3
 
 from open_intelligence.cases.report import (SHOWN_QUOTE, SHOWN_QUOTE_BLOCK, mark_place, markdown_blocks,
                                             shown_quote_problems, token_kind, token_spans)
@@ -466,6 +467,16 @@ FLOW_SHARE = "a flowing text cites no share ([[G:…]])"
 FLOW_BLOCK_QUOTE = ("a block quote of a flowing text is one locked quote ([[A<number>]] alone) or an interview "
                     "quote that cites nothing and whose last line is '— Name, JJJJ-MM-TT'")
 ORDINARY_ONLY = "a flowing text (ADR-082) has no review of single passages"
+# The draft of a flowing text for a model (ADR-082): the roles, the statuses in which a version is a draft, and the
+# format of the marker a run stored by ``Articles.store_model_result`` carries in its configuration (``flow``).
+FLOW_ROLES = ("writer", "checker")
+FLOW_DRAFT_STATUSES = ("draft", "in_review")
+FLOW_RUN_FORMAT = 1
+FLOW_ONLY = "only the draft of a flowing text (ADR-082) goes to a model for writing and checking"
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+# Why ``Articles.store_model_result`` stored nothing it can vouch for, when the error came at or after the commit:
+# the proposals may be stored (``KnowledgeStore.propose``, ``outcome_uncertain``). It says no more than is known.
+FLOW_STORE_UNCERTAIN = "whether the run and its proposals were stored is not certain; look at the proposals of the text"
 # What is not built for a flowing text yet (ADR-082, points 6 and 8) is refused, never made by the rules of an
 # ordinary article: the pages and the manifest of an export state that every passage was reviewed one by one.
 FLOW_NO_EXPORT = ("a flowing text (ADR-082) cannot be exported or previewed yet: the released page of an article "
@@ -709,6 +720,13 @@ class HiddenWordings:
         self.look_up([normalized])
         found = {item for mark in self._marks(normalized) for item in self._by_mark.get(mark, ())}
         return sorted(found, key=lambda item: (item[0] != "claim", item[1]))
+
+    def repeated_claims(self, normalized: str) -> set[int]:
+        """The claims whose text, or one of whose quotes, ``normalized`` (a normalized text) repeats word for word,
+        **hidden or not** (ADR-082: what the draft of a flowing text uses besides what it cites). Found as
+        ``within`` finds its candidates, by the marks (index ``wording_marks_mark``), each compared in full;
+        nothing is brought up to date or asked for blocks. Raises ``StoreError`` while the marks are not complete."""
+        return {claim for _, _, claim, wording in self._candidates(normalized) if repeats(wording, normalized)}
 
     def within(self, normalized: str) -> list[tuple[str, str]]:
         """(what, normalized text) of every hidden wording that ``normalized`` (a normalized text) repeats,
@@ -1709,6 +1727,177 @@ class Articles:
         export for that purpose. Without: an internal working output (preview, working copy)."""
         from open_intelligence.knowledge import subjects
         return subjects.article_version(self, slug, number, purpose)
+
+    # -- the draft of a flowing text for a model (ADR-082) ---------------------------------------
+
+    def model_subject(self, slug: str, *, offered=()):
+        """The subject for the latest version of a flowing text as the content of requests to a model (writing,
+        checking): the draft with the wording of its locked quotes and of the claims ``offered`` to the writer.
+        It goes to a model only, into no output (``subjects.article_model``)."""
+        from open_intelligence.knowledge import subjects
+        return subjects.article_model(self, slug, offered)
+
+    def cited_ever(self, slug: str) -> set[int]:
+        """Every claim any version of the article cites or cited. Reads only."""
+        article = self.article(slug)
+        with self.k._db() as db:
+            rows = db.execute("SELECT p.claims FROM article_versions v JOIN passages p ON p.version = v.id "
+                              "WHERE v.article = ? AND p.claims != '[]'", (article["id"],)).fetchall()
+        return {int(claim) for row in rows for claim in json.loads(row["claims"])}
+
+    def proposal_runs(self, slug: str) -> list[dict]:
+        """``{id, inputs, established}`` of every model run a proposal or hint of any version of the article is
+        linked to. ``established``: the run was stored with its proof by ``store_model_result`` (its
+        configuration holds ``run_proof`` and the marker ``flow`` of format ``FLOW_RUN_FORMAT``), and its inputs
+        are a list of SHA-256: only then are its inputs the originals its requests were decided for. Reads only."""
+        article = self.article(slug)
+        with self.k._db() as db:
+            rows = db.execute(
+                "SELECT DISTINCT r.id, r.inputs, r.configuration FROM article_versions v JOIN text_proposals p "
+                "ON p.version = v.id JOIN model_runs r ON r.id = p.model_run WHERE v.article = ? ORDER BY r.id",
+                (article["id"],)).fetchall()
+        found = []
+        for row in rows:
+            try:
+                inputs, configuration = json.loads(row["inputs"]), json.loads(row["configuration"])
+            except ValueError:
+                inputs, configuration = None, None
+            configuration = configuration if isinstance(configuration, dict) else {}
+            flow = configuration.get("flow")
+            established = (isinstance(configuration.get("run_proof"), dict) and isinstance(flow, dict)
+                           and type(flow.get("format")) is int and flow["format"] == FLOW_RUN_FORMAT
+                           and isinstance(inputs, list)
+                           and all(isinstance(sha, str) and _SHA256.fullmatch(sha) is not None for sha in inputs))
+            found.append({"id": row["id"], "inputs": inputs if established else [], "established": established})
+        return found
+
+    def store_model_result(self, slug: str, *, role: str, version: int, proof: dict | None, reply_text: str,
+                           run: dict, items: list[dict], actor: str, since: tuple) -> dict:
+        """The one write of a model run on the draft of a flowing text (ADR-082): the run and, with it or not at
+        all, its ``items`` (``{position, text}``: a new wording of a passage, or an encoded hint) as proposals of
+        origin ``model`` on version ``version``. Returns ``{run, outcome, proposals, reason}``.
+
+        The row of the run is built here: its inputs are the originals the requests were decided for
+        (``proof["originals"]``), its proof is ``proof["run"]``, its result ``reply_text``, and its configuration
+        gets the marker ``flow`` (format, role, article, version, SHA-256 of the version, number of proposals,
+        the proof). ``KnowledgeStore.propose`` checks the proof and the answer, takes ``external`` from the proof
+        and marks the proof as used; the conditions K1 to K5 hold inside its transaction (``insert`` below). One
+        item that may not be stored fails the run: the run is recorded as failed and no proposal is stored.
+        An error at or after the commit is passed on as what it is: ``reason`` is ``FLOW_STORE_UNCERTAIN`` and no
+        proposal is named, because whether they are stored is not known. A database in which not even the failed
+        run can be recorded (busy, or failing) raises ``KnowledgeError``, never the raw error: with
+        ``FLOW_STORE_UNCERTAIN`` as its message if everything was written before, else naming that nothing was
+        stored.
+
+        ``run`` with ``outcome`` ``failed`` (the model failed after a request was written, or its answer was not
+        the asked form): the failed run is recorded with its ``detail``, a code sentence; it takes no items."""
+        article = self.article(slug)
+        if role not in FLOW_ROLES:
+            raise KnowledgeError(f"the role of a model on a flowing text is one of {', '.join(FLOW_ROLES)}")
+        raw = self._raw_version(slug, version) if isinstance(version, int) and version > 0 else None
+        if raw is None or not flowtext.form_of(raw["parser"]):
+            raise KnowledgeError(FLOW_ONLY)
+        failed = run.get("outcome", "ok") != "ok"
+        items = list(items or [])
+        if failed and items:
+            raise KnowledgeError("a failed model run brings no proposals")
+        if not failed and (not isinstance(proof, dict) or not isinstance(proof.get("run"), str)
+                           or not isinstance(proof.get("originals"), list)):
+            raise KnowledgeError("the result of a model on a flowing text is stored with the proof of its run")
+        named = isinstance(proof, dict) and isinstance(proof.get("run"), str) \
+            and isinstance(proof.get("originals"), list)
+        flow = {**((run.get("configuration") or {}).get("flow") or {}), "format": FLOW_RUN_FORMAT, "role": role,
+                "article": article["uid"], "version": raw["number"], "version_sha256": raw["sha256"],
+                "proposals": len(items), "proof": proof["run"] if named else None}
+        row = {**run, "configuration": {**(run.get("configuration") or {}), "flow": flow},
+               "inputs": sorted(proof["originals"]) if named else []}
+        if named:
+            row["proof"], row["result"] = proof["run"], reply_text
+            row["external"] = proof.get("external") is True      # a stored run takes it from the proof itself
+        reason = None
+        if not failed:
+            # Before the transaction, as ``propose`` does it for one proposal: the passage is shown, and the text
+            # cites and repeats nothing hidden. What fails here fails the run (whole or nothing).
+            shown = {p["position"]: p for p in self._shown(raw)[1]}
+            try:
+                for item in items:
+                    position, text = item.get("position"), item.get("text")
+                    if type(position) is not int or position not in shown or shown[position]["hidden"]:
+                        raise KnowledgeError(f"passage {position} is hidden or no passage of version {version}")
+                    if not isinstance(text, str) or not text.strip():
+                        raise KnowledgeError("a proposal needs text")
+                    self._protect(text, read(text)[1])
+            except (KnowledgeError, StoreError):
+                reason = "an item may not be stored (a passage that is not shown, or hidden wording)"
+                row = {**row, "outcome": "failed", "detail": f"flowing draft ({role}): not stored: {reason}"}
+                failed = True
+        made: list[int] = []
+        written: list[int] = []     # the run whose row and proposals were all written, only the mark and commit left
+
+        def insert(db, run_id: int, read_proof) -> None:
+            try:
+                # K1: still a flowing text, still at this version, and that version neither released nor withdrawn
+                now = db.execute("SELECT id, parser, sha256 FROM article_versions WHERE article = ? AND number = ?",
+                                 (article["id"], version)).fetchone()
+                if now is None or not flowtext.form_of(now["parser"]):
+                    raise KnowledgeError(FLOW_ONLY)
+                self._hold(db, article["id"], version)
+                event = db.execute("SELECT status FROM article_events WHERE version = ? ORDER BY id DESC LIMIT 1",
+                                   (now["id"],)).fetchone()
+                if event is not None and event["status"] not in FLOW_DRAFT_STATUSES:
+                    raise KnowledgeError(f"version {version} was released or withdrawn meanwhile; nothing of the "
+                                         "model run is stored on it")
+                # K2: every item is given on a passage of that version
+                for item in items:
+                    if not db.execute("SELECT 1 FROM passages WHERE version = ? AND position = ?",
+                                      (now["id"], item["position"])).fetchone():
+                        raise KnowledgeError(f"article {slug} has no passage {item['position']}")
+                # K3: the rule of ``propose`` for a run outside this machine, by what the stored row says
+                stored = db.execute("SELECT external, inputs FROM model_runs WHERE id = ?", (run_id,)).fetchone()
+                if stored["external"] and not protection.allows(self.protection(slug, version),
+                                                                protection.Endpoint.EXTERNAL):
+                    raise KnowledgeError("external model processing is excluded for this version: its protection "
+                                         "level, or that of a shared claim it cites, does not allow it")
+                # K4: every request of the run was decided for this very version as a draft for a model
+                wanted = {"kind": "article_version", "reference": f"{article['uid']}/{version}/model",
+                          "version_sha256": now["sha256"]}
+                if not isinstance(read_proof, dict) or not read_proof.get("requests") or any(
+                        request.get("subject") != wanted for request in read_proof["requests"]):
+                    raise KnowledgeError("the proof of this run was not decided for this version of the flowing "
+                                         "text as a draft for a model")
+                # K5: the inputs that are stored are the originals the requests were decided for, all of them
+                if json.loads(stored["inputs"]) != sorted(read_proof["originals"]):
+                    raise KnowledgeError("the inputs of the run are not the originals its requests were decided for")
+            except KnowledgeError:
+                raise
+            except (TypeError, AttributeError, KeyError, ValueError) as error:
+                raise KnowledgeError(f"the proof of this run cannot be read as one ({type(error).__name__})") from None
+            for item in items:
+                made.append(db.execute(
+                    "INSERT INTO text_proposals (version, position, text, origin, model_run, at, actor) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)", (now["id"], item["position"], item["text"].strip(), "model",
+                                                     run_id, _now(), actor)).lastrowid)
+            written.append(run_id)
+        try:
+            done = self.k.propose(row, [], actor=actor, since=since, also=None if failed else insert)
+        except sqlite3.DatabaseError as error:
+            # the record of the failed run could not be written either: no raw error of the database leaves here
+            if written:         # everything was written and the mark or the commit failed: not known to be undone
+                raise KnowledgeError(FLOW_STORE_UNCERTAIN) from None
+            raise KnowledgeError("the run of the model could not be recorded now and nothing of it was stored: the "
+                                 f"database is busy or failed ({type(error).__name__})") from None
+        if done["outcome"] != "ok":
+            made.clear()
+            if reason is None and not failed:
+                reason = "the run was not taken over (see the detail of the run)"
+                try:
+                    takeover = json.loads(self.k.model_run(done["run"])["configuration"]).get(knowledge_store.TAKEOVER)
+                    code = ((takeover or {}).get("reason") or {}).get("code")
+                except (KnowledgeError, ValueError, AttributeError, sqlite3.DatabaseError):
+                    code = "outcome_uncertain"      # what cannot be read is not said to be undone
+                if code == "outcome_uncertain":
+                    reason = FLOW_STORE_UNCERTAIN
+        return {"run": done["run"], "outcome": done["outcome"], "proposals": list(made), "reason": reason}
 
     def share_uses(self) -> dict[str, list[dict]]:
         """Per share uid, where the latest version of each article cites it: ``{"slug", "title", "version",
