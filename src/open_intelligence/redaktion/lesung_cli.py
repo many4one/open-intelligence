@@ -1,6 +1,6 @@
 """Reading a case with a Claude session (ADR-083), on the command line.
 
-    python -m open_intelligence.redaktion.lesung_cli KOMMANDO --case FALL … --store BESTAND --workspace NAME --actor NAME
+    python -m open_intelligence.redaktion.lesung_cli KOMMANDO [--case FALL] … --store BESTAND --workspace NAME --actor NAME
 
     bestand                                            the documents the session may read
     suchen WORT… [--alle] [--nur KENNUNG]… [--rolle version|source] [--hoechstens N]
@@ -9,6 +9,11 @@
     zusammenfuehren DATEI…                             several checked readings as one list (standard output)
     detail DATEI --titel TEXT --stand TT.MM.JJJJ [--hinweis TEXT]  the Detailauswertung as Markdown (standard output)
     lesefassung DATEI TEXT.md --stand TT.MM.JJJJ       the Lesefassung with its quotes filled (standard output)
+    auftraege                                          the orders waiting in the tray of the Redaktion
+    stand AUFTRAG SCHRITT                              how far an order is (abgeholt, lesegang_1 … 3, pruefung)
+    abgeben DATEI TEXT.md --auftrag AUFTRAG --stand TT.MM.JJJJ   put a checked result back for the Redaktion
+
+``auftraege`` and ``stand`` need no --case: an order names its own.
 
 Every command tells its caller something of stored text; for a Claude session that means an external model. All need
 ``--extern-erlauben``, and every output is decided and recorded before it is printed (``knowledge.lesung``); only
@@ -28,7 +33,7 @@ from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeError
 from open_intelligence.documents import source_text
-from open_intelligence.knowledge import lesung, lesung_bericht
+from open_intelligence.knowledge import lesung, lesung_ablage, lesung_bericht
 from open_intelligence.knowledge.store import READ_OPERATIONS, KnowledgeError, KnowledgeStore
 from open_intelligence.redaktion import messages
 
@@ -40,9 +45,10 @@ def build_parser() -> argparse.ArgumentParser:
                                      formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     sub = parser.add_subparsers(dest="command", required=True)
 
-    def command(name, text):
+    def command(name, text, case=True):
         p = sub.add_parser(name, help=text, allow_abbrev=False)
-        p.add_argument("--case", required=True)
+        if case:
+            p.add_argument("--case", required=True)
         p.add_argument("--extern-erlauben", action="store_true", dest="extern_erlauben",
                        help="your consent that what is read here goes to an external model")
         cli_common.add_common(p, json=False)
@@ -65,6 +71,15 @@ def build_parser() -> argparse.ArgumentParser:
     p = command("lesefassung", "the Lesefassung with its quotes filled")
     p.add_argument("datei")
     p.add_argument("text")
+    p.add_argument("--stand", required=True)
+    command("auftraege", "the orders waiting in the tray", case=False)
+    p = command("stand", "how far an order is", case=False)
+    p.add_argument("auftrag")
+    p.add_argument("schritt", choices=tuple(lesung_ablage.STEPS))
+    p = command("abgeben", "put a checked result back for the Redaktion")
+    p.add_argument("datei")
+    p.add_argument("text")
+    p.add_argument("--auftrag", required=True)
     p.add_argument("--stand", required=True)
     return parser
 
@@ -96,11 +111,40 @@ def _main(argv) -> int:
             raise lesung.ReadingError("diese Kommandos brauchen --extern-erlauben: Was sie lesen, geht an eine externe KI")
         ctx = cli_common.context(args.store, args.workspace)
         knowledge = KnowledgeStore(ctx, cli_common.operator_authority(args.actor, operations))
+        orders = lesung_ablage.Orders(knowledge, lesung_ablage.beside(ctx.root)) \
+            if args.command in ("auftraege", "stand", "abgeben") else None
+        if args.command == "auftraege":
+            return _waiting(orders)
+        if args.command == "stand":
+            orders.step(args.auftrag, args.schritt)
+            return cli_common.OK
         reading = lesung.Reading(knowledge, args.case)
+        if args.command == "abgeben":
+            print(orders.deliver(args.auftrag, reading, _entries(args.datei), _text(args.text), stand=args.stand,
+                                 tools=TOOLS))
+            return cli_common.OK
         return _run(reading, args)
     except (lesung.ReadingError, KnowledgeError, CaseError, source_text.OriginalError, ScopeError, StoreError) as error:
         print("Fehler: " + messages.german(str(error)), file=sys.stderr)
         return cli_common.USAGE
+
+
+def _waiting(orders: lesung_ablage.Orders) -> int:
+    """Every order without a result. One that may not go out is named by its id only."""
+    found, lost = orders.all()
+    waiting = [o for o in found if o["stand"] not in ("fertig", "zurueckgezogen")]
+    refused = 0
+    for order in reversed(waiting):         # the oldest first
+        try:
+            print(orders.hand_out(order["id"]), end="")
+        except (lesung.ReadingError, KnowledgeError, CaseError, StoreError, ScopeError) as error:
+            refused += 1
+            print(f"Auftrag {order['id']}: nicht ausgegeben: {messages.german(str(error))}", file=sys.stderr)
+    if not waiting:
+        print("Kein Auftrag im Briefkasten.")
+    if lost:
+        print(f"{lost} Ordner im Briefkasten nicht lesbar", file=sys.stderr)
+    return cli_common.INTEGRITY if refused or lost else cli_common.OK
 
 
 def _run(reading: lesung.Reading, args) -> int:

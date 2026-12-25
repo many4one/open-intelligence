@@ -1,0 +1,27 @@
+{% extends "base.html.j2" %}
+{% import "flow_macros.html.j2" as m %}
+{% block title %}{{ version.title }} bearbeiten{% endblock %}
+{% block body %}
+<p><a href="/fliesstext/{{ slug }}">Zurück zum Text</a></p>
+<h1>{{ version.title }} bearbeiten</h1>
+<p class="muted">Du änderst den Text zwischen den Zitaten. Die Zitate selbst bleiben, wie sie im Original stehen; du kannst sie nur ganz herausnehmen. Speichern legt eine neue Version an.</p>
+{% if version.protected %}<p class="fehler">{{ version.protected|de }}. An gesperrten Stellen steht „{{ hidden }}“. Ersetze oder lösche diese Zeilen, sonst wird das Speichern abgelehnt.</p>{% endif %}
+<form method="post" action="/fliesstext/{{ slug }}/speichern">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}"><input type="hidden" name="zitate" value="{{ order }}">
+{% for part in parts %}
+<label for="text_{{ loop.index0 }}">Text {{ loop.index }}</label>
+<textarea id="text_{{ loop.index0 }}" name="text_{{ loop.index0 }}" rows="{{ [[(part|length // 85) + part.count("\n") + 2, 4]|max, 40]|min }}">
+{{ part }}</textarea>
+{% if not loop.last %}{{ m.locked(quotes[loop.index0], hidden) }}
+<label style="font-weight:400"><input type="checkbox" name="weg_{{ loop.index0 }}" value="ja"> dieses Zitat herausnehmen</label>{% endif %}
+{% endfor %}
+<button type="submit">Als neue Version speichern</button>
+</form>
+{% endblock %}
+{% block context %}
+<h2>Schreibweise</h2>
+<p>Überschrift: <code>## Überschrift</code><br>Fett: <code>**Wort**</code><br>Liste: <code>- Punkt</code></p>
+<p>Ein eigenes Zitat aus einem Dokument legst du als wörtliche Aussage im Fall an. Dann setzt du es als eigene Zeile ein: <code>&gt; [[A12]]</code></p>
+<h2>Interview-Zitat</h2>
+<p><code>&gt; Wortlaut</code><br><code>&gt; — Name, 2026-12-25</code></p>
+{% endblock %}

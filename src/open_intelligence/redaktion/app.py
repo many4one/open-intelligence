@@ -61,6 +61,7 @@ from open_intelligence.knowledge.labels import (deletion_notes, passing_on_note,
                                                superseded_now, ways_text)
 from open_intelligence.knowledge.store import (CLAIM_KINDS, PERSON_RENDERINGS, READ_OPERATIONS, REASONS, FassungChanged,
                                               KnowledgeError, KnowledgeStore)
+from open_intelligence.knowledge.lesung_ablage import beside
 from open_intelligence.redaktion.jobs import Jobs
 from open_intelligence.redaktion.messages import TEXT_JOB, busy_text, german, problem_text, today_text
 
@@ -104,10 +105,11 @@ MAX_FIELD_BYTES = 12_000_000
 # planned for phase C and shown as such, never as working links.
 NAV = (("Übersicht", "/", ("/",)), ("Fälle", "/faelle", ("/faelle", "/fall/", "/aussage/", "/textfassung/")),
        ("Quellen", "/quellen", ("/quellen", "/quelle/")), ("Themen", "/themen", ("/themen", "/eintrag/")),
-       ("Recherche", "/recherche", ("/recherche",)), ("Geteiltes Wissen", "/geteilt", ("/geteilt",)),
+       ("Recherche", "/recherche", ("/recherche",)),
+       ("Rechercheaufträge", "/auftraege", ("/auftraege",)), ("Geteiltes Wissen", "/geteilt", ("/geteilt",)),
        ("Wissensbibliothek", None, "Phase C"),
        ("Organisationen", None, "Phase C"),
-       ("Offene Prüfungen", "/pruefungen", ("/pruefungen",)), ("Artikel", "/artikel", ("/artikel",)),
+       ("Offene Prüfungen", "/pruefungen", ("/pruefungen",)), ("Artikel", "/artikel", ("/artikel", "/fliesstext/")),
        ("Dossiers", "/dossiers", ("/dossiers",)), ("Sammlungen", "/sammlungen", ("/sammlungen", "/sammlung/")),
        ("Buchprojekte", None, "Phase C"),
        ("Exporte", "/exporte", ("/exporte",)))
@@ -133,7 +135,7 @@ class Config:
     again (for example from the shell history or the browser history)."""
 
     def __init__(self, store: str, workspace: str | None, actor: str, token: str, export_dir: str | None = None,
-                 manage_releases: bool = False):
+                 manage_releases: bool = False, order_dir: str | None = None):
         if not actor.strip():
             raise ValueError("the Redaktion needs the operator's name (--actor)")
         if len(token) < 32:
@@ -145,6 +147,8 @@ class Config:
         self.manage_releases = bool(manage_releases)
         # Released exports go only into folders below this one, chosen at start (never a path from a form).
         self.export_dir = Path(export_dir).resolve() if export_dir else Path(store).resolve().parent / "exporte"
+        # The tray of research orders for a Claude session (ADR-083), where ``lesung_cli`` looks for them too.
+        self.order_dir = Path(order_dir).resolve() if order_dir else beside(store)
         self.session = secrets.token_urlsafe(32)
         self.started = False  # the start token was used
         self.csrf = hmac.new(self.session.encode(), b"csrf", hashlib.sha256).hexdigest()
@@ -290,7 +294,7 @@ def _way_to_text_job(request: Request, message: str) -> dict | None:
 
 # Free text a refused form carried, shown again on the error page so that nothing typed is lost.
 KEPT_FIELDS = {"body": "Text", "text": "Text", "note": "Notiz oder Begründung", "quote": "Zitat",
-               "purpose": "Zweck", "vorschrift": "Vorschrift"}
+               "purpose": "Zweck", "vorschrift": "Vorschrift", "frage": "Frage"}
 
 
 def _back_path(request: Request) -> str | None:
@@ -309,7 +313,8 @@ async def _refused(request: Request, text: str, code: int = 400, *, way: dict | 
             form = await request.form()  # already read by the handler; Starlette keeps it
         except Exception:  # noqa: BLE001 - an unreadable form keeps nothing
             form = {}
-        for name, label in KEPT_FIELDS.items():
+        parts = {name: f"Text {int(name[5:]) + 1}" for name in form if re.fullmatch(r"text_[0-9]{1,4}", name)}
+        for name, label in (KEPT_FIELDS | parts).items():      # text_0 …: the texts between locked quotes
             value = form.get(name)
             if isinstance(value, str) and value.strip():
                 kept.append({"label": label, "value": value[:200_000]})
@@ -863,6 +868,7 @@ def create_app(config: Config) -> Starlette:
     from open_intelligence.redaktion.research import routes as research_routes
     from open_intelligence.redaktion.sharing import routes as sharing_routes
     from open_intelligence.redaktion.collections import routes as collection_routes
+    from open_intelligence.redaktion.orders import routes as order_routes
     from open_intelligence.redaktion.writing import routes as writing_routes
     # Uploads stay in memory up to the limit, never in a temporary file outside the workspace (C1.0c).
     MultiPartParser.spool_max_size = MAX_BODY_BYTES
@@ -877,7 +883,7 @@ def create_app(config: Config) -> Starlette:
               Route("/aussage/{id:nr}/verlauf", add_history, methods=["POST"]),
               Route("/aussage/{id:nr}/freigeben", release_text, methods=["POST"]),
               Route("/aussage/{id:nr}/ersetzung-beenden", end_supersession, methods=["POST"]), *source_routes(),
-              Route("/textfassung/{id:nr}", text_page), *writing_routes(), *topic_routes(), *research_routes(), *sharing_routes(), *collection_routes(),
+              Route("/textfassung/{id:nr}", text_page), *writing_routes(), *topic_routes(), *research_routes(), *sharing_routes(), *collection_routes(), *order_routes(),
               Mount("/kern", app=StaticFiles(directory=pages.KERN_DIR), name="kern")]
     app = _App(routes=routes, middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS),
                                                      www_redirect=False),

@@ -55,6 +55,7 @@ from open_intelligence.knowledge.store import KnowledgeError, KnowledgeStore, ta
 from open_intelligence.redaktion.app import Config, _stores, create_app
 from test_cases import LAW_V1, LAW_V2
 from test_knowledge import AUTHORITY, QUOTE, STATEMENT, put
+from test_lesung_redaktion import requests_of_the_tray
 from test_redaktion_library import EVERYTHING
 
 TOKEN = "t" * 43
@@ -698,6 +699,7 @@ ASKS = [
      lambda w: ("/sammlung/web/export", {"purpose": PURPOSE, "basis_version": "1", "folder": "web-export"}),
      []),
     ("GET /sammlung/{slug}/auftrag/{id}", "", start_collection_job, []),
+    *requests_of_the_tray(CASE, MARK_QUOTE),     # research orders and flowing texts (ADR-083, point 6)
 ]
 
 

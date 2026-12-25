@@ -1,0 +1,1 @@
+{% macro locked(q, hidden) %}<blockquote class="zitat">{% if q.text is none %}{{ hidden }}{% else %}{{ q.text }}{% endif %}<br><span class="muted"><a href="/aussage/{{ q.claim }}">A{{ q.claim }}, Beleg im Original</a></span>{% if not q.usable %} <span class="status status-nein">gerade nicht verwendbar</span>{% endif %}</blockquote>{% endmacro %}

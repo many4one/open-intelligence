@@ -1728,6 +1728,14 @@ opens it in the browser (`--no-browser` only prints it, `--port` fixes the port)
   shows neither the reason nor the SHA-256 of such an original, and a message that a member or a document of a
   comparison cannot be read names it by its number and the state only. The values stay stored and come back when
   the block ends.
+- **Rechercheaufträge** (ADR-083): put a question about a case into a tray; nothing starts by itself. A Claude session
+  told „Hol die Aufträge ab“ fetches it, shows how far it is and delivers its result: the Lesefassung and the entries by
+  time, by party, by outcome, the rules of the law and what was not found. Every quote is read again in the stored
+  original when the page is made and leads to its place there. An entry that may not be shown now is only counted.
+  „Text anlegen“ makes a flowing text (ADR-082) of the Lesefassung: you change the text, its quotes are locked and can
+  only be taken out. The tray is the folder `rechercheauftraege` beside the store; it holds the question and what the
+  session said in its own words, no quotes. It is **not** reached by deletions and does not move with the store. A
+  flowing text cannot be exported from the Redaktion yet.
 - **Aussagen prüfen**: a claim with its status and its evidence; next to each quote the stored text
   version of the original, opened at the quote and marked, with page, tool version and SHA-256 (the
   whole text version is one click away). Record an assessment for the current evidence state (confirm

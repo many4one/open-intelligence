@@ -31,6 +31,15 @@ being sent it. Changes none of them. Independent of the writer and checker of AD
    not proved. Both name what was not read and say that agreement shows no cause.
 5. **The three checks stay separate:** quotes by code; support read by a checker model, not by a person;
    corroboration not assessed. Both reports say so.
+6. **Orders and results in the Redaktion** (approved 25 December 2026, „weiter mit Schritt 4“). A person puts an
+   order into a tray, a folder beside the store (`rechercheauftraege/<workspace>/`, `knowledge/lesung_ablage.py`).
+   Nothing starts by itself: a session fetches the orders, says how far it is and delivers entries and Lesefassung, which
+   are kept only if every entry holds; that answer is recorded like every other output. The tray keeps the **places** of the quotes, never their words. The page
+   (`knowledge/lesung_ansicht.py`) reads each quote again in the stored original. An entry whose place, statement or
+   party may not be shown now is not shown at all and only counted (hidden wording counts at any length, also from
+   documents taken out of the case since); a paragraph of the Lesefassung goes with it. From
+   the Lesefassung a person can make a flowing text (ADR-082): its quotes become verbatim claims, checked anew, and stay
+   locked; the rest is theirs to change.
 
 ## Consequences
 
@@ -38,7 +47,9 @@ being sent it. Changes none of them. Independent of the writer and checker of AD
   prove which model received it, nor that the session read nothing past this way. That is a working rule
   (`docs/agents/lesung.md`), no technical barrier. The record says "possibly transmitted" for that reason.
 - The entries and reports lie in a folder of the operator outside the store. A later block or erasure does not
-  reach them there; making a report again refuses if a quote may no longer be shown.
+  reach them there; making a report again refuses if a quote may no longer be shown. The same holds for the tray:
+  the question and what the session said in its own words stay in the folder until the operator deletes it. The
+  pages do not show them while a rule forbids it, and the folder does not move with the store.
 - A document without a stored text version is counted as unreadable; no text is gained during a reading.
 - Hidden wording in a text is recognised in its own original only, as everywhere else. What a session puts in
   its own words, or quotes without quotation marks, cannot be recognised as a quote.

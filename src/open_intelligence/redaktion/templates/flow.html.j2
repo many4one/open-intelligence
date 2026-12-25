@@ -1,0 +1,14 @@
+{% extends "base.html.j2" %}
+{% import "flow_macros.html.j2" as m %}
+{% block title %}{{ version.title }}{% endblock %}
+{% block body %}
+<p><a href="/artikel">Alle Artikel</a></p>
+<h1>{{ version.title }}</h1>
+<p class="muted">Version {{ version.number }} · {{ version.created_at[:16]|replace("T", " ") }} von {{ version.created_by }}{% if version.tools %} · Hilfsmittel: {{ version.tools }}{% endif %}</p>
+<div class="knopfreihe"><a href="/fliesstext/{{ slug }}/bearbeiten">Text bearbeiten</a> <a href="/artikel/{{ slug }}/versionen">Versionen vergleichen</a> <a href="/artikel/{{ slug }}">Status, Hinweise und Kommentare</a></div>
+{% if version.protected %}<p class="fehler">{{ version.protected|de }}: Gesperrte Stellen sind ausgeblendet.</p>{% endif %}
+{% if opinion %}<p><strong>{{ opinion }}</strong></p>{% endif %}
+{% for part in parts %}{{ part }}
+{% if not loop.last %}{{ m.locked(quotes[loop.index0], hidden) }}{% endif %}
+{% endfor %}
+{% endblock %}

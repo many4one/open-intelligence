@@ -464,6 +464,7 @@ FLOW_SOURCE_MARK = ("a flowing text cites a document only through a locked quote
 FLOW_SHOWN_TEXT = ("a locked quote is cited as [[A<number>]] alone: its wording comes from the stored original, "
                    "a shown text is not possible")
 FLOW_SHARE = "a flowing text cites no share ([[G:…]])"
+FLOW_PLACEHOLDER = "a line stands as [gesperrt]: replace or delete it"
 FLOW_BLOCK_QUOTE = ("a block quote of a flowing text is one locked quote ([[A<number>]] alone) or an interview "
                     "quote that cites nothing and whose last line is '— Name, JJJJ-MM-TT'")
 ORDINARY_ONLY = "a flowing text (ADR-082) has no review of single passages"
@@ -518,6 +519,11 @@ def flow_problems(body: str) -> list[dict]:
             if p["claims"] or not said or not flowtext.interview_line(LABEL.sub("", quoted[-1])):
                 note("flow_block_quote", FLOW_BLOCK_QUOTE)
     return found
+
+
+def holds_placeholder(body: str) -> bool:
+    """Whether a line of a flowing text is what ``editable`` shows for blocked wording."""
+    return any(line.lstrip(" \t>#*-").startswith(HIDDEN) for line in body.split("\n"))
 
 
 def word_diff(old: str, new: str) -> list[dict]:
@@ -1658,6 +1664,8 @@ class Articles:
         for problem in flow_problems(body):
             where = f"passage {problem['position']}: " if problem["position"] else ""
             raise KnowledgeError(f"{where}{problem['problem']}")
+        if holds_placeholder(body):
+            raise KnowledgeError(FLOW_PLACEHOLDER)      # what ``editable`` puts there for blocked wording is no text
         for claim in sorted({c for p in passages for c in p["claims"]}):
             problem = self._locked_quote(claim)
             if problem:

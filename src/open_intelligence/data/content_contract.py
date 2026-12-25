@@ -276,6 +276,8 @@ INTERMEDIATE_FILES: dict[str, str] = {
                       "ausgaben/.<uid>.epoche.<hex>.neu (NONE) and .<uid>.ziel.<hex>.neu (WORDING): records being written",
     "knowledge/erasure.py": "modell-laeufe/<run>.texte.<order>.neu: erased texts (WORDING); "
                             "modell-laeufe/.<run>.verwendet.<hex>.neu: a mark of use without a note (WORDING)",
+    "knowledge/lesung_ablage.py": "beside the store, not in it: rechercheauftraege/<workspace>/<order>/.<name>.<hex>.tmp: an "
+                                  "order, how far it is, or a result: places and the session's words, no quote (WORDING)",
 }
 
 

@@ -60,9 +60,18 @@ Du kannst dort nichts kaputt machen. Der Übungsbestand lässt sich neu anlegen:
 
 Die wörtliche Aussage nennt im Übungsbestand den Dateinamen („Laut 02-stellungnahme-….md“), nicht den Titel.
 
+## Eine große Frage auswerten lassen
+
+1. In der Redaktion **Rechercheaufträge** öffnen, Fall wählen, Frage eintragen, **In den Briefkasten legen**.
+2. Die Claude-Sitzung öffnen und sagen: „Hol die Aufträge ab.“ Claude liest die Dokumente des Falls in drei Lesegängen; danach liest ein Prüfer nach. Die Seite des Auftrags zeigt, wie weit es ist.
+3. Ist der Auftrag **fertig**, steht dort die Lesefassung. Über die Reiter kommst du zu denselben Einträgen nach Zeit, nach Beteiligten und nach Ergebnis. Jedes Zitat führt zur Stelle im Original.
+4. **Text anlegen** macht daraus deinen eigenen Text. Du änderst und ergänzt ihn frei. Die Zitate bleiben fest; du kannst sie nur ganz herausnehmen.
+
+Die Auswertung ist die Deutung einer KI. Das Programm prüft nur, dass jedes Zitat wörtlich im Original steht. Einen solchen Text kannst du noch nicht aus der Redaktion exportieren.
+
 ## Mit Claude schreiben und prüfen (zum Üben)
 
-Ein Modell schreibt einen Entwurf, ein zweiter Lauf prüft ihn. Beides sind nur Vorschläge: Am Text ändert sich erst etwas, wenn du einen Vorschlag übernimmst. Dafür gibt es noch keine Seite in der Redaktion. Der Fließtext **musterrente-bericht** steht dort zwar in der Liste der Artikel, und du kannst ihn dort lesen und seinen Text ändern. Die Seite bietet bei ihm aber auch „Passage prüfen“ an; das gilt für einen Fließtext nicht und wird abgelehnt. Zum Schreiben und Prüfen tippst du Kommandos in ein Terminal-Fenster, im Ordner des Programms. Jede Angabe schreibst du ganz aus (`--schaetzen`, nicht `--schaetz`). Jedes Kommando beginnt so:
+Ein Modell schreibt einen Entwurf, ein zweiter Lauf prüft ihn. Beides sind nur Vorschläge: Am Text ändert sich erst etwas, wenn du einen Vorschlag übernimmst. Dafür gibt es noch keine Seite in der Redaktion. Der Fließtext **musterrente-bericht** steht dort zwar in der Liste der Artikel, und du kannst ihn dort lesen und seinen Text ändern. Seine Passagen werden nicht einzeln geprüft; Freigabe und Export gibt es für ihn dort noch nicht. Zum Schreiben und Prüfen tippst du Kommandos in ein Terminal-Fenster, im Ordner des Programms. Jede Angabe schreibst du ganz aus (`--schaetzen`, nicht `--schaetz`). Jedes Kommando beginnt so:
 
 ```
 scripts/fliesstext.sh DEIN-UEBUNGSORDNER uebung …

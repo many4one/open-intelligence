@@ -27,6 +27,7 @@ FOLLOWED = {"entspricht": "Das Gesetz entspricht dieser Position", "teilweise": 
 MARK = {"bestaetigt": "vom Prüfer nachgelesen", "berichtigt": "vom Prüfer berichtigt", "offen": "nicht nachgelesen"}
 CITE = re.compile(r"\{\{(\d+)\}\}")
 LINK = re.compile(r"\{\{nr (\d+)\}\}")
+PLACE = re.compile(r">\s*\{\{(\d+)\}\}")            # a quote as a paragraph of its own
 LINKS = re.compile(r"\{\{nr \d+\}\}(?: +\{\{nr \d+\}\})*")
 NAME = "langfassung"
 
@@ -80,23 +81,27 @@ def _is_day(stand: str) -> None:
 
 
 def _limits(reading: Reading, by: dict) -> list[str]:
-    """What both reports must say of themselves, counted and not claimed (ADR-083, points 4 and 5)."""
     seen = sum(e.get("pruefung", "offen") != "offen" for e in by.values())
-    cited = len(reading.cited(list(by.values())))
+    return limits(reading.extent, seen, len(by), len(reading.cited(list(by.values()))))
+
+
+def limits(extent: dict, seen: int, total: int, cited: int) -> list[str]:
+    """What both reports, the pages and a text made from them must say of themselves, counted and not claimed
+    (ADR-083, points 4 and 5). ``extent``: ``Reading.extent``."""
     late = ["- **Achtung:** Eine Fassung des Gesetzes, die später sein kann als die letzte gelesene, wurde nicht gelesen. "
             "Was hier als Gesetz und als Ergebnis steht, gilt nur für die letzte gelesene Fassung."] \
-        if reading.later_version_lost else []
+        if extent["spaetere_fassung"] else []
     return ["- **Zitat:** Das Programm hat geprüft, dass jeder zitierte Wortlaut im gespeicherten Dokument steht.",
             f"- **Inhalt:** Ob ein Zitat die Aussage trägt und ob eine Forderung dem Gesetz entspricht, ist die "
-            f"Deutung einer KI. Ein zweiter KI-Durchgang hat {seen} von {len(by)} Einträgen nachgelesen, eine Person "
+            f"Deutung einer KI. Ein zweiter KI-Durchgang hat {seen} von {total} Einträgen nachgelesen, eine Person "
             "keinen.",
             "- **Unabhängige Bestätigung:** nicht geprüft. Aussagen der Beteiligten sind Positionen, keine Tatsachen.",
             "- **Reihenfolge ist keine Ursache:** Entspricht das Gesetz einer Forderung, zeigt das nicht, wer die "
             "Änderung bewirkt hat.",
-            f"- **Grundlage:** {len(reading.documents)} Dokumente standen zum Lesen bereit, {cited} "
-            f"davon sind zitiert. Nicht gelesen wurden {len(reading.not_permitted)} Dokumente, die nicht an eine externe "
-            f"KI gehen dürfen, {len(reading.blocked)} gesperrte und {len(reading.unreadable)} ohne lesbaren Text. "
-            f"Darunter sind {reading.lost_versions} Fassungen des Gesetzes. Angaben wie „zuerst in“ gelten nur unter den gelesenen "
+            f"- **Grundlage:** {extent['dokumente']} Dokumente standen zum Lesen bereit, {cited} "
+            f"davon sind zitiert. Nicht gelesen wurden {extent['nicht_erlaubt']} Dokumente, die nicht an eine externe "
+            f"KI gehen dürfen, {extent['gesperrt']} gesperrte und {extent['unlesbar']} ohne lesbaren Text. "
+            f"Darunter sind {extent['fassungen']} Fassungen des Gesetzes. Angaben wie „zuerst in“ gelten nur unter den gelesenen "
             "Fassungen.", *late]
 
 
@@ -215,18 +220,20 @@ def _when(reading: Reading, e: dict, former: list) -> str:
     return f" in {_version(reading.document(e['kennung']).label)}" if e in former else ""
 
 
-def _links(match) -> str:
-    """Links side by side as one bracket, so a printed sentence reads on; inside a bracket of the text without one."""
-    links = ", ".join(_nr(int(number)) for number in LINK.findall(match[0]))
+def bracketed(match, link) -> str:
+    """Links side by side as one bracket, so a printed sentence reads on; inside a bracket of the text without one.
+    ``link`` makes the text of one number."""
+    links = ", ".join(link(int(number)) for number in LINK.findall(match[0]))
     before = match.string[match.string.rfind("\n", 0, match.start()) + 1:match.start()]
     return links if before.count("(") > before.count(")") else f"({links})"
 
 
-def lesefassung(reading: Reading, entries, text: str, *, stand: str, tools: str) -> str:
-    """The text of a session with its places filled: ``{{12}}`` becomes the verified quote of entry 12 and
-    ``{{nr 12}}`` a link to it in the detailed report. A mark or quotation marks the session wrote itself are
-    refused; the facts at the head and what the report must say of its limits are added here."""
-    _is_day(stand)          # what is wrong with the call itself is said before anything of the texts is known
+def _links(match) -> str:
+    return bracketed(match, _nr)
+
+
+def allowed(text: str, entries) -> None:
+    """Refuse a text of a session that sets quotes or marks of its own, or names an entry that is none."""
     if not text.startswith("# "):
         raise ReadingError("die Lesefassung beginnt mit ihrem Titel „# …“; die Angaben darüber setzt das Programm")
     if "[[" in text or marks.opens_mark(text) or QUOTING.search(text):
@@ -241,6 +248,18 @@ def lesefassung(reading: Reading, entries, text: str, *, stand: str, tools: str)
             raise ReadingError(f"{{{{nr {number}}}}}: kein Eintrag der Detailauswertung")
     if re.search(r"\{\{|\}\}", LINK.sub("", CITE.sub("", text))):
         raise ReadingError("eine Stelle {{…}} ist nicht lesbar")
+
+
+def paragraphs(text: str) -> list[str]:
+    return [b.strip("\n").rstrip() for b in re.split(r"\n[ \t]*\n", text.replace("\r\n", "\n")) if b.strip()]
+
+
+def lesefassung(reading: Reading, entries, text: str, *, stand: str, tools: str) -> str:
+    """The text of a session with its places filled: ``{{12}}`` becomes the verified quote of entry 12 and
+    ``{{nr 12}}`` a link to it in the detailed report. A mark or quotation marks the session wrote itself are
+    refused; the facts at the head and what the report must say of its limits are added here."""
+    _is_day(stand)          # what is wrong with the call itself is said before anything of the texts is known
+    allowed(text, entries)
     by = _checked(reading, entries)
     done = CITE.sub(lambda m: _quote(reading, by[int(m[1])]), LINKS.sub(_links, text))   # brackets of the text only
     done = "\n".join([*_facts(stand, tools, "lesefassung", by), done.rstrip(), "", "## Was geprüft ist und was nicht", "",

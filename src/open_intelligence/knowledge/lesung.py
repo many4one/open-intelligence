@@ -27,6 +27,7 @@ import re
 import uuid
 
 from open_intelligence.cases.report import QUOTATION_MARKS
+from open_intelligence.cases.store import CaseError, CaseStore
 from open_intelligence.data import output, protection
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeContext
@@ -81,7 +82,103 @@ class Document:
         return self.text.count("\f", 0, at) + 1 if "\f" in self.text else None
 
 
-class Reading:
+class Dated:
+    """What the dates of the documents say about entries, the same for a session and for the pages of a person."""
+
+    documents: dict[str, Document]
+    k: KnowledgeStore
+
+    def _public(self) -> ScopeContext | None:
+        ctx = self.k.ctx
+        return ScopeContext.public(ctx.root, rules=ctx.rules, public_providers=ctx.public_providers) \
+            if ctx.is_private else None
+
+    @contextmanager
+    def _stores(self):
+        """(store, open database) of this workspace and of the public area, whose blocks count here too."""
+        stores, public = [self.k], self._public()
+        if public:
+            shared = KnowledgeStore(public, self.k.authority, read_only=True)
+            if shared.path.exists() or shared.path.is_symlink():
+                stores.append(shared)
+        with ExitStack() as stack:
+            yield [(store, stack.enter_context(store._db())) for store in stores]
+
+    def _wordings(self, originals) -> list[re.Pattern]:
+        """Every wording hidden here or in the public area of these originals, of any length (the rule for fields
+        knows wordings of 20 characters and more). One that cannot be read now refuses."""
+        with self._stores() as stores:
+            return [source_text.quote_pattern(form, ignorecase=True) for store, db in stores for sha in originals
+                    for row in store._hidden_quotes(db, sha) for form in _forms(store._hidden_wording(row))]
+
+    def document(self, kennung) -> Document:
+        found = self.documents.get(kennung) if isinstance(kennung, str) else None
+        if found is None:       # one answer for "unknown", "not permitted" and "not readable"
+            raise ReadingError("no document of this case that may be read here")
+        return found
+
+    def last_versions(self) -> set[str]:
+        """The latest version of the law that may be read here (more than one if they share the day)."""
+        versions = [d for d in self.documents.values() if d.role == "version" and d.date]
+        latest = max((d.date for d in versions), default="")
+        return {d.kennung for d in versions if d.date == latest}
+
+    def former(self, rule: dict) -> bool:
+        """Whether a rule is quoted from a version that is not the last: it stood there and is not the law."""
+        return rule["kennung"] not in self.last_versions()
+
+    def date_of(self, e: dict) -> str:
+        """The date of a position: that of the annex it stands in, otherwise of its document; '' if unknown."""
+        if e.get("anlage"):
+            return e.get("datum") or ""
+        return self.document(e["kennung"]).date
+
+    def group(self, comparison: dict, by: dict) -> str:
+        """Where a demand stands in the result, from its stated result **and the dates**: what already stood in
+        a version before the demand (or on its day) did not come in after it. By code, never by the model."""
+        result = comparison["ergebnis"]
+        if result in ("nicht_uebernommen", "gegenlaeufig"):
+            return "nicht"
+        if result == "herausgenommen":
+            return "heraus"
+        if result == "nicht_feststellbar":
+            return "offen"
+        said = self.date_of(by[comparison["position_nr"]])
+        firsts = [self.document(by[n]["erstmals"]["kennung"]).date for n in comparison["regelung_nrn"]]
+        if not said or not all(firsts):
+            return "offen"
+        if max(firsts) <= said:
+            return "schon" if result == "entspricht" else "schonteil"
+        return "hinein" if result == "entspricht" else "teilweise"
+
+
+class Repeats(Dated):
+    """Whether a text repeats wording hidden for a case: of any length in its originals (also those
+    taken out of it: removing a document lifts no block), here or in the public area,
+    and whatever else is hidden here. Not to be checked now counts as yes."""
+
+    def __init__(self, knowledge: KnowledgeStore, case: str):
+        self.k = knowledge
+        try:
+            held = {d["sha256"] for d in marks.documents(knowledge.ctx, case).values()}
+            self._short = self._wordings(sorted(held | CaseStore(knowledge.ctx).removed_originals(case)))
+        except (KnowledgeError, CaseError):
+            self._short = None
+        self._texts = articles.Articles(knowledge)._hidden_texts(record=False)
+
+    def look_up(self, texts) -> None:
+        """Ask for many texts at once; ``__call__`` then answers without a search of its own."""
+        self._texts.look_up([articles._text(text) for text in texts])
+
+    def __call__(self, text: str) -> bool:
+        if not text.strip():
+            return False
+        plain = re.sub(r"[*_`]+", "", text)     # emphasis inside a wording does not make it another one
+        return self._short is None or any(p.search(t) for p in self._short for t in (text, plain)) \
+            or self._texts.reason(articles._text(text)) is not None
+
+
+class Reading(Dated):
     """The documents of one case a session may read now."""
 
     def __init__(self, knowledge, case: str):
@@ -123,28 +220,10 @@ class Reading:
         # Whether a version left out may be later than the last one read: then what was read is not the law.
         self.later_version_lost = any((members[key].get("date") or "9999") >= latest for key in lost)
 
-    def _public(self) -> ScopeContext | None:
-        ctx = self.k.ctx
-        return ScopeContext.public(ctx.root, rules=ctx.rules, public_providers=ctx.public_providers) \
-            if ctx.is_private else None
-
-    @contextmanager
-    def _stores(self):
-        """(store, open database) of this workspace and of the public area, whose blocks count here too."""
-        stores, public = [self.k], self._public()
-        if public:
-            shared = KnowledgeStore(public, self.k.authority, read_only=True)
-            if shared.path.exists() or shared.path.is_symlink():
-                stores.append(shared)
-        with ExitStack() as stack:
-            yield [(store, stack.enter_context(store._db())) for store in stores]
-
     def _labels(self, labels: dict[str, str]) -> dict[str, str]:
         """The labels, one that repeats wording hidden here or in the public area replaced."""
         try:
-            with self._stores() as stores:
-                short = [source_text.quote_pattern(form, ignorecase=True) for store, db in stores for sha in self._originals
-                         for row in store._hidden_quotes(db, sha) for form in _forms(store._hidden_wording(row))]
+            short = self._wordings(self._originals)
         except KnowledgeError:      # a hidden wording that cannot be read: any label might repeat it
             return dict.fromkeys(labels, LABEL_COVERED)
 
@@ -156,11 +235,12 @@ class Reading:
             return labels
         return {key: label if clean({key: label}) else LABEL_COVERED for key, label in labels.items()}
 
-    def document(self, kennung) -> Document:
-        found = self.documents.get(kennung) if isinstance(kennung, str) else None
-        if found is None:       # one answer for "unknown", "not permitted" and "not readable"
-            raise ReadingError("no document of this case that may be read here")
-        return found
+    @property
+    def extent(self) -> dict:
+        """What the reading rests on, in numbers only (what the reports say of their limits)."""
+        return {"dokumente": len(self.documents), "nicht_erlaubt": len(self.not_permitted),
+                "gesperrt": len(self.blocked), "unlesbar": len(self.unreadable), "fassungen": self.lost_versions,
+                "spaetere_fassung": self.later_version_lost}
 
     # -- what goes to the session ---------------------------------------------------------------------
 
@@ -283,12 +363,6 @@ class Reading:
         return [d for d in self.documents.values() if d.role == "version"
                 and self._search(quote, d.text, d.representation)]
 
-    def last_versions(self) -> set[str]:
-        """The latest version of the law that may be read here (more than one if they share the day)."""
-        versions = [d for d in self.documents.values() if d.role == "version" and d.date]
-        latest = max((d.date for d in versions), default="")
-        return {d.kennung for d in versions if d.date == latest}
-
     def check(self, entries) -> tuple[list[str], str]:
         """``problems`` and the answer for the session: it tells of the documents cited, so it is handed out."""
         found = self.problems(entries)
@@ -384,7 +458,8 @@ class Reading:
         if e.get("pruefung", "offen") not in CHECKED:
             out.append("unbekannter Prüfvermerk")
         stray = [f for f in ("position_nr", "regelung_nrn", "ergebnis") if kind != "abgleich" and e.get(f)]
-        stray += ["begruendung_nr"] if kind != "regelung" and e.get("begruendung_nr") is not None else []
+        stray += [f for f in ("begruendung_nr", "erstmals") if kind != "regelung" and e.get(f) is not None]
+        stray += ["zitat"] if kind not in QUOTED and e.get("zitat") is not None else []
         if stray:
             out.append(f"gehört nicht zu diesem Typ: {', '.join(stray)}")
         if kind in QUOTED:
@@ -476,35 +551,6 @@ class Reading:
                 wrong.append("die zitierte Regel steht auch in der letzten Fassung; zitiere sie von dort")
         return out + wrong
 
-    def former(self, rule: dict) -> bool:
-        """Whether a rule is quoted from a version that is not the last: it stood there and is not the law."""
-        return rule["kennung"] not in self.last_versions()
-
-    def date_of(self, e: dict) -> str:
-        """The date of a position: that of the annex it stands in, otherwise of its document; '' if unknown."""
-        if e.get("anlage"):
-            return e.get("datum") or ""
-        return self.document(e["kennung"]).date
-
-    def group(self, comparison: dict, by: dict) -> str:
-        """Where a demand stands in the result, from its stated result **and the dates**: what already stood in
-        a version before the demand (or on its day) did not come in after it. By code, never by the model."""
-        result = comparison["ergebnis"]
-        if result in ("nicht_uebernommen", "gegenlaeufig"):
-            return "nicht"
-        if result == "herausgenommen":
-            return "heraus"
-        if result == "nicht_feststellbar":
-            return "offen"
-        said = self.date_of(by[comparison["position_nr"]])
-        firsts = [self.document(by[n]["erstmals"]["kennung"]).date for n in comparison["regelung_nrn"]]
-        if not said or not all(firsts):
-            return "offen"
-        if max(firsts) <= said:
-            return "schon" if result == "entspricht" else "schonteil"
-        return "hinein" if result == "entspricht" else "teilweise"
-
-
 def _hidden(stores, sha256: str, version: str, text: str) -> list[tuple[int, int]]:
     """Where hidden quotes of this original stand in its text: at their places and wherever else their wording
     stands (``KnowledgeStore.hidden_ranges`` looks for the wording only in other text versions). A wording that
@@ -551,6 +597,11 @@ def whole(text: str, start: int, end: int) -> bool:
                                          and re.match(r"[ \u00a0\u202f]\d{3}(?!\d)", after))
                 or re.search(r"\d,$", tail) and after[:1].isdigit()
                 or re.search(r"\d\.$", tail) and re.match(r"\d{3}(?!\d)", after))    # "2026." and a footnote digit is whole
+
+
+def joined(quote: str) -> str:
+    """The words of a passage in one line, a word divided at a line end whole again ("Linden-" / "straße")."""
+    return " ".join(re.sub(rf"(?<=\w){_BREAK_AFTER.pattern}", lambda m: m[0][-1], quote).split())
 
 
 def covered(text: str, ranges) -> str:

@@ -140,7 +140,10 @@ async def import_article(request: Request):
 async def article_page(request: Request):
     _, articles = _articles(request)
     slug = request.path_params["slug"]
-    shown = articles.page(slug)   # one reading of what is hidden for everything the page shows (#198 4.5, 4.6)
+    flowing = articles.flow_form(slug) is not None
+    # Whether the quotes of a flowing text may be passed on is asked with the authority the question needs.
+    asked = _articles_of(request.app.state.config, reference=True) if flowing else articles
+    shown = asked.page(slug)   # one reading of what is hidden for everything the page shows (#198 4.5, 4.6)
     version, passages, reviews, problems = shown["version"], shown["passages"], shown["reviews"], shown["problems"]
     article = _article(articles, slug, version)
     comments = [c for c in shown["comments"] if c["number"] == version["number"]] if version else []
@@ -163,7 +166,9 @@ async def article_page(request: Request):
                  comments=comments, earlier=earlier, problems=problems, by_position=by_position,
                  notices=shown["notices"], approval=shown["approval"],
                  passing_on=articles.passing_on_notices(slug, passages=passages) if version else [],
-                 moves=moves(version["status"]) if version else [],   # only the possible steps (#207, Paket 6)
+                 flowing=flowing,
+                 # only the possible steps (#207, Paket 6)
+                 moves=[m for m in moves(version["status"]) if not (flowing and m == "approved")] if version else [],
                  proposals=[p for p in shown["proposals"] if not p["decision"]], **_names())
 
 

@@ -7,22 +7,24 @@
 <p>Noch kein Text. <a href="/artikel/{{ article.slug }}/bearbeiten">Jetzt schreiben</a></p>
 {% else %}
 <p class="muted">Version {{ version.number }} · {{ status_names[version.status] }} · {{ version.origin }} · {{ version.created_at[:16]|replace("T", " ") }} von {{ version.created_by }}{% if version.tools %} · Hilfsmittel: {{ version.tools }}{% endif %}</p>
+{% if flowing %}<p>Dieser Text ist ein Fließtext mit festen Zitaten: <a href="/fliesstext/{{ article.slug }}">Lesen</a> · <a href="/fliesstext/{{ article.slug }}/bearbeiten">Bearbeiten</a>. Seine Passagen werden nicht einzeln geprüft. Freigabe und Export gibt es dafür in der Redaktion noch nicht.</p>{% endif %}
 <div class="knopfreihe">
-<a href="/artikel/{{ article.slug }}/bearbeiten">Text bearbeiten</a>
+{% if not flowing %}<a href="/artikel/{{ article.slug }}/bearbeiten">Text bearbeiten</a>{% endif %}
 <a href="/artikel/{{ article.slug }}/versionen">Versionen vergleichen</a>
-<a href="/artikel/{{ article.slug }}/vorschau" target="_blank" rel="noopener">Vorschau</a>
+{% if not flowing %}<a href="/artikel/{{ article.slug }}/vorschau" target="_blank" rel="noopener">Vorschau</a>{% endif %}
 <a href="/artikel/{{ article.slug }}/arbeitsfassung.md">Arbeitsfassung (Markdown, intern)</a>
-<a href="/artikel/{{ article.slug }}/export">Freigabe und Export</a>
+{% if not flowing %}<a href="/artikel/{{ article.slug }}/export">Freigabe und Export</a>{% endif %}
 </div>
 {% if version.protected and version.protected.startswith("cannot be checked") %}<p class="fehler">Der Text wird gerade nicht gezeigt: {{ version.protected|de }}. Am Text wurde nichts geändert.</p>
-{% elif version.protected %}<p class="fehler">{{ version.protected|de }}: gesperrte Passagen sind ausgeblendet; eine neue Version ohne sie schreiben (<a href="/artikel/{{ article.slug }}/bearbeiten">Text bearbeiten</a> öffnet den Text ohne sie).</p>{% endif %}
+{% elif version.protected %}<p class="fehler">{{ version.protected|de }}: gesperrte Passagen sind ausgeblendet; eine neue Version ohne sie schreiben (<a href="/{{ "fliesstext" if flowing else "artikel" }}/{{ article.slug }}/bearbeiten">Text bearbeiten</a> öffnet den Text ohne sie).</p>{% endif %}
 
 <h2>Passagen</h2>
 {% for p in passages %}
 {% set review = reviews.get(p.position) %}
 <div class="passage {{ 'ok' if review and review.result == 'ok' else 'offen' }}">
-<p><a href="/artikel/{{ article.slug }}/passage/{{ p.position }}">{{ p.position }} · {{ kind_names.get(p.kind, p.kind) }}</a> [{{ label_names.get(p.label, "ohne Kennzeichnung") }}]
-{% if review %}– {{ "geprüft" if review.result == "ok" else "Änderung verlangt" }} von {{ review.actor }}{% else %}– ungeprüft{% endif %}</p>
+{% if flowing %}<p>{{ p.position }} · {{ kind_names.get(p.kind, p.kind) }}</p>
+{% else %}<p><a href="/artikel/{{ article.slug }}/passage/{{ p.position }}">{{ p.position }} · {{ kind_names.get(p.kind, p.kind) }}</a> [{{ label_names.get(p.label, "ohne Kennzeichnung") }}]
+{% if review %}– {{ "geprüft" if review.result == "ok" else "Änderung verlangt" }} von {{ review.actor }}{% else %}– ungeprüft{% endif %}</p>{% endif %}
 <p>{{ p.text if p.text is not none else "[gesperrt]" }}</p>
 {% for problem in by_position.get(p.position, []) %}<p class="muted">Hindernis: {{ problem|hindernis }}</p>{% endfor %}
 {% if hit.get(p.position) %}<p class="fehler">Betroffen: Export {{ hit[p.position] }} dieser Version stützt sich hier auf gesperrte oder nicht mehr verwendbare Belege.</p>{% endif %}
@@ -41,13 +43,13 @@
 <label for="to">Neuer Status</label><select id="to" name="to" required>
 <option value="" selected disabled>bitte wählen</option>
 {% for to in moves %}<option value="{{ to }}">{{ move_names[to] }}</option>{% endfor %}</select>
-{% if version.status == "draft" %}<p class="muted">Freigeben geht erst aus der fachlichen Prüfung.</p>{% endif %}
+{% if version.status == "draft" and not flowing %}<p class="muted">Freigeben geht erst aus der fachlichen Prüfung.</p>{% endif %}
 {% if "approved" in moves %}<label for="purpose">Zweck der Freigabe</label><input id="purpose" type="text" name="purpose" placeholder="z. B. Weitergabe an …">
 <label for="case">Fall der Quellenmarken (sonst der Fall der zitierten Aussagen)</label><input id="case" type="text" name="case">{% endif %}
 <label for="note">Begründung oder Notiz</label><input id="note" type="text" name="note">
 <button type="submit">Status setzen</button>
 {% else %}
-<p>Diese Version ist zurückgezogen und bleibt es. Weiter geht es nur mit einer neuen Version: <a href="/artikel/{{ article.slug }}/bearbeiten">Text oder Hilfsmittel ändern und speichern</a>; sie beginnt als Entwurf.</p>
+<p>Diese Version ist zurückgezogen und bleibt es. Weiter geht es nur mit einer neuen Version: <a href="/{{ "fliesstext" if flowing else "artikel" }}/{{ article.slug }}/bearbeiten">Text oder Hilfsmittel ändern und speichern</a>; sie beginnt als Entwurf.</p>
 {% endif %}
 </form>
 <form class="karte" method="post" action="/artikel/{{ article.slug }}/kommentar">
@@ -71,7 +73,7 @@
 {% endif %}
 {% endblock %}
 {% block context %}
-<h2 id="uebernehmen">Bestätigte Aussage übernehmen</h2>
+{% if not flowing %}<h2 id="uebernehmen">Bestätigte Aussage übernehmen</h2>
 {% if offered.total %}
 <form class="karte" method="post" action="/artikel/{{ article.slug }}/uebernehmen">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number if version else '' }}">
@@ -82,8 +84,8 @@
 <button type="submit">Unverändert übernehmen</button>
 <p class="muted">Der Aussagetext wird mit Marke und passender Kennzeichnung eingefügt und gilt als geprüft, solange Text, Belegstand und Abschnittskontext gleich bleiben. Jede Änderung macht die Passage wieder prüfpflichtig.</p>
 </form>
-{% else %}<p class="muted">Noch keine Aussage.</p>{% endif %}
-{% if version and batch %}<p><a href="/artikel/{{ article.slug }}/sammelpruefung">Sammelprüfung: {{ batch }} Titel, Überschriften und Passagen ohne Aussagen</a></p>{% endif %}
+{% else %}<p class="muted">Noch keine Aussage.</p>{% endif %}{% endif %}
+{% if version and batch and not flowing %}<p><a href="/artikel/{{ article.slug }}/sammelpruefung">Sammelprüfung: {{ batch }} Titel, Überschriften und Passagen ohne Aussagen</a></p>{% endif %}
 {% if version %}
 {% if exported %}
 <h2>Betroffene Exporte</h2>
@@ -91,7 +93,7 @@
 {% endif %}
 <h2>Prüfstand</h2>
 {% set valid = reviews.values()|select|selectattr("result", "equalto", "ok")|list %}
-<p>{{ valid|length }} von {{ passages|length }} Passagen gültig geprüft · {{ problems|length }} Hindernisse vor der Freigabe{% if approval and approval.approvals %} · freigegeben für: {% for a in approval.approvals %}{{ a.purpose }}{% if not loop.last %}, {% endif %}{% endfor %} ({{ "gilt" if approval.holds else "gerade nicht prüfbar" if approval.unasked else "gilt nicht mehr" }}){% endif %}</p>
+<p>{% if not flowing %}{{ valid|length }} von {{ passages|length }} Passagen gültig geprüft · {% endif %}{{ problems|length }} Hindernisse vor der Freigabe{% if approval and approval.approvals %} · freigegeben für: {% for a in approval.approvals %}{{ a.purpose }}{% if not loop.last %}, {% endif %}{% endfor %} ({{ "gilt" if approval.holds else "gerade nicht prüfbar" if approval.unasked else "gilt nicht mehr" }}){% endif %}</p>
 {% for problem in by_position.get(none, []) %}<p class="fehler">Hindernis (ganzer Artikel): {{ problem|hindernis }}</p>{% endfor %}
 {% if notices %}<p class="fehler">Hinweis vor der Freigabe (kein Hindernis): Diese Version stützt sich auf Text, der unvollständig sein kann. Eine Freigabe gilt den geprüften Passagen und Zitaten; die Quelle ist damit nicht als vollständig geprüft bestätigt.</p>
 <ul>{% for n in notices %}<li>Passage {{ n.position }}: <a href="/aussage/{{ n.claim }}">A{{ n.claim }}</a> stützt sich auf <a href="/textfassung/{{ n.text_version }}">Textfassung T{{ n.text_version }}</a>: {{ n.note.split(": ", 1)[1] }}</li>{% endfor %}</ul>{% endif %}

@@ -904,6 +904,13 @@ class CaseStore:
             return -1
         return db.execute("SELECT count(*) FROM case_deletions WHERE name = ?", (name,)).fetchone()[0]
 
+    def removed_originals(self, name: str) -> set[str]:
+        """The SHA-256 of the originals taken out of a case, for comparing with what is hidden, never to be shown."""
+        self.get(name)
+        with self._db() as db:
+            return {row[0] for row in db.execute("SELECT DISTINCT sha256 FROM member_removals WHERE case_name = ?",
+                                                 (name,))}
+
     def removals(self, name: str, *, authority) -> list[dict]:
         """The notes of the members removed from a case, oldest first. The reason is free text about the
         original: it is shown only while the original may be shown here now (``ScopeContext.may_show``: not
