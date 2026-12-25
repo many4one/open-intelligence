@@ -123,6 +123,11 @@ python scripts/lobby_pilot.py examples/pilot-lobby-registers.json STORE OUT
   The writer and the checker of a flowing text (ADR-082) are started with `scripts/fliesstext.sh`: an order to a
   model outside this machine is estimated first, and sent only with a stated upper limit of its cost; the guide
   says how, and how the key is entered with `scripts/claude-schluessel.sh`.
+- **Reading a case with a Claude session** (ADR-083): three readings and a checker collect rules, positions and their
+  results as entries with verbatim quotes; code checks the quotes and makes a detailed report by time, result and
+  party, and fills the quotes of a short reading version. `python -m open_intelligence.redaktion.lesung_cli --help`;
+  the rules for the readers: [docs/agents/lesung.md](docs/agents/lesung.md). Every command needs your
+  consent, because what is read goes to an external model. Only documents whose source permits that are given out, and every output is recorded first.
 - **Entity store** (SQLite) with FollowTheMoney export; equal names are never merged (kept, no active
   user today).
 - **Docker** setup with a mounted data directory: [docs/deployment.md](docs/deployment.md).

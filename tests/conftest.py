@@ -54,6 +54,8 @@ HEAVY = frozenset({
     "test_starter",
     # flowing text with locked quotes (ADR-082), 5 seconds or more
     "test_flowtext",
+    # reading by a Claude session (ADR-083), 5 seconds or more
+    "test_lesung",
     # the draft of a flowing text to a model (ADR-082), 5 seconds or more
     "test_flow_model_rule", "test_flow_roles",
     # the cost rule and the command line of a flowing text (ADR-082), 5 seconds or more

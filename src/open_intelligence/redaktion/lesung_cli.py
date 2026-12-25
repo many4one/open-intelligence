@@ -1,0 +1,140 @@
+"""Reading a case with a Claude session (ADR-083), on the command line.
+
+    python -m open_intelligence.redaktion.lesung_cli KOMMANDO --case FALL … --store BESTAND --workspace NAME --actor NAME
+
+    bestand                                            the documents the session may read
+    suchen WORT… [--alle] [--nur KENNUNG]… [--rolle version|source] [--hoechstens N]
+    lesen KENNUNG[:START-ENDE]…                        the text at these places
+    pruefen DATEI                                      what code can say against the entries of a reading
+    zusammenfuehren DATEI…                             several checked readings as one list (standard output)
+    detail DATEI --titel TEXT --stand TT.MM.JJJJ [--hinweis TEXT]  the Detailauswertung as Markdown (standard output)
+    lesefassung DATEI TEXT.md --stand TT.MM.JJJJ       the Lesefassung with its quotes filled (standard output)
+
+Every command tells its caller something of stored text; for a Claude session that means an external model. All need
+``--extern-erlauben``, and every output is decided and recorded before it is printed (``knowledge.lesung``); only
+``zusammenfuehren`` prints nothing but what it was given. A thin adapter: it reads the files named and prints.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+import sys
+
+from open_intelligence import cli_common
+from open_intelligence.cases.store import CaseError
+from open_intelligence.core.foundation import Operation
+from open_intelligence.data.original_store import StoreError
+from open_intelligence.data.scope import ScopeError
+from open_intelligence.documents import source_text
+from open_intelligence.knowledge import lesung, lesung_bericht
+from open_intelligence.knowledge.store import READ_OPERATIONS, KnowledgeError, KnowledgeStore
+from open_intelligence.redaktion import messages
+
+TOOLS = "Claude (Anthropic) in einer Sitzung"
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="python -m open_intelligence.redaktion.lesung_cli", description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    def command(name, text):
+        p = sub.add_parser(name, help=text, allow_abbrev=False)
+        p.add_argument("--case", required=True)
+        p.add_argument("--extern-erlauben", action="store_true", dest="extern_erlauben",
+                       help="your consent that what is read here goes to an external model")
+        cli_common.add_common(p, json=False)
+        return p
+    command("bestand", "the documents the session may read")
+    p = command("suchen", "every place of the words")
+    p.add_argument("wort", nargs="+")
+    p.add_argument("--alle", action="store_true", help="only places where all words stand near each other")
+    p.add_argument("--nur", action="append", default=[], metavar="KENNUNG")
+    p.add_argument("--rolle", choices=("version", "source"), default="")
+    p.add_argument("--hoechstens", type=int, default=30)
+    command("lesen", "the text at these places").add_argument("stelle", nargs="+")
+    command("pruefen", "check the entries of a reading").add_argument("datei")
+    command("zusammenfuehren", "several readings as one list").add_argument("datei", nargs="+")
+    p = command("detail", "the Detailauswertung as Markdown")
+    p.add_argument("datei")
+    p.add_argument("--titel", required=True)
+    p.add_argument("--hinweis", default="", help="one line a reader must know of this case")
+    p.add_argument("--stand", required=True)
+    p = command("lesefassung", "the Lesefassung with its quotes filled")
+    p.add_argument("datei")
+    p.add_argument("text")
+    p.add_argument("--stand", required=True)
+    return parser
+
+
+def _text(path: str) -> str:
+    try:
+        return Path(path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        raise lesung.ReadingError(f"{Path(path).name} ist nicht lesbar") from None
+
+
+def _entries(path: str) -> list:
+    try:
+        return json.loads(_text(path))
+    except (ValueError, RecursionError) as error:
+        line = f" (Zeile {error.lineno})" if isinstance(error, json.JSONDecodeError) else ""
+        raise lesung.ReadingError(f"{Path(path).name} ist kein gültiges JSON{line}") from None
+
+
+def main(argv=None) -> int:
+    return cli_common.run(_main, argv)
+
+
+def _main(argv) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        operations = set(READ_OPERATIONS) | {Operation.REFERENCE, Operation.EXTERNAL_PROCESS}
+        if not args.extern_erlauben:    # every command here decides per document whether an external model may have it
+            raise lesung.ReadingError("diese Kommandos brauchen --extern-erlauben: Was sie lesen, geht an eine externe KI")
+        ctx = cli_common.context(args.store, args.workspace)
+        knowledge = KnowledgeStore(ctx, cli_common.operator_authority(args.actor, operations))
+        reading = lesung.Reading(knowledge, args.case)
+        return _run(reading, args)
+    except (lesung.ReadingError, KnowledgeError, CaseError, source_text.OriginalError, ScopeError, StoreError) as error:
+        print("Fehler: " + messages.german(str(error)), file=sys.stderr)
+        return cli_common.USAGE
+
+
+def _run(reading: lesung.Reading, args) -> int:
+    if args.command == "bestand":
+        print(reading.listing(), end="")
+    elif args.command == "suchen":
+        print(reading.search(args.wort, all_words=args.alle, only=args.nur, role=args.rolle, limit=args.hoechstens),
+              end="")
+    elif args.command == "lesen":
+        print(reading.read(args.stelle), end="")
+    elif args.command == "pruefen":
+        problems, answer = reading.check(_entries(args.datei))
+        print(answer, end="")
+        return cli_common.INTEGRITY if problems else cli_common.OK
+    elif args.command == "zusammenfuehren":
+        lists = [_entries(path) for path in args.datei]
+        for entries in lists:
+            reading.sound(entries)
+        entries = lesung.merged(lists)
+        problems, answer = reading.check(entries)
+        print(json.dumps(entries, ensure_ascii=False, indent=1))
+        for numbers in lesung.doubles(entries):
+            print("Dasselbe Zitat in Nr. " + ", ".join(map(str, numbers)), file=sys.stderr)
+        print(answer, end="", file=sys.stderr)
+        return cli_common.INTEGRITY if problems else cli_common.OK
+    elif args.command == "detail":
+        print(lesung_bericht.detail(reading, _entries(args.datei), title=args.titel, stand=args.stand, tools=TOOLS,
+                                    note=args.hinweis),
+              end="")
+    elif args.command == "lesefassung":
+        print(lesung_bericht.lesefassung(reading, _entries(args.datei), _text(args.text), stand=args.stand,
+                                         tools=TOOLS), end="")
+    return cli_common.OK
+
+
+if __name__ == "__main__":
+    sys.exit(main())
