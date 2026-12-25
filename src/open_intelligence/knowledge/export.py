@@ -52,7 +52,7 @@ from open_intelligence.knowledge import shared
 from open_intelligence.knowledge import articles as articles_module
 from open_intelligence.knowledge.articles import FLOW_NO_EXPORT
 from open_intelligence.knowledge.articles import (HIDDEN, LABEL, Articles, claim_mark, claim_marks, field_obstacles,
-                                                  malformed_marks, share_mark, share_marks)
+                                                  malformed_marks, not_asked, share_mark, share_marks)
 from open_intelligence.knowledge.store import BASIS_HOLDS, KnowledgeError, row_number
 
 DISCLOSE = (Operation.READ, Operation.REFERENCE)  # what passing excerpts on needs (documents/service.py)
@@ -247,7 +247,10 @@ class Exporter:
             report("Freigabe, Quellenmarken und Weitergaberechte prüfen", len(claims), len(claims))
             approval = self.articles.approval(slug, raw["number"])
             granted = next((a for a in approval["approvals"] if a["purpose"] == purpose), None)
-            if granted is None:
+            unasked = granted is None and approval["unasked"]   # the purposes cannot be told now, so no approval is found
+            if unasked:
+                obstacles.append(f"the text {unasked}")
+            elif granted is None:
                 obstacles.append(f"version {raw['number']} is not approved for {named!r}"
                                  + (f" (approved for: {', '.join(a['purpose'] for a in approval['approvals'])})"
                                     if approval["approvals"] else ""))
@@ -311,7 +314,9 @@ class Exporter:
             resolved = {}
             if marks_module.specs(raw["body"]):
                 bound_case = bound.get("case")
-                if not bound_case:
+                if unasked:
+                    pass        # named above; what the approval is bound to is not known now
+                elif not bound_case:
                     obstacles.append("the source marks were not bound to a case at approval; approve again")
                 elif case and case != bound_case:
                     obstacles.append(f"the approval is bound to case {bound_case}, not {case}")
@@ -363,7 +368,8 @@ class Exporter:
                     count += 1
                     name = f"the label of the Vorschrift {mark_place(spec)} ({count})"
                 fields[name] = entry["label"]
-        obstacles += [f"{o}; correct it with 'case correct'" if o.startswith("the label of case document ") else o
+        obstacles += [f"{o}; correct it with 'case correct'" if o.startswith("the label of case document ")
+                      and " cannot be checked " not in o else o     # nothing is known to be wrong with it then
                       for o in field_obstacles({k: v for k, v in fields.items() if k != "the purpose"}, wordings,
                                                compared, own=own)]
         # The shares the version cites, read last (ADR-077): each must be usable here now. What is recorded of
@@ -409,7 +415,9 @@ class Exporter:
             claim = claims.get(claim_id)
             if claim is None:
                 status = self.k.claim(claim_id)
-                text = status["text"] if status["text"] is not None else HIDDEN
+                # not usable (the preview of a draft): asked as a usable one is (``_preview_page``)
+                text = status["text"] if status["text"] is not None and not self.articles.claim_repeats_hidden(
+                    claim_id, status["text"], self.articles._hidden_texts(record=False)) else HIDDEN
                 return f"Aussage A{claim_id}: {_e(text)} <strong>(nicht verwendbar)</strong>"
             parts = [f"<strong>{_e(KIND_NAMES.get(claim['kind'], claim['kind']))}:</strong> {_e(claim['text'])}"]
             for item in claim["evidence"]:
@@ -647,12 +655,14 @@ class Exporter:
         shown, _ = subject.shown()
         if shown["body"] is None:
             raise KnowledgeError(f"version {raw['number']} {shown['protected']}; no preview")
-        cited = []
+        cited, texts = [], self.articles._hidden_texts(record=False)
         for claim in sorted({row_number(c) for c in claim_marks(shown["body"])}):
             status = self.k.status(claim)
             if status["usable"]:
                 row = self.k.claim(claim)
-                cited.append({"id": claim, "kind": row["kind"], "text": row["text"], "state": status["state"],
+                # a claim that hands on hidden wording holds the release (``problems``); its wording is not shown
+                shown_text = HIDDEN if self.articles.claim_repeats_hidden(claim, row["text"], texts) else row["text"]
+                cited.append({"id": claim, "kind": row["kind"], "text": shown_text, "state": status["state"],
                               "evidence": []})
         valid = self.articles.reviews(slug, raw["number"])
         state = {"total": len(valid), "valid": sum(1 for r in valid.values() if r and r["result"] == "ok")}
@@ -681,6 +691,8 @@ class Exporter:
         with output.staging(self.k.ctx) as stage:
             # every database it reads is whole, before anything is read (#207 Paket 12)
             stage.check_whole(also=knowledge_store.passing_on_marks)
+            if wanting := articles_module.public_marks_obstacles(self.k.ctx, self.k.authority, "the text"):
+                raise ExportError(wanting)
             check = self.preflight(slug, purpose=purpose, number=number, case=case, progress=progress)
             if check["obstacles"]:
                 raise ExportError(check["obstacles"])
@@ -886,7 +898,7 @@ class Exporter:
             row["holds"] = not affected and found
             # the purpose as it may be shown now (Paket 9): ``[gesperrt]`` while it repeats hidden wording or this
             # cannot be checked. Its approval no longer holds then, so only such an export is asked (and read anew).
-            if APPROVAL_LAPSED in affected:
+            if APPROVAL_LAPSED in affected or any(not_asked(a.removeprefix("the text ")) for a in affected):
                 row["purpose"] = self.articles.shown_field(row["purpose"])
         return rows
 
@@ -899,7 +911,9 @@ class Exporter:
         affected, claims_hit, marks_hit, shares_hit = [], set(), set(), set()
         approval = self.articles.approval(slug, number)
         granted = next((a for a in approval["approvals"] if a["purpose"] == purpose), None)
-        if not granted or not granted["holds"]:
+        if approval["unasked"]:     # whether it holds cannot be told now, which is no ended approval
+            affected.append(f"the text {approval['unasked']}")
+        elif not granted or not granted["holds"]:
             affected.append(APPROVAL_LAPSED)
         # The level the export was handed on under, against the level that holds now. Stricter now (this
         # workspace's level, or one that goes with a cited share or the basis of a cited claim), or no level

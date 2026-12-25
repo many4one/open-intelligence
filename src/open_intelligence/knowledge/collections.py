@@ -33,7 +33,8 @@ from open_intelligence.data.scope import PROTECTION_LEVELS
 from open_intelligence.knowledge import store as knowledge_store
 from open_intelligence.knowledge import erasure, flowtext, hash_rules, texts
 from open_intelligence.knowledge.articles import (FLOW_NO_PART, HIDDEN, _SLUG, Articles, VersionConflict,
-                                                  field_obstacles)
+                                                  names_purpose,
+                                                  field_obstacles, public_marks_obstacles)
 from open_intelligence.knowledge.export import (ExportError, Exporter, _e, affected_by_deletion, folder_found,
                                                not_recorded, release, verify_files)
 from open_intelligence.knowledge.store import COLLECTION_KINDS, KnowledgeError
@@ -54,6 +55,8 @@ def _line(value: str, what: str, limit: int = 500) -> str:
 
 
 TITLE = "the title of the collection"
+TITLE_PLACEHOLDER = ("the title of a collection stands as [gesperrt] while it is hidden or cannot be checked now; "
+                     "that is not stored as a title")
 
 
 def _sha(kind: str, title: str, parts: list[dict]) -> str:
@@ -107,6 +110,8 @@ class Collections:
         if kind not in COLLECTION_KINDS:
             raise KnowledgeError(f"kind of a collection must be one of {', '.join(COLLECTION_KINDS)}")
         title = _line(title, "the title of a collection", 200)
+        if title == HIDDEN:
+            raise KnowledgeError(TITLE_PLACEHOLDER)
         self._refuse_fields({TITLE: title})
         with self.k._transaction() as db:
             if db.execute("SELECT 1 FROM collections WHERE slug = ?", (slug,)).fetchone():
@@ -132,8 +137,10 @@ class Collections:
             if latest:
                 # The recorded status is not the answer to „is it approved now“: whether the approvals of an
                 # approved version hold is asked from ``approval`` (None for a version that is not approved).
-                row["latest"]["holds"] = self.approval(row["slug"], latest["number"])["holds"] \
-                    if latest["status"] == "approved" else None
+                approval = self.approval(row["slug"], latest["number"]) if latest["status"] == "approved" else {}
+                row["latest"]["holds"] = approval.get("holds")
+                if approval.get("unasked"):     # only then: whether it holds cannot be told now
+                    row["latest"]["unasked"] = approval["unasked"]
         return rows
 
     def version(self, slug: str, number: int | None = None) -> dict | None:
@@ -226,6 +233,8 @@ class Collections:
         latest = self._version(slug)
         title = _line(title if title is not None else self._stored_title(latest) if latest else collection["title"],
                       "the title of a collection", 200)
+        if title == HIDDEN:     # what the form shows in place of a title that is hidden or cannot be checked now
+            raise KnowledgeError(TITLE_PLACEHOLDER)
         self._refuse_fields({TITLE: title}, listed)
         sha = _sha(collection["kind"], title, listed)
         with self.k._transaction() as db:
@@ -279,7 +288,9 @@ class Collections:
                                                                   "not approved"})
         elif purpose is not None:
             granted = next((a for a in approval["approvals"] if a["purpose"] == purpose), None)
-            if granted is None:
+            if granted is None and approval["unasked"]:     # its purposes cannot be told now: an obstacle all the same
+                found.append({"code": "part_unasked", "problem": f"the text {approval['unasked']}"})
+            elif granted is None:
                 found.append({"code": "part_other_purpose", "problem": "the article version is not approved for "
                               f"{named if named is not None else purpose!r} (approved for: "
                               f"{', '.join(repr(a['purpose']) for a in approval['approvals']) or 'nothing'})"})
@@ -301,7 +312,8 @@ class Collections:
     def problems(self, slug: str, *, purpose: str | None = None, number: int | None = None) -> list[dict]:
         """What stands in the way of approving a version (for ``purpose``, if given), read now: per part
         ``{"position", "article", "version", "code", "problem"}``. Codes: ``part_missing``, ``part_changed``,
-        ``part_not_approved``, ``part_other_purpose``, ``part_problem`` (a problem of the article version
+        ``part_not_approved``, ``part_other_purpose``, ``part_unasked`` (its approvals cannot be told now, the
+        public area cannot be asked), ``part_problem`` (a problem of the article version
         itself, as ``Articles.problems`` reports it, in ``detail``), and ``no_version``."""
         version = self._version(slug, number)
         if version is None:
@@ -366,8 +378,14 @@ class Collections:
                               "binding": event["binding"], "problems": problems,
                               "holds": version["status"] == "approved" and not problems and not lapsed
                               and event["version_sha256"] == version["sha256"]})
+        holds = bool(approvals) and all(a["holds"] for a in approvals)
+        # why it cannot be told now whether they hold, if the public area cannot be asked; None where a part ended them
+        # whatever is hidden there (it is gone, changed, withdrawn or its own approval no longer holds)
+        unasked = texts.unasked() if texts and version["status"] == "approved" and not holds and all(
+            read and read["status"] == "approved" and (read["holds"] or read["unasked"]) for _, read in readings) else None
         return {"version": version["number"], "sha256": version["sha256"], "status": version["status"],
-                "approvals": approvals, "holds": bool(approvals) and all(a["holds"] for a in approvals)}
+                "approvals": approvals, "holds": holds,
+                "unasked": unasked}
 
     def _parts_now(self, version: dict, purpose: str) -> str | None:
         """The last check before an approval or an export of a collection is recorded, inside the write
@@ -405,6 +423,8 @@ class Collections:
             raise KnowledgeError("a withdrawn version is not approved again; save a new version")
         if any(a["purpose"] == purpose for a in version["approvals"]):
             raise KnowledgeError(f"this version is already approved for {purpose!r}")
+        if wanting := public_marks_obstacles(self.k.ctx, self.k.authority, TITLE):
+            raise KnowledgeError(f"cannot approve: {wanting[0]}")
         self._refuse_fields({TITLE: self._stored_title(version), "the purpose": purpose}, version["parts"],
                             "cannot approve: ")
         problems = self.problems(slug, purpose=purpose)
@@ -467,7 +487,7 @@ class Collections:
         # below repeats a purpose that repeats hidden wording
         obstacles = self._field_obstacles({TITLE: self._stored_title(version), "the purpose": purpose},
                                           version["parts"])
-        named = HIDDEN if any(o.startswith("the purpose ") for o in obstacles) else purpose
+        named = HIDDEN if names_purpose(obstacles) else purpose
         granted = next((a for a in version["approvals"] if a["purpose"] == purpose), None)
         if version["status"] != "approved" or granted is None:
             obstacles.append(f"the collection version is not approved for {named!r}")
@@ -506,6 +526,8 @@ class Collections:
         with output.staging(self.k.ctx) as stage:
             # every database it reads is whole, before anything is read (#207 Paket 12)
             stage.check_whole(also=knowledge_store.passing_on_marks)
+            if wanting := public_marks_obstacles(self.k.ctx, self.k.authority, TITLE):
+                raise ExportError(wanting)
             check = self.preflight(slug, purpose=purpose, number=number, progress=progress)
             if check["obstacles"]:
                 raise ExportError(check["obstacles"])

@@ -14,7 +14,8 @@
 <a href="/artikel/{{ article.slug }}/arbeitsfassung.md">Arbeitsfassung (Markdown, intern)</a>
 <a href="/artikel/{{ article.slug }}/export">Freigabe und Export</a>
 </div>
-{% if version.protected %}<p class="fehler">{{ version.protected|de }}: gesperrte Passagen sind ausgeblendet; eine neue Version ohne sie schreiben (<a href="/artikel/{{ article.slug }}/bearbeiten">Text bearbeiten</a> öffnet den Text ohne sie).</p>{% endif %}
+{% if version.protected and version.protected.startswith("cannot be checked") %}<p class="fehler">Der Text wird gerade nicht gezeigt: {{ version.protected|de }}. Am Text wurde nichts geändert.</p>
+{% elif version.protected %}<p class="fehler">{{ version.protected|de }}: gesperrte Passagen sind ausgeblendet; eine neue Version ohne sie schreiben (<a href="/artikel/{{ article.slug }}/bearbeiten">Text bearbeiten</a> öffnet den Text ohne sie).</p>{% endif %}
 
 <h2>Passagen</h2>
 {% for p in passages %}
@@ -90,7 +91,7 @@
 {% endif %}
 <h2>Prüfstand</h2>
 {% set valid = reviews.values()|select|selectattr("result", "equalto", "ok")|list %}
-<p>{{ valid|length }} von {{ passages|length }} Passagen gültig geprüft · {{ problems|length }} Hindernisse vor der Freigabe{% if approval and approval.approvals %} · freigegeben für: {% for a in approval.approvals %}{{ a.purpose }}{% if not loop.last %}, {% endif %}{% endfor %} ({{ "gilt" if approval.holds else "gilt nicht mehr" }}){% endif %}</p>
+<p>{{ valid|length }} von {{ passages|length }} Passagen gültig geprüft · {{ problems|length }} Hindernisse vor der Freigabe{% if approval and approval.approvals %} · freigegeben für: {% for a in approval.approvals %}{{ a.purpose }}{% if not loop.last %}, {% endif %}{% endfor %} ({{ "gilt" if approval.holds else "gerade nicht prüfbar" if approval.unasked else "gilt nicht mehr" }}){% endif %}</p>
 {% for problem in by_position.get(none, []) %}<p class="fehler">Hindernis (ganzer Artikel): {{ problem|hindernis }}</p>{% endfor %}
 {% if notices %}<p class="fehler">Hinweis vor der Freigabe (kein Hindernis): Diese Version stützt sich auf Text, der unvollständig sein kann. Eine Freigabe gilt den geprüften Passagen und Zitaten; die Quelle ist damit nicht als vollständig geprüft bestätigt.</p>
 <ul>{% for n in notices %}<li>Passage {{ n.position }}: <a href="/aussage/{{ n.claim }}">A{{ n.claim }}</a> stützt sich auf <a href="/textfassung/{{ n.text_version }}">Textfassung T{{ n.text_version }}</a>: {{ n.note.split(": ", 1)[1] }}</li>{% endfor %}</ul>{% endif %}

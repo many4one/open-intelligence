@@ -940,6 +940,37 @@ it. Every page carries `noindex`. The release is recorded in the
 case. `--out` must be new or empty; recipient and purpose are required. Uploading or sending
 the folder is up to you. The local `case compare` view is unchanged.
 
+**Hidden places.** A quote blocked for `privacy`, `other` or `editorial_withdrawal` keeps its document in the
+package, without the blocked place (the other reasons refuse the package, see `block`). The package is made
+from texts in which every hidden place found in that original, blocked in the workspace or in the public area,
+reads `[gesperrt]` (a place too short for it leaves a cut mark or a gap): excerpts and their surroundings,
+pair pages, full text pages, the text file given with `--full-text`, the Verlauf, `ergebnis.json`, print
+versions and PDFs. An original a hidden quote rests on is not copied into `originale/`, also when its source
+allows it, because the place cannot be taken out of the file; `quellen.html`, `freigabe.html` and
+`freigabe.json` (`passages_withheld`) say so. The comparisons are computed from these texts, so at a hidden
+place „neu“, „geändert“ or „gleich“ may differ from the original; every page of such a package says it. A
+report with a quote that overlaps a hidden place stops the build (a quote may end or begin right beside it).
+No package is made when what is hidden cannot be read, when it changes before the release is decided, when a
+hidden quote was never found in its original (check status `not_found`, for example because a name is split at
+a line end there or was mistyped; this holds also when the quote was corrected later, its claim was rejected
+or its wording was deleted, because nobody can tell which place was meant), or when a hidden quote was taken
+from another reading of the same text and its place is not certain now: not every place with these letters is
+found again with the same letters before and after it, or one text is a field of a record and the other its
+whole file. In the last two cases the message names the document (S1, T1), its member number and the number of
+the evidence; a package can then only be made without that document (`case remove NAME ID --reason TEXT`),
+with another confirmed source and target in the case. A block cannot be lifted, so check a quote before you
+block it. Limits: the block keeps its scope, so the same words in another document or elsewhere in the same
+text stay, also where a page sets two versions side by side (a quote taken from another field or an earlier
+reading of the same original is left out wherever its wording stands, from an earlier reading also where it is
+written otherwise now, for example split at a line end; only letters and digits count there, so a short quote
+such as „5,3 %“ takes „53“ in other numbers with it, and a sign that stands on the other side of the words
+now, such as a ticked box, stays; of two blocks with the same 30 letters before and after the same words, one
+misread earlier and the other now, the hidden one can stay as it is misread now); labels, notes, links and the
+text of a report are checked for blocked wording of 20 characters or more only, blocked in the workspace or in
+the public area, not for one whose wording was deleted; a blocked history comparison (`history_ref`, or
+evidence and claims that rest on one) hides the stored comparison, not the wording of the law in the Verlauf
+pages; packages already handed out do not change, and `case show` does not mark them for such a block.
+
 Released packages are listed in `case show` (and its `--json`, key `releases`) and in the section
 „Freigegebene Pakete“ of the case page in the Redaktion: recipient, purpose, date and whether the package still
 holds, read now from its stored release note (owner decisions 5 to 7 of 19.12.2026). A package is *betroffen*,
@@ -1288,7 +1319,8 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   `terms_changed`, `privacy`, `legal_requirement`, `editorial_withdrawal`, `other`), never free text.
   The answer names which ways the block closed and which stay open (the blocked place; case packages, copies
   for third parties and requests to models outside this machine with the whole document; the document for one's
-  own use; the other places of the document), on the command line and in the Redaktion, whose block form says
+  own use; the other places of the document; with the limits of a package that stays open, see
+  „Hidden places“), on the command line and in the Redaktion, whose block form says
   the same per reason before; `--json` gives the codes under `ways`.
   `--delete` also removes that content from the database (with SQLite `secure_delete`) and the text
   files; the block row stays as a tombstone with the code. Deleting a text version also takes its original
@@ -1511,6 +1543,32 @@ uv run open-intelligence knowledge article export altersvorsorge --out ENTWURF.m
   meanwhile never enters it; the rule of typed fields is asked for that reading and for the case as stored at the
   decision. And the purpose of a share, asked when it is requested and
   again right before it is stored. A message names the field (`the label of member 3`), never the wording.
+  What leaves outside an article (these fields of a package and of its case, the text and file name of a
+  report with its Kurzname, the address a document was fetched from and its record id, the purpose of a new
+  share) is asked for wording hidden in the workspace and in the public area: as written, with web addresses
+  decoded, and a report also as its finished page shows it (a block quote over several lines, a mark written
+  out as its quote). A quote whose original may no longer be used in one of the two areas counts as hidden
+  there, also when the workspace holds a permitted copy of its own. A public area that cannot be read now
+  refuses (after an update, run `knowledge migrate` without `--workspace` too). Limits: a wording that holds a
+  hyphen itself is not found in a file name or address in which every space became a hyphen too, nor one that
+  holds a `+` where spaces became hyphens or underscores.
+  Articles, collections and shared claims of a workspace are asked for wording hidden in the public area too: the
+  text, title and fields of a version when it is saved, shown, approved, exported or (a draft) sent to a model, the
+  text and the quotes of a claim it cites, its quote marks, the title and purpose of a collection, and a claim when it
+  is shared and at every reading of the share, with the names of its documents. What repeats such wording shows
+  `[gesperrt]`, an approval lapses, an earlier export no longer holds, a claim shared before is `unavailable` in the
+  other workspace; a message says „of the public area“ with the number there. For the quote of a cited or shared claim
+  and for a quote mark the place counts, as in the workspace: the same words in another document are not the hidden
+  place, and a quote is no hidden place only because the public area may no longer use its original while the
+  workspace holds a permitted copy of its own. When the knowledge database of the public area is not at the current
+  version or its marks are not complete, a workspace shows no text of an article (the page says why), saves, approves
+  and exports nothing (a text too short to be searched is still shown and saved), and its shares give nothing; the lists say that an
+  approval cannot be checked now, not that it ended. Withdrawing still works and nothing is changed or lost. **After
+  an update, run `knowledge migrate` without `--workspace` too**, or start the Redaktion once on the public area. A
+  hidden wording that has no mark at all stops approval, export, sharing and a request to a model. Limits: the claim
+  page, the research hits, the page of an original and the list of cited claims beside the edit form still show a
+  wording hidden only in the public area, and a new quote can still be taken there; all of it stays inside the
+  workspace.
   The purpose of a share that repeats wording hidden later, in the workspace that shared it or in the one it is
   shared with, or that cannot be checked now, is shown as `[gesperrt]` where the share is read and where the shares
   of a workspace are listed and in what revoking it gives back (`knowledge share revoke`, also with `--json`); the

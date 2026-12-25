@@ -8,7 +8,7 @@
 <tr><th>Sammlung</th><th>Art</th><th>Fassung</th><th>Teile</th><th>Status</th></tr>
 {% for c in collections %}
 <tr><td><a href="/sammlung/{{ c.slug }}">{{ c.title }}</a><br><span class="muted">{{ c.slug }}</span></td><td>{{ kind_names[c.kind] }}</td>
-<td>{{ c.latest.number if c.latest else "–" }}</td><td>{{ c.latest.parts if c.latest else "–" }}</td><td>{% if not c.latest %}noch keine Fassung{% elif c.latest.status == "approved" and not c.latest.holds %}<span class="status status-nein">Freigabe gilt nicht mehr</span><br><span class="muted">vermerkt als freigegeben; ein Teil ist betroffen</span>{% elif c.latest.status == "approved" %}<span class="status status-ok">freigegeben, Freigabe gilt</span>{% else %}{{ status_names[c.latest.status] }}{% endif %}</td></tr>
+<td>{{ c.latest.number if c.latest else "–" }}</td><td>{{ c.latest.parts if c.latest else "–" }}</td><td>{% if not c.latest %}noch keine Fassung{% elif c.latest.unasked %}<span class="status status-offen">Freigabe gerade nicht prüfbar</span><br><span class="muted">der öffentliche Bereich lässt sich nicht nach gesperrtem Wortlaut fragen; ob die Freigabe noch gilt, zeigt sich erst danach</span>{% elif c.latest.status == "approved" and not c.latest.holds %}<span class="status status-nein">Freigabe gilt nicht mehr</span><br><span class="muted">vermerkt als freigegeben; ein Teil ist betroffen</span>{% elif c.latest.status == "approved" %}<span class="status status-ok">freigegeben, Freigabe gilt</span>{% else %}{{ status_names[c.latest.status] }}{% endif %}</td></tr>
 {% endfor %}
 </table>
 {% else %}<p>Noch keine Sammlungen.</p>{% endif %}

@@ -50,6 +50,8 @@ HEAVY = frozenset({
     # new on this branch (#207, Paket 13), 5 seconds or more
     "test_p13_claim_search_full", "test_p13_fts_trennschluessel_kill", "test_p13_fts_restsegmente_kill",
     "test_p13_alte_trennschluessel_kill", "test_p13_verdichten_kill",
+    "test_package_hidden_places", "test_public_hidden_fields", "test_public_hidden_reports",
+    "test_public_hidden_articles", "test_public_hidden_shares",
     # the start dialog and the practice store, 5 seconds or more
     "test_starter",
     # flowing text with locked quotes (ADR-082), 5 seconds or more

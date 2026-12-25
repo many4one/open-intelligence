@@ -48,13 +48,13 @@ import sqlite3
 
 from open_intelligence.cases.report import (SHOWN_QUOTE, SHOWN_QUOTE_BLOCK, mark_place, markdown_blocks,
                                             shown_quote_problems, token_kind, token_spans)
-from open_intelligence.cases.store import CaseError
+from open_intelligence.cases.store import CaseError, read_forms
 from open_intelligence.core.foundation import Operation, digest
 from open_intelligence.knowledge import erasure, flowtext, hash_rules, marks, shared
 from open_intelligence.data import output, protection
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.protection import Output
-from open_intelligence.data.scope import PROTECTION_LEVELS
+from open_intelligence.data.scope import PROTECTION_LEVELS, ScopeContext
 from open_intelligence.knowledge.history_refs import canonical
 from open_intelligence.knowledge import store as knowledge_store
 from open_intelligence.knowledge.store import (repeats, ARTICLE_LABELS, ARTICLE_STATUSES, BASIS_HOLDS, MIN_REUSE_CHARS,
@@ -534,6 +534,11 @@ FIELD_MARK = ("holds [[ (also with invisible characters between), which a page w
               "write [ [ with a space")
 FIELD_UNCHECKED = "cannot be checked against hidden wording now (the marks of the wordings are not complete); try " \
                   "again later"
+PUBLIC_UNCHECKED = "cannot be checked against wording hidden in the public area now ({}); try again later"
+PUBLIC_OTHER_VERSION = ("cannot be checked against wording hidden in the public area: its knowledge database is not at "
+                        "the current version ('knowledge migrate' without --workspace brings an older one up to date)")
+PUBLIC_MARKS_WANTING = ("cannot be checked against wording hidden in the public area: the marks of its wordings are "
+                        "not complete ('knowledge migrate' without --workspace makes them anew)")
 SHARES_UNREADABLE = ("the shares addressed to this workspace cannot be read now, so the text cannot be checked "
                      "against them")
 
@@ -555,8 +560,11 @@ def field_obstacles(fields: dict, texts: "HiddenWordings | None", shares=None, *
     - it repeats the wording of a shared claim (``shares``: a function giving ``(uid, wording)`` of the shares to
       compare with, the shares the text cites or rests on; nothing of another workspace is copied, ADR-077).
 
-    One search for the candidates of all fields. When the wording marks are not complete (``StoreError``) or the
-    shares cannot be read, the obstacle says that the fields cannot be checked now: never a pass, never a crash.
+    For a workspace the wordings hidden in the public area count as its own do (``HiddenWordings.there``).
+
+    One search for the candidates of all fields. When the wording marks are not complete (``StoreError``), the public
+    area cannot be asked (``PublicUnchecked``) or the shares cannot be read, the obstacle says that the fields cannot
+    be checked now: never a pass, never a crash.
     Reads only; the messages name the field and the claim, never the wording."""
     given = {name: text for name, text in fields.items() if isinstance(text, str) and text.strip()}
     found: list[str] = []
@@ -570,7 +578,7 @@ def field_obstacles(fields: dict, texts: "HiddenWordings | None", shares=None, *
         try:
             texts.look_up(list(normalized.values()))          # one search for all of them (#204)
             for name, text in normalized.items():
-                found += [f"{name} repeats {what}" for what, _ in texts.within(text)]
+                found += [f"{name} repeats {what}" for what, _ in texts.here(text)]
         except StoreError:
             found.append(f"{' and '.join(given)} {FIELD_UNCHECKED}")
     if shares is not None:
@@ -580,12 +588,18 @@ def field_obstacles(fields: dict, texts: "HiddenWordings | None", shares=None, *
                           for name, text in normalized.items() if repeats(_norm(wording), text)]
         except shared.UNREADABLE:
             found.append(SHARES_UNREADABLE)
+    if texts is not None:
+        found += _public_obstacles(texts, normalized)
     return list(dict.fromkeys(found))
 
 
 def plain_field_obstacles(ctx, authority, fields: dict, *, own=True) -> list[str]:
     """``field_obstacles`` for fields that leave outside an article (a package, a share, what is typed into a case):
-    against the hidden wordings of the workspace, read only, and the wording of every claim shared with it."""
+    against the hidden wordings of the workspace and of the public area, whose blocks count in every workspace, read
+    only, and the wording of every claim shared with it. Each field is asked as written and as a reader sees it
+    (``_as_seen``)."""
+    found = field_obstacles(fields, None, own=own)      # ``[[`` as it was typed, not as decoding makes it
+    fields = {name: _as_seen(text) for name, text in fields.items()}
     knowledge = KnowledgeStore(ctx, authority, read_only=True)
     texts = Articles(knowledge)._hidden_texts(record=False) \
         if knowledge.path.is_file() and not knowledge.path.is_symlink() else None
@@ -593,7 +607,128 @@ def plain_field_obstacles(ctx, authority, fields: dict, *, own=True) -> list[str
     def received():
         uids = [item["share"] for item in shared.received(ctx, authority, purposes=False)] if ctx.is_private else []
         return shared.wording(ctx, authority, uids) if uids else ()
-    return field_obstacles(fields, texts, received, own=own)
+    found += field_obstacles(fields, texts, received, own=False)
+    if texts is None:       # no knowledge of its own yet: the public area is asked all the same
+        found += _public_obstacles(HiddenWordings(knowledge, False),
+                                   {name: _text(text) for name, text in fields.items()
+                                    if isinstance(text, str) and text.strip()})
+    return found
+
+
+_QUOTE_SIGNS = re.compile(r"(?m)^[^\S\n]*(?:>[^\S\n]*)+")
+APART = "\n\u241e\n"      # between two forms of a text: a sign no wording holds, so none is found across them
+
+
+def _as_seen(text):
+    """``text`` and, behind it, what a reader sees otherwise than it is written: the lines of a block quote without
+    their ``>`` (a page joins them) and each web address decoded (``read_forms``), with or without ``https://``: a
+    word that holds ``%``, ``+``, ``://``, ``-`` or ``_``. For the search of wordings only."""
+    if not isinstance(text, str) or not text.strip():
+        return text
+    more = [plain] if (plain := _QUOTE_SIGNS.sub("", text)) != text else []
+    for word in dict.fromkeys(text.split()):
+        if any(sign in word for sign in ("%", "+", "://", "-", "_")):
+            more += read_forms(word)[1:]
+    return APART.join([text, *more])
+
+
+def _public_knowledge(ctx, authority) -> KnowledgeStore | None:
+    """The knowledge of the public area, read only, or None where there never was any."""
+    knowledge = KnowledgeStore(ScopeContext.public(ctx.root, rules=ctx.rules, public_providers=ctx.public_providers),
+                               authority, read_only=True)
+    return knowledge if knowledge.path.exists() or knowledge.path.is_symlink() else None
+
+
+class PublicUnchecked(StoreError):
+    """What is hidden in the public area cannot be asked now, so no text of the workspace is said to repeat none of
+    it. ``reason``: why, as a person may read it (the kind of error only, no path). A ``StoreError``, so it ends
+    whatever a store that cannot be read ends."""
+
+    def __init__(self, error: Exception):
+        said = str(error)                   # which of the two that waiting does not mend; never handed on
+        self.reason = (PUBLIC_OTHER_VERSION if "schema version" in said
+                       else PUBLIC_MARKS_WANTING if "marks of the wordings" in said
+                       else PUBLIC_UNCHECKED.format(type(error).__name__))
+        super().__init__("store_unavailable", f"the text {self.reason}")
+
+
+def names_purpose(obstacles: list[str]) -> bool:
+    """Whether one of the obstacles of ``field_obstacles`` is about „the purpose“, also beside another field („the
+    title of the collection and the purpose cannot be checked …“): then no message names the purpose."""
+    return any(re.match(r"(?:the .+ and )?the purpose ", o) or o == SHARES_UNREADABLE for o in obstacles)
+
+
+def not_asked(reason: str | None) -> bool:
+    """Whether something is hidden only because the public area cannot be asked now (``PublicUnchecked.reason``)."""
+    return bool(reason) and reason.startswith("cannot be checked against wording hidden in the public area")
+
+
+@contextlib.contextmanager
+def _asking_public():
+    """Whatever goes wrong while the public area is read is one ``PublicUnchecked``."""
+    try:
+        yield
+    except PublicUnchecked:
+        raise
+    except (StoreError, KnowledgeError, sqlite3.Error, OSError) as error:
+        raise PublicUnchecked(error) from None
+
+
+def _public_unchecked(names, error: PublicUnchecked) -> str:
+    named = list(names)
+    if len(named) > 4:                      # a case can have hundreds of fields; the reason stands behind them
+        named = named[:3] + [f"{len(named) - 3} more fields"]
+    return f"{' and '.join(named)} {error.reason}"
+
+
+def public_marks_obstacles(ctx, authority, name: str = "the case") -> list[str]:
+    """Before an approval or an output to third parties (``name``: of what): an obstacle if a wording of the public
+    area could be overlooked by ``HiddenWordings.there`` because of its mark: marks not computed or made another way
+    (``marks_open``), or a hidden wording without any. Wordings there that are not hidden hold nothing, whatever their
+    marks. Reads the key of every wording there once, so it is asked once for an approval or an output, never for a
+    page."""
+    if not ctx.is_private:
+        return []
+    try:
+        with _asking_public():
+            if (knowledge := _public_knowledge(ctx, authority)) is None:
+                return []
+            wanting = _hidden_without_mark(knowledge)
+    except PublicUnchecked as error:
+        return [_public_unchecked([name], error)]
+    return [f"{name} {PUBLIC_MARKS_WANTING}"] if wanting else []
+
+
+def _hidden_without_mark(knowledge) -> bool:
+    """Whether the marks of ``knowledge`` (read only) are open, or a wording hidden there now that is long enough to be
+    searched has no mark. The wordings without a mark, none in a sound database, are asked for blocks as ``within``
+    asks its candidates."""
+    if knowledge_store.SCHEMA_VERSION < 17:
+        return False
+    with knowledge._db() as db:
+        if not knowledge_store.marks_wanting(db):
+            return False
+        if marks_open(db):
+            return True
+        bare = [(kind, dict(row)) for kind, column, table, where in knowledge_store.MARK_KINDS for row in db.execute(
+            f"SELECT t.*, t.{column} AS wording FROM {table} t WHERE COALESCE(t.{column}, '') != '' {where} AND NOT "
+            f"EXISTS (SELECT 1 FROM wording_marks m WHERE m.kind = '{kind}' AND m.id = t.id)")
+            if len(_norm(row["wording"])) >= MIN_REUSE_CHARS]
+    knowledge._sweep(sorted({row["id"] if kind == "claim" else row["claim"] for kind, row in bare}))
+    with knowledge._db() as db:
+        return any((knowledge._block(db, "claim", row["id"]) or knowledge._derived_hidden(db, row["id"]))
+                   if kind == "claim" else knowledge._hidden_evidence(db, row) for kind, row in bare)
+
+
+def _public_obstacles(texts: "HiddenWordings", normalized: dict[str, str]) -> list[str]:
+    """The wordings hidden in the public area that the fields repeat (``{name: normalized text}``), for a workspace:
+    each by its number there. What cannot be read there now is an obstacle that names the kind of error only, never a
+    pass."""
+    try:
+        texts.look_up_there(list(normalized.values()))
+        return [f"{name} repeats {what}" for name, text in normalized.items() for what, _ in texts.there(text)]
+    except PublicUnchecked as error:
+        return [_public_unchecked(normalized, error)]
 
 
 def foreign_text_obstacles(ctx, authority, text: str) -> list[str]:
@@ -604,8 +739,8 @@ def foreign_text_obstacles(ctx, authority, text: str) -> list[str]:
       ``article export`` writes it): a working copy is released as an article, with its checks, not as a report;
     - it cites claims or shares (``[[A7]]``, ``[[G:…]]``), which stand for protected content only the knowledge
       layer resolves;
-    - it repeats the wording of a claim or a quote that is hidden here (blocked, withdrawn, resting on a
-      blocked original);
+    - it repeats the wording of a claim or a quote that is hidden here or in the public area (blocked, withdrawn,
+      resting on a blocked original);
     - it repeats the wording of a claim another workspace shared with this one (ADR-077: nothing of it is
       copied).
 
@@ -642,7 +777,9 @@ def _conflict(basis: int, now: int) -> VersionConflict:
 
 
 class HiddenWordings:
-    """What ``Articles._hidden_texts`` returns: the hidden wordings of one workspace as one call sees them.
+    """What ``Articles._hidden_texts`` returns: the hidden wordings of one workspace as one call sees them, and with
+    them those of the public area, whose blocks count in every workspace (``there``; read only, nothing is recorded in
+    it). What cannot be read there now raises ``PublicUnchecked``: it is never "nothing hidden".
 
     ``within(normalized)`` answers from the text that is checked (#204, ADR-081): the claims and quotes whose
     stored mark is the fingerprint of a place in that text are the candidates; those whose whole wording the text
@@ -650,7 +787,7 @@ class HiddenWordings:
     taken from a mark. What was decided about a candidate holds for this object, so one call decides once; the
     object is never kept beyond the call that made it.
 
-    Iterating reads every claim and quote of the workspace, as before #204: (what, normalized text) of each
+    Iterating reads every claim and quote of the workspace (not of the public area), as before #204: (what, normalized text) of each
     hidden one. It is the reference the tests compare ``within`` with; no page uses it."""
 
     def __init__(self, knowledge: KnowledgeStore, record: bool):
@@ -662,12 +799,63 @@ class HiddenWordings:
         self._looked: set[int] = set()
         self._by_mark: dict[int, list] = {}
         self._answers: dict[str, list] = {}
+        self._public: HiddenWordings | None | bool = False      # those of the public area; False: not asked for yet
+        self._refused: PublicUnchecked | None = None            # why the public area could not be asked: asked once
+
+    def _of_public(self) -> "HiddenWordings | None":
+        """The hidden wordings of the public area, or None: this is the public area, or nothing was ever hidden there.
+        Opened once for this object, when it is first needed."""
+        if self._public is False:
+            ctx = self.k.ctx
+            with self._asking():
+                knowledge = _public_knowledge(ctx, self.k.authority) if ctx.is_private else None
+            self._public = HiddenWordings(knowledge, False) if knowledge is not None else None
+        return self._public
+
+    @contextlib.contextmanager
+    def _asking(self):
+        """``_asking_public`` for this object: what could not be asked once is not asked again by it, so one call gives
+        one answer."""
+        if self._refused is not None:
+            raise self._refused
+        try:
+            with _asking_public():
+                yield
+        except PublicUnchecked as error:
+            self._refused = error
+            raise
+
+    def look_up_there(self, texts: list[str]) -> None:
+        """``look_up`` for the public area: one search for many texts that ``there`` is asked about."""
+        if (public := self._of_public()) is not None:
+            with self._asking():
+                public.look_up(texts)
+
+    def there(self, normalized: str) -> list[tuple[str, str]]:
+        """As ``here``, of the wordings hidden in the public area; each is named as one of that area, so its number
+        is never taken for one of this workspace."""
+        if (public := self._of_public()) is None:
+            return []
+        with self._asking():
+            return [(f"{what} of the public area", text) for what, text in public.here(normalized)]
+
+    def places_there(self, places) -> list[str | None]:
+        """For each place in an original (SHA-256 of the original, SHA-256 of its text, character range or None, quote):
+        the quote hidden in the public area whose place it is, that it lies within or holds
+        (``KnowledgeStore.hidden_place``), or None."""
+        places = list(places)
+        if not places or (public := self._of_public()) is None:
+            return [None] * len(places)
+        with self._asking(), public.k._db() as db:
+            found = [public.k.hidden_place(db, *place) for place in places]
+        return [what and re.sub(r"(?<=hidden evidence )\d+", r"\g<0> of the public area", what, count=1)
+                for what in found]
 
     def __iter__(self):
         k = self.k
         with k._db() as db:
             ids = [r["id"] for r in db.execute("SELECT id FROM claims")]
-        if self.record:
+        if self.record or k.read_only:      # a store that is only read records nothing, it hides (``_sweep``)
             k._sweep(ids)
         else:
             k._ask_changed(ids)     # reads only: what is never recorded is asked here (#207, Paket 3 point 4)
@@ -729,8 +917,33 @@ class HiddenWordings:
         return {claim for _, _, claim, wording in self._candidates(normalized) if repeats(wording, normalized)}
 
     def within(self, normalized: str) -> list[tuple[str, str]]:
-        """(what, normalized text) of every hidden wording that ``normalized`` (a normalized text) repeats,
-        claims first, each kind by number."""
+        """(what, normalized text) of every hidden wording that ``normalized`` (a normalized text) repeats: those of
+        the workspace (``here``), then those of the public area (``there``)."""
+        return self.here(normalized) + self.there(normalized)
+
+    def unasked(self) -> str | None:
+        """Why the public area cannot be asked now (``PublicUnchecked.reason``), or None: tells an approval that
+        cannot be checked now from one that no longer holds."""
+        try:
+            self.look_up_there(["a text long enough to be searched"])
+        except PublicUnchecked as error:
+            return error.reason
+        return None
+
+    def reason(self, normalized: str) -> str | None:
+        """Why a normalized text may not be shown or stored, as a passage names it: ``repeats …`` (the first of
+        ``within``), or that the public area cannot be asked now (``PublicUnchecked.reason``): then the text is hidden
+        and the page around it stays. None: it repeats nothing hidden."""
+        own = next((f"repeats {what}" for what, _ in self.here(normalized)), None)
+        if own:             # known, whether or not the public area can be asked
+            return own
+        try:
+            return next((f"repeats {what}" for what, _ in self.there(normalized)), None)
+        except PublicUnchecked as error:
+            return error.reason
+
+    def here(self, normalized: str) -> list[tuple[str, str]]:
+        """Of the wordings hidden in this workspace: claims first, each kind by number."""
         k = self.k
         if knowledge_store.SCHEMA_VERSION < 17:     # a store held at an earlier version (tests of earlier steps)
             if self._all is None:
@@ -745,7 +958,7 @@ class HiddenWordings:
                     if repeats(wording, normalized)]
         new = [item for item in repeated if item[:2] not in self._decided]
         if new:
-            if self.record:
+            if self.record or k.read_only:
                 k._sweep(sorted({claim for _, _, claim in new}))
             else:
                 k._ask_changed(sorted({claim for _, _, claim in new}))
@@ -799,9 +1012,10 @@ class Articles:
     # -- what is hidden ---------------------------------------------------------------------------
 
     def _hidden_texts(self, *, record: bool = True) -> "HiddenWordings":
-        """The hidden claim wordings and hidden quotes of the workspace that are long enough to search, for one
-        call: ``within(text)`` finds those a text repeats. ``record`` false: read only (permissions that changed
-        are not swept and recorded first)."""
+        """The hidden claim wordings and hidden quotes of the workspace and of the public area that are long enough to
+        search, for one call: ``within(text)`` finds those a text repeats. ``record`` false: nothing is recorded. A store opened
+        for reading only then still asks whether each original may be used and hides what rests on one that may not;
+        one opened for writing asks this only of evidence recorded as changed."""
         return HiddenWordings(self.k, record)
 
     def claim_repeats_hidden(self, claim: int, text: str, texts: "HiddenWordings") -> str | None:
@@ -838,19 +1052,26 @@ class Articles:
         whole = _text(body)
         normed = [_text(p["text"]) for p in passages]       # each passage's text in both forms, made once per call
         texts.look_up([whole, *normed])                     # one search for all of them (#204)
+        with contextlib.suppress(PublicUnchecked):          # ``reason`` says so for each text it matters for
+            texts.look_up_there([whole, *normed])
         for p, text in zip(passages, normed):
             reason = next((r for r in (hidden_claim(c) for c in p["claims"]) if r), None)
             if reason is None:
-                reason = next((f"repeats {what}" for what, _ in texts.within(text)), None)
+                reason = texts.reason(text)
             if reason:
                 hidden[p["position"]] = reason
-        across = next((f"repeats {what}" for what, text in texts.within(whole)
-                       if not any(repeats(text, shown) for shown in normed)), None)
+        try:
+            across = next((f"repeats {what}" for what, text in texts.within(whole)
+                           if not any(repeats(text, shown) for shown in normed)), None)
+        except PublicUnchecked as error:
+            across = error.reason       # nothing of it is shown, nothing is stored; the page around it stays
         return hidden, across
 
     def _protect(self, body: str, passages: list[dict]) -> None:
         """Refuse new text that cites, or repeats verbatim, a blocked or withdrawn claim or quote."""
         hidden, across = self._hidden(body, passages)
+        if not_asked(across):
+            raise KnowledgeError(f"the text {across}")
         if hidden:
             position, reason = next(iter(hidden.items()))
             raise KnowledgeError(f"passage {position} {reason} and may not be used in an article")
@@ -870,7 +1091,7 @@ class Articles:
             return False
         if texts is None:
             texts = self._hidden_texts(record=False)
-        return bool(texts.within(_text(title)))
+        return texts.reason(_text(title)) is not None
 
     def shown_title(self, title: str | None, texts: "HiddenWordings | None" = None) -> str | None:
         """A stored title as it may be shown and written out: ``[gesperrt]`` while it repeats hidden wording."""
@@ -894,6 +1115,7 @@ class Articles:
         if given:
             with contextlib.suppress(StoreError):
                 texts.look_up(given)
+                texts.look_up_there(given)
         return [self.shown_field(value, texts) for value in values]
 
     def _shares_of(self, passages: list[dict]) -> list[str]:
@@ -935,6 +1157,9 @@ class Articles:
         into the body, refuses the save. The message names no wording."""
         composed = f"# {title}\n\n{body}"
         hidden, across = self._hidden(composed, read(composed)[1])
+        unasked = next((r for r in (across, *hidden.values()) if not_asked(r)), None)
+        if unasked:
+            raise KnowledgeError(f"the text {unasked}")
         if hidden or across:
             raise KnowledgeError(TITLE_HIDDEN)
 
@@ -1027,7 +1252,10 @@ class Articles:
         if title_marks(title):
             raise KnowledgeError(title_marks(title)[0])
         texts = self._hidden_texts()
-        if self.title_hidden(title, texts):   # the message names no wording
+        reason = texts.reason(_text(title))
+        if not_asked(reason):
+            raise KnowledgeError(f"the title {reason}")
+        if reason:                            # the message names no wording
             raise KnowledgeError(TITLE_REPEATS_HIDDEN)
         if beside:      # the one rule for a field beside the text (Paket 9); hidden wording was asked just above
             obstacles = self.field_obstacles({"the title": title}, texts=texts, own=_title_marks_first(title))
@@ -1076,7 +1304,10 @@ class Articles:
             if latest and latest["status"] == "approved":
                 # The recorded status is not the answer to „is it approved now“ (B-17, #198 4.12): whether the
                 # approvals of an approved version hold is asked from ``approval``, as for a collection.
-                row["latest"]["holds"] = self.approval(row["slug"], latest["number"], texts=texts)["holds"]
+                approval = self.approval(row["slug"], latest["number"], texts=texts)
+                row["latest"]["holds"] = approval["holds"]
+                if approval["unasked"]:     # only then: whether it holds cannot be told now
+                    row["latest"]["unasked"] = approval["unasked"]
         return rows
 
     def waiting(self) -> list[dict]:
@@ -1170,7 +1401,7 @@ class Articles:
         passages = self._raw_passages(version)
         hidden, across = self._hidden(version["body"], passages, texts=texts)
         # The title is asked as a passage is, also when no passage carries it (r3-alltag-10).
-        title_hidden = bool(texts.within(_text(version["title"] or "")))
+        title_hidden = texts.reason(_text(version["title"] or "")) is not None
         # The tools entry is a field beside the text (Paket 9): hidden while it repeats hidden wording.
         tools_hidden = self.title_hidden(version.get("tools"), texts)
         shown = dict(version)
@@ -1238,7 +1469,13 @@ class Articles:
         exactly what the article page and the working copy already show; saving checks the new text as always."""
         version, passages = self.shown(slug)
         if version is None:
-            return None, [], f"# {self.shown_title(self.article(slug)['title'])}\n\n"
+            title = self.article(slug)["title"]
+            reason = self._hidden_texts(record=False).reason(_text(title or ""))
+            if not_asked(reason):               # else ``[gesperrt]`` would be saved in place of the title
+                raise KnowledgeError(f"the title {reason}")
+            return None, [], f"# {HIDDEN if reason else title}\n\n"
+        if not_asked(version["protected"]):     # nothing can be saved now, and an empty form would look like a loss
+            raise KnowledgeError(f"the text {version['protected']}")
         return version, passages, version["body"] if version["body"] is not None else ""
 
     def versions(self, slug: str) -> list[dict]:
@@ -1611,6 +1848,8 @@ class Articles:
         """A new version with the text of an earlier one; refused if any part of it is hidden now."""
         old = self._raw_version(slug, number)
         shown, _ = self._shown(old)
+        if not_asked(shown["protected"]):
+            raise KnowledgeError(f"the text {shown['protected']}")
         if shown["protected"]:
             raise KnowledgeError(f"version {number} cannot be restored: {shown['protected']}")
         # a flowing version comes back with its form, which is part of it (ADR-082)
@@ -2059,6 +2298,8 @@ class Articles:
         if passage is None:
             raise KnowledgeError(f"article {slug} has no passage {position}")
         if passage["hidden"]:
+            if not_asked(passage["hidden"]):
+                raise KnowledgeError(f"the text {passage['hidden']}")
             raise KnowledgeError(f"passage {position} is hidden ({passage['hidden']}); write a new version without it")
         finding = ""
         if asserts_fact and passage["label"] in NON_FACTUAL:
@@ -2491,6 +2732,8 @@ class Articles:
                 wanting = marks_wanting(db)
             if wanting:
                 raise StoreError("store_unavailable", wanting)
+            if wanting := public_marks_obstacles(self.k.ctx, self.k.authority, "the text"):
+                raise KnowledgeError(f"cannot approve: {wanting[0]}")
             # the purpose is a field beside the text (Paket 9): it goes out with every export for it
             obstacles = self.field_obstacles({"the purpose": purpose.strip()}, self._raw_passages(version),
                                              texts=self._hidden_texts())
@@ -2586,8 +2829,13 @@ class Articles:
             # A flowing text (ADR-082) has no passage reviews that lapse with an erased text: when a deletion
             # erased the text every approval was given on (``_raw_version``), no release is left that holds.
             holds = False
+        # Why it cannot be told now whether they hold, if the public area cannot be asked; None where the workspace
+        # itself hides a passage: that ended them, whatever is hidden there. Said to a person, never a pass.
+        unasked = texts.unasked() if version["status"] == "approved" and not holds else None
+        if unasked and not all(map(not_asked, self._shown(version, texts)[0]["hidden_passages"].values())):
+            unasked = None
         return {"version": version["number"], "version_id": version["id"], "sha256": version["sha256"],
-                "status": version["status"], "holds": holds, "problems": problems,
+                "status": version["status"], "holds": holds, "problems": problems, "unasked": unasked,
                 "approvals": [{"purpose": HIDDEN if lapsed[a["purpose"]] else a["purpose"],
                                "version_sha256": a["version_sha256"], "at": a["at"],
                                "actor": a["actor"], "binding": a["binding"], "uid": a["uid"],
@@ -2613,9 +2861,11 @@ class Articles:
     def _no_hidden_in_note(self, text: str, what: str) -> None:
         """Refuse a comment or a resolution note that repeats a hidden wording (#207, Paket 2d; r3-wege-6), as a
         proposal is refused. The message says why and names the identifier, never the wording."""
-        found = next((w for w, _ in self._hidden_texts().within(_text(text or ""))), None)
+        found = self._hidden_texts().reason(_text(text or ""))
+        if not_asked(found):
+            raise KnowledgeError(f"the text {found}")
         if found:
-            raise KnowledgeError(f"{what} repeats {found}; write it without that wording (name the claim or "
+            raise KnowledgeError(f"{what} {found}; write it without that wording (name the claim or "
                                  "the evidence by its number instead)")
 
     def resolve(self, comment: int, *, actor: str, note: str = "") -> None:
@@ -2653,7 +2903,7 @@ class Articles:
             row["hidden"] = (row["position"] in hidden) or (row["position"] is None and bool(version["protected"]))
             # a comment that itself repeats a hidden wording, on a passage that is shown, is hidden as a proposal is
             # (#207, Paket 2d; r3-wege-6): its text and its resolution note
-            row["hidden"] = row["hidden"] or any(texts.within(_text(row[key] or "")) for key in ("text", "resolution"))
+            row["hidden"] = row["hidden"] or any(texts.reason(_text(row[key] or "")) for key in ("text", "resolution"))
             if row["hidden"]:
                 row["text"] = row["resolution"] = None
         return rows, {number: passages for number, (_, passages) in shown.items()}
@@ -2689,6 +2939,8 @@ class Articles:
         if passage is None:
             raise KnowledgeError(f"article {slug} has no passage {position}")
         if passage["hidden"]:
+            if not_asked(passage["hidden"]):
+                raise KnowledgeError(f"the text {passage['hidden']}")
             raise KnowledgeError(f"passage {position} is hidden ({passage['hidden']})")
         if model_run is not None:
             run = self.k.model_run(model_run)

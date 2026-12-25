@@ -47,6 +47,7 @@ class CaseSubject:
         self.store = _as_read(store, name, *read)            # what the content is made from (decision 3)
         self._made: tuple | None = None                      # (originals, full text, permissions) of the content
         self._fields: dict | None = None                     # the fields a package carries beside the documents
+        self._texts_read: tuple = ()                         # (SHA-256, representation, text, hidden places) of the content
         self.reference = f"{name}/{self._incarnation}"
 
     def _read(self) -> tuple[dict, list, list]:
@@ -76,14 +77,18 @@ class CaseSubject:
         ``CaseStore.released`` asks them all again later (Paket 10)."""
         return tuple(sorted({sha for _, sha, _, _, _ in self._members}))
 
-    def made_from(self, originals=None, *, full_text=(), permissions=None, fields: dict | None = None) -> None:
+    def made_from(self, originals=None, *, full_text=(), permissions=None, fields: dict | None = None,
+                  texts=(), carried: dict | None = None) -> None:
         """What the content that is about to leave was made from: the SHA-256 of its originals (default: every
         member), those that go out in full, and for those of them that are not official the permission the
         operator recorded (SHA-256 -> text). Only members of the case as it was when the subject was made.
         ``fields`` (a package): what it carries beside the documents and was given for it (``{name: text}``:
         recipient, purpose, hosting, the reason of each full text; ``{}`` for the order file and the coverage page,
         which carry nothing beside the case, Paket 10); with them, the decision asks the one rule of typed fields
-        again for these and for what was typed into the case (``CaseStore.field_obstacles``)."""
+        again for these and for what was typed into the case (``CaseStore.field_obstacles``). ``texts`` (a package):
+        the stored texts its pages were made from, each with what was hidden of it then (SHA-256, representation, text,
+        ``CaseStore.hidden_places``); the decision asks once more, so a quote hidden meanwhile refuses. ``carried`` (a
+        package): the texts it holds that are no typed field (``CaseStore.field_obstacles``), asked with ``fields``."""
         members = {sha for _, sha, _, _, _ in self._members}
         used = members if originals is None else set(originals)
         full, permitted = tuple(dict.fromkeys(full_text)), dict(permissions or {})
@@ -93,6 +98,17 @@ class CaseSubject:
         self._made = (tuple(sorted(used)), full, tuple(sorted((sha, " ".join(str(text).split()))
                                                              for sha, text in permitted.items())))
         self._fields = dict(fields) if fields is not None else None
+        self._carried = dict(carried or {})
+        self._texts_read = tuple(texts)
+
+    def _hidden_now(self, authority, sha256: str, text: str, representation: str):
+        """What is hidden of a document now, or None where that cannot be told (a quote hidden meanwhile whose place
+        is not known): not what it was when the output was made, so it refuses."""
+        from open_intelligence.knowledge.store import KnowledgeError    # it imports the case store
+        try:
+            return self._store.hidden_places(authority, sha256, text, representation)
+        except KnowledgeError:
+            return None
 
     def facts(self, ctx, authority) -> Facts:
         store = self._store
@@ -114,9 +130,14 @@ class CaseSubject:
             # the case corrected, while the output was made counts (Paket 9, owner decision 7; Paket 10, decision 3)
             # asked for the case as stored now and for the reading the content was made from (``store``): a text
             # hidden since then counts in either
-            for found in (store.field_obstacles(self._name, authority, self._fields),
+            # (what the package carries besides is the same for both, so it is asked once)
+            for found in (store.field_obstacles(self._name, authority, self._fields, self._carried),
                           self.store.field_obstacles(self._name, authority, self._fields)):
                 obstacles += [obstacle for obstacle in found if obstacle not in obstacles]
+        if any(self._hidden_now(authority, sha, text, representation) != hidden
+               for sha, representation, text, hidden in self._texts_read):
+            obstacles.append(f"what is hidden of a document of case {self._name} changed while the output was made; "
+                             "make it again")
         used, full, permitted = self._made or ((), (), ())
         originals = tuple(sorted({sha for _, sha, _, _, _ in self._members} | set(used)))
         return Facts(store.ctx.scope, self.reference, originals, True, full_text=full,

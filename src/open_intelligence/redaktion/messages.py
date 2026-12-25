@@ -138,6 +138,23 @@ _FIELD_NAMES: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^the label of Verlauf finding (\d+) of claim A(\d+)$", "die Bezeichnung des Verlaufsbefunds \\1 von A\\2"),
     (r"^the Fassung of Verlauf finding (\d+) of claim A(\d+)$", "die Fassung des Verlaufsbefunds \\1 von A\\2"),
     (r"^the purpose of the share$", "der Zweck der Teilung"),
+    (r"^the title of the case$", "der Titel des Falls"),
+    (r"^the question of the case$", "die Frage des Falls"),
+    (r"^the label of member (\d+)$", "die Bezeichnung des Dokuments \\1 im Fall"),
+    (r"^the note of member (\d+)$", "die Notiz zum Dokument \\1 im Fall"),
+    (r"^the link of member (\d+)$", "der Link des Dokuments \\1 im Fall"),
+    (r"^the query of search (\d+)$", "die Suchanfrage \\1"),
+    (r"^the note of search (\d+)$", "die Notiz zur Suche \\1"),
+    (r"^the recipient$", "der Empfänger"),
+    (r"^the hosting$", "der Ort der Veröffentlichung"),
+    (r"^the reason for the full text of (\S+)$", "die Begründung für den vollen Text von \\1"),
+    (r"^the link of ([ST]\d+)$", "der Link von \\1"),
+    (r"^the text of report (\d+)$", "der Text des Berichts \\1"),
+    (r"^the file name of report (\d+)$", "der Dateiname des Berichts \\1"),
+    (r"^the file name or record id of ([ST]\d+)$", "der Dateiname oder die Kennung von \\1"),
+    (r"^the case$", "der Fall"),
+    (r"^the text$", "der Text"),
+    (r"^(\d+) more fields$", "\\1 weitere Angaben"),
     (r"^it$", "der Text"),
 )]
 
@@ -152,7 +169,23 @@ def _field_name(name: str) -> str:
     return text[:1].upper() + text[1:]
 
 
-_ONE_FIELD = (r"(?:the title of the collection|the title|the tools entry|the purpose of the share|the purpose|"
+_ONE_FIELD = (r"(?:the title of the case|"
+              r"the question of the case|"
+              r"the label of member \d+|"
+              r"the note of member \d+|"
+              r"the link of member \d+|"
+              r"the query of search \d+|"
+              r"the note of search \d+|"
+              r"the recipient|"
+              r"the hosting|"
+              r"the reason for the full text of \S+|"
+              r"the link of [ST]\d+|"
+              r"the text of report \d+|"
+              r"the file name of report \d+|the file name or record id of [ST]\d+|"
+              r"the case|"
+              r"the text|"
+              r"\d+ more fields|"
+              r"the title of the collection|the title|the tools entry|the purpose of the share|the purpose|"
               r"the label of case document \S+|"
               r"the label of the Vorschrift \[\[.+?\]\](?: \(\d+\))?|the label of Verlauf finding \d+ of claim A\d+|"
               r"the Fassung of Verlauf finding \d+ of claim A\d+)")
@@ -199,6 +232,24 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
      "{field:1} wiederholt den Wortlaut der gesperrten Aussage A\\2."),
     (rf"^{_FIELD} repeats the quote of hidden evidence (\d+)$",
      "{field:1} wiederholt das Zitat des gesperrten Belegs \\2."),
+    (rf"^{_FIELD} repeats the wording of hidden claim A(\d+) of the public area$",
+     "{field:1} wiederholt den Wortlaut der gesperrten Aussage A\\2 des öffentlichen Bereichs."),
+    (rf"^{_FIELD} repeats the quote of hidden evidence (\d+) of the public area$",
+     "{field:1} wiederholt das Zitat des gesperrten Belegs \\2 des öffentlichen Bereichs."),
+    (rf"^{_FIELD} cannot be checked against wording hidden in the public area now \((\w+)\); try again later$",
+     "{field:1}: derzeit nicht auf Wortlaut prüfbar, der im öffentlichen Bereich gesperrt ist (\\2); nichts wurde "
+     "entschieden. Bitte später erneut versuchen; bleibt es dabei, zeigt „knowledge verify“ ohne --workspace "
+     "auf der Kommandozeile den Grund."),
+    (rf"^{_FIELD} cannot be checked against wording hidden in the public area: the marks of its wordings are not "
+     r"complete \(.+\)$",
+     "{field:1}: nicht auf Wortlaut prüfbar, der im öffentlichen Bereich gesperrt ist, weil die Marken der Wortlaute "
+     "dort nicht vollständig sind; nichts wurde entschieden. „knowledge migrate“ auf der Kommandozeile, ohne "
+     "--workspace, legt sie neu an."),
+    (rf"^{_FIELD} cannot be checked against wording hidden in the public area: its knowledge database is not at the "
+     r"current version \(.+\)$",
+     "{field:1}: nicht auf Wortlaut prüfbar, der im öffentlichen Bereich gesperrt ist, weil dessen Wissensdatenbank "
+     "nicht auf dem heutigen Stand ist; nichts wurde entschieden. Eine ältere bringt „knowledge migrate“ auf der "
+     "Kommandozeile, ohne --workspace, auf den heutigen Stand."),
     (rf"^{_FIELD} repeats the wording of the shared claim of share (\S+)$",
      "{field:1} wiederholt den Wortlaut der geteilten Aussage (Teilung \\2); bitte in eigenen Worten."),
     (rf"^{_FIELD} cannot be checked against hidden wording now \(the marks of the wordings are not complete\); "
@@ -259,6 +310,7 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
      "Die gespeicherten Bytes des Originals stimmen nicht mit dem aufgezeichneten SHA-256 überein."),
     # the data that says what is blocked cannot be read (``data.blocks``, fail closed): its own sentence, not the one
     # of the originals' store (#207 Paket 12)
+    (r"^store_unavailable: (the text cannot be checked against wording hidden in the public area.+)$", "{any:1}"),
     (r"^store_unavailable: the blocks (?:of .+? )?cannot be read\b.*$",
      "Die Sperrdaten (was hier gesperrt ist) sind derzeit nicht lesbar; deshalb wird nichts davon gezeigt oder "
      "weitergegeben. Auf der Kommandozeile zeigt „knowledge verify“, welche Datenbank betroffen ist."),
@@ -322,7 +374,7 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^label the passage first .*$", "Zuerst die Passage kennzeichnen ({: .tatsache} … am Ende)."),
     (r"^say what must change \(note\)$", "Bei „ändern“ bitte in der Notiz sagen, was sich ändern soll."),
     (r"^passage (\d+) is hidden \((.+)\); write a new version without it$",
-     "Passage \\1 ist gesperrt (\\2); eine neue Version ohne sie schreiben."),
+     "Passage \\1 ist gesperrt ({any:2}); eine neue Version ohne sie schreiben."),
     (r"^article (\S+) has no passage (\d+)$", "Artikel \\1 hat keine Passage \\2."),
     (r"^article (\S+) has no version (\d+)$", "Artikel \\1 hat keine Version \\2."),
     (r"^article (\S+) has no version$", "Artikel \\1 hat noch keine Version."),
@@ -641,6 +693,59 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^permission of a source not checkable$", "Berechtigung einer Quelle derzeit nicht prüfbar"),
     (r"^repeats the wording of hidden claim A(\d+)$", "wiederholt den Wortlaut der gesperrten Aussage A\\1"),
     (r"^repeats the quote of hidden evidence (\d+)$", "wiederholt das Zitat des gesperrten Belegs \\1"),
+    (r"^repeats the wording of hidden claim A(\d+) of the public area$",
+     "wiederholt den Wortlaut der gesperrten Aussage A\\1 des öffentlichen Bereichs"),
+    (r"^repeats the quote of hidden evidence (\d+) of the public area$",
+     "wiederholt das Zitat des gesperrten Belegs \\1 des öffentlichen Bereichs"),
+    # what a passage, a cited or shared claim or a quote mark hands on (``KnowledgeStore.hands_on_hidden``)
+    (r"^passage (\d+) is hidden \((repeats .+ of the public area)\)$", "Passage \\1 {any:2} und ist gesperrt."),
+    (r"^version (\d+) cannot be restored: (.+)$", "Version \\1 lässt sich nicht wiederherstellen: {any:2}"),
+    (r"^the (comment|resolution note) (repeats .+ of the public area); write it without that wording .*$",
+     "Die Notiz {any:2}. Bitte ohne diesen Wortlaut schreiben und stattdessen die Nummer der Aussage oder des Belegs "
+     "nennen."),
+    (r"^the title of a collection stands as \[gesperrt\].*$",
+     "„[gesperrt]“ steht nur an der Stelle des Titels und wird nicht gespeichert. Der Titel ist gesperrt oder lässt "
+     "sich gerade nicht prüfen. Bitte den Titel selbst eingeben oder später noch einmal speichern."),
+    (r"^passage (\d+) (repeats .+ of the public area) and may not be used in an article$",
+     "Passage \\1 {any:2}; so wird sie nicht gespeichert. Bitte in eigenen Worten schreiben oder weglassen."),
+    (r"^the quote of hidden evidence (\d+) of the public area$", "des gesperrten Belegs \\1 des öffentlichen Bereichs"),
+    (r"^the quote of hidden evidence (\d+)$", "des gesperrten Belegs \\1"),
+    (r"^its text (cannot be checked against wording hidden in the public area.+)$", "{any:1}"),
+    (r"^its quote \(evidence (\d+)\) is, lies within or holds (the quote of hidden evidence \d+(?: of the public area)?) "
+     r"\(.+ the place cannot be compared\)$",
+     "ihr Zitat (Beleg \\1) lässt sich nicht mit der Stelle {any:2} vergleichen, dessen Wortlaut derzeit nicht lesbar ist"),
+    (r"^\[\[(.+?)\]\]: the quoted place is, lies within or holds (the quote of hidden evidence \d+(?: of the public "
+     r"area)?) \(.+ the place cannot be compared\)$",
+     "[[\\1]]: Das Zitat lässt sich nicht mit der Stelle {any:2} vergleichen, dessen Wortlaut derzeit nicht lesbar ist."),
+    # hidden only because the public area cannot be asked now (``articles.not_asked``)
+    (r"^cannot be checked against wording hidden in the public area now \((\w+)\); try again later$",
+     "derzeit nicht auf Wortlaut prüfbar, der im öffentlichen Bereich gesperrt ist (\\1); „knowledge verify“ ohne "
+     "--workspace auf der Kommandozeile zeigt den Grund"),
+    (r"^cannot be checked against wording hidden in the public area: the marks of its wordings are not complete \(.+\)$",
+     "nicht auf Wortlaut prüfbar, der im öffentlichen Bereich gesperrt ist, weil die Marken der Wortlaute dort nicht "
+     "vollständig sind; „knowledge migrate“ auf der Kommandozeile, ohne --workspace, legt sie neu an"),
+    (r"^cannot be checked against wording hidden in the public area: its knowledge database is not at the current "
+     r"version \(.+\)$",
+     "nicht auf Wortlaut prüfbar, der im öffentlichen Bereich gesperrt ist, weil dessen Wissensdatenbank nicht auf dem "
+     "heutigen Stand ist; „knowledge migrate“ auf der Kommandozeile, ohne --workspace, bringt eine ältere darauf"),
+    (r"^version (\d+) (cannot be checked against wording hidden in the public area.+?)(?:; no preview|; it cannot be "
+     r"exported)$", "Version \\1 ist {any:2}. Deshalb wird nichts ausgegeben."),
+    (r"^its text (repeats .+)$", "ihr Text {any:1}"),
+    (r"^its quote \(evidence (\d+)\) is, lies within or holds (.+)$",
+     "ihr Zitat (Beleg \\1) steht an der Stelle {any:2}"),
+    (r"^the cited claim A(\d+) hands on hidden wording: its text (cannot be checked against.+?)(?:; reword the claim or "
+     r"lift the cause of the block)?$", "Die zitierte Aussage A\\1 ist {any:2}."),
+    (r"^claim (\d+) hands on hidden wording \(its text (cannot be checked against.+)\); it is not shared$",
+     "A\\1 ist {any:2}; sie wird nicht geteilt."),
+    (r"^the cited claim A(\d+) hands on hidden wording: (.+); reword the claim or lift the cause of the block$",
+     "Die zitierte Aussage A\\1 gibt gesperrten Wortlaut weiter: {any:2}. Bitte die Aussage neu fassen oder den "
+     "Grund der Sperre beheben."),
+    (r"^the cited claim A(\d+) hands on hidden wording: (.+)$",
+     "Die zitierte Aussage A\\1 gibt gesperrten Wortlaut weiter: {any:2}."),
+    (r"^claim (\d+) hands on hidden wording \((.+)\); it is not shared$",
+     "A\\1 gibt gesperrten Wortlaut weiter ({any:2}); sie wird nicht geteilt."),
+    (r"^\[\[(.+?)\]\]: the quoted place is, lies within or holds (.+)$",
+     "[[\\1]]: Das Zitat steht an der Stelle {any:2}."),
     (r"^(\d+) passages hidden$", "\\1 Passagen gesperrt"),
     (r"^the whole version is hidden$", "die ganze Version ist gesperrt"),
     (r"^the title is hidden$", "der Titel ist gesperrt"),

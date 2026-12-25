@@ -223,6 +223,14 @@ def hidden_places(knowledge, resolved: dict[str, dict]) -> list[str]:
                     found.append(f"[[{entry['key']} > …]]: the quoted place is, lies within or holds {hidden}")
     except StoreError as error:
         found.append(f"what is hidden in this workspace cannot be read now ({error})")
+    from open_intelligence.knowledge.articles import HiddenWordings, PublicUnchecked   # it imports this module
+    try:        # and those of the public area, whose blocks count in every workspace
+        there = HiddenWordings(knowledge, False).places_there(
+            (entry["sha256"], entry["text_sha256"], entry["chars"], entry["quote"]) for _, entry in quotes)
+        found += [f"[[{entry['key']} > …]]: the quoted place is, lies within or holds {hidden}"
+                  for (_, entry), hidden in zip(quotes, there, strict=True) if hidden]
+    except PublicUnchecked as error:
+        found.append(f"the text {error.reason}")
     return found
 
 

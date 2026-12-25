@@ -36,9 +36,10 @@ from __future__ import annotations
 
 from open_intelligence.data import protection
 from open_intelligence.data.protection import Facts
-from open_intelligence.knowledge import flowtext, marks as marks_module
+from open_intelligence.knowledge import flowtext, marks as marks_module, store as knowledge_store
 from open_intelligence.knowledge.articles import (FLOW_DRAFT_STATUSES, FLOW_NO_EXPORT, FLOW_ONLY, HIDDEN,
-                                                  field_obstacles, flow_problems)
+                                                  field_obstacles, flow_problems, names_purpose,
+                                                  public_marks_obstacles)
 from open_intelligence.knowledge.articles import _text as normalized_text
 from open_intelligence.knowledge.store import BASIS_HOLDS, KnowledgeError
 
@@ -153,6 +154,10 @@ class ArticleVersionSubject:
         passages = articles._raw_passages(raw)
         texts = articles._hidden_texts(record=False)
         hidden, across = articles._hidden(raw["body"], passages, record=False, texts=texts)
+        with k._db() as db:         # a hidden wording without its mark would be overlooked, here or there
+            wanting = knowledge_store.marks_wanting(db)
+        obstacles += [wanting] if wanting else []
+        obstacles += public_marks_obstacles(k.ctx, k.authority, "the text")
         if hidden or across or articles.title_hidden(raw["title"], texts):                           # M5
             obstacles.append(f"{where} holds hidden wording (a passage, the title, or wording across passages); "
                              "nothing of it is sent to a model")
@@ -286,7 +291,7 @@ class ArticleVersionSubject:
             granted = next((a for a in raw["approvals"] if a["purpose"] == self._purpose), None)
             if raw["status"] != "approved" or granted is None or granted["version_sha256"] != raw["sha256"]:
                 # a purpose that may not be shown is named so (Paket 9), the field rule above says why
-                named = HIDDEN if any(o.startswith("the purpose ") for o in found) else self._purpose
+                named = HIDDEN if names_purpose(found) else self._purpose
                 obstacles.append(f"version {raw['number']} of {self._slug} is not approved for {named!r}")
             elif self._shown_hidden is not None and granted["uid"] != self._shown_approval:
                 obstacles.append(f"the approval of version {raw['number']} of {self._slug} changed while the "
@@ -371,7 +376,7 @@ class CollectionVersionSubject:
                                      "the purpose": self._purpose}, articles._hidden_texts(record=False),
                                     articles.share_wordings(articles._shares_of(collections._part_passages(
                                         version["parts"]))))
-        named = HIDDEN if any(o.startswith("the purpose ") for o in obstacles) else self._purpose
+        named = HIDDEN if names_purpose(obstacles) else self._purpose
         originals, levels, complete = set(), [], True
         granted = next((a for a in version["approvals"] if a["purpose"] == self._purpose), None)
         if version["status"] != "approved" or granted is None or granted["version_sha256"] != version["sha256"]:

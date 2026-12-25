@@ -151,8 +151,7 @@ class Reading:
         def clean(fields):
             if any(pattern.search(label) for pattern in short for label in fields.values()):
                 return False        # of any length; the rule for fields knows wordings of 20 characters and more
-            return not any(articles.plain_field_obstacles(ctx, self.k.authority, fields, own=False)
-                           for ctx in (self.k.ctx, self._public()) if ctx)
+            return not articles.plain_field_obstacles(self.k.ctx, self.k.authority, fields, own=False)
         if clean(labels):
             return labels
         return {key: label if clean({key: label}) else LABEL_COVERED for key, label in labels.items()}
