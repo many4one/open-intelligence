@@ -904,12 +904,13 @@ class CaseStore:
             return -1
         return db.execute("SELECT count(*) FROM case_deletions WHERE name = ?", (name,)).fetchone()[0]
 
-    def removed_originals(self, name: str) -> set[str]:
-        """The SHA-256 of the originals taken out of a case, for comparing with what is hidden, never to be shown."""
+    def removed_originals(self, name: str, *, since: str = "", role: str | None = None) -> set[str]:
+        """The SHA-256 of the originals taken out of a case (from the time ``since`` on, of ``role``), for comparing with
+        what is hidden or may not be sent, never to be shown."""
         self.get(name)
         with self._db() as db:
-            return {row[0] for row in db.execute("SELECT DISTINCT sha256 FROM member_removals WHERE case_name = ?",
-                                                 (name,))}
+            return {row[0] for row in db.execute("SELECT DISTINCT sha256 FROM member_removals WHERE case_name = ? AND "
+                                                 "removed_at >= ? AND (? IS NULL OR role = ?)", (name, since, role, role))}
 
     def removals(self, name: str, *, authority) -> list[dict]:
         """The notes of the members removed from a case, oldest first. The reason is free text about the

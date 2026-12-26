@@ -55,7 +55,7 @@ from open_intelligence.knowledge.store import KnowledgeError, KnowledgeStore, ta
 from open_intelligence.redaktion.app import Config, _stores, create_app
 from test_cases import LAW_V1, LAW_V2
 from test_knowledge import AUTHORITY, QUOTE, STATEMENT, put
-from test_lesung_redaktion import requests_of_the_tray
+from test_lesung_redaktion import a_model_answers, requests_of_the_tray  # noqa: F401
 from test_redaktion_library import EVERYTHING
 
 TOKEN = "t" * 43

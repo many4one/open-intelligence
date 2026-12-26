@@ -20,7 +20,8 @@ PUBLIC, NEW = "Öffentlicher Bereich", "Neuer Arbeitsbereich …"
 
 def environment(**more):
     return {**os.environ, "OI_STARTER_PYTHON": os.environ.get("OI_STARTER_PYTHON_FOR_TEST", sys.executable),
-            "PYTHONDONTWRITEBYTECODE": "1", **more}
+            "PYTHONDONTWRITEBYTECODE": "1", "OI_MODEL_SETTINGS": "/gibt/es/nicht",
+            "OI_STARTER_SECURITY": "/usr/bin/false", **more}
 
 
 def oi(store, *argv):
@@ -536,3 +537,32 @@ def test_a_key_pasted_as_the_model_name_or_as_a_price_is_not_taken_written_or_sh
     assert done.returncode == 0 and MARKER not in done.stdout + done.stderr
     assert "OI_MODEL=neues-modell" in settings.read_text(encoding="utf-8").splitlines()
     assert "trage den höheren ein" in done.stdout
+
+
+@pytest.mark.parametrize("settings, entry", [(True, True), (False, True), (True, False)])
+def test_the_starter_hands_the_key_to_the_redaktion_through_a_pipe_only(practice, tmp_path, settings, entry):
+    key, conf = "sk-ant-erfunden-0815", tmp_path / "modell.conf"
+    if settings:
+        conf.write_text("OI_MODEL=m\n", encoding="utf-8")
+    security, fake, answers = tmp_path / "security", tmp_path / "python", tmp_path / "antworten"
+    security.write_text(f"""#!/bin/bash
+{'' if entry else 'exit 44'}
+[ "${{!#}}" = -w ] && echo {key}
+exit 0
+""", encoding="utf-8")
+    fake.write_text(f"""#!/bin/bash
+case " $* " in *" redaktion "*) ;; *) exec {sys.executable} "$@";; esac
+echo "ARGS $*"; env | sed 's/^/ENV /'
+if [ -n "${{OI_MODEL_KEY_FD:-}}" ]; then echo "KEY $(cat <&"$OI_MODEL_KEY_FD")"; else echo "NO KEY"; fi
+""", encoding="utf-8")
+    for program in (security, fake):
+        program.chmod(0o755)
+    answers.write_text(PUBLIC + "\n", encoding="utf-8")
+    done = subprocess.run(["bash", "-x", str(SCRIPTS / "redaktion-starten.sh"), str(practice)], capture_output=True, text=True,
+                          timeout=300, env=environment(OI_STARTER_ANSWERS=str(answers), OI_STARTER_PYTHON=str(fake),
+                                                       OI_MODEL_SETTINGS=str(conf), OI_STARTER_SECURITY=str(security),
+                                                       OI_MODEL_KEY_FD="77"))
+    assert done.returncode == 0, done.stderr
+    lines = done.stdout.splitlines()
+    assert (f"KEY {key}" in lines) == (settings and entry) and ("NO KEY" in lines) == (not (settings and entry))
+    assert key not in done.stderr and not any(key in line for line in lines if not line.startswith("KEY "))

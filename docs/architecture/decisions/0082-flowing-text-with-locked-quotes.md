@@ -129,5 +129,6 @@ Built without a schema step and without a new kind of subject (`data/protection.
   by guessing it (open: the owner's decision whether to keep the digest). A common
   phrase that equals a stored quote binds the draft to that source. No hint text is sent, so a repeated check
   can repeat a hint. The marker `flow` is a convention of the code, not of the schema. Whether a proposal is
-  what the answer held is checked by `flowroles`, not by the store. No command and no page starts a run yet, and
-  no run with a real model was made: that needs the owner's go.
+  what the answer held is checked by `flowroles`, not by the store. The commands of
+  `scripts/fliesstext.sh` start writer and checker; the page „Anderer Stil“ starts the role `styler` (ADR-083, point 7).
+  No run with a real model was made: that needs the owner's go.

@@ -26,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import os
 import re
 import secrets
 import sqlite3
@@ -135,7 +136,8 @@ class Config:
     again (for example from the shell history or the browser history)."""
 
     def __init__(self, store: str, workspace: str | None, actor: str, token: str, export_dir: str | None = None,
-                 manage_releases: bool = False, order_dir: str | None = None):
+                 manage_releases: bool = False, order_dir: str | None = None,
+                 model_settings: str | None = None, model_key: str | None = None):
         if not actor.strip():
             raise ValueError("the Redaktion needs the operator's name (--actor)")
         if len(token) < 32:
@@ -149,6 +151,11 @@ class Config:
         self.export_dir = Path(export_dir).resolve() if export_dir else Path(store).resolve().parent / "exporte"
         # The tray of research orders for a Claude session (ADR-083), where ``lesung_cli`` looks for them too.
         self.order_dir = Path(order_dir).resolve() if order_dir else beside(store)
+        # The model of the two buttons that ask one (``redaktion.asking``): its settings file, read anew for each order,
+        # and the key as it was given at the start (never printed, in no page).
+        self.model_settings = model_settings or os.environ.get("OI_MODEL_SETTINGS") \
+            or str(Path.home() / ".config/open-intelligence/modell.conf")
+        self.model_key = model_key
         self.session = secrets.token_urlsafe(32)
         self.started = False  # the start token was used
         self.csrf = hmac.new(self.session.encode(), b"csrf", hashlib.sha256).hexdigest()
@@ -162,15 +169,17 @@ def page_number(value) -> int:
     return int(value) if isinstance(value, str) and re.fullmatch(r"[0-9]{1,9}", value) else 1
 
 
-def _stores(config: Config, *, reference: bool = False):
+def _stores(config: Config, *, reference: bool = False, external: bool = False):
     """The scope context, case store and knowledge store of one request or job, built anew. ``reference``
-    adds the permission to pass excerpts on (for preflight, export and the list of exports only).
+    adds the permission to pass excerpts on (for preflight, export and the list of exports only); ``external`` the
+    operator's consent to a model outside this machine (``redaktion.asking`` only, for one order).
 
     The knowledge store gains no text on the spot (``gain_text`` false; K3a, #198 4.9): a request or job that
     needs the text of an original reads its stored text version, and without one it ends with a message that
     names the job „Text gewinnen“ (``sources._start``), which alone makes text versions here."""
     ctx = cli_common.context(config.store, config.workspace)
-    operations = set(READ_OPERATIONS) | ({Operation.REFERENCE} if reference else set())
+    operations = set(READ_OPERATIONS) | ({Operation.REFERENCE} if reference else set()) \
+        | ({Operation.EXTERNAL_PROCESS} if external else set())
     authority = cli_common.operator_authority(config.actor, operations)
     return ctx, CaseStore(ctx), KnowledgeStore(ctx, authority, gain_text=False)
 
@@ -294,7 +303,7 @@ def _way_to_text_job(request: Request, message: str) -> dict | None:
 
 # Free text a refused form carried, shown again on the error page so that nothing typed is lost.
 KEPT_FIELDS = {"body": "Text", "text": "Text", "note": "Notiz oder Begründung", "quote": "Zitat",
-               "purpose": "Zweck", "vorschrift": "Vorschrift", "frage": "Frage"}
+               "purpose": "Zweck", "vorschrift": "Vorschrift", "frage": "Frage", "wunsch": "Wunsch"}
 
 
 def _back_path(request: Request) -> str | None:
@@ -868,6 +877,7 @@ def create_app(config: Config) -> Starlette:
     from open_intelligence.redaktion.research import routes as research_routes
     from open_intelligence.redaktion.sharing import routes as sharing_routes
     from open_intelligence.redaktion.collections import routes as collection_routes
+    from open_intelligence.redaktion.asking import Offers, routes as asking_routes
     from open_intelligence.redaktion.orders import routes as order_routes
     from open_intelligence.redaktion.writing import routes as writing_routes
     # Uploads stay in memory up to the limit, never in a temporary file outside the workspace (C1.0c).
@@ -884,10 +894,12 @@ def create_app(config: Config) -> Starlette:
               Route("/aussage/{id:nr}/freigeben", release_text, methods=["POST"]),
               Route("/aussage/{id:nr}/ersetzung-beenden", end_supersession, methods=["POST"]), *source_routes(),
               Route("/textfassung/{id:nr}", text_page), *writing_routes(), *topic_routes(), *research_routes(), *sharing_routes(), *collection_routes(), *order_routes(),
+              *asking_routes(),
               Mount("/kern", app=StaticFiles(directory=pages.KERN_DIR), name="kern")]
     app = _App(routes=routes, middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS),
                                                      www_redirect=False),
                                           Middleware(Guard, config=config)])
     app.state.config = config
     app.state.jobs = Jobs()
+    app.state.offers = Offers()
     return app

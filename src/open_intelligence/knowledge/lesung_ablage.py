@@ -32,6 +32,7 @@ MAX_QUESTION = 4_000
 MAX_FILE = 32 * 1024 * 1024
 _ID = re.compile(r"[0-9a-f]{32}")
 _RESULT = re.compile(r"ergebnis-([0-9]{1,4})\.json")
+_FOLLOWUP = re.compile(r"nachfrage-([0-9]{1,4})\.json")
 _KENNUNG = re.compile(r"[0-9a-f]{12}-[0-9a-f]{12}")
 _TEXTS = ("aussage", "bedeutung", "sprecher", "vorschrift", "gesucht", "thema", "datum")
 # What is kept of an entry, by its type. Nothing else reaches the file: it could be wording nobody looks for there.
@@ -264,6 +265,45 @@ class Orders:
         return {**kept, "erstmals": placed(e["erstmals"])} if e["typ"] == "regelung" else kept
 
     # -- results --------------------------------------------------------------------------------------
+
+    def keep_followup(self, order: str, data: dict) -> int:
+        """Keep the answer to a short question about a result (``lesung_frage``): the numbers of the entries it rests
+        on and the model's words, no quote. Returns its number."""
+        place, data = self._place(order), {**data, "am": _now()}
+        for _ in range(5):          # another Redaktion on this store may take the number at the same moment
+            number = max(self._followups(place), default=0) + 1
+            try:
+                self._write(place / f"nachfrage-{number}.json", data, new=True)
+                return number
+            except ReadingError:
+                if number not in self._followups(place):
+                    raise
+        raise ReadingError("die Antwort ließ sich nicht ablegen; bitte neu laden")
+
+    @staticmethod
+    def _followups(place: Path) -> list[int]:
+        return sorted(int(m[1]) for name in os.listdir(place) if (m := _FOLLOWUP.fullmatch(name)))
+
+    def followups(self, order: str) -> list[int]:
+        self.get(order)
+        return self._followups(self._place(order))
+
+    def followup(self, order: str, number: int) -> dict:
+        """A question about a result with its answer. Whatever is not as ``lesung_frage`` writes it is refused."""
+        if number not in self.followups(order):
+            raise ReadingError("diese Nachfrage gibt es nicht")
+        data = self._read(self._place(order) / f"nachfrage-{number}.json") or {}
+        parts, tokens, rests = data.get("antwort"), data.get("token"), data.get("beruht_auf")
+        if not (all(isinstance(data.get(f), str) for f in ("frage", "von", "am", "offen", "modell"))
+                and all(type(data.get(f)) is int for f in ("ergebnis", "gesendet", "von_eintraegen", "unbeantwortet"))
+                and (data.get("kosten_usd") is None or type(data["kosten_usd"]) in (int, float))
+                and isinstance(rests, dict) and all(isinstance(v, list) and all(type(n) is int for n in v)
+                                                    for v in rests.values())
+                and isinstance(tokens, dict) and isinstance(parts, list) and all(
+                    isinstance(p, dict) and isinstance(p.get("text"), str) and isinstance(p.get("nr"), list) and p["nr"]
+                    and all(type(n) is int and str(n) in rests for n in p["nr"]) for p in parts)):
+            raise ReadingError(f"die Nachfrage {number} wurde verändert oder ist beschädigt und wird nicht gezeigt")
+        return {**data, "nummer": number}
 
     def result(self, order: str, number: int | None = None) -> dict:
         """A result, its last one without ``number``. Whatever is not as ``deliver`` writes it is refused."""

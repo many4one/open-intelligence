@@ -148,8 +148,9 @@ Kennungen, Prüfaufwand nach Art der Wiedergabe), Plan in [c1-plan.md](c1-plan.m
   [ADR-083](architecture/decisions/0083-reading-by-a-claude-session.md)): aktiver Baustein. Drei Lesegänge und ein
   Prüfer liefern Einträge mit wörtlichen Zitaten; daraus entstehen Lesefassung und Detailauswertung. Freigegeben und gebaut
   sind geschütztes Lesen, Prüfung der Einträge, beide Berichte und die Seite „Rechercheaufträge“ der Redaktion (Auftrag
-  ablegen, Stand, Ergebnis, Lesefassung als Fließtext weiterschreiben). Noch nicht freigegeben: kurze Nachfragen und
-  andere Stile über die API, Abnahme an einem ungesehenen Gesetz. Die semantische Stützung liest nur eine KI.
+  ablegen, Stand, Ergebnis, Lesefassung als Fließtext weiterschreiben), dazu die Knöpfe „Kurz nachfragen“ und „Anderer
+  Stil“ über die API (bisher ohne Lauf mit einem echten Modell). Noch nicht freigegeben: Abnahme an einem ungesehenen
+  Gesetz. Die semantische Stützung liest nur eine KI.
 - **Fließtext mit unveränderbaren Zitaten** (Entscheidung der Eigentümerin vom 22.12.2026,
   [ADR-082](architecture/decisions/0082-flowing-text-with-locked-quotes.md)): aktiver Baustein, zweite Textart
   neben den Artikeln. Ein Modell schreibt den Entwurf, ein zweites meldet Hinweise, die Autorin ändert im

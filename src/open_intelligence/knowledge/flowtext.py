@@ -27,6 +27,13 @@ HINT_KINDS = ("abweichung", "ohne_beleg", "rechtschreibung", "kritik")
 SEPARATOR = "---"
 _HINT = re.compile(r"Hinweis \(([a-z_]+)\): (.+)")
 # The last line of an interview quote: an em dash, the name, the day of the conversation.
+# Words given to a person anywhere in a line of words: any dash, a name, a day. Where other words stand between name and day
+# (Gespräch vom …), the name ends with a comma or has two words with a capital: „– Stand 2026-12-01“ names nobody.
+_ATTRIBUTED = re.compile(r"(?:[—–―]|(?<!-)--+(?!-)|(?<=\s)-(?=\s))\s*(?:[^—–―|]{0,80}?\w[^—–―|]{0,80}?\s*[,(]\s*|"
+                         r"[^\W\d_a-zäöüß][\w.'’-]*(?:,|\s+(?:(?:von|van|zu)\s+(?:de[rnm]?\s+)?|de\s+)?[^\W\d_a-zäöüß])"
+                         r"[^—–―|]{0,120}?\b)\d{4}-\d{2}-\d{2}")
+# A passage label at the end of a line (``articles.LABEL``).
+LABEL = re.compile(r"(?<!\s)\s*\{:\s*\.([a-zäöü_]+)\s*\}\s*$")
 _INTERVIEW = re.compile(r"— (?P<name>.+), (?P<day>\d{4}-\d{2}-\d{2})")
 
 
@@ -81,3 +88,150 @@ def decode_hint(text: str | None) -> dict | None:
     if not found or found[1] not in HINT_KINDS or separator.strip() != SEPARATOR:
         return None
     return {"kind": found[1], "explanation": found[2].strip(), "replacement": replacement.strip("\n")}
+
+
+# -- a whole text in another style (ADR-083, step 5) ------------------------------------------------------------
+
+LIMITS = "## Was geprüft ist und was nicht"        # the part of a text made from a reading that says so of itself
+_REWRITE = re.compile(r"Fassung \(([a-z]+)\):")
+_RESTYLED = "- **Neue Fassung:**"
+
+
+def encode_rewrite(form: str, body: str) -> str:
+    """The text of a proposal that is the whole text anew in ``form``: its form in the first line, the separator,
+    then the text. Adopting it makes a version of that form."""
+    marker(form)
+    return f"Fassung ({form}):\n{SEPARATOR}\n" + body.replace("\r\n", "\n").strip("\n")
+
+
+def decode_rewrite(text: str | None) -> dict | None:
+    """``{form, body}`` of a proposal text that is a whole text anew (``encode_rewrite``), else None."""
+    first, _, rest = (text or "").partition("\n")
+    found = _REWRITE.fullmatch(first.strip())
+    separator, _, body = rest.partition("\n")
+    if not found or found[1] not in FORMS or separator.strip() != SEPARATOR or not body.strip():
+        return None
+    return {"form": found[1], "body": body.strip("\n") + "\n"}
+
+
+def _words_of(line: str) -> str:
+    """A line without the marks of a heading and of emphasis, for comparing what it says."""
+    return " ".join(re.sub(r"[#*_`]", " ", line).split()).rstrip(" .:").casefold()
+
+
+def split_limits(body: str) -> tuple[str, str]:
+    """(the text without its part ``LIMITS``, that part): what a text says of its own checks is not a model's to
+    write. The part begins with a line that says no more than its heading, however it is marked, and ends at the next
+    heading of the same level or above (a line without ``#``: level 2)."""
+    kept, cut, level = [], [], 0
+    for line in body.split("\n"):
+        found = re.match(r"\s{0,3}(#{1,6})\s", line)
+        if _words_of(line) == _words_of(LIMITS):
+            level = len(found[1]) if found else 2
+        elif found and len(found[1]) <= level:
+            level = 0
+        (cut if level else kept).append(line)
+    return "\n".join(kept).strip("\n"), "\n".join(cut).strip("\n")
+
+
+def with_limits(body: str, limits: str, version: int) -> str:
+    """``body`` with the part ``limits`` of the text it was made from, and that nobody compared it with its quotes."""
+    if not limits:
+        return body.strip("\n") + "\n"
+    kept = "\n".join(line for line in limits.split("\n") if not line.startswith(_RESTYLED)).rstrip("\n")
+    return (body.strip("\n") + f"\n\n{kept}\n{_RESTYLED} Eine KI hat den Text aus Version {version} neu geschrieben. Ob "
+            "die neuen Sätze zu den Zitaten passen, hat noch niemand geprüft.\n")
+
+
+_STARTS = re.compile(r"^\s*(?:(?:[-*+]|#{1,6}|\d+[.)])\s+)+")     # what opens a list item or a heading
+_MARKUP = re.compile(r"<[^<>]*>|[*_`]+")
+
+
+def _blocks(body: str) -> list[tuple[bool, str]]:
+    """(whether it is a block quote, its words in one line) per paragraph, quote, heading, list item and table row."""
+    found, lines, quote = [], [], False
+    for line in [*body.split("\n"), ""]:
+        now = line.lstrip().startswith(">")
+        if lines and (not line.strip() or now != quote or not now and (_STARTS.match(line) or line.lstrip()[:1] == "|")):
+            found.append((quote, " ".join(" ".join(lines).split())))
+            lines = []
+        if line.strip():
+            quote = now
+            lines.append(LABEL.sub("", line.strip()[1:] if now else line).strip())
+    return found
+
+
+def interview_quotes(body: str) -> list[str]:
+    """What ``body`` gives to a person, each as one line: a block quote that is not one claim mark, and a whole
+    paragraph, heading, list item or table row that holds an attribution (a dash, a name, a day JJJJ-MM-TT) or is marked as
+    a quote inside; a paragraph that begins with an attribution goes with the
+    block before it, unless a colon follows the day. Not a model's to change. Words given
+    to a person in any other form are not recognised."""
+    found, before, taken = [], "", False
+    for quote, words in _blocks(body):
+        plain = " ".join(_MARKUP.sub("", _STARTS.sub("", words)).split())
+        if (not re.fullmatch(r"\[\[A\d+\]\]", words)) if quote else (
+                plain.startswith((">", "＞")) or _ATTRIBUTED.search(plain)):
+            named = None if quote else _ATTRIBUTED.match(plain)
+            if not named or re.match(r"[)\s]*:", plain[named.end():]):
+                found.append(words)
+            elif taken:                                 # it begins with an attribution: what stands before it is said
+                found[-1] += f" {words}"
+            else:
+                found.append(f"{before} {words}".strip())
+            taken = True
+        else:
+            taken = False
+        before = words
+    return found
+
+
+_NUMBER = re.compile(r"\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:,\d+)?(?!\d)|\d+(?:[.,]\d+)*")
+_ENTRY = re.compile(r"\bNr\.\s*(\d+)")
+_ITEM = re.compile(r"\s*(\d+)[.)]\s+(?!(?:Jan|Feb|März|Apr|Mai|Jun|Jul|Aug|Sep|Okt|Nov|Dez))")
+# Words in quotation marks of any kind, also where the closing mark is not the one that belongs to the opening one.
+_SPOKEN = re.compile("(?:[„“”\"]|,,)((?:(?!\n\n|''|,,)[^„“”\"])+)(?:[„“”\"]|'')|»([^«»]+)«|«([^«»]+)»|›([^‹›]+)‹|‹([^‹›]+)›|"
+                     "‚([^‚‘’'\n]+)[‘’']|‘([^‘’\n]+)’|(?<!\\w)'([^'\n]+)'(?!\\w)")
+
+
+def _without_list_numbers(body: str) -> str:
+    """``body`` without the numbers of its numbered lists: a line that begins with a number is an item if another one
+    under the same heading begins with the next or the previous number. A date (12. Dezember) is none."""
+    lines, items, part = body.split("\n"), {}, 0
+    for at, line in enumerate(lines):
+        part += bool(re.match(r"\s{0,3}#", line))
+        if item := _ITEM.match(line):
+            items[at] = (part, int(item[1]))
+    held = set(items.values())
+    return "\n".join(_ITEM.sub(" ", line, count=1) if at in items and any(
+        (items[at][0], items[at][1] + step) in held for step in (1, -1)) else line for at, line in enumerate(lines))
+
+
+def compare_rewrite(old: str, new: str) -> dict:
+    """What a person should look at first in a text written anew. Gone: ``left_out`` (claims whose quotes are gone),
+    ``interviews`` (how many of ``interview_quotes``), ``unquoted`` (words that stood in quotation marks and stand
+    in none now). New: ``numbers`` (in digits), ``entries`` (Nr. 12), ``quoted`` (words in quotation marks). Counted by code;
+    it says nothing about whether the sentences are true."""
+    def claims(body):
+        return {int(n) for n in re.findall(r"\[\[A(\d{1,12})\]\]", body)}
+
+    def plain(body):
+        return re.sub(r"\[\[A\d+\]\]", " ", split_limits(body)[0])
+
+    def quoted(body):
+        return list(dict.fromkeys(" ".join(next(g for g in m.groups() if g).split()) for m in _SPOKEN.finditer(plain(body))))
+
+    def numbers(body):
+        return list(dict.fromkeys(_NUMBER.findall(_without_list_numbers(_ENTRY.sub(" ", plain(body))))))
+
+    def entries(body):
+        return list(dict.fromkeys(int(n) for n in _ENTRY.findall(plain(body))))
+
+    def fresh(found):
+        before = set(found(old))
+        return [one for one in found(new) if one not in before]
+    kept, spoken = interview_quotes(split_limits(new)[0]), set(quoted(new))
+    return {"left_out": sorted(claims(old) - claims(new)),
+            "interviews": sum(q not in kept for q in interview_quotes(split_limits(old)[0])),
+            "unquoted": [q for q in quoted(old) if q not in spoken],
+            "numbers": fresh(numbers), "entries": fresh(entries), "quoted": fresh(quoted)}

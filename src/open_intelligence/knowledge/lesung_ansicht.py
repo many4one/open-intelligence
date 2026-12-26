@@ -17,7 +17,7 @@ import re
 
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.documents import source_text
-from open_intelligence.knowledge import articles, marks
+from open_intelligence.knowledge import articles, flowtext, marks
 from open_intelligence.knowledge.lesung import (LABEL_COVERED, POSITIONS, QUOTED, Dated, Document, ReadingError,
                                                 Repeats, _hidden, covered, joined)
 from open_intelligence.knowledge.lesung_bericht import (CITE, FOLLOWED, GROUPS, LINK, LINKS, MARK, PLACE, STANCE, _day,
@@ -209,7 +209,7 @@ class View(Dated):
         body = "\n\n".join(CITE.sub(lambda m: f"[[A{claim_of(self.by[int(m[1])])}]]", block) for block in kept)
         origin = "- **Nummern:** Eine Angabe wie Nr. 12 meint den Eintrag mit dieser Nummer im Rechercheauftrag vom " \
                  f"{_day(self.result['auftrag']['am'][:10])}, Ergebnis {self.result['nummer']}."
-        return "\n".join([body, "", "## Was geprüft ist und was nicht", "", *self.limits(), origin]) + "\n", \
+        return "\n".join([body, "", flowtext.LIMITS, "", *self.limits(), origin]) + "\n", \
             len(shown) - len(kept)
 
     def to_flow(self, slug: str, *, actor: str, form: str = "bericht") -> int:

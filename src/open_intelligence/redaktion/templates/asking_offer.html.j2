@@ -1,0 +1,20 @@
+{% extends "base.html.j2" %}
+{% macro usd(v) %}{{ "%.2f"|format(v)|replace(".", ",") }} US-Dollar{% endmacro %}
+{% block title %}Kosten bestätigen{% endblock %}
+{% block body %}
+<p><a href="{{ back }}">Zurück, nichts senden</a></p>
+<h1>{{ "Kurz nachfragen" if kind == "nachfrage" else "Anderer Stil: " ~ form_name }}</h1>
+<p><strong>Bisher wurde nichts gesendet.</strong></p>
+{% if text %}<p style="white-space:pre-wrap">{{ text }}</p>{% endif %}
+<h2>Was gesendet wird</h2>
+{% if kind == "nachfrage" %}<p>Deine Frage und {{ made.entries }} von {{ made.of }} Einträgen dieses Ergebnisses mit ihren Zitaten. Das Programm hat sie nach den Wörtern deiner Frage ausgesucht.</p>
+{% else %}<p>Der ganze Text (Version {{ made.version }}), der Wortlaut seiner {{ made.quotes }} festen Zitate und dein Wunsch. Auch Zitate aus eigenen Gesprächen gehen mit.</p>{% endif %}
+<p>Empfänger: {{ made.model }} bei {{ made.host }}{% if made.endpoint == "local" %} (auf diesem Rechner){% endif %}.</p>
+<h2>Was es kostet</h2>
+{% if limit is none %}<p>Das Modell läuft auf diesem Rechner. Der Auftrag kostet nichts.</p>
+{% else %}<p>Höchstens {{ usd(limit) }}. Das ist der ungünstigste Fall mit {{ made.estimate.requests_max }} Anfragen nach Verbindungsfehlern. Eine Anfrage kostet höchstens {{ usd(one) }}, meist deutlich weniger. Was es wirklich gekostet hat, steht danach bei der Antwort.</p>{% endif %}
+{% if key %}<form method="post" action="/modell/senden"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="angebot" value="{{ offer }}">
+<button type="submit">{% if limit is none %}Senden{% else %}Senden, für höchstens {{ usd(limit) }}{% endif %}</button></form>
+<p class="muted">Der Knopf gilt einmal und {{ minutes }} Minuten lang. Er ist deine Erlaubnis für diesen einen Auftrag.</p>
+{% else %}<p class="fehler">Es ist kein Schlüssel da, deshalb kann nichts gesendet werden. Trage ihn mit scripts/claude-schluessel.sh ein und starte die Redaktion danach neu, mit scripts/redaktion-starten.sh.</p>{% endif %}
+{% endblock %}

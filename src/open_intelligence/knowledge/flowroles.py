@@ -1,7 +1,7 @@
-"""The writer and the checker of a flowing text (ADR-082, points 4, 7 and 9): one request to a model with the
-draft and the wording of its locked quotes, and its answer stored as proposals a person decides.
+"""The writer, the checker and the styler of a flowing text (ADR-082, points 4, 7 and 9; ADR-083, step 5): one
+request to a model with the draft and the wording of its locked quotes, and its answer stored as proposals a person decides.
 
-Both roles go the same way, and nothing here decides what may be sent: the subject of the draft
+All roles go the same way, and nothing here decides what may be sent: the subject of the draft
 (``Articles.model_subject``) is asked by the guard of the model adapter before every request
 (``data.protection.decide_model_request``), the proof of the run is recorded by the guard, and the answer is
 stored by ``Articles.store_model_result`` with that proof or not at all. A model never changes the text: the
@@ -32,7 +32,7 @@ from open_intelligence.ai.model import ModelConfig, ModelError, ModelGuard, endp
 from open_intelligence.data import output
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.knowledge import flowcost, flowtext
-from open_intelligence.knowledge.articles import FLOW_STORE_UNCERTAIN, flow_problems, read
+from open_intelligence.knowledge.articles import FLOW_STORE_UNCERTAIN, flow_problems, holds_placeholder, read
 from open_intelligence.knowledge.store import KnowledgeError
 
 MAX_INSTRUCTION_CHARS = 4000
@@ -63,6 +63,16 @@ SYSTEM = {
                 "oder anderes als das Zitat), ohne_beleg (eine Behauptung ohne Beleg), rechtschreibung, kritik, "
                 "\"explanation\": ein kurzer Satz ohne Marken, \"replacement\": optional der neue Wortlaut der "
                 "ganzen Passage}. Ohne Befund antwortest du mit {\"hints\": []}."),
+    "styler": ("Du schreibst für eine Redaktion einen fertigen Fließtext in einer anderen Form neu, in Markdown. "
+               + _MATERIAL.replace(" seinen Passagen (passages),", "") + " Die neue Form steht in style, ein Wunsch der Autorin zu Ton, Länge oder Anrede in "
+               "instruction. Du änderst nur Form, Aufbau, Länge und Ton. Du fügst keine Tatsache, keine Zahl, keinen "
+               "Namen, keine Szene und keine Wertung hinzu, die nicht im bisherigen Text steht, und lässt keine "
+               "Einschränkung weg, die eine Aussage erst richtig macht. Ein Blockzitat mit Name und Datum in der letzten "
+               "Zeile ist ein Gespräch der Autorin: Du übernimmst es Zeichen für Zeichen oder lässt es ganz weg. Du "
+               "setzt keine neuen Anführungszeichen. Angaben wie (Nr. 12) bleiben bei ihrer Aussage. Den Teil "
+               f"„{flowtext.LIMITS.removeprefix('## ')}“ schreibst du nicht; er wird unverändert angefügt. Du antwortest "
+               "nur mit dem ganzen Text, der mit genau einer Überschrift der Ebene 1 beginnt, ohne Vorrede und ohne "
+               "Codeblock."),
 }
 
 
@@ -71,10 +81,13 @@ class FlowRunError(KnowledgeError):
     was written to the endpoint), ``model`` (the model failed after a request was written), ``answer`` (the answer
     is not what was asked for), ``not_stored`` (the answer could not be stored, or whether it was stored is not
     certain: the message says which). ``run``: the id of the failed run that was recorded, or None. The message
-    names codes and numbers, never a text of the endpoint."""
+    names codes and numbers, never a text of the endpoint. ``tokens``, ``cost_usd``, ``unanswered`` and ``endpoint``:
+    what was counted and written, as far as it is known, also when no run could be recorded."""
 
-    def __init__(self, kind: str, message: str, run: int | None = None):
+    def __init__(self, kind: str, message: str, run: int | None = None, *, tokens: dict | None = None, cost_usd=None,
+                 unanswered: int = 0, endpoint: str | None = None):
         self.kind, self.run = kind, run
+        self.tokens, self.cost_usd, self.unanswered, self.endpoint = tokens or {}, cost_usd, unanswered, endpoint
         super().__init__(message)
 
 
@@ -106,6 +119,19 @@ def check_draft(articles, slug: str, config: ModelConfig, *, actor: str, env=Non
                 limit_usd=limit_usd, estimate_only=estimate_only)
 
 
+def restyle(articles, slug: str, config: ModelConfig, *, actor: str, form: str, instruction: str = "", env=None,
+            limit_usd=None, estimate_only: bool = False, basis: int | None = None) -> dict:
+    """Ask a model to write the whole draft of a flowing text anew in ``form`` (``flowtext.FORMS``), with a wish of the
+    author (``instruction``). The answer becomes one proposal; adopting it makes a new version, and the text before
+    stays the version it is. The part that says what was checked is not the model's: code sets it again. ``basis``:
+    the version the author saw; another one refuses. Otherwise as ``write_draft``."""
+    if form not in flowtext.FORMS:
+        raise FlowRunError("not_sent", "flowing draft (styler): not sent: the form of a flowing text must be one of "
+                                       f"{', '.join(flowtext.FORMS)}")
+    return _run("styler", articles, slug, config, actor=actor, instruction=instruction, offered=(), position=None,
+                env=env, limit_usd=limit_usd, estimate_only=estimate_only, form=form, basis=basis)
+
+
 def run_cost(articles, run_id: int) -> dict:
     """What a recorded run counted and cost, from its row alone: ``{tokens: {input, output}, cost_usd}`` (the
     cost None when a count or the prices are not recorded). For a failed run, whose error names its row."""
@@ -117,7 +143,7 @@ def run_cost(articles, run_id: int) -> dict:
 
 
 def _run(role: str, articles, slug: str, config: ModelConfig, *, actor, instruction, offered, position, env,
-         limit_usd=None, estimate_only: bool = False) -> dict:
+         limit_usd=None, estimate_only: bool = False, form: str | None = None, basis: int | None = None) -> dict:
     ctx, authority = articles.k.ctx, articles.k.authority
     offered = tuple(offered or ())
     # R3: the instruction is a bounded text; only the writer is offered claims
@@ -154,7 +180,16 @@ def _run(role: str, articles, slug: str, config: ModelConfig, *, actor, instruct
                 raise KnowledgeError(f"passage {position} is hidden or no passage of version {material['version']}")
             else:
                 target = position
-        material = {**material, "target": position}
+        elif role == "styler":
+            if basis is not None and basis != material["version"]:
+                raise KnowledgeError(f"the text is at version {material['version']} now, the order was made for "
+                                     f"version {basis}; look at the text again")
+            waiting = articles.open_drafts(slug)        # as R6: each further order is paid for
+            if waiting:
+                raise KnowledgeError(f"a proposal for this text is still open (proposal {waiting[0]}); adopt it or "
+                                     "reject it before another one is ordered")
+            target = material["passages"][0]["position"]
+        material = {**material, "target": position, "style": form}
         guard = ModelGuard(ctx, authority, subject, since=since, purpose=f"Fließtext: {role}", env=env)
         endpoint = guard.examine(config.base_url)
     except FlowRunError:
@@ -188,7 +223,8 @@ def _run(role: str, articles, slug: str, config: ModelConfig, *, actor, instruct
            "configuration": {**config.describe(), "flow": {
                "position": target, "offered": sorted(offered),
                "instruction_sha256": hashlib.sha256(instruction.encode("utf-8")).hexdigest(),
-               "instruction_chars": len(instruction), "finish_reason": _reported(reply, "finish_reason") or None,
+               "instruction_chars": len(instruction), **({"form": form} if form else {}),
+               "finish_reason": _reported(reply, "finish_reason") or None,
                "tokens": {"input": _count(counted, "prompt_tokens"),
                           "output": _count(counted, "completion_tokens")}}}}
 
@@ -203,9 +239,11 @@ def _run(role: str, articles, slug: str, config: ModelConfig, *, actor, instruct
                                                  reply_text="", run=row, items=[], actor=actor, since=since)["run"]
         except (KnowledgeError, StoreError):
             stored = None
-        return FlowRunError(kind, detail, stored)
+        return FlowRunError(kind, detail, stored, **spent)
 
-    written = guard.sent()
+    written, tokens = guard.sent(), run["configuration"]["flow"]["tokens"]
+    spent = {"tokens": dict(tokens), "unanswered": written["unknown"], "endpoint": endpoint,
+             "cost_usd": flowcost.actual_usd(tokens["input"], tokens["output"], cost["price_usd_per_mtok"])}
     try:
         proof = guard.finish()                  # whenever something was sent: the proof of the run
     except StoreError:
@@ -218,10 +256,14 @@ def _run(role: str, articles, slug: str, config: ModelConfig, *, actor, instruct
             # nothing was written: the reason of the decision, or the kind of the error and nothing of its text
             said = _said(failure) if str(failure).startswith("not sent:") else f"model error ({failure.kind})"
             raise FlowRunError("not_sent", f"flowing draft ({role}): not sent: {said}")
+        if str(failure).startswith("not sent:"):        # one request went out, its repetition was refused by this program
+            stopped = failed("model", "stopped before a further request", proof)
+            raise FlowRunError("model", f"{stopped}: {_said(failure)}", stopped.run, **spent)
         raise failed("model", f"model error ({failure.kind})", proof)
     try:
-        items = [{"position": target, "text": _draft(reply, material, target)}] if role == "writer" \
-            else _hints(reply, material)
+        items = _hints(reply, material) if role == "checker" else [
+            {"position": target, "text": _draft(reply, material, target) if role == "writer"
+             else _rewritten(reply, material)}]
     except _Refused as refusal:
         raise failed("answer", f"the answer was refused ({refusal})", proof) from None       # R4: whole or nothing
     try:
@@ -229,14 +271,15 @@ def _run(role: str, articles, slug: str, config: ModelConfig, *, actor, instruct
                                            reply_text=reply.text, run=run, items=items, actor=actor, since=since)
     except (KnowledgeError, StoreError) as error:
         if str(error) == FLOW_STORE_UNCERTAIN:
-            raise FlowRunError("not_stored", f"flowing draft ({role}): {UNCERTAIN}") from None
-        raise FlowRunError("not_stored", f"flowing draft ({role}): the answer could not be stored") from None
+            raise FlowRunError("not_stored", f"flowing draft ({role}): {UNCERTAIN}", **spent) from None
+        raise FlowRunError("not_stored", f"flowing draft ({role}): the answer could not be stored",
+                           **spent) from None
     if done["outcome"] != "ok" and done["reason"] == FLOW_STORE_UNCERTAIN:
         # the error came at or after the commit: never said to be "not stored"
-        raise FlowRunError("not_stored", f"flowing draft ({role}): {UNCERTAIN}", done["run"])
+        raise FlowRunError("not_stored", f"flowing draft ({role}): {UNCERTAIN}", done["run"], **spent)
     if done["outcome"] != "ok":
         raise FlowRunError("not_stored", f"flowing draft ({role}): the answer was not stored; the run is recorded "
-                                         "as failed", done["run"])
+                                         "as failed", done["run"], **spent)
     tokens = dict(run["configuration"]["flow"]["tokens"])
     return {"run": done["run"], "proposals": done["proposals"], "role": role, "version": material["version"],
             "proof": proof["run"], "tokens": tokens, "endpoint": endpoint, "estimate": cost,
@@ -287,6 +330,9 @@ def _messages(role: str, material: dict) -> list[dict]:
                             for p in material["passages"]],
                "quotes": {f"A{claim}": text for claim, text in sorted(material["quotes"].items())},
                "instruction": material["instruction"], "target": material.get("target")}
+    if role == "styler":
+        content["style"] = material["style"]
+        del content["passages"]         # the body holds them all, and every character is paid for
     return [{"role": "system", "content": SYSTEM[role]},
             {"role": "user", "content": json.dumps(content, ensure_ascii=False, indent=1)}]
 
@@ -303,6 +349,8 @@ def _answer_text(reply) -> str:
 def _wording(text: str, material: dict, position: int) -> str:
     """A new wording of the passage ``position`` that may become a proposal: W3 and W4."""
     offered = set(material["quotes"])
+    if flowtext.decode_rewrite(text) is not None:       # would be taken for the whole text when it is adopted
+        raise _Refused("W4: the text would break the rules of a flowing text")
     if any(claim not in offered for passage in read(text)[1] for claim in passage["claims"]):   # W3
         raise _Refused("W3: a claim that was not offered")
     passage = next(p for p in material["passages"] if p["position"] == position)
@@ -320,6 +368,24 @@ def _draft(reply, material: dict, position: int) -> str:
     if stub and read(text)[0] is None:
         text = f"# {material['title']}\n\n{text}"
     return _wording(text, material, position)
+
+
+def _rewritten(reply, material: dict) -> str:
+    """The proposal a styler's answer becomes: W1 to W4 for the whole text, S1 (every word given to a
+    person stands so in the text before), and the part on what was checked as it was."""
+    before, limits = flowtext.split_limits(material["body"])
+    text = _answer_text(reply).strip()
+    if fenced := re.fullmatch(r"```[a-zA-Z]*\n(.*?)\n?```", text, re.S):       # one fence around the whole answer
+        text = fenced[1]
+    text = flowtext.split_limits(text)[0]
+    if any(claim not in material["quotes"] for passage in read(text)[1] for claim in passage["claims"]):    # W3
+        raise _Refused("W3: a claim that was not offered")
+    whole = flowtext.with_limits(text, limits, material["version"])
+    if flow_problems(whole) or holds_placeholder(whole):                                                    # W4
+        raise _Refused("W4: the text would break the rules of a flowing text")
+    if not set(flowtext.interview_quotes(text)) <= set(flowtext.interview_quotes(before)):                  # S1
+        raise _Refused("S1: words given to a person were changed or added")
+    return flowtext.encode_rewrite(material["style"], whole)
 
 
 def _hints(reply, material: dict) -> list[dict]:

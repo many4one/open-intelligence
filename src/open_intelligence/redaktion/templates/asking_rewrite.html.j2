@@ -1,0 +1,32 @@
+{% extends "base.html.j2" %}
+{% import "flow_macros.html.j2" as m %}
+{% block title %}Neue Fassung{% endblock %}
+{% block body %}
+<p><a href="/fliesstext/{{ slug }}">Zurück zum Text</a>{% if not row.decision %} · <a href="#entscheiden">Prüfen und entscheiden</a>{% endif %}</p>
+<h1>Neue Fassung{% if found %}: {{ form_name }}{% endif %}</h1>
+<p><span class="status status-offen">Vorschlag einer KI, von niemandem geprüft</span> geschrieben aus Version {{ row.number }}</p>
+{% if row.decision %}<p>{{ "Diese Fassung hast du übernommen." if row.decision == "adopted" else "Diese Fassung hast du verworfen." }}</p>{% endif %}
+{% if not found %}<p class="muted">{{ hidden }}: Diese Fassung oder der Text, aus dem sie entstand, enthält inzwischen gesperrten Wortlaut.{% if not row.decision %} Du kannst sie nur verwerfen.{% endif %}</p>
+{% else %}
+{% if opinion %}<p><strong>{{ opinion }}</strong></p>{% endif %}
+{% for part in parts %}{{ part }}
+{% if not loop.last %}{{ m.locked(quotes[loop.index0], hidden) }}{% endif %}
+{% endfor %}{% endif %}
+{% endblock %}
+{% block context %}
+{% if not row.decision %}<h2 id="entscheiden">Entscheiden</h2>
+{% if found and row.number == version.number %}<form method="post" action="/fliesstext/{{ slug }}/fassung/{{ row.id }}/uebernehmen"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}"><button type="submit">Übernehmen als neue Version</button></form>
+{% elif found %}<p>Der Text hat inzwischen Version {{ version.number }}. Diese Fassung lässt sich deshalb nur noch verwerfen.</p>{% endif %}
+<form method="post" action="/fliesstext/{{ slug }}/fassung/{{ row.id }}/verwerfen"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}"><button type="submit">Verwerfen</button></form>
+<p class="muted">Dein bisheriger Text bleibt in jedem Fall als Version erhalten.</p>{% endif %}
+{% if found and changed %}<h2>Darauf zuerst schauen</h2>
+{% if changed.numbers %}<p><strong>Zahlen, die vorher nicht im Text standen:</strong> {{ changed.numbers|join("; ") }}</p>{% endif %}
+{% if changed.quoted %}<p><strong>In Anführungszeichen, vorher nicht:</strong></p><ul>{% for q in changed.quoted %}<li>{{ q }}</li>{% endfor %}</ul>{% endif %}
+{% if left_out %}<p><strong>Weggelassene Zitate:</strong> {{ left_out|length }}</p><details><summary>Anzeigen</summary>{% for q in left_out %}{{ m.locked(q, hidden) }}{% endfor %}</details>{% endif %}
+{% if changed.entries %}<p><strong>Neue Verweise auf Einträge:</strong> {% for n in changed.entries %}Nr.&nbsp;{{ n }}{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+{% if changed.interviews %}<p><strong>Weggelassene Zitate aus deinen Gesprächen:</strong> {{ changed.interviews }}</p>{% endif %}
+{% if changed.unquoted %}<p><strong>Stand vorher in Anführungszeichen, jetzt nicht mehr:</strong></p><ul>{% for q in changed.unquoted %}<li>{{ q }}</li>{% endfor %}</ul>{% endif %}
+{% if not (changed.numbers or changed.entries or changed.quoted or changed.unquoted or left_out or changed.interviews) %}<p>Keine neuen Zahlen in Ziffern, nichts neu in Anführungszeichen, alle Zitate sind noch da.</p>{% endif %}
+<p class="muted">Das zählt das Programm. Ob die Sätze stimmen und zu den Zitaten passen, prüft es nicht. Zahlen in Worten und Worte, die jemandem ohne Anführungszeichen zugeschrieben werden, erkennt es nicht.</p>{% endif %}
+<p class="muted">{{ cost }}</p>
+{% endblock %}

@@ -69,6 +69,17 @@ Die wörtliche Aussage nennt im Übungsbestand den Dateinamen („Laut 02-stellu
 
 Die Auswertung ist die Deutung einer KI. Das Programm prüft nur, dass jedes Zitat wörtlich im Original steht. Einen solchen Text kannst du noch nicht aus der Redaktion exportieren.
 
+## Kurz nachfragen und den Stil ändern
+
+Beides läuft direkt in der Redaktion und kostet Geld. Der erste Klick schätzt nur und sendet nichts. Du siehst dann, was an wen geht und was es höchstens kostet. Erst der zweite Klick sendet, und zwar genau einmal.
+
+Einmal vorher einrichten: `scripts/claude-schluessel.sh` aufrufen (siehe unten, „Schlüssel eintragen“) und die Redaktion neu starten.
+
+- **Kurz nachfragen** steht auf der Seite eines fertigen Rechercheauftrags. Claude bekommt deine Frage und bis zu 60 Einträge, in denen Wörter deiner Frage vorkommen. Frage deshalb mit den Wörtern, die in den Dokumenten stehen, etwa „Garantie“ oder „GDV“. Neben jedem Absatz der Antwort stehen die Nummern der Einträge und ihre Zitate. Die Dokumente liest Claude dafür nicht neu; für Neues lege einen Rechercheauftrag an.
+- **Anderer Stil** steht auf der Seite deines Textes. Du wählst eine Form und schreibst dazu, was du möchtest, zum Beispiel „als Brief, höchstens eine Seite“. Claude schreibt den ganzen Text neu, auch deine Absätze. Du bekommst einen Vorschlag und entscheidest: übernehmen oder verwerfen. Dein bisheriger Text bleibt als Version erhalten. Die Seite nennt neue Zahlen, neue Anführungszeichen und weggelassene Zitate; dort schaust du zuerst hin.
+
+Ob die Sätze stimmen, prüft nur du. Verwirft das Programm eine Antwort, kostet sie trotzdem Geld; der Betrag steht dabei.
+
 ## Mit Claude schreiben und prüfen (zum Üben)
 
 Ein Modell schreibt einen Entwurf, ein zweiter Lauf prüft ihn. Beides sind nur Vorschläge: Am Text ändert sich erst etwas, wenn du einen Vorschlag übernimmst. Dafür gibt es noch keine Seite in der Redaktion. Der Fließtext **musterrente-bericht** steht dort zwar in der Liste der Artikel, und du kannst ihn dort lesen und seinen Text ändern. Seine Passagen werden nicht einzeln geprüft; Freigabe und Export gibt es für ihn dort noch nicht. Zum Schreiben und Prüfen tippst du Kommandos in ein Terminal-Fenster, im Ordner des Programms. Jede Angabe schreibst du ganz aus (`--schaetzen`, nicht `--schaetz`). Jedes Kommando beginnt so:

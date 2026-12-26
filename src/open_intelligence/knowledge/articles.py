@@ -78,7 +78,7 @@ INTERNAL_EXPORT = "interne Arbeitsfassung (keine Freigabe, nicht zur Weitergabe)
 # The label at the end of a passage, with the white space before it. ``(?<!\s)``: a match begins at the first
 # white space before the label, as the leftmost match always did; without it every later white space of a long
 # run was tried as a start too (time with the square of the run).
-LABEL = re.compile(r"(?<!\s)\s*\{:\s*\.([a-zäöü_]+)\s*\}\s*$")
+LABEL = flowtext.LABEL
 # The marks of an article that stand for content of the knowledge layer (``_cited``):
 # - a claim, ``[[A7]]`` or ``[[A7|shown text]]``;
 # - a claim another workspace shared with this one, cited as the **share** by its permanent uid (C2.2, ADR-077):
@@ -470,7 +470,7 @@ FLOW_BLOCK_QUOTE = ("a block quote of a flowing text is one locked quote ([[A<nu
 ORDINARY_ONLY = "a flowing text (ADR-082) has no review of single passages"
 # The draft of a flowing text for a model (ADR-082): the roles, the statuses in which a version is a draft, and the
 # format of the marker a run stored by ``Articles.store_model_result`` carries in its configuration (``flow``).
-FLOW_ROLES = ("writer", "checker")
+FLOW_ROLES = ("writer", "checker", "styler")
 FLOW_DRAFT_STATUSES = ("draft", "in_review")
 FLOW_RUN_FORMAT = 1
 FLOW_ONLY = "only the draft of a flowing text (ADR-082) goes to a model for writing and checking"
@@ -3024,6 +3024,10 @@ class Articles:
             hidden_text, across = self._hidden(row["text"], proposed, texts=texts)
             row["hidden"] = bool(any(p["hidden"] for p in passages if p["position"] == row["position"])
                                  or hidden_text or across)
+            # the whole text anew (ADR-083) rests on every passage of its version, not on the one it is stored at
+            row["rewrite"] = row["origin"] == "model" and flowtext.decode_rewrite(row["text"]) is not None
+            if row["rewrite"] and any(p["hidden"] for p in passages):
+                row["hidden"] = True
             if row["hidden"]:
                 row["text"] = None
         return rows
@@ -3044,7 +3048,16 @@ class Articles:
             latest = self._raw_version(row["slug"])
             flowing = flowtext.form_of(row["parser"]) is not None
             text = row["text"]
-            if flowing:     # ADR-082: of a hint only the replacement is taken, and the later version is the ground
+            rewrite = flowtext.decode_rewrite(text) if flowing and row["origin"] == "model" else None
+            if rewrite is not None:     # ADR-083: the whole text anew, only for the very version it was made from
+                if latest["number"] != row["number"]:
+                    raise KnowledgeError(f"the proposal is for version {row['number']}, the article is at version "
+                                         f"{latest['number']}; propose again")
+                if next(p for p in self.proposals(row["slug"]) if p["id"] == proposal)["hidden"]:
+                    raise KnowledgeError(f"proposal {proposal} was made from wording that is hidden now; it can only "
+                                         "be rejected")
+                passage, text = {"start": 0, "end": len(latest["body"])}, rewrite["body"]
+            elif flowing:     # ADR-082: of a hint only the replacement is taken, and the later version is the ground
                 hint = flowtext.decode_hint(text)
                 if hint is not None:
                     if not hint["replacement"].strip():
@@ -3057,7 +3070,12 @@ class Articles:
             else:
                 passage = next(p for p in self._raw_passages(latest) if p["position"] == row["position"])
             body = latest["body"][:passage["start"]] + text + latest["body"][passage["end"]:]
-            new_version = self.save(row["slug"], body, actor=actor, origin="proposal", tools=latest["tools"],
+            tools = latest["tools"]
+            if rewrite is not None and row["model_run"] is not None:        # which model wrote it is said beside it
+                run = self.k.model_run(row["model_run"])
+                tools = "; ".join(dict.fromkeys(part for part in (tools, f"neu geschrieben mit {run['model']}") if part))
+            new_version = self.save(row["slug"], body, actor=actor, origin="proposal", tools=tools,
+                                    flow=rewrite["form"] if rewrite is not None else None,
                                     source_name=f"proposal {proposal}",
                                     basis=latest["number"] if basis is None else basis)["id"]
         with self.k._transaction() as db:

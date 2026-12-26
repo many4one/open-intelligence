@@ -831,8 +831,9 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^this article has versions of an ordinary article; a flowing text is a new article$",
      "Dieser Artikel hat Versionen eines gewöhnlichen Artikels; ein Fließtext ist ein neuer Artikel."),
     # the draft of a flowing text for a model (ADR-082): what a writer or a checker reports, and why nothing was sent
-    (r"^flowing draft \((?:writer|checker)\): not sent: (.+)$", "Nichts wurde an das Modell gesendet: {any:1}"),
-    (r"^flowing draft \((?:writer|checker)\): not sent$", "Nichts wurde an das Modell gesendet."),
+    (r"^flowing draft \((?:writer|checker|styler)\): not sent: (.+)$",
+     "Nichts wurde an das Modell gesendet: {reasons:1}"),
+    (r"^flowing draft \((?:writer|checker|styler)\): not sent$", "Nichts wurde an das Modell gesendet."),
     # why the cost rule did not send an order (``knowledge.flowcost``), the missing key, the missing consent
     (r"^no price per million tokens is configured for the model, so the cost of this order cannot be bounded$",
      "Für das Modell ist kein Preis je Million Token eingerichtet; die Kosten lassen sich so nicht begrenzen. "
@@ -875,63 +876,118 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
      "Deine Erlaubnis für diesen einen Auftrag fehlt: Das Modell läuft außerhalb dieses Rechners (im Kommando: "
      "--extern-erlauben)."),
     (r"^model error \(([a-z_]+)\)$", "der Zugang zum Modell meldet einen Fehler (\\1)."),
-    (r"^flowing draft \((?:writer|checker)\): the instruction has at most (\d+) characters$",
+    (r"^flowing draft \((?:writer|checker|styler)\): the instruction has at most (\d+) characters$",
      "Die Anweisung an das Modell hat höchstens \\1 Zeichen."),
-    (r"^flowing draft \((?:writer|checker)\): claims are offered to the writer only$",
+    (r"^flowing draft \((?:writer|checker|styler)\): claims are offered to the writer only$",
      "Zitate werden nur dem schreibenden Modell angeboten."),
-    (r"^flowing draft \((?:writer|checker)\): a model is named by its configuration$",
+    (r"^flowing draft \((?:writer|checker|styler)\): a model is named by its configuration$",
      "Das Modell ist nicht eingerichtet."),
-    (r"^flowing draft \((?:writer|checker)\): model error \(auth\)$",
+    (r"^flowing draft \((?:writer|checker|styler)\): model error \(auth\)$",
      "Der Anbieter hat den Schlüssel nicht angenommen (auth). Trage ihn mit scripts/claude-schluessel.sh neu "
      "ein. Der Lauf ist als fehlgeschlagen verzeichnet; am Text wurde nichts geändert."),
-    (r"^flowing draft \((?:writer|checker)\): model error \(not_found\)$",
+    (r"^flowing draft \((?:writer|checker|styler)\): model error \(not_found\)$",
      "Der Anbieter kennt dieses Modell oder diese Adresse nicht (not_found). Prüfe den Namen des Modells mit "
      "scripts/claude-schluessel.sh. Der Lauf ist als fehlgeschlagen verzeichnet; am Text wurde nichts geändert."),
-    (r"^flowing draft \((?:writer|checker)\): model error \(truncated\)$",
+    (r"^flowing draft \((?:writer|checker|styler)\): model error \(truncated\)$",
      "Das Modell hat die erlaubte Länge seiner Antwort verbraucht, bevor es Text schrieb (truncated). Der Lauf "
      "ist als fehlgeschlagen verzeichnet; am Text wurde nichts geändert."),
-    (r"^flowing draft \((?:writer|checker)\): model error \(refused\)$",
+    (r"^flowing draft \((?:writer|checker|styler)\): model error \(refused\)$",
      "Das Modell hat den Auftrag abgelehnt (refused). Der Lauf ist als fehlgeschlagen verzeichnet; am Text wurde "
      "nichts geändert."),
-    (r"^flowing draft \((?:writer|checker)\): model error \(([a-z_]+)\)$",
+    (r"^flowing draft \((?:writer|checker|styler)\): model error \(([a-z_]+)\)$",
      "Das Modell hat nicht geantwortet oder einen Fehler gemeldet (\\1). Der Lauf ist als fehlgeschlagen "
      "verzeichnet; am Text wurde nichts geändert."),
     # why an answer was discarded (``flowroles``: W1 to W4, C1 to C4): the reason in words, the rule behind it
-    (r"^flowing draft \((?:writer|checker)\): the answer was refused \(W1: .*\)$",
+    (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(W1: .*\)$",
      "Die Antwort des Modells wurde verworfen: Sie war leer oder zu lang (Regel W1). " + _DISCARDED),
-    (r"^flowing draft \((?:writer|checker)\): the answer was refused \(W2: .*\)$",
+    (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(W2: .*\)$",
      "Die Antwort des Modells wurde verworfen: Sie bricht mitten im Text ab, weil die erlaubte Länge der Antwort "
      "erreicht war (Regel W2). " + _DISCARDED),
-    (r"^flowing draft \((?:writer|checker)\): the answer was refused \(W3: .*\)$",
+    (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(W3: .*\)$",
      "Die Antwort des Modells wurde verworfen: Sie nennt ein Zitat, das dem Modell nicht angeboten war (Regel W3). "
      + _DISCARDED + " Du kannst es noch einmal versuchen."),
-    (r"^flowing draft \((?:writer|checker)\): the answer was refused \(W4: .*\)$",
+    (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(W4: .*\)$",
      "Die Antwort des Modells wurde verworfen: Mit ihr würde der Text die Regeln eines Fließtexts verletzen, etwa "
      "durch eine zweite Überschrift der Ebene 1 oder durch eine Passage, die keine einzelne Passage ist "
      "(Regel W4). " + _DISCARDED),
-    (r"^flowing draft \((?:writer|checker)\): the answer was refused \(C1: .*\)$",
+    (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(C1: .*\)$",
      "Die Antwort des Modells wurde verworfen: Sie hat nicht die verlangte Form einer Liste von Hinweisen "
      "(Regel C1). " + _DISCARDED + " Du kannst es noch einmal versuchen."),
-    (r"^flowing draft \((?:writer|checker)\): the answer was refused \(C2: .*\)$",
+    (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(C2: .*\)$",
      "Die Antwort des Modells wurde verworfen: Sie enthält zu viele Hinweise oder einen Hinweis in falscher Form "
      "(Regel C2). " + _DISCARDED),
-    (r"^flowing draft \((?:writer|checker)\): the answer was refused \(C3: .*\)$",
+    (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(C3: .*\)$",
      "Die Antwort des Modells wurde verworfen: Ein Hinweis nennt eine Passage, die es nicht gibt, eine unbekannte "
      "Art oder hat keine brauchbare Erklärung (Regel C3). " + _DISCARDED + " Du kannst es noch einmal versuchen."),
-    (r"^flowing draft \((?:writer|checker)\): the answer was refused \(C4: .*\)$",
+    (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(C4: .*\)$",
      "Die Antwort des Modells wurde verworfen: Ein vorgeschlagener neuer Wortlaut ist kein Text (Regel C4). "
      + _DISCARDED),
-    (r"^flowing draft \((?:writer|checker)\): the answer was refused \((\w+): .*\)$",
+    (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(S1: .*\)$",
+     "Die Antwort des Modells wurde verworfen: Es hat ein Zitat aus einem deiner Gespräche verändert oder jemandem neue "
+     "Worte zugeschrieben (Regel S1). "
+     + _DISCARDED),
+    (r"^proposal (\d+) was made from wording that is hidden now; it can only be rejected$",
+     "Die Fassung \\1 entstand aus Wortlaut, der inzwischen gesperrt ist. Du kannst sie nur verwerfen."),
+    (r"^OI_MODEL_PROVIDER must be one of: (.+)$", "Als Anbieter des Modells ist nur möglich: \\1."),
+    (r"^plain HTTP is only allowed for .*$",
+     "Die Adresse des Modells muss mit https beginnen; ohne Verschlüsselung geht es nur auf diesem Rechner."),
+    (r"^what is hidden here has changed since the question was asked, or cannot be checked now; ask again$",
+     "Inzwischen hat sich geändert, was hier gesperrt ist, oder es lässt sich gerade nicht prüfen. Stelle die Frage noch "
+     "einmal."),
+    (r"^follow-up question: stopped before a further request: (.+)$",
+     "Eine Anfrage blieb ohne Antwort und wurde nicht wiederholt: {any:1}"),
+    (r"^flowing draft \((?:writer|checker|styler)\): stopped before a further request: (.+)$",
+     "Eine Anfrage blieb ohne Antwort und wurde nicht wiederholt: {reasons:1} Am Text wurde nichts geändert."),
+    (r"^claim A(\d+)[ :,].*; only locked quotes go to a model with a draft$",
+     "Das feste Zitat A\\1 ist zurzeit nicht verwendbar, etwa weil es inzwischen gesperrt ist."),
+    (r"^claim A(\d+), which this text uses or used, may not be shown.*$",
+     "Aussage A\\1 kommt in diesem Text oder einer früheren Version vor und darf nicht mehr gezeigt werden."),
+    (r"^claim A(\d+) may not be sent: .*$", "Aussage A\\1 darf nicht gesendet werden, weil sie gesperrten Wortlaut enthält."),
+    (r"^the evidence of claim A(\d+) changed while the request was made.*$",
+     "Der Beleg von Aussage A\\1 hat sich inzwischen geändert."),
+    (r"^a share claim A(\d+) rests on may not be used here now$",
+     "Die Teilung, auf der Aussage A\\1 beruht, darf hier zurzeit nicht genutzt werden."),
+    # a short question about a result of a reading (``knowledge.lesung_frage``)
+    (r"^follow-up question: not sent: (.+)$", "Nichts wurde an das Modell gesendet: {any:1}"),
+    (r"^no entry that may be sent holds a word of the question$",
+     "Kein Eintrag, der gesendet werden darf, enthält ein Wort deiner Frage. Frage mit anderen Wörtern oder lege einen "
+     "neuen Rechercheauftrag an."),
+    (r"^follow-up question: model error \(auth\)$",
+     "Der Anbieter hat den Schlüssel nicht angenommen (auth). Trage ihn mit scripts/claude-schluessel.sh neu ein und "
+     "starte die Redaktion neu."),
+    (r"^follow-up question: model error \(truncated\)$",
+     "Das Modell hat die erlaubte Länge seiner Antwort verbraucht, bevor es etwas schrieb (truncated). Stelle eine "
+     "engere Frage."),
+    (r"^follow-up question: model error \((\w+)\)$",
+     "Das Modell hat nicht geantwortet oder einen Fehler gemeldet (\\1). Es gibt keine Antwort."),
+    (r"^follow-up question: the answer was refused \(Q1: .*\)$",
+     "Die Antwort des Modells wurde verworfen: Sie war abgebrochen oder hatte nicht die verlangte Form (Regel Q1)."),
+    (r"^follow-up question: the answer was refused \(Q2: .*\)$",
+     "Die Antwort des Modells wurde verworfen: Ein Absatz stützte sich auf keinen der gesendeten Einträge (Regel Q2)."),
+    (r"^follow-up question: the answer was refused \(Q3: .*\)$",
+     "Die Antwort des Modells wurde verworfen: Sie enthielt eigene Anführungszeichen oder Marken. Zitate setzt nur das "
+     "Programm (Regel Q3)."),
+    (r"^follow-up question: the answer could not be kept$",
+     "Das Modell hat geantwortet, aber die Antwort ließ sich nicht ablegen. Prüfe, ob auf der Festplatte Platz ist."),
+    (r"^follow-up question: the proof of the run could not be recorded; .*$",
+     "Der Nachweis der Anfrage ließ sich nicht speichern, deshalb wurde die Antwort nicht behalten. Vielleicht wurde "
+     "inzwischen ein Dokument gelöscht."),
+    (r"^the text is at version (\d+) now, the order was made for version (\d+); .*$",
+     "Der Text hat inzwischen Version \\1, der Auftrag galt Version \\2. Sieh dir den Text noch einmal an."),
+    (r"^a proposal for this text is still open \(proposal (\d+)\); .*$",
+     "Zu diesem Text ist noch ein Vorschlag offen (Nummer \\1). Übernimm ihn oder lehne ihn ab, bevor du einen "
+     "neuen bestellst."),
+    (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \((\w+): .*\)$",
      "Die Antwort des Modells wurde verworfen (Regel \\1). " + _DISCARDED),
-    (r"^flowing draft \((?:writer|checker)\): the answer could not be stored$",
+    (r"^flowing draft \((?:writer|checker|styler)\): the answer could not be stored$",
      "Die Antwort des Modells konnte nicht gespeichert werden; am Text wurde nichts geändert."),
-    (r"^flowing draft \((?:writer|checker)\): the answer was not stored; the run is recorded as failed$",
+    (r"^flowing draft \((?:writer|checker|styler)\): the answer was not stored; the run is recorded as failed$",
      "Die Antwort des Modells wurde nicht gespeichert (der Text wurde inzwischen geändert oder freigegeben, oder "
      "ein Vorschlag darf nicht gespeichert werden). Der Lauf ist als fehlgeschlagen verzeichnet."),
-    (r"^flowing draft \((?:writer|checker)\): whether the answer was stored is not certain; .*$",
+    (r"^flowing draft \((?:writer|checker|styler)\): whether the answer was stored is not certain; .*$",
      "Beim Speichern der Antwort des Modells trat ein Fehler auf. Ob der Lauf und seine Vorschläge gespeichert "
      "wurden, ist nicht sicher; bitte die Vorschläge am Text ansehen."),
-    (r"^flowing draft \((?:writer|checker)\): the proof of the run could not be recorded; .*$",
+    (r"^flowing draft \((?:writer|checker|styler)\): the proof of the run could not be recorded; .*$",
      "Der Nachweis des Modelllaufs konnte nicht geschrieben werden; von der Antwort wurde nichts behalten."),
     (r"^version (\d+) of (\S+): only the draft of a flowing text \(ADR-082\) goes to a model for writing and "
      r"checking$", "Nur der Entwurf eines Fließtexts geht zum Schreiben und Prüfen an ein Modell."),
@@ -957,7 +1013,11 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
 )]
 STATUS = {"draft": "Entwurf", "in_review": "in fachlicher Prüfung", "approved": "freigegeben",
           "withdrawn": "zurückgezogen"}
-_SLOT = re.compile(r"\{(label|status|state|problem|any|field):(\d)\}")
+_SLOT = re.compile(r"\{(label|status|state|problem|any|reasons|field):(\d)\}")
+
+
+# Where the next reason begins in „a; b; c“ (``FlowModelSubject``; several of them hold a semicolon themselves).
+_REASONS = re.compile(r"; (?=(?:version \d+ of \S+|nothing of version \d+|(?:the evidence of |a share )?claim A\d+)[ :,])")
 
 
 def german(message: str) -> str:
@@ -976,6 +1036,9 @@ def german(message: str) -> str:
                 return STATUS.get(value, value)
             if kind == "state":
                 return _state(value)
+            if kind == "reasons":
+                return " ".join(dict.fromkeys(one if one[-1:] in ".!?" else f"{one}." for one in map(
+                    german, _REASONS.split(value))))
             if kind == "field":
                 return _field_name(value)
             return german(value)
@@ -989,7 +1052,7 @@ def german_list(messages) -> list[str]:
 
 # -- the writer and the checker of a flowing text on the command line (``redaktion.fliesstext_cli``) ---------------
 
-FLOW_ROLES = {"writer": "Schreiber", "checker": "Prüfer"}
+FLOW_ROLES = {"writer": "Schreiber", "checker": "Prüfer", "styler": "Neue Fassung"}
 FLOW_ENDPOINTS = {"external": "außerhalb dieses Rechners", "administratively trusted": "als eigene Technik eingetragen",
                   "local": "lokal"}
 FLOW_COST_UNKNOWN = "Kosten unbekannt"

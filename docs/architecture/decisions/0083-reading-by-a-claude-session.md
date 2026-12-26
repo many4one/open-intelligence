@@ -40,6 +40,19 @@ being sent it. Changes none of them. Independent of the writer and checker of AD
    documents taken out of the case since); a paragraph of the Lesefassung goes with it. From
    the Lesefassung a person can make a flowing text (ADR-082): its quotes become verbatim claims, checked anew, and stay
    locked; the rest is theirs to change.
+7. **Two buttons that ask a model over its API** (approved 25 December 2026, „weiter mit Schritt 5“;
+   `redaktion/asking.py`). The first click only estimates: the page says to whom what would go and what it can cost at
+   most, all retries counted. The second click is the consent for this one order and names the limit; the offer is used
+   once, and nothing of it comes from the second form.
+   - **„Kurz nachfragen“** (`knowledge/lesung_frage.py`): code chooses at most 60 entries of a result by the words of
+     the question; only they and the question are sent, each only if every original it rests on may go to this model.
+     The answer names the entry numbers of each paragraph (Q1 to Q3, else it is refused whole and not kept); the page
+     puts the quotes beside them. It is kept in the tray with the proof of the run, and hidden like the entries it
+     rests on. The answer is not recorded as an output of its own: it goes back to the operator only.
+   - **„Anderer Stil“** (`flowroles.restyle`, a third role beside writer and checker of ADR-082): the whole text is
+     written anew as one proposal. Locked quotes keep their marks, interview quotes their words (S1), and the part on
+     what was checked is put back by code. A person adopts it as a new version or rejects it.
+   - The key comes from the starter through a pipe, is held in memory and goes to `https://api.anthropic.com/v1` only.
 
 ## Consequences
 
@@ -56,4 +69,7 @@ being sent it. Changes none of them. Independent of the writer and checker of AD
 - Which version of the law is the last must be known: with an undated version nothing is said of the law; if a later
   one could not be read, both reports say so. A rule quoted together with a new neighbouring sentence can still pass
   as new; the check points it out and the checker decides.
+- A short answer rests on a choice of entries by words: what is said in other words is missed, and the page says how
+  many of how many entries were sent. Words a rewritten text gives to a person are recognised only as a block
+  quote or by a dash, a name and a day; in any other form the page does not point them out. Whether an entry carries a sentence is not checked by code or a person.
 - No schema step, no new kind of subject, no change of the protection decision.

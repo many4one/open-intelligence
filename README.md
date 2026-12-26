@@ -1736,6 +1736,13 @@ opens it in the browser (`--no-browser` only prints it, `--port` fixes the port)
   only be taken out. The tray is the folder `rechercheauftraege` beside the store; it holds the question and what the
   session said in its own words, no quotes. It is **not** reached by deletions and does not move with the store. A
   flowing text cannot be exported from the Redaktion yet.
+- **„Kurz nachfragen“ and „Anderer Stil“** (ADR-083, point 7): two buttons that ask the model set up with
+  `scripts/claude-schluessel.sh`. The first click sends nothing and shows what would be sent, to whom, and the most it can
+  cost; the second click sends once, for at most that. A short question about a result is answered from up to 60
+  entries of it, chosen by the words of the question; each paragraph names its entries, with their quotes beside it.
+  Another style writes a flowing text anew as a proposal: locked quotes and interview quotes keep their words, the page
+  points out new numbers, new quotation marks and quotes left out, and you adopt or reject it. Whether the sentences are
+  right is checked by nobody but you. What a request cost stands with its answer, also when the answer was refused.
 - **Aussagen prüfen**: a claim with its status and its evidence; next to each quote the stored text
   version of the original, opened at the quote and marked, with page, tool version and SHA-256 (the
   whole text version is one click away). Record an assessment for the current evidence state (confirm

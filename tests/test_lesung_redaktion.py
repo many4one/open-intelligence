@@ -7,6 +7,7 @@ O5 the quotes of the text are locked: no form can change one."""
 import json
 import os
 import re
+import time
 
 import pytest
 
@@ -22,7 +23,10 @@ from open_intelligence.knowledge.lesung_ansicht import View
 from open_intelligence.knowledge.store import TEXT_PREPARE, KnowledgeStore
 from open_intelligence.redaktion import lesung_cli
 from open_intelligence.redaktion.app import Config, create_app
+from open_intelligence.redaktion.asking import Offers
+from open_intelligence.redaktion.jobs import Jobs
 from open_intelligence.redaktion.orders import _parts, as_html
+from flow_model_helpers import LOCAL, Net
 from test_export import store_original
 from test_lesung import CONSENT, OPEN, RULES, SECRET, add, changed, cite, entries, reading, runs, s  # noqa: F401
 from test_redaktion import TOKEN, client, csrf, post
@@ -767,6 +771,33 @@ def test_a_placeholder_in_the_lesefassung_is_refused_before_anything_is_made(d):
 
 # -- the requests of these pages for the table of ``test_k3a_text_reuse`` (no request gains the text of an original) ------
 
+@pytest.fixture(autouse=True)
+def a_model_answers(request, tmp_path, monkeypatch):
+    """Only for a case of the table of requests whose route asks a model (``ASK_A_MODEL``, ADR-083, point 7): a model on this machine behind a replaced network, and offers
+    and jobs that every Redaktion of the test shares, so that a request can be prepared in one and sent in another."""
+    if getattr(getattr(request.node, "callspec", None), "params", {}).get("route") not in ASK_A_MODEL:
+        return
+    settings, held = tmp_path / "modell.conf", {}
+    settings.write_text(f"OI_MODEL_PROVIDER=openai\nOI_MODEL_BASE_URL={LOCAL}\nOI_MODEL=m\n", encoding="utf-8")
+    monkeypatch.setenv("OI_MODEL_SETTINGS", str(settings))
+    for kind, name in ((Offers, "_offers"), (Jobs, "_jobs")):
+        monkeypatch.setattr(kind, name, property(lambda self, name=name: held[name],
+                                                 lambda self, value, name=name: held.update({name: value})), raising=False)
+
+    def reply():
+        asked = json.loads(json.loads(net.posted[-1])["messages"][-1]["content"])
+        said = json.dumps({"antwort": [{"text": "Der Verband will das.", "nr": [1]}], "offen": ""}) if "frage" in asked \
+            else "# Kosten\n\nDas steht dort, neu gesagt.\n"
+        return 200, json.dumps({"model": "m", "usage": {"prompt_tokens": 9, "completion_tokens": 4}, "choices": [
+            {"finish_reason": "stop", "message": {"content": said}}]}).encode()
+    net = Net([reply]).install(monkeypatch.setattr)
+
+
+ASK_A_MODEL = ("POST /auftraege/{id}/nachfrage", "GET /auftraege/{id}/nachfrage/{nr:nr}", "POST /fliesstext/{slug}/stil",
+               "GET /fliesstext/{slug}/fassung/{nr:nr}", "POST /fliesstext/{slug}/fassung/{nr:nr}/{decision}",
+               "POST /modell/senden", "GET /modell/{id}")
+
+
 def requests_of_the_tray(case: str, quote: str) -> list[tuple]:
     """(route, special, what makes (address, form) in that test's world, marks) for every route of this module."""
     def orders(w) -> Orders:
@@ -799,7 +830,52 @@ def requests_of_the_tray(case: str, quote: str) -> list[tuple]:
         texts, quotes = _parts(body)
         return f"{address}/speichern", {"basis_version": str(version["number"]), "zitate": ",".join(map(str, quotes)),
                                         **{f"text_{i}": t for i, t in enumerate(texts)}, "text_1": texts[1] + " Neu."}
-    return [(route, "", made, []) for route, made in (
+
+    def beside(w):
+        """A second Redaktion at work in the same store, and how to send a form there."""
+        c = client(w.root, app=create_app(Config(str(w.root), "fall", "jutta", TOKEN)))
+        WorkspaceRegistry(w.root).register_local_runtime("fall", base_url=LOCAL, runtime="ollama", model="m",
+                                                         actor="tester")
+
+        def go(address, fields):
+            made = c.post(address, data={"csrf": csrf(c.get("/").text), **fields}, headers={"Origin": str(c.base_url)})
+            assert made.status_code in (200, 303), made.text
+            return made
+        return c, go
+
+    def asking(w):
+        return f"/auftraege/{finished(w)}/nachfrage", {"frage": "Was will der Verband?", "ergebnis": "1"}
+
+    def styling(w):
+        Articles(orders(w).k).create("neuer-stil", title="Kosten", actor="jutta", flow="bericht", body="# Kosten\n\nEin Satz.\n")
+        return "/fliesstext/neuer-stil/stil", {"form": "essay", "wunsch": "", "basis_version": "1"}
+
+    def offered(w, made) -> dict:
+        return {"angebot": re.search(r'name="angebot" value="([^"]+)"', beside(w)[1](*made(w)).text)[1]}
+
+    def running(w, made) -> str:
+        c, go = beside(w)
+        page = go("/modell/senden", offered(w, made)).headers["location"]
+        deadline = time.monotonic() + 60
+        while 'http-equiv="refresh"' in c.get(page).text:
+            assert time.monotonic() < deadline, "the job did not end"
+            time.sleep(0.02)
+        return page
+
+    def kept(w, made) -> str:
+        """The page a job led to: the answer, or the new version of the text."""
+        return beside(w)[0].get(running(w, made)).headers["location"].split("?")[0]
+
+    def asks(made):
+        def request(w):
+            beside(w)
+            return made(w)
+        return request
+    return [(route, "", asks(made), []) for route, made in zip(ASK_A_MODEL, (
+        asking, lambda w: (kept(w, asking), None), styling, lambda w: (kept(w, styling), None),
+        lambda w: (f"{kept(w, styling)}/uebernehmen", {
+            "basis_version": "1"}),
+        lambda w: ("/modell/senden", offered(w, asking)), lambda w: (running(w, asking), None)))] + [(route, "", made, []) for route, made in (
         ("GET /auftraege", lambda w: (waiting(w) and "/auftraege", None)),
         ("POST /auftraege", lambda w: ("/auftraege", {"fall": case, "frage": QUESTION})),
         ("GET /auftraege/{id}", lambda w: (f"/auftraege/{finished(w)}", None)),

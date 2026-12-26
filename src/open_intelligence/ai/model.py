@@ -325,15 +325,16 @@ class ModelGuard:
     A refusal is a ``ModelError`` of kind ``config`` that begins "not sent:" and carries the reason of the
     decision. It never carries the body of a request or a key."""
 
-    def __init__(self, ctx, authority, subject, *, since, purpose: str = "model processing", env=None):
+    def __init__(self, ctx, authority, subject, *, since, purpose: str = "model processing", env=None, still=None):
         """``since`` (required): the identity of the deletion identifier, taken before the first read of what
         goes into this run (``output.begin``; E-1 point 4). The proof is recorded only if nothing was deleted
-        since."""
+        since. ``still``: asked before every single request, also a repeated one; it raises ``StoreError`` if what
+        the body holds may not be shown here any more (for content whose subject names its originals only)."""
         if not (isinstance(since, tuple) and len(since) == 3):
             raise ModelError("config", "not sent: a model run needs the deletion identity taken before its first "
                                        "read (output.begin)")
         self.ctx, self.authority, self.subject, self.purpose, self._env = ctx, authority, subject, purpose, env
-        self.since = since
+        self.since, self._still = since, still
         self.run = uuid.uuid4().hex
         self._sent: list[dict] = []
         self._checked = None     # (address, port, registered name, process id) of the last passed process check
@@ -401,6 +402,8 @@ class ModelGuard:
                                         timeout)
         operation = uuid.uuid4().hex
         digest = hashlib.sha256(body).hexdigest()
+        if self._still is not None:
+            self._still()
         permit = protection.decide_model_request(self.ctx, self.authority, self.subject, endpoint, digest,
                                                  operation=operation, purpose=self.purpose, checks=checks,
                                                  env=self._env, checked_against=registration)

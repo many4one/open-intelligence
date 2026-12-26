@@ -9,6 +9,10 @@
 # arguments of ``open-intelligence workspace`` and ``open-intelligence redaktion``; every rule stays there.
 # OI_STARTER_ANSWERS (a file, one answer per line) replaces the dialogs and prints what they would offer,
 # for tests and for other systems. OI_STARTER_PYTHON: an interpreter that has the package, instead of uv.
+# If scripts/claude-schluessel.sh was used, the key of the model goes from the Keychain to the Redaktion through a pipe
+# (OI_MODEL_KEY_FD names its descriptor): never an argument, an environment variable, a file or a line printed here.
+# OI_STARTER_SECURITY: another program instead of /usr/bin/security (tests).
+set +x
 set -uo pipefail
 export PATH="${HOME:+$HOME/.local/bin:}/opt/homebrew/bin:/usr/local/bin:$PATH"
 store="${1:?usage: redaktion-starten.sh STORE_DIR [ACTOR]}"
@@ -99,6 +103,14 @@ elif [ "$choice" != "$public" ]; then
 fi
 
 echo "Die Redaktion läuft, solange dieses Fenster offen ist. Zum Beenden das Fenster schließen."
+security="${OI_STARTER_SECURITY:-/usr/bin/security}"
+account="${USER:-$(id -un)}"
+unset OI_MODEL_KEY_FD
+if [ -f "${OI_MODEL_SETTINGS:-$HOME/.config/open-intelligence/modell.conf}" ] \
+        && "$security" find-generic-password -s open-intelligence-claude -a "$account" >/dev/null 2>&1; then
+    exec 4< <("$security" find-generic-password -s open-intelligence-claude -a "$account" -w 2>/dev/null)
+    export OI_MODEL_KEY_FD=4
+fi
 # exec: this window's process is the Redaktion itself, so whatever ends the one ends the other
 # shellcheck disable=SC2086  # the extra arguments are meant to be split
 exec "${oi[@]}" redaktion ${workspace[@]+"${workspace[@]}"} --store "$store" --actor "$actor" ${OI_STARTER_REDAKTION_ARGS:-}

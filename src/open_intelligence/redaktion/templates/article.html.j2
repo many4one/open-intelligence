@@ -63,7 +63,7 @@
 {% if proposals %}
 <h2>Offene Vorschläge</h2>
 {% for p in proposals %}
-<div class="passage offen"><p>Passage {{ p.position }} (Version {{ p.number }}, {{ "Modell" if p.origin == "model" else p.actor }}): {{ p.text if p.text is not none else "[gesperrt]" }}</p>
+<div class="passage offen"><p>Passage {{ p.position }} (Version {{ p.number }}, {{ "Modell" if p.origin == "model" else p.actor }}): {% if p.rewrite %}<a href="/fliesstext/{{ article.slug }}/fassung/{{ p.id }}">Neue Fassung des ganzen Textes ansehen</a>{% else %}{{ p.text if p.text is not none else "[gesperrt]" }}{% endif %}</p>
 <div class="knopfreihe">
 <form method="post" action="/vorschlag/{{ p.id }}/uebernehmen"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="slug" value="{{ article.slug }}"><input type="hidden" name="basis_version" value="{{ version.number }}"><button type="submit">übernehmen (neue Version)</button></form>
 <form method="post" action="/vorschlag/{{ p.id }}/verwerfen"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="slug" value="{{ article.slug }}"><input type="hidden" name="basis_version" value="{{ version.number }}"><button type="submit">verwerfen</button></form>

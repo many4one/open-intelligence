@@ -132,7 +132,7 @@ def _shown_result(request: Request, orders: Orders, knowledge) -> View:
 
 @_page_of
 async def order_page(request: Request):
-    _, _, _, knowledge, orders = _orders(request)
+    _, ctx, _, knowledge, orders = _orders(request)
     order = orders.shown([orders.get(request.path_params["id"])])[0]
     if not order["ergebnisse"]:
         return _page(request, "order.html.j2", order=order, states=STATES, view=None)
@@ -143,7 +143,8 @@ async def order_page(request: Request):
         raise InputError("diese Ansicht gibt es nicht")
     base, number = f"/auftraege/{order['id']}", view.result["nummer"]
     values = dict(order=order, states=STATES, view=view, views=VIEWS, which=which, number=number,
-                  base=base, limits=as_html("\n".join(view.limits())))
+                  base=base, limits=as_html("\n".join(view.limits())), asked=orders.followups(order["id"]),
+                  external=protection.allows(ctx.protection, protection.Endpoint.EXTERNAL))
     if which == "text":
         def inline(text: str) -> Markup:
             return Markup(LINKS.sub(lambda m: bracketed(m, lambda n: f'<a href="{base}/nr/{n}?ergebnis={number}">'
@@ -243,10 +244,15 @@ async def flow_page(request: Request):
     _, articles, version, body = _flow(request)
     texts, quotes = _parts(body)
     shown = _quotes(articles, quotes)
+    from open_intelligence.redaktion.asking import FORM_NAMES       # it imports this module
+    level = articles.protection(request.path_params["slug"], version["number"])
+    waiting = [p for p in articles.proposals(request.path_params["slug"]) if p["decision"] is None
+               and p["rewrite"]]
     texts[0] = re.sub(r"\A\s*#[ \t][^\n]*\n?", "", texts[0])     # the title is the heading of the page
     return _page(request, "flow.html.j2", version=version, slug=request.path_params["slug"],
                  parts=[as_html(text, _with_claims) for text in texts], quotes=[shown[q] for q in quotes], hidden=HIDDEN,
-                 opinion=flowtext.opinion_line(flowtext.form_of(version["parser"])))
+                 opinion=flowtext.opinion_line(flowtext.form_of(version["parser"])), waiting=waiting, forms=FORM_NAMES,
+                 form=flowtext.form_of(version["parser"]), external=protection.allows(level, protection.Endpoint.EXTERNAL))
 
 
 @_page_of
