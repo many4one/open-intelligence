@@ -526,6 +526,35 @@ def holds_placeholder(body: str) -> bool:
     return any(line.lstrip(" \t>#*-").startswith(HIDDEN) for line in body.split("\n"))
 
 
+def quote_places(body: str) -> list[dict]:
+    """The passages of a flowing text (``read``) after which a locked quote can stand on its own: not between two
+    items of a list (or an item and the line that goes on with it) or two rows of a table, not between words or a quote
+    and the line that says who said them, and not in the part on what was checked (``flowtext.limits_lines``)."""
+    passages, found, limits = read(body)[1], [], flowtext.limits_lines(body)
+    for passage, after in zip(passages, [*passages[1:], None]):
+        first, last = (body.count("\n", 0, at) for at in (passage["start"], max(passage["start"], passage["end"] - 1)))
+        if any(limits[first:last + 1]):
+            continue
+        kind, follows = passage["kind"], after["kind"] if after else ""
+        if kind == follows == "list_item" or kind == "list_item" and follows == "paragraph" \
+                and "\n\n" not in body[passage["end"]:after["start"]] \
+                or kind in ("table_head", "table_row") and follows == "table_row" \
+                or after and follows != "quote" and flowtext.begins_with_speaker(after["text"]):
+            continue
+        found.append(passage)
+    return found
+
+
+def with_quote(body: str, position: int, claim: int) -> str:
+    """``body`` with the locked quote of ``claim`` as a paragraph of its own after passage ``position``, which must be
+    one of ``quote_places``; nothing else changes."""
+    place = next((p for p in quote_places(body) if p["position"] == position), None)
+    if place is None:
+        raise ValueError(f"no quote can stand after passage {position}")
+    rest = body[place["end"]:].lstrip("\n")
+    return f"{body[:place['end']]}\n\n> [[A{claim}]]\n" + (f"\n{rest}" if rest else "")
+
+
 def word_diff(old: str, new: str) -> list[dict]:
     """Word-level differences of two texts: [{op: replace|delete|insert, old, new}]."""
     a, b = old.split(), new.split()
@@ -1292,6 +1321,16 @@ class Articles:
             rows = [dict(r) for r in db.execute(f"SELECT * FROM articles {where} ORDER BY id LIMIT ? OFFSET ?",
                                                 (*values, size, (page - 1) * size))]
         return {"rows": self._listed(rows), "total": total, "page": page, "pages": pages}
+
+    def flowing(self) -> list[dict]:
+        """The flowing texts, the one saved last first, as ``{slug, title}``; the title as it may be shown now."""
+        with self.k._db() as db:
+            rows = db.execute(
+                "SELECT a.slug, v.title FROM articles a JOIN article_versions v ON v.article = a.id AND v.number = "
+                "(SELECT MAX(number) FROM article_versions WHERE article = a.id) WHERE v.parser LIKE ? "
+                "ORDER BY v.id DESC", (f"{flowtext.FLOW}/%",)).fetchall()
+        texts = self._hidden_texts(record=False) if rows else None
+        return [{"slug": row["slug"], "title": self.shown_title(row["title"], texts)} for row in rows]
 
     def _listed(self, rows: list[dict]) -> list[dict]:
         """These rows of ``articles`` as a list shows them: the latest version as it may be shown now."""

@@ -16,7 +16,7 @@ from starlette.routing import Route
 from open_intelligence.data import protection
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.knowledge import flowtext
-from open_intelligence.knowledge.articles import HIDDEN, Articles
+from open_intelligence.knowledge.articles import HIDDEN, Articles, quote_places
 from open_intelligence.knowledge.lesung import ReadingError
 from open_intelligence.knowledge.lesung_ablage import MAX_QUESTION, STEPS, Orders
 from open_intelligence.knowledge.lesung_ansicht import VIEWS, View
@@ -192,6 +192,48 @@ async def take_text(request: Request):
                  + (f" {left_out} Absätze fehlen, weil sie sich auf Gesperrtes stützen." if left_out else ""))
 
 
+@_page_of
+async def choose_place(request: Request):
+    """Where the quote of an entry goes: into which flowing text, and after which part of it."""
+    _, _, _, knowledge, orders = _orders(request)
+    view = _shown_result(request, orders, knowledge)
+    entry = view.quoted(int(request.path_params["nr"]))
+    store, chosen, version, places, why, waiting = Articles(knowledge), None, None, [], None, False
+    texts = store.flowing()
+    if texts:
+        chosen = request.query_params.get("text") or texts[0]["slug"]
+        if chosen not in {t["slug"] for t in texts}:
+            raise InputError("diesen Text gibt es nicht, oder er ist kein Fließtext")
+        try:
+            version, body = view.open_text(chosen)
+        except (KnowledgeError, ReadingError) as error:
+            why = german(str(error))
+        else:
+            waiting = bool(store.open_drafts(chosen))
+            found = quote_places(body)
+            wording = _quotes(store, [c for p in found for c in p["claims"]])
+            for p in found:
+                said = _CLAIM.sub(lambda m: wording[int(m[1])]["text"] or HIDDEN, p["text"]).replace("**", "")
+                places.append({"position": p["position"], "kind": p["kind"],
+                               "text": said if len(said) <= 110 else f"{said[:55].rstrip()} … {said[-50:].lstrip()}"})
+    return _page(request, "take_quote.html.j2", row=view.row(entry), texts=texts, chosen=chosen, version=version,
+                 title=next((t["title"] for t in texts if t["slug"] == chosen), None), why=why, waiting=waiting,
+                 places=places, hidden=HIDDEN, base=f"/auftraege/{request.path_params['id']}",
+                 number=view.result["nummer"])
+
+
+@_page_of
+async def take_quote(request: Request):
+    config, _, _, knowledge, orders = _orders(request)
+    form = await request.form()
+    slug = str(form.get("text", ""))
+    view = View(knowledge, orders.result(request.path_params["id"], _number(form, "ergebnis")))
+    before = view.into_text(int(request.path_params["nr"]), slug, _number(form, "stelle"), actor=config.actor,
+                            basis=_number(form, "basis_version"))
+    return _back(f"/fliesstext/{slug}", "Zitat eingefügt. Die bisherige Fassung steht unter „Versionen vergleichen“.",
+                 f"zitat-{len(_parts(before)[1])}")
+
+
 # -- a flowing text ---------------------------------------------------------------------------------------
 
 def _flow(request: Request) -> tuple[Config, Articles, dict, str]:
@@ -284,6 +326,8 @@ async def flow_save(request: Request):
 def routes() -> list[Route]:
     return [Route("/auftraege", orders_page), Route("/auftraege", place_order, methods=["POST"]),
             Route("/auftraege/{id}", order_page), Route("/auftraege/{id}/nr/{nr:nr}", entry_page),
+            Route("/auftraege/{id}/nr/{nr:nr}/uebernehmen", choose_place),
+            Route("/auftraege/{id}/nr/{nr:nr}/uebernehmen", take_quote, methods=["POST"]),
             Route("/auftraege/{id}/zurueckziehen", withdraw_order, methods=["POST"]),
             Route("/auftraege/{id}/text", take_text, methods=["POST"]),
             Route("/fliesstext/{slug}", flow_page), Route("/fliesstext/{slug}/bearbeiten", flow_edit),

@@ -39,7 +39,8 @@ being sent it. Changes none of them. Independent of the writer and checker of AD
    party may not be shown now is not shown at all and only counted (hidden wording counts at any length, also from
    documents taken out of the case since); a paragraph of the Lesefassung goes with it. From
    the Lesefassung a person can make a flowing text (ADR-082): its quotes become verbatim claims, checked anew, and stay
-   locked; the rest is theirs to change.
+   locked; the rest is theirs to change. Beside every quote a button puts it into such a text at a place the person
+   chooses (asked for on 26 December 2026): the same claim, the same checks, saved as a new version.
 7. **Two buttons that ask a model over its API** (approved 25 December 2026, „weiter mit Schritt 5“;
    `redaktion/asking.py`). The first click only estimates: the page says to whom what would go and what it can cost at
    most, all retries counted. The second click is the consent for this one order and names the limit; the offer is used

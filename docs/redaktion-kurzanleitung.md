@@ -67,6 +67,8 @@ Die wörtliche Aussage nennt im Übungsbestand den Dateinamen („Laut 02-stellu
 3. Ist der Auftrag **fertig**, steht dort die Lesefassung. Über die Reiter kommst du zu denselben Einträgen nach Zeit, nach Beteiligten und nach Ergebnis. Jedes Zitat führt zur Stelle im Original.
 4. **Text anlegen** macht daraus deinen eigenen Text. Du änderst und ergänzt ihn frei. Die Zitate bleiben fest; du kannst sie nur ganz herausnehmen.
 
+5. Neben jedem Zitat steht **In meinen Text übernehmen**, auch unter der Antwort auf eine Nachfrage. Du wählst deinen Text und die Stelle, dann **Zitat einfügen**. Es entsteht eine neue Version mit dem Zitat, die bisherige bleibt erhalten. Zwischen zwei Punkten einer Liste und im Teil „Was geprüft ist und was nicht“ kann kein Zitat stehen.
+
 Die Auswertung ist die Deutung einer KI. Das Programm prüft nur, dass jedes Zitat wörtlich im Original steht. Einen solchen Text kannst du noch nicht aus der Redaktion exportieren.
 
 ## Kurz nachfragen und den Stil ändern

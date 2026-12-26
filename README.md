@@ -1733,7 +1733,8 @@ opens it in the browser (`--no-browser` only prints it, `--port` fixes the port)
   time, by party, by outcome, the rules of the law and what was not found. Every quote is read again in the stored
   original when the page is made and leads to its place there. An entry that may not be shown now is only counted.
   „Text anlegen“ makes a flowing text (ADR-082) of the Lesefassung: you change the text, its quotes are locked and can
-  only be taken out. The tray is the folder `rechercheauftraege` beside the store; it holds the question and what the
+  only be taken out. „In meinen Text übernehmen“ beside any quote puts it, locked, into such a text at the place you
+  choose, as a new version. The tray is the folder `rechercheauftraege` beside the store; it holds the question and what the
   session said in its own words, no quotes. It is **not** reached by deletions and does not move with the store. A
   flowing text cannot be exported from the Redaktion yet.
 - **„Kurz nachfragen“ and „Anderer Stil“** (ADR-083, point 7): two buttons that ask the model set up with

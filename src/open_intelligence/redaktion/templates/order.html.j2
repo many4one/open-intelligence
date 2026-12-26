@@ -16,7 +16,7 @@
 {% if view.hidden %}<p class="fehler">{{ view.hidden }} von {{ view.all|length }} Einträgen sind gesperrt oder gerade nicht prüfbar. Sie stehen nicht hier und sind nicht mitgezählt.</p>{% endif %}
 <div class="knopfreihe" role="navigation" aria-label="Ansichten">{% for key, name in views %}<a href="{{ base }}?ansicht={{ key }}&amp;ergebnis={{ number }}"{% if key == which %} aria-current="page" style="font-weight:600"{% endif %}>{{ name }}</a>{% endfor %}<a href="#nachfragen">Kurz nachfragen</a></div>
 {% if which == "text" %}
-{% for b in blocks %}{% if b.hidden %}<p class="muted">[gesperrt]</p>{% elif b.quote %}{{ m.quote(b.quote) }}{% else %}{{ b.html }}{% endif %}
+{% for b in blocks %}{% if b.hidden %}<p class="muted">[gesperrt]</p>{% elif b.quote %}{{ m.quote(b.quote, base, number) }}{% else %}{{ b.html }}{% endif %}
 {% endfor %}
 {% else %}
 {% if which == "ergebnis" %}
@@ -48,7 +48,7 @@
 <p class="muted">Dabei wird noch nichts gesendet. Claude antwortet nur aus den Einträgen dieses Ergebnisses. Für Neues lege einen Rechercheauftrag an.</p>
 </form>{% else %}<p>Die Schutzstufe dieses Arbeitsbereichs lässt keine externe KI zu.</p>{% endif %}
 {% if asked %}<p>Bisherige Nachfragen: {% for n in asked %}<a href="{{ base }}/nachfrage/{{ n }}">{{ n }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
-<h2>Selbst weiterschreiben</h2>
+<h2 id="weiterschreiben">Selbst weiterschreiben</h2>
 <form class="karte" method="post" action="{{ base }}/text">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ergebnis" value="{{ number }}">
 <p>Aus der Lesefassung wird ein eigener Text. Du änderst und ergänzt ihn, die Zitate bleiben fest.</p>

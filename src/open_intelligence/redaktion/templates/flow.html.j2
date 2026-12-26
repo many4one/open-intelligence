@@ -9,7 +9,7 @@
 {% if version.protected %}<p class="fehler">{{ version.protected|de }}: Gesperrte Stellen sind ausgeblendet.</p>{% endif %}
 {% if opinion %}<p><strong>{{ opinion }}</strong></p>{% endif %}
 {% for part in parts %}{{ part }}
-{% if not loop.last %}{{ m.locked(quotes[loop.index0], hidden) }}{% endif %}
+{% if not loop.last %}{{ m.locked(quotes[loop.index0], hidden, loop.index) }}{% endif %}
 {% endfor %}
 {% endblock %}
 {% block context %}

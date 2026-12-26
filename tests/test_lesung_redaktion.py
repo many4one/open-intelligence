@@ -831,6 +831,13 @@ def requests_of_the_tray(case: str, quote: str) -> list[tuple]:
         return f"{address}/speichern", {"basis_version": str(version["number"]), "zitate": ",".join(map(str, quotes)),
                                         **{f"text_{i}": t for i, t in enumerate(texts)}, "text_1": texts[1] + " Neu."}
 
+    def taken(w):
+        """The order whose quote goes into a text, and the form that sends it there."""
+        flowing(w)
+        order = orders(w).all()[0][0]["id"]
+        return f"/auftraege/{order}/nr/1/uebernehmen", {"ergebnis": "1", "text": "lesefassung", "basis_version": "1",
+                                                        "stelle": "1"}
+
     def beside(w):
         """A second Redaktion at work in the same store, and how to send a form there."""
         c = client(w.root, app=create_app(Config(str(w.root), "fall", "jutta", TOKEN)))
@@ -880,6 +887,8 @@ def requests_of_the_tray(case: str, quote: str) -> list[tuple]:
         ("POST /auftraege", lambda w: ("/auftraege", {"fall": case, "frage": QUESTION})),
         ("GET /auftraege/{id}", lambda w: (f"/auftraege/{finished(w)}", None)),
         ("GET /auftraege/{id}/nr/{nr:nr}", lambda w: (f"/auftraege/{finished(w)}/nr/1", None)),
+        ("GET /auftraege/{id}/nr/{nr:nr}/uebernehmen", lambda w: (f"{taken(w)[0]}?ergebnis=1", None)),
+        ("POST /auftraege/{id}/nr/{nr:nr}/uebernehmen", taken),
         ("POST /auftraege/{id}/zurueckziehen", lambda w: (f"/auftraege/{waiting(w)}/zurueckziehen", {})),
         ("POST /auftraege/{id}/text", lambda w: (f"/auftraege/{finished(w)}/text", {"slug": "lesefassung", "ergebnis": "1"})),
         ("GET /fliesstext/{slug}", lambda w: (flowing(w), None)),

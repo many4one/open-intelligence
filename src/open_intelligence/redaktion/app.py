@@ -599,9 +599,11 @@ async def text_page(request: Request):
 
 # -- forms ------------------------------------------------------------------------------------------
 
-def _back(path: str, message: str) -> Response:
+def _back(path: str, message: str, place: str = "") -> Response:
+    """``place``: the id of an element of the page to go to."""
     from urllib.parse import quote
-    return _secure(RedirectResponse(f"{path}?ok={quote(message)}&z={_message_mark(message)}", status_code=303))
+    return _secure(RedirectResponse(f"{path}?ok={quote(message)}&z={_message_mark(message)}"
+                                    + (f"#{place}" if place else ""), status_code=303))
 
 
 @_guarded

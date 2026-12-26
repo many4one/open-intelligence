@@ -119,18 +119,40 @@ def _words_of(line: str) -> str:
     return " ".join(re.sub(r"[#*_`]", " ", line).split()).rstrip(" .:").casefold()
 
 
-def split_limits(body: str) -> tuple[str, str]:
-    """(the text without its part ``LIMITS``, that part): what a text says of its own checks is not a model's to
-    write. The part begins with a line that says no more than its heading, however it is marked, and ends at the next
-    heading of the same level or above (a line without ``#``: level 2)."""
-    kept, cut, level = [], [], 0
+def is_limits(line: str) -> bool:
+    """Whether a line says no more than the heading ``LIMITS``, however it is marked."""
+    return _words_of(line) == _words_of(LIMITS)
+
+
+def begins_with_speaker(text: str) -> bool:
+    """Whether a paragraph begins by naming who said what stands before it; with a colon after the day it names who
+    says what follows (``interview_quotes``)."""
+    plain = _plain(text)
+    named = _ATTRIBUTED.match(plain)
+    return named is not None and not re.match(r"[)\s]*:", plain[named.end():])
+
+
+def limits_lines(body: str) -> list[bool]:
+    """Per line of ``body`` whether it stands in the part ``LIMITS``. The part begins with a line that says no more
+    than its heading, however it is marked, and ends at the next heading of the same level or above (a line without
+    ``#``: level 2)."""
+    found, level = [], 0
     for line in body.split("\n"):
-        found = re.match(r"\s{0,3}(#{1,6})\s", line)
-        if _words_of(line) == _words_of(LIMITS):
-            level = len(found[1]) if found else 2
-        elif found and len(found[1]) <= level:
+        heading = re.match(r"\s{0,3}(#{1,6})\s", line)
+        if is_limits(line):
+            level = len(heading[1]) if heading else 2
+        elif heading and len(heading[1]) <= level:
             level = 0
-        (cut if level else kept).append(line)
+        found.append(bool(level))
+    return found
+
+
+def split_limits(body: str) -> tuple[str, str]:
+    """(the text without its part ``LIMITS``, that part; ``limits_lines``): what a text says of its own checks is not
+    a model's to write."""
+    kept, cut = [], []
+    for line, inside in zip(body.split("\n"), limits_lines(body)):
+        (cut if inside else kept).append(line)
     return "\n".join(kept).strip("\n"), "\n".join(cut).strip("\n")
 
 
@@ -161,6 +183,10 @@ def _blocks(body: str) -> list[tuple[bool, str]]:
     return found
 
 
+def _plain(words: str) -> str:
+    return " ".join(_MARKUP.sub("", _STARTS.sub("", words)).split())
+
+
 def interview_quotes(body: str) -> list[str]:
     """What ``body`` gives to a person, each as one line: a block quote that is not one claim mark, and a whole
     paragraph, heading, list item or table row that holds an attribution (a dash, a name, a day JJJJ-MM-TT) or is marked as
@@ -169,11 +195,10 @@ def interview_quotes(body: str) -> list[str]:
     to a person in any other form are not recognised."""
     found, before, taken = [], "", False
     for quote, words in _blocks(body):
-        plain = " ".join(_MARKUP.sub("", _STARTS.sub("", words)).split())
+        plain = _plain(words)
         if (not re.fullmatch(r"\[\[A\d+\]\]", words)) if quote else (
                 plain.startswith((">", "＞")) or _ATTRIBUTED.search(plain)):
-            named = None if quote else _ATTRIBUTED.match(plain)
-            if not named or re.match(r"[)\s]*:", plain[named.end():]):
+            if quote or not begins_with_speaker(words):
                 found.append(words)
             elif taken:                                 # it begins with an attribution: what stands before it is said
                 found[-1] += f" {words}"

@@ -1,0 +1,23 @@
+{% extends "base.html.j2" %}
+{% import "order_macros.html.j2" as m %}
+{% block title %}Zitat übernehmen{% endblock %}
+{% block body %}
+<p><a href="{{ base }}/nr/{{ row.nr }}?ergebnis={{ number }}">Zurück zu Eintrag {{ row.nr }}, nichts übernehmen</a></p>
+<h1>In meinen Text übernehmen</h1>
+{{ m.quote(row) }}
+{% if not texts %}<p>Du hast noch keinen Text. <a href="{{ base }}?ergebnis={{ number }}#weiterschreiben">Lege zuerst einen an</a>, dann kommst du mit demselben Knopf hierher zurück.</p>
+{% else %}
+{% if texts|length > 1 %}<form class="karte" method="get" action="{{ base }}/nr/{{ row.nr }}/uebernehmen"><input type="hidden" name="ergebnis" value="{{ number }}">
+<label for="text">Text</label><select id="text" name="text">{% for t in texts %}<option value="{{ t.slug }}"{% if t.slug == chosen %} selected{% endif %}>{{ t.title or hidden }} ({{ t.slug }})</option>{% endfor %}</select>
+<button type="submit">Diesen Text nehmen</button></form>{% endif %}
+<h2>{{ title or hidden }}</h2>
+{% if why %}<p class="fehler">In diesen Text kann gerade kein Zitat: {{ why }}. <a href="/fliesstext/{{ chosen }}/bearbeiten">Text bearbeiten</a></p>
+{% elif not places %}<p class="fehler">In diesem Text gibt es keine Stelle für ein Zitat. <a href="/fliesstext/{{ chosen }}/bearbeiten">Text bearbeiten</a></p>
+{% else %}{% if waiting %}<p class="meldung">Zu diesem Text wartet noch ein Vorschlag auf deine Entscheidung. Fügst du jetzt ein Zitat ein, kannst du ihn nicht mehr übernehmen. <a href="/fliesstext/{{ chosen }}">Zuerst ansehen</a></p>
+{% endif %}<form class="karte" method="post" action="{{ base }}/nr/{{ row.nr }}/uebernehmen">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ergebnis" value="{{ number }}"><input type="hidden" name="text" value="{{ chosen }}"><input type="hidden" name="basis_version" value="{{ version.number }}">
+<label for="stelle">Das Zitat kommt direkt nach</label><select id="stelle" name="stelle">{% for p in places %}<option value="{{ p.position }}"{% if loop.last %} selected{% endif %}>{{ {"title": "Titel: ", "heading": "Überschrift: ", "quote": "Zitat: "}.get(p.kind, "") }}{{ p.text }}</option>{% endfor %}</select>
+<button type="submit">Zitat einfügen</button>
+<p class="muted">Es entsteht eine neue Version, die bisherige bleibt erhalten. Das Zitat steht dann fest im Text, mit Quelle und Link zum Original.</p>
+</form>{% endif %}{% endif %}
+{% endblock %}

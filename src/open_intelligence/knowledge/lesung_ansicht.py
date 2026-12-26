@@ -72,10 +72,13 @@ class View(Dated):
 
     def _visible(self) -> dict[int, dict]:
         texts = {nr: "\n".join(e[f] for f in _FIELDS if e.get(f)) for nr, e in self.all.items()}
+        standing = {nr for nr, e in self.all.items() if all(self._stands(item) for item in self._places(e))}
+        # the words of a quote too: they may be hidden as a quote of another document
+        quotes = {nr: [self.quote(item) for item in self._places(self.all[nr])] for nr in standing}
         self._repeats = Repeats(self.k, self.case)
-        self._repeats.look_up(texts.values())
-        shown = {nr: e for nr, e in self.all.items()
-                 if not self._repeats(texts[nr]) and all(self._stands(item) for item in self._places(e))}
+        self._repeats.look_up([*texts.values(), *(q for found in quotes.values() for q in found)])
+        shown = {nr: e for nr, e in self.all.items() if nr in standing
+                 and not any(map(self._repeats, [texts[nr], *quotes[nr]]))}
         return {nr: e for nr, e in shown.items() if e["typ"] != "abgleich"
                 or e["position_nr"] in shown and all(n in shown for n in e["regelung_nrn"])}
 
@@ -119,7 +122,7 @@ class View(Dated):
             reason = self.by.get(e.get("begruendung_nr"))
             row.update(vorschrift=e.get("vorschrift"), bedeutung=e.get("bedeutung"), frueher=self.former(e),
                        zuerst=self._source(e["erstmals"]), datum=self.document(e["erstmals"]["kennung"]).date,
-                       begruendung=self._source(reason) if reason else None,
+                       begruendung={**self._source(reason), "nr": reason["nr"]} if reason else None,
                        begruendung_gesperrt=e.get("begruendung_nr") is not None and reason is None)
         if e["typ"] in POSITIONS:
             row.update(wer=self.party(e), laut_register=e["sprecher_beleg"] == "register", art=STANCE[e["art"]],
@@ -236,21 +239,63 @@ class View(Dated):
         store.create(slug, title=title, actor=actor, flow=form, body=body, tools=self.result["hilfsmittel"])
         return left_out
 
+    def quoted(self, number: int) -> dict:
+        """The entry ``number`` if it has a quote that may be shown now; one answer for every other number."""
+        e = self.by.get(number)
+        if e is None or e["typ"] not in QUOTED:
+            raise ReadingError("diesen Eintrag gibt es nicht, er hat kein Zitat, oder er ist gesperrt oder gerade "
+                               "nicht prüfbar")
+        return e
+
+    def open_text(self, slug: str) -> tuple[dict, str]:
+        """(version, body) of the flowing text ``slug`` if a quote can be put into it as it stands: saving it
+        unchanged would be refused for nothing (a hidden place, a quote that is no locked quote any more)."""
+        store = articles.Articles(self.k)
+        version, _, body = store.editable(slug)
+        if version is None or flowtext.form_of(version["parser"]) is None:
+            raise ReadingError("dieser Artikel ist kein Fließtext")
+        if version["protected"]:
+            raise ReadingError("im Text steht eine gesperrte Stelle; bearbeite ihn zuerst")
+        passages = articles.read(body)[1]
+        store._protect(body, passages)
+        store._protect_flow(body, passages)
+        return version, body
+
+    def into_text(self, number: int, slug: str, place: int, *, actor: str, basis: int) -> str:
+        """Put the quote of an entry, locked, after passage ``place`` of the flowing text ``slug``: a new version,
+        made from version ``basis``, which the person saw. Its claim is made last, when nothing found speaks against
+        it; if the text is saved elsewhere in that moment, the claim stays in the case and the next try uses it.
+        Returns the text up to the new quote."""
+        e = self.quoted(number)
+        version, body = self.open_text(slug)
+        if version["number"] != basis:
+            raise ReadingError("der Text hat inzwischen eine neuere Version; Seite neu laden")
+        if place not in {p["position"] for p in articles.quote_places(body)}:
+            raise ReadingError("an dieser Stelle kann kein Zitat stehen; Seite neu laden")
+        if self._repeats(self._origin(e)):
+            raise ReadingError("der Name der Quelle enthält gesperrten Wortlaut")
+        claim = self._claim(e, actor)
+        made = articles.with_quote(body, place, claim)
+        articles.Articles(self.k).save(slug, made, actor=actor, basis=basis)
+        return made[:articles.read(made)[1][place]["end"]]
+
     def _origin(self, e: dict) -> str:
         """How the claim of the quote of ``e`` names its source."""
         d = self.documents[e["kennung"]]
         return self.k._attribution_name(d.sha256, self.members[d.kennung].get("json_pointer") or "", self.case)
 
     def _claim(self, e: dict, actor: str) -> int:
-        """The verbatim claim of the quote of ``e``: the case's own if it has a usable one, else a new one."""
+        """The verbatim claim of the quote of ``e``: the case's own if a flowing text can cite it, else a new
+        one."""
         d, quote = self.documents[e["kennung"]], self.quote(e)
         pointer = self.members[e["kennung"]].get("json_pointer") or ""
         text = self.k.verbatim_text(f"Laut {self._origin(e)}", quote)
         same = [c["id"] for c in self.k.claims(case=self.case) if c.get("rendering") == "woertlich"
                 and c["text"] == text]
         statuses, rests = self.k.statuses(same), self.k.rests_on(same)
+        store = articles.Articles(self.k)
         for claim in same:
-            if statuses[claim]["usable"] and rests[claim]["originals"] == [d.sha256]:
+            if rests[claim]["originals"] == [d.sha256] and store._locked_quote(claim, status=statuses[claim]) is None:
                 return claim
         return self.k.add_verbatim_claim(sha256=d.sha256, pointer=pointer, quote=quote, actor=actor,
                                          case=self.case)["claim"]
