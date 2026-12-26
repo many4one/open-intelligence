@@ -1,7 +1,7 @@
 # Plan: Wissensplattform und Monitoring öffentlicher Quellen
 
-Stand: 30.11.2026 (C1 mit C1.1 bis C1.4 abgeschlossen: [c1-plan.md](c1-plan.md); C2 in vier Schritten,
-C2.1 bis C2.3 abgeschlossen: [c2-plan.md](c2-plan.md); C2.4 gesperrt, bis die Korrekturschritte K0 bis K3a aus dem [Architektur- und Codeaudit II](audits/architecture-audit-after-c2-3.md) umgesetzt und abgenommen sind: [Korrekturplan](audits/korrekturplan-vor-c2-4.md), K0 abgeschlossen (PR #186, lokale Mac-Abnahme ausstehend), **K1 abgeschlossen** (PR #190, Merge-Commit `3d3cc43` vom 30.11.2026; ADR-079 umgesetzt und aktiv; persönliche MacBook-Abnahme auf `03957db`), **K2 abgeschlossen** (PR #195, Merge-Commit `06cbc81` vom 5.12.2026, Auftrag #192; ADR-080 umgesetzt und aktiv; MacBook-Abnahme am 5.12.2026, [Protokoll](audits/k2-abnahme-macbook.md)); **K3a abgeschlossen** (Auftrag #198, PR #200, Merge-Commit `81644eb` vom 11.12.2026; Abnahme am Stand `5bd2351` mit benannten Ausnahmen, [Protokoll](audits/k3a-zurueckgestellt.md#abnahme-von-k3a-am-11122026); mit K3a sind die eingefrorenen Bausteine entfernt, K8c); **Umbau der verborgenen Wortlaute abgeschlossen** (Auftrag #204, PR #205, Merge-Commit `9a264ee` vom 12.12.2026; ADR-081, Schemaschritt 17; die benannte Ausnahme „Artikelseiten“ aus K3a ist damit erledigt, [Protokoll](audits/k3a-zurueckgestellt.md#umbau-der-verborgenen-wortlaute-abgeschlossen-am-12122026)); **Vereinfachungsaudit abgeschlossen** (Auftrag #207, [Bericht](audits/vereinfachungsaudit-nach-k3a.md), [Vereinfachungsplan](audits/vereinfachungsplan.md)); am 17.12.2026 hat die Eigentümerin die Entscheidungen 1 bis 4 und 8 angenommen, **Abschnitt A (Pakete 1 bis 4) in Arbeit**. Über die übrigen Pakete und die Freigabe von C2.4 entscheidet die Eigentümerin. Diese Zeile ist die einzige Stelle mit dem Projektstand; andere Dokumente verweisen hierher.
+Stand: 26.12.2026 (C1 mit C1.1 bis C1.4 abgeschlossen: [c1-plan.md](c1-plan.md); C2 in vier Schritten,
+C2.1 bis C2.3 abgeschlossen: [c2-plan.md](c2-plan.md); C2.4 gesperrt, bis die Korrekturschritte K0 bis K3a aus dem [Architektur- und Codeaudit II](audits/architecture-audit-after-c2-3.md) umgesetzt und abgenommen sind: [Korrekturplan](audits/korrekturplan-vor-c2-4.md), K0 abgeschlossen (PR #186, lokale Mac-Abnahme ausstehend), **K1 abgeschlossen** (PR #190, Merge-Commit `3d3cc43` vom 30.11.2026; ADR-079 umgesetzt und aktiv; persönliche MacBook-Abnahme auf `03957db`), **K2 abgeschlossen** (PR #195, Merge-Commit `06cbc81` vom 5.12.2026, Auftrag #192; ADR-080 umgesetzt und aktiv; MacBook-Abnahme am 5.12.2026, [Protokoll](audits/k2-abnahme-macbook.md)); **K3a abgeschlossen** (Auftrag #198, PR #200, Merge-Commit `81644eb` vom 11.12.2026; Abnahme am Stand `5bd2351` mit benannten Ausnahmen, [Protokoll](audits/k3a-zurueckgestellt.md#abnahme-von-k3a-am-11122026); mit K3a sind die eingefrorenen Bausteine entfernt, K8c); **Umbau der verborgenen Wortlaute abgeschlossen** (Auftrag #204, PR #205, Merge-Commit `9a264ee` vom 12.12.2026; ADR-081, Schemaschritt 17; die benannte Ausnahme „Artikelseiten“ aus K3a ist damit erledigt, [Protokoll](audits/k3a-zurueckgestellt.md#umbau-der-verborgenen-wortlaute-abgeschlossen-am-12122026)); **Vereinfachungsaudit abgeschlossen** (Auftrag #207, [Bericht](audits/vereinfachungsaudit-nach-k3a.md), [Vereinfachungsplan](audits/vereinfachungsplan.md)); am 17.12.2026 hat die Eigentümerin die Entscheidungen 1 bis 4 und 8 angenommen, **Abschnitte A und B (Pakete 1 bis 13) abgeschlossen** (PR #209, `879f32c`, und PR #210, `237043a`). Seit dem 26.12.2026 gilt der [Entwicklungsplan](#entwicklungsplan-seit-dem-26122026) unten: zuerst ein veröffentlichter Beitrag. Über die übrigen Pakete und die Freigabe von C2.4 entscheidet die Eigentümerin. Diese Zeile ist die einzige Stelle mit dem Projektstand; andere Dokumente verweisen hierher.
 26.11.2026 Rechercheplaner angenommen, Strang R unten; 25.11.2026 Architektur-Audit vor C1.1: C1.0e,
 Einstufung der Bausteine, Architekturentscheidungen unten; zuvor 24.11.2026 Wissensplattform ergänzt, [ADR-068](architecture/decisions/0068-knowledge-layer-and-editorial-workplace.md),
 Zielbild [wissensplattform.md](wissensplattform.md)). Ersetzt den Sanierungsplan vom 25.10.2026
@@ -67,6 +67,35 @@ Stück davon wird nur übernommen, wenn ein aktiver Baustein es braucht; dann wi
 eingestuft.
 
 ## Reihenfolge
+
+### Entwicklungsplan seit dem 26.12.2026
+
+Der erste veröffentlichte Beitrag kommt vor dem weiteren Ausbau. Das ändert die Reihenfolge vom 22.12.2026. Wo
+Abschnitte weiter unten eine andere Reihenfolge nennen, gilt diese. Begründung und Einzelheiten:
+[Vorschlag Demokratie-Recherche](vorschlag-demokratie-recherche.md).
+
+| # | Schritt | Stand |
+| --- | --- | --- |
+| 1 | **Erster Beitrag zur Altersvorsorge:** drei bis fünf Seiten, zwei Bilder, jede Aussage mit Quelle, dazu eine Seite mit den Belegen | in Arbeit, nur lokal |
+| 2 | **Arbeit sichern:** Branch `recherche/lesegaenge` hochladen und abnehmen (Starter und Übungsbestand, Fließtext und Modellanschluss nach ADR-082, Sperren im öffentlichen Bereich, Lesung, Rechercheaufträge, Nachfragen und Zitatknopf nach ADR-083) | wartet auf die Freigabe der Eigentümerin (Hochladen, bezahlte Prüfläufe) |
+| 3 | **Einfach veröffentlichen:** eine schlichte statische Seite unter denkgut.eu, von der Eigentümerin selbst hochgeladen | nicht freigegeben; offen: Ausnahme von ADR-068/069 (siehe unten), Impressum, Datenschutzerklärung, Lizenz, rechtliche Prüfung und Regeln des Lobbyregisters |
+| 4 | **Beitrag erweitern:** Vergleich mit früheren Reformen und anderen Ländern, dafür neue amtliche Quellen lesen | nach Schritt 1 |
+| 5 | **Fließtext vervollständigen:** Ausgabe für Fließtexte, bequemerer Editor, Druckfassung; Wünsche aus dem Schreiben des ersten Beitrags fließen ein | danach |
+| 6 | **Aufräumpaket, Pakete 14 bis 17, Abschlussabnahme K4** | danach; jedes Paket erst nach eigener Freigabe |
+| 7 | **Zweites, ungesehenes Gesetz** auswerten, dann Akteure über beide Fälle (G3) | nicht freigegeben |
+| 8 | **Bürgerrat Ernährung** als kleiner Fall, später Zahlenreihen und Kirchen | Vorschlag, nicht freigegeben |
+
+- Der erste Beitrag entsteht außerhalb der Redaktion als einfache Webseite. Er ersetzt weder Freigabe noch Export der
+  Redaktion. Veröffentlicht wird er erst nach ausdrücklicher Freigabe.
+- Noch zu entscheiden, vor Schritt 3: Nach ADR-068 und ADR-069 (Punkt 11) erscheint unter denkgut.eu nur ein
+  freigegebener Export der Redaktion. Eine von Hand gebaute Seite wäre eine Ausnahme davon. Sie braucht die
+  Entscheidung der Eigentümerin und einen Vermerk in der ADR; bis dahin bleibt der Beitrag lokal.
+- Form für weitere Themen: kurzer Text, ein oder zwei Bilder, Belegseite. Die lange Auswertung bleibt privates
+  Nachschlagewerk. Themen und Beteiligte werden vor dem Zeichnen gezählt, und die Seite erklärt die Auswahl.
+- Übereinstimmung zwischen Forderung und Gesetz ist kein Nachweis einer Wirkung; Erfolgsquoten gibt es nicht.
+- Noch zu entscheiden: ob Lesefunde mit verschwinden, wenn ein Dokument gelöscht wird (Entscheidung D im Vorschlag).
+
+### Bisherige Reihenfolge
 
 G1 und G1b sind abgeschlossen. Seit dem 24.11.2026 zuerst der Strang **Wissensplattform** bis zum
 abgenommenen Prototyp (B1–B7), dann Schritt C; G2 und G3 gehen in Schritt C auf, das Monitoring folgt
