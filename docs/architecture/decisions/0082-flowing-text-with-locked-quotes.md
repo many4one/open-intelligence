@@ -132,3 +132,30 @@ Built without a schema step and without a new kind of subject (`data/protection.
   what the answer held is checked by `flowroles`, not by the store. The commands of
   `scripts/fliesstext.sh` start writer and checker; the page „Anderer Stil“ starts the role `styler` (ADR-083, point 7).
   No run with a real model was made: that needs the owner's go.
+
+## Implementation note: the page of an article (28.12.2026)
+
+The owner rejected a first editor with hint cards and accepted this page with „Ja, umbauen“.
+
+- **Whose words (point 2)** is stored nowhere and asked of nobody: a sentence that first appears in a version a person saved
+  is the author's (`knowledge/flowown.py`, `Articles.own_text`). Point 2 speaks of paragraphs; the unit is finer. A sentence of
+  a model that a person changed counts as the author's. A sentence is recognised by its punctuation: an unusual
+  abbreviation can split one, both parts stay the author's.
+- **Word for word (point 7):** before a model or a session gets the text, the author's words, tables, pictures, the list of
+  sources and the numbered notes are taken out and stand as marks (`[[E1]]`, `[[Q1]]`). Code puts the stored words back.
+  An answer in which a mark is missing, doubled or unknown is refused (S2), as is a new web address (S3). The model reads
+  the words behind the marks, so that it can write around them.
+  The words stay the author's when a footnote is put beside them or a sentence is written on around them; words shorter
+  than three may not be joined to others. A quote or a footnote may be left out; the page says so before the decision.
+- **No hint cards on the page.** Hints of a checker (point 4) stay in the store and still have to be decided before a
+  release; the page starts no checker.
+- **Release (point 5)** by one click, for the version on the page, through `Articles.set_status` with every rule of an
+  approval. Export of a flowing text is still refused.
+- **Search title, description and address** are the last part of the text (`## Angaben für Suchmaschinen`), so no schema step.
+- **Script (point 10):** `redaktion/editor.py` with `redaktion/skript/fliesstext.js`. Only this page has
+  `script-src 'self'; connect-src 'self'` (`EDITOR_CSP`). The script fills the fields of the plain form; `orders.flow_save`
+  takes the quotes between the texts from the stored version, and `Articles.save` checks every new or moved one.
+- A quote taken from a research result becomes a verbatim claim of its case at once; if the text is never saved, the claim
+  stays in the case.
+- The printed view (point 8) is a working view with a proposed form of the notes.
+- The script has no automated browser test (that would need a new dependency); it is tried by hand.

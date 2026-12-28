@@ -20,10 +20,12 @@ import uuid
 
 from open_intelligence.cases.store import CaseStore
 from open_intelligence.data import protection
+from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import fsync_directory
-from open_intelligence.knowledge import articles, lesung_bericht
-from open_intelligence.knowledge.lesung import (CHECKED, KINDS, POSITIONS, QUOTED, RESULTS, SPEAKER, STANCES,
+from open_intelligence.knowledge import articles, flowown, flowtext, lesung_bericht
+from open_intelligence.knowledge.lesung import (CHECKED, KINDS, POSITIONS, PROVIDER_URL, QUOTED, RESULTS, SPEAKER, STANCES,
                                                 Reading, ReadingError, Repeats)
+from open_intelligence.knowledge.store import KnowledgeError
 
 FOLDER = "rechercheauftraege"
 STEPS = {"abgeholt": "abgeholt", "lesegang_1": "erster Lesegang", "lesegang_2": "zweiter Lesegang",
@@ -129,18 +131,22 @@ class Orders:
                 or Repeats(self.k, case)(question):
             raise ReadingError("die Frage wiederholt gesperrten Wortlaut, oder das lässt sich gerade nicht prüfen")
 
-    def place(self, case: str, question: str, *, actor: str) -> str:
-        """A new order in the tray. Returns its id."""
+    def place(self, case: str, question: str, *, actor: str, article: str = "") -> str:
+        """A new order in the tray. Returns its id. ``article``: the flowing text the answer belongs into; then the
+        result is a new version of it (``deliver``)."""
         question = (question or "").replace("\r\n", "\n").strip()
         if not question or len(question) > MAX_QUESTION:
             raise ReadingError(f"die Frage braucht 1 bis {MAX_QUESTION} Zeichen")
         CaseStore(self.k.ctx).get(case)
+        if article:
+            self.packed(article)        # what stands against it is said now, to the person, not later to the session
         self._may_go_out(question, case)
         order = uuid.uuid4().hex
         place = self._place(order)
         for path in (self.folder.parent, self.folder, place):
             path.mkdir(mode=0o700, exist_ok=True)
-        self._write(place / "auftrag.json", {"fall": case, "frage": question, "von": actor, "am": _now()}, new=True)
+        self._write(place / "auftrag.json", {"fall": case, "frage": question, "von": actor, "am": _now(),
+                                             **({"artikel": article} if article else {})}, new=True)
         return order
 
     def shown(self, orders: list[dict]) -> list[dict]:
@@ -161,7 +167,8 @@ class Orders:
             step["schritt"] if isinstance(step.get("schritt"), str) and step["schritt"] in STEPS else "abgelegt"
         since = step.get("am") if state in STEPS and isinstance(step.get("am"), str) else data["am"]
         return {"id": order, **{f: data[f] for f in ("fall", "frage", "von", "am")}, "stand": state, "seit": since,
-                "ergebnisse": numbers, "gemeldet": self._reported(step)}
+                "ergebnisse": numbers, "gemeldet": self._reported(step),
+                "artikel": data["artikel"] if isinstance(data.get("artikel"), str) else ""}
 
     @staticmethod
     def _reported(step: dict) -> list[str]:
@@ -197,6 +204,66 @@ class Orders:
             raise ReadingError("dieser Rechercheauftrag wurde zurückgezogen")
         return found
 
+    # -- an order for an article ------------------------------------------------------------------------
+
+    def packed(self, slug: str) -> tuple[dict, flowown.Packed, dict[str, str], str]:
+        """(version, its text with marks for what must stay, its fields for search engines, its part on what was
+        checked) of a flowing text, as a session gets it. Refuses one with a hidden place."""
+        store = articles.Articles(self.k)
+        version, _, body = store.editable(slug)
+        if version is None or flowtext.form_of(version["parser"]) is None:
+            raise ReadingError("dieser Artikel ist kein Fließtext")
+        if version["protected"]:
+            raise ReadingError("im Artikel steht eine gesperrte Stelle; sie muss zuerst heraus")
+        whole, seo = flowtext.split_seo(body)
+        text, limits = flowtext.split_limits(whole)
+        if "{{" in text or "}}" in text:
+            raise ReadingError("im Artikel stehen die Zeichen „{{“ oder „}}“; so schreibt eine Recherche ihre Zitate hinein. "
+                               "Nimm sie zuerst heraus")
+        return version, flowown.pack(text, store.own_text(slug, version["number"])), seo, limits
+
+    def decided(self, order: str, number: int) -> bool:
+        return (self._place(order) / f"entschieden-{number}.json").exists()
+
+    def offered(self, order: dict) -> int | None:
+        """The result of an order for an article that waits for the person: the last one, while the article is at the
+        version it was written for. ``order``: from ``get``."""
+        found = self._last_for(order)
+        return found[0] if found and found[1] else None
+
+    def outdated(self, order: dict) -> bool:
+        """Whether the article went on after the last result was written: the session has to put it in anew."""
+        found = self._last_for(order)
+        return bool(found) and not found[1]
+
+    def _last_for(self, order: dict) -> tuple[int, bool] | None:
+        if not order["artikel"] or not order["ergebnisse"] or self.decided(order["id"], order["ergebnisse"][-1]):
+            return None
+        number = order["ergebnisse"][-1]
+        with self.k._db() as db:
+            now = db.execute("SELECT MAX(v.number) FROM article_versions v JOIN articles a ON a.id = v.article "
+                             "WHERE a.slug = ?", (order["artikel"],)).fetchone()[0]
+        return number, self.result(order["id"], number)["artikel_version"] == now
+
+    def for_article(self, slug: str) -> list[dict]:
+        """The orders for an article, newest first, as they may be shown; each says whether its result is
+        ``angeboten`` (its number) or ``ueberholt``."""
+        found = [o for o in self.all()[0] if o["artikel"] == slug]
+        states = {}
+        for order in found:
+            try:
+                states[order["id"]] = {"angeboten": self.offered(order), "ueberholt": self.outdated(order)}
+            except ReadingError:        # a damaged result is said on the page of the order
+                states[order["id"]] = {"angeboten": None, "ueberholt": False}
+        return [{**o, **states[o["id"]]} for o in self.shown(found)]
+
+    def decide(self, order: str, number: int, *, actor: str, version: int | None) -> None:
+        """That a person took the new version (``version``: as which one) or left it."""
+        if self.get(order)["ergebnisse"][-1:] != [number]:
+            raise ReadingError("dieses Ergebnis gibt es nicht, oder es gibt ein neueres")
+        self._write(self._place(order) / f"entschieden-{number}.json",
+                    {"uebernommen_als": version, "von": actor, "am": _now()}, new=True)
+
     # -- the session ----------------------------------------------------------------------------------
 
     def hand_out(self, order: str) -> str:
@@ -207,8 +274,39 @@ class Orders:
         self._may_go_out(found["frage"], found["fall"])     # after the reading began: it notices any block from then on
         if not reading.documents:
             raise ReadingError("in diesem Fall darf eine Claude-Sitzung kein Dokument lesen")
-        return reading.hand_out(f"=== Auftrag {order} | Fall {found['fall']} | {found['stand']}\n{found['frage']}\n",
-                                reading.documents.values())
+        head = f"=== Auftrag {order} | Fall {found['fall']} | {found['stand']}\n{found['frage']}\n"
+        if not found["artikel"]:
+            return reading.hand_out(head, reading.documents.values())
+        text, originals = self._article_for(found["artikel"], anew=self.outdated(found),
+                                            case=found["fall"], question=found["frage"])
+        return reading.hand_out(head + text, reading.documents.values(), also=originals)
+
+    def _article_for(self, slug: str, *, anew: bool, case: str, question: str) -> tuple[str, set[str]]:
+        """The article an order belongs to, for the session, and the originals it rests on. Decided first by the rule
+        for a draft that goes to a model (``Articles.model_subject``): shares, levels and hidden wording included, the
+        question as its instruction; then like a document of the case, for hidden wording of any length."""
+        store = articles.Articles(self.k)
+        subject = store.model_subject(slug)
+        try:
+            material = subject.material(instruction=question)
+            protection.examine_model_request(self.k.ctx, self.k.authority, subject,
+                                             protection.ModelEndpoint(PROVIDER_URL), env={})
+            originals = set(subject.facts(self.k.ctx, self.k.authority).originals)      # every one that was examined
+        except (KnowledgeError, StoreError) as error:
+            raise ReadingError(f"der Artikel darf gerade nicht an eine Claude-Sitzung gehen: {error}") from None
+        version, packed, _, _ = self.packed(slug)
+        if material["version"] != version["number"]:
+            raise ReadingError("der Artikel wird gerade geändert; bitte noch einmal")
+        out = [f"--- Artikel {slug} | Version {version['number']} | Form {material['form']}"
+               + (" | der Artikel wurde seit deinem Ergebnis geändert: Setze die Ergänzung in diese Version" if anew else ""),
+               packed.text, "--- Was hinter den Marken steht und Wort für Wort bleibt"]
+        out += [f"[[{name}]]: {words}" for name, words in packed.own().items()]
+        out += [f"[[A{claim}]]: {words}" for claim, words in sorted(material["quotes"].items())]
+        repeats, whole = Repeats(self.k, case), "\n".join([*out, ""])
+        if any(repeats(part) for part in [whole, *packed.own().values(), *material["quotes"].values()]):
+            raise ReadingError("im Artikel steht gesperrter Wortlaut, oder das lässt sich gerade nicht prüfen; er geht "
+                               "an keine Claude-Sitzung")
+        return whole, originals
 
     def step(self, order: str, step: str) -> None:
         if step not in STEPS:
@@ -218,16 +316,22 @@ class Orders:
                     {"schritt": step, "am": _now(), "gemeldet": [*before, *([] if step in before else [step])]},
                     new=False)
 
-    def deliver(self, order: str, reading: Reading, entries, text: str, *, stand: str, tools: str) -> str:
+    def deliver(self, order: str, reading: Reading, entries, text: str, *, stand: str, tools: str,
+                version: int | None = None) -> str:
         """Keep a result: only entries nothing stands against now, and a text that sets no quotes of its own. The
         words of the quotes are left out, their places are kept exactly. Returns the answer for the
-        session, decided and recorded before anything is kept: that all entries hold tells of the documents."""
+        session, decided and recorded before anything is kept: that all entries hold tells of the documents.
+        For an order with an article ``text`` is the whole article anew, with the marks it was handed out with, and
+        ``version`` the version it was made from."""
         found = self._running(order)
         if reading.case != found["fall"]:
             raise ReadingError("das Ergebnis gehört zu einem anderen Fall als der Auftrag")
         lesung_bericht._is_day(stand)
-        lesung_bericht.allowed(text, entries)
-        self._can_become_a_text(text)
+        if found["artikel"]:
+            self._can_become_the_article(found["artikel"], text, entries, version)
+        else:
+            lesung_bericht.allowed(text, entries)
+            self._can_become_a_text(text)
         reading.sound(entries)
         kept = [self._without_words(reading, e) for e in entries]
         self._running(order)        # withdrawn while the entries were checked
@@ -239,8 +343,31 @@ class Orders:
                     {"stand": stand, "hilfsmittel": tools, "am": _now(), "umfang": reading.extent,
                      "gemeldet": found["gemeldet"],
                      "zitierte_dokumente": len(reading.cited(entries)),
-                     "letzte_fassungen": sorted(reading.last_versions()), "eintraege": kept, "text": text}, new=True)
+                     "letzte_fassungen": sorted(reading.last_versions()), "eintraege": kept, "text": text,
+                     **({"artikel_version": version} if found["artikel"] else {})}, new=True)
         return answer
+
+    def _can_become_the_article(self, slug: str, text: str, entries, version: int | None) -> None:
+        now, packed, _, _ = self.packed(slug)
+        if version != now["number"]:
+            raise ReadingError(f"der Artikel ist bei Version {now['number']}; nenne mit --artikel-version die Version, "
+                               "aus der dein Text entstand, und hole den Artikel neu, wenn es eine andere ist")
+        before = packed.unpack(packed.text)
+        lesung_bericht.allowed_in_article(text, entries, flowtext.spoken(before))
+        try:
+            body = packed.unpack(text)
+        except flowown.PackError as error:
+            raise ReadingError(f"eine Marke stimmt nicht: {error}") from None
+        if flowtext.split_limits(body)[1] or flowtext.SEO in body.split("\n"):
+            raise ReadingError("den Teil über die Prüfung und die Angaben für Suchmaschinen setzt das Programm; lass sie weg")
+        if flowown.new_addresses(before, body):
+            raise ReadingError("im Text steht eine neue Internetadresse; auf eine Quelle verweist du mit {{nr 12}}")
+        if set(re.findall(r"\[\[A\d+\]\]", body)) - set(re.findall(r"\[\[A\d+\]\]", before)):
+            raise ReadingError("ein neues Zitat setzt du mit {{Nummer}}, nicht mit einer eigenen Marke")
+        if not set(flowtext.interview_quotes(body)) <= set(flowtext.interview_quotes(before)) | {
+                f"{{{{{n}}}}}" for n in lesung_bericht.CITE.findall(body)}:
+            raise ReadingError("ein Zitat aus einem Gespräch der Autorin wurde verändert")
+        self._can_become_a_text(body)
 
     @staticmethod
     def _can_become_a_text(text: str) -> None:
@@ -317,7 +444,8 @@ class Orders:
                 and type(data.get("zitierte_dokumente")) is int and isinstance(data.get("letzte_fassungen"), list)
                 and all(isinstance(k, str) for k in data["letzte_fassungen"])
                 and isinstance(extent, dict) and all(type(extent.get(f)) is kind for f, kind in EXTENT.items())
-                and _well_formed(data.get("eintraege"))):
+                and _well_formed(data.get("eintraege"))
+                and (not found["artikel"] or type(data.get("artikel_version")) is int)):
             raise ReadingError(f"das Ergebnis {number} wurde verändert oder ist beschädigt und wird nicht gezeigt")
         return {**data, "nummer": number, "auftrag": found, "gemeldet": self._reported(data)}
 

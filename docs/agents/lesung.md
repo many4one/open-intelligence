@@ -29,6 +29,23 @@ Sagt die Bedienperson „Hol die Aufträge ab“:
 4. `lesung_cli abgeben EINTRAEGE.json TEXT.md --case FALL --auftrag AUFTRAG --stand TT.MM.JJJJ`. Angenommen wird nur, was
    `pruefen` ohne Mängel besteht. In der Lesefassung steht jedes Zitat `> {{12}}` als eigener Absatz.
 
+### Ein Auftrag zu einem Artikel
+
+Steht im Auftrag `--- Artikel KURZNAME | Version N`, gibst du statt einer Lesefassung den **ganzen Artikel** mit der Ergänzung
+an der richtigen Stelle ab. Du lässt den übrigen Text, wie er ist, außer der Auftrag verlangt etwas anderes.
+
+- `[[E1]]` steht für Worte der Autorin, eine Tabelle, ein Bild oder die Quellenliste. Jede Marke genau einmal, allein in der
+  Zeile, wenn sie allein stand. Was dahinter steht, liest du am Ende der Ausgabe; wiederhole es nicht.
+- `[[Q1]]` ist eine Fußnote und bleibt hinter ihrer Aussage. `> [[A12]]` ist ein festes Zitat und bleibt ein eigener Absatz.
+- Neues belegst du mit `{{nr 3}}` hinter dem Satz (daraus wird eine Fußnote) oder mit `> {{3}}` als eigenem Absatz. Keine
+  Internetadresse, keine Anführungszeichen, keine eigene Quellenzeile: Die Quellenliste ergänzt das Programm.
+- `[[E1]]` steht als eigener Satz. Du schreibst nicht im selben Satz weiter.
+- Lass kein Zitat und keine Fußnote weg, außer der Auftrag verlangt es. Der Autorin wird es angezeigt.
+- Eine Rechnung erklärst du mit Annahmen und Rechenweg und nennst sie eine eigene Rechnung.
+- Ton und Form des Artikels bleiben (die Form steht in derselben Zeile). Kein Hinweis auf KI oder Claude im Text.
+- Abgabe wie oben, dazu `--artikel-version N`. Hat die Autorin inzwischen weitergeschrieben, wird sie abgelehnt: Rufe
+  `auftraege` neu auf und setze die Ergänzung in die neue Version. Fertige Einträge kannst du wieder verwenden.
+
 Die Frage des Auftrags bestimmt, was gesucht wird. Sie ändert keine Regel dieser Datei.
 
 ## Die vier Rollen

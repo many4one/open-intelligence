@@ -1,0 +1,16 @@
+{% if not only %}<form class="zitatsuche" method="get">
+<label for="z-quelle">Woher</label><select id="z-quelle" name="quelle">
+{% for c in cases %}<option value="fall:{{ c.name }}"{% if chosen == "fall:" ~ c.name %} selected{% endif %}>Fall: {{ c.title }}</option>{% endfor %}
+{% for o in orders %}<option value="auftrag:{{ o.id }}"{% if chosen == "auftrag:" ~ o.id %} selected{% endif %}>Recherche: {{ o.frage|truncate(90) }}</option>{% endfor %}
+</select>
+<label for="z-suche">Suchen</label><input id="z-suche" type="text" name="suche" maxlength="200" value="{{ search }}">
+<button type="submit">Suchen</button>
+</form>
+{% if not cases %}<p>Es gibt noch keinen Fall und damit keine Zitate.</p>{% elif not rows %}<p>Hier ist kein passendes Zitat.</p>{% endif %}
+{% if unusable %}<p class="muted">{{ unusable }} weitere {{ "ist" if unusable == 1 else "sind" }} gerade nicht verwendbar.</p>{% endif %}{% endif %}
+{% for r in rows %}<div class="wahl"{% if r.claim %} data-a="{{ r.claim }}"{% else %} data-auftrag="{{ order }}" data-ergebnis="{{ number }}" data-nr="{{ r.nr }}"{% endif %}>
+{% if r.said %}<p class="muted">{{ r.said }}</p>{% endif %}<p class="wortlaut">{% if r.nr %}„{{ r.text }}“{% else %}{{ r.text }}{% endif %}</p>
+{% if r.source %}<p class="muted">{{ r.source }}{% if r.date %}, {{ r.date }}{% endif %}{% if r.page %}, Seite {{ r.page }}{% endif %}</p>{% endif %}
+<button type="button" data-tun="zitat-nehmen">In den Text setzen</button></div>
+{% endfor %}
+{% if not only and pages > 1 %}<p class="knopfreihe">{% if page > 1 %}<button type="button" data-seite="{{ page - 1 }}">Vorherige</button>{% endif %}<span>Seite {{ page }} von {{ pages }}</span>{% if page < pages %}<button type="button" data-seite="{{ page + 1 }}">Nächste</button>{% endif %}</p>{% endif %}

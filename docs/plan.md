@@ -80,7 +80,7 @@ Abschnitte weiter unten eine andere Reihenfolge nennen, gilt diese. Begründung 
 | 2 | **Arbeit sichern:** Branch `recherche/lesegaenge` hochladen und abnehmen (Starter und Übungsbestand, Fließtext und Modellanschluss nach ADR-082, Sperren im öffentlichen Bereich, Lesung, Rechercheaufträge, Nachfragen und Zitatknopf nach ADR-083) | wartet auf die Freigabe der Eigentümerin (Hochladen, bezahlte Prüfläufe) |
 | 3 | **Einfach veröffentlichen:** eine schlichte statische Seite unter denkgut.eu, von der Eigentümerin selbst hochgeladen | umgesetzt am 28.12.2026, Freigabe und Hochladen durch die Eigentümerin; Ausnahme von ADR-068/069 (siehe unten) |
 | 4 | **Beitrag erweitern:** Vergleich mit früheren Reformen und anderen Ländern, dafür neue amtliche Quellen lesen | nach Schritt 1 |
-| 5 | **Fließtext vervollständigen:** Ausgabe für Fließtexte, bequemerer Editor, Druckfassung; Wünsche aus dem Schreiben des ersten Beitrags fließen ein | danach |
+| 5 | **Fließtext vervollständigen:** Ausgabe für Fließtexte, bequemerer Editor, Druckfassung; Wünsche aus dem Schreiben des ersten Beitrags fließen ein | Artikelseite am 28.12.2026 lokal gebaut (fertiger Artikel, eigener Text bleibt beim Umschreiben, Nachrecherche als neue Fassung, SEO-Angaben, eine Freigabe), noch nicht abgenommen; offen: Ausgabe für Fließtexte |
 | 6 | **Aufräumpaket, Pakete 14 bis 17, Abschlussabnahme K4** | danach; jedes Paket erst nach eigener Freigabe |
 | 7 | **Zweites, ungesehenes Gesetz** auswerten, dann Akteure über beide Fälle (G3) | nicht freigegeben |
 | 8 | **Bürgerrat Ernährung** als kleiner Fall, später Zahlenreihen und Kirchen | Vorschlag, nicht freigegeben |

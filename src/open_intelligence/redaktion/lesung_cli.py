@@ -11,7 +11,8 @@
     lesefassung DATEI TEXT.md --stand TT.MM.JJJJ       the Lesefassung with its quotes filled (standard output)
     auftraege                                          the orders waiting in the tray of the Redaktion
     stand AUFTRAG SCHRITT                              how far an order is (abgeholt, lesegang_1 … 3, pruefung)
-    abgeben DATEI TEXT.md --auftrag AUFTRAG --stand TT.MM.JJJJ   put a checked result back for the Redaktion
+    abgeben DATEI TEXT.md --auftrag AUFTRAG --stand TT.MM.JJJJ [--artikel-version N]
+                                                       put a checked result back for the Redaktion
 
 ``auftraege`` and ``stand`` need no --case: an order names its own.
 
@@ -81,6 +82,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("text")
     p.add_argument("--auftrag", required=True)
     p.add_argument("--stand", required=True)
+    p.add_argument("--artikel-version", type=int, help="for an order with an article: the version TEXT.md was made from")
     return parser
 
 
@@ -121,7 +123,7 @@ def _main(argv) -> int:
         reading = lesung.Reading(knowledge, args.case)
         if args.command == "abgeben":
             print(orders.deliver(args.auftrag, reading, _entries(args.datei), _text(args.text), stand=args.stand,
-                                 tools=TOOLS))
+                                 tools=TOOLS, version=args.artikel_version))
             return cli_common.OK
         return _run(reading, args)
     except (lesung.ReadingError, KnowledgeError, CaseError, source_text.OriginalError, ScopeError, StoreError) as error:
@@ -130,10 +132,15 @@ def _main(argv) -> int:
 
 
 def _waiting(orders: lesung_ablage.Orders) -> int:
-    """Every order without a result. One that may not go out is named by its id only."""
+    """Every order without a result, and every one whose article went on since its result. One that may not go out is named by its id only."""
     found, lost = orders.all()
-    waiting = [o for o in found if o["stand"] not in ("fertig", "zurueckgezogen")]
-    refused = 0
+    waiting, refused = [], 0
+    for order in found:
+        try:
+            if order["stand"] not in ("fertig", "zurueckgezogen") or orders.outdated(order):
+                waiting.append(order)
+        except lesung.ReadingError:         # a damaged result; the page of the order says so
+            lost += 1
     for order in reversed(waiting):         # the oldest first
         try:
             print(orders.hand_out(order["id"]), end="")

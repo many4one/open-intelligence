@@ -678,7 +678,7 @@ def test_a_claim_inside_a_sentence_and_a_numbered_list_are_shown_as_meant(d):
     take(d, deliver(d))
     claim = d["k"].claims()[0]["id"]
     assert save(d, text_1=f"Siehe [[A{claim}]] dort.\n\n3. eins\n4. zwei").status_code == 303
-    page = d["c"].get("/fliesstext/kosten").text
+    page = d["c"].get("/fliesstext/kosten?ansicht=lesen").text
     assert f'Siehe <a href="/aussage/{claim}">A{claim}</a> dort.' in page
     assert '<ol><li value="3">eins</li><li value="4">zwei</li></ol>' in page
 
@@ -795,7 +795,7 @@ def a_model_answers(request, tmp_path, monkeypatch):
 
 ASK_A_MODEL = ("POST /auftraege/{id}/nachfrage", "GET /auftraege/{id}/nachfrage/{nr:nr}", "POST /fliesstext/{slug}/stil",
                "GET /fliesstext/{slug}/fassung/{nr:nr}", "POST /fliesstext/{slug}/fassung/{nr:nr}/{decision}",
-               "POST /modell/senden", "GET /modell/{id}")
+               "POST /fliesstext/{slug}/nachfrage", "POST /modell/senden", "GET /modell/{id}")
 
 
 def requests_of_the_tray(case: str, quote: str) -> list[tuple]:
@@ -824,6 +824,15 @@ def requests_of_the_tray(case: str, quote: str) -> list[tuple]:
         assert View(tray.k, tray.result(finished(w))).to_flow("lesefassung", actor="jutta") == 0
         return "/fliesstext/lesefassung"
 
+    def releasable(w):
+        """A flowing text whose fixed quote comes from a public source; one from an internal upload is refused."""
+        k = orders(w).k
+        public = k.add_verbatim_claim(sha256=w.official.sha256, quote="Kostendeckel im Standarddepot",
+                                      actor="jutta")["claim"]
+        Articles(k).create("oeffentlich", title="Kosten", actor="jutta", flow="feuilleton", tools="Claude",
+                                     body=f"# Kosten\n\nDas steht dort.\n\n> [[A{public}]]\n")
+        return "/fliesstext/oeffentlich/freigeben", {"basis_version": "1"}
+
     def saved(w):
         address = flowing(w)
         version, _, body = Articles(orders(w).k).editable("lesefassung")
@@ -850,12 +859,34 @@ def requests_of_the_tray(case: str, quote: str) -> list[tuple]:
             return made
         return c, go
 
+    def delivered(w) -> str:
+        """An order for an article whose new version waits for the person."""
+        address, tray = flowing(w), orders(w)
+        order = tray.place(case, QUESTION, actor="jutta", article="lesefassung")
+        source = next(o["id"] for o in tray.all()[0] if not o["artikel"])
+        done = json.loads((tray.folder / source / "ergebnis-1.json").read_text())
+        packed = tray.packed("lesefassung")[1].text
+        tray._write(tray.folder / order / "ergebnis-1.json",
+                    {**done, "text": f"{packed}\n\nDazu kommt das {{{{nr 1}}}}.\n", "artikel_version": 1}, new=True)
+        return f"{address}/nachtrag/{order}"
+
+    def pictured(w):
+        tray = orders(w)
+        folder = tray.folder.parent.parent / "bilder" / tray.folder.name
+        folder.mkdir(parents=True)
+        (folder / "bild.png").write_bytes(b"png")
+        return "/bild/bild.png", None
+
     def asking(w):
         return f"/auftraege/{finished(w)}/nachfrage", {"frage": "Was will der Verband?", "ergebnis": "1"}
 
     def styling(w):
-        Articles(orders(w).k).create("neuer-stil", title="Kosten", actor="jutta", flow="bericht", body="# Kosten\n\nEin Satz.\n")
+        Articles(orders(w).k).create("neuer-stil", title="Kosten", actor="jutta", flow="bericht", tools="Claude", body="# Kosten\n\nEin Satz.\n")
         return "/fliesstext/neuer-stil/stil", {"form": "essay", "wunsch": "", "basis_version": "1"}
+
+    def beside_an_article(w):
+        address = flowing(w)
+        return f"{address}/nachfrage", {"frage": "Was will der Verband?", "auftrag": orders(w).all()[0][0]["id"]}
 
     def offered(w, made) -> dict:
         return {"angebot": re.search(r'name="angebot" value="([^"]+)"', beside(w)[1](*made(w)).text)[1]}
@@ -882,6 +913,7 @@ def requests_of_the_tray(case: str, quote: str) -> list[tuple]:
         asking, lambda w: (kept(w, asking), None), styling, lambda w: (kept(w, styling), None),
         lambda w: (f"{kept(w, styling)}/uebernehmen", {
             "basis_version": "1"}),
+        beside_an_article,
         lambda w: ("/modell/senden", offered(w, asking)), lambda w: (running(w, asking), None)))] + [(route, "", made, []) for route, made in (
         ("GET /auftraege", lambda w: (waiting(w) and "/auftraege", None)),
         ("POST /auftraege", lambda w: ("/auftraege", {"fall": case, "frage": QUESTION})),
@@ -893,4 +925,12 @@ def requests_of_the_tray(case: str, quote: str) -> list[tuple]:
         ("POST /auftraege/{id}/text", lambda w: (f"/auftraege/{finished(w)}/text", {"slug": "lesefassung", "ergebnis": "1"})),
         ("GET /fliesstext/{slug}", lambda w: (flowing(w), None)),
         ("GET /fliesstext/{slug}/bearbeiten", lambda w: (f"{flowing(w)}/bearbeiten", None)),
+        ("GET /fliesstext/{slug}/zitat/{nr:nr}", lambda w: (f"{flowing(w)}/zitat/1", None)),
+        ("GET /fliesstext/{slug}/zitate", lambda w: (f"{flowing(w)}/zitate?quelle=auftrag:{orders(w).all()[0][0]['id']}", None)),
+        ("POST /fliesstext/{slug}/zitat-holen", lambda w: (f"{flowing(w)}/zitat-holen", {
+            "auftrag": orders(w).all()[0][0]["id"], "ergebnis": "1", "nr": "1"})),
+        ("GET /fliesstext/{slug}/nachtrag/{id}", lambda w: (delivered(w), None)),
+        ("POST /fliesstext/{slug}/nachtrag/{id}/{decision}", lambda w: (f"{delivered(w)}/uebernehmen", {"ergebnis": "1"})),
+        ("POST /fliesstext/{slug}/freigeben", releasable),
+        ("GET /bild/{name}", pictured),
         ("POST /fliesstext/{slug}/speichern", saved))]

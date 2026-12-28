@@ -7,7 +7,7 @@
 <p>Noch kein Text. <a href="/artikel/{{ article.slug }}/bearbeiten">Jetzt schreiben</a></p>
 {% else %}
 <p class="muted">Version {{ version.number }} · {{ status_names[version.status] }} · {{ version.origin }} · {{ version.created_at[:16]|replace("T", " ") }} von {{ version.created_by }}{% if version.tools %} · Hilfsmittel: {{ version.tools }}{% endif %}</p>
-{% if flowing %}<p>Dieser Text ist ein Fließtext mit festen Zitaten: <a href="/fliesstext/{{ article.slug }}">Lesen</a> · <a href="/fliesstext/{{ article.slug }}/bearbeiten">Bearbeiten</a>. Seine Passagen werden nicht einzeln geprüft. Freigabe und Export gibt es dafür in der Redaktion noch nicht.</p>{% endif %}
+{% if flowing %}<p>Dieser Text ist ein Fließtext mit festen Zitaten: <a href="/fliesstext/{{ article.slug }}">Lesen</a> · <a href="/fliesstext/{{ article.slug }}/bearbeiten">Bearbeiten</a>. Seine Passagen werden nicht einzeln geprüft. Du gibst ihn auf seiner Seite einmal als Ganzes frei. Einen Export gibt es dafür in der Redaktion noch nicht.</p>{% endif %}
 <div class="knopfreihe">
 {% if not flowing %}<a href="/artikel/{{ article.slug }}/bearbeiten">Text bearbeiten</a>{% endif %}
 <a href="/artikel/{{ article.slug }}/versionen">Versionen vergleichen</a>

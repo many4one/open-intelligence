@@ -101,7 +101,7 @@ def send(a, page: str):
 def text_of(a, body: str = "", slug: str = "text") -> Articles:
     articles = Articles(KnowledgeStore(a["ctx"], CONSENT))
     a["claim"] = a["k"].add_verbatim_claim(sha256=a["letter"].sha256, quote=DEMAND, actor="jutta", case="f")["claim"]
-    articles.create(slug, title="Kosten", actor="jutta", flow="bericht", body=body or (
+    articles.create(slug, title="Kosten", actor="jutta", flow="bericht", tools="Claude", body=body or (
         f"# Kosten\n\nDer Verband will 1,0 Prozent (Nr. 3).\n\n> [[A{a['claim']}]]\n\n{INTERVIEW}\n\n"
         f"{flowtext.LIMITS}\n\n- **Zitat:** Vom Programm geprüft.\n"))
     return articles
@@ -487,7 +487,7 @@ def test_a3_a_style_whose_run_cannot_be_recorded_still_says_its_cost(a, monkeypa
 def test_a_new_style_made_from_a_passage_hidden_since_is_not_shown_and_not_adopted(a):
     text = "# Kosten\n\nDer Verband will es so [[A{}]].\n"
     articles = text_of(a)
-    articles.save("text", text.format(a["claim"]), actor="jutta")
+    articles.save("text", text.format(a["claim"]), actor="jutta", origin="imported")
     number, = anew(a, "# Neu\n\nDer Verband will es so.\n", articles)["proposals"]
     a["k"].block("evidence", a["k"].evidence(a["claim"])[0]["id"], reason="privacy", actor="jutta")
     page = a["c"].get(f"/fliesstext/text/fassung/{number}").text

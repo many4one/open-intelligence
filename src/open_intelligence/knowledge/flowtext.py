@@ -165,6 +165,47 @@ def with_limits(body: str, limits: str, version: int) -> str:
             "die neuen Sätze zu den Zitaten passen, hat noch niemand geprüft.\n")
 
 
+# -- the fields for search engines -------------------------------------------------------------------------------
+
+SEO = "## Angaben für Suchmaschinen"        # the last part of a body; no page shows it as text
+SEO_FIELDS = {"titel": "Suchtitel", "beschreibung": "Kurzbeschreibung", "adresse": "Adresse"}
+SEO_LIMITS = {"titel": 200, "beschreibung": 500, "adresse": 120}
+_ADDRESS = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)*")
+
+
+def split_seo(body: str) -> tuple[str, dict[str, str]]:
+    """(the text without its fields for search engines, these fields). They are the last part of a body and hold
+    nothing but lines ``- Suchtitel: …``; anything else under that heading is text like any other."""
+    text, heading, rest = body.rpartition(f"\n{SEO}\n")
+    names, found = {label: name for name, label in SEO_FIELDS.items()}, {}
+    if not heading:
+        return body, {}
+    for line in rest.split("\n"):
+        if not line.strip():
+            continue
+        label, colon, value = line.removeprefix("- ").partition(": ")
+        if not line.startswith("- ") or not colon or label not in names or names[label] in found:
+            return body, {}
+        found[names[label]] = value.strip()
+    return text.rstrip("\n") + "\n", found
+
+
+def with_seo(body: str, fields: dict[str, str]) -> str:
+    """``body`` with these fields for search engines in place of its own; without any if all are empty."""
+    text, kept = split_seo(body)[0].strip("\n"), {}
+    for name in SEO_FIELDS:
+        value = " ".join((fields.get(name) or "").split())
+        if len(value) > SEO_LIMITS[name]:
+            raise KnowledgeError(f"the field {SEO_FIELDS[name]} has at most {SEO_LIMITS[name]} characters")
+        if name == "adresse" and value and not _ADDRESS.fullmatch(value):
+            raise KnowledgeError("the address of a page holds small letters, digits and hyphens only")
+        if value:
+            kept[name] = value
+    if not kept:
+        return text + "\n"
+    return f"{text}\n\n{SEO}\n\n" + "\n".join(f"- {SEO_FIELDS[name]}: {value}" for name, value in kept.items()) + "\n"
+
+
 _STARTS = re.compile(r"^\s*(?:(?:[-*+]|#{1,6}|\d+[.)])\s+)+")     # what opens a list item or a heading
 _MARKUP = re.compile(r"<[^<>]*>|[*_`]+")
 
@@ -212,6 +253,9 @@ def interview_quotes(body: str) -> list[str]:
 
 
 _NUMBER = re.compile(r"\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:,\d+)?(?!\d)|\d+(?:[.,]\d+)*")
+_NOTED = re.compile(r"\[(?:\d{1,4}|([^\[\]\n]+))\]\(https?://[^\s()<>\"]+\)")
+_NOTE = re.compile(r"\[(\d{1,4})\]\((https?://[^\s()<>\"]+)\)")
+_SOURCE = re.compile(r"(?m)^\d{1,4}\. \[([^\[\]\n]+)\]\((https?://[^\s()<>\"]+)\)")
 _ENTRY = re.compile(r"\bNr\.\s*(\d+)")
 _ITEM = re.compile(r"\s*(\d+)[.)]\s+(?!(?:Jan|Feb|März|Apr|Mai|Jun|Jul|Aug|Sep|Okt|Nov|Dez))")
 # Words in quotation marks of any kind, also where the closing mark is not the one that belongs to the opening one.
@@ -232,6 +276,11 @@ def _without_list_numbers(body: str) -> str:
         (items[at][0], items[at][1] + step) in held for step in (1, -1)) else line for at, line in enumerate(lines))
 
 
+def spoken(body: str) -> list[str]:
+    """The words of ``body`` in quotation marks of any kind, each once."""
+    return list(dict.fromkeys(" ".join(next(g for g in m.groups() if g).split()) for m in _SPOKEN.finditer(body)))
+
+
 def compare_rewrite(old: str, new: str) -> dict:
     """What a person should look at first in a text written anew. Gone: ``left_out`` (claims whose quotes are gone),
     ``interviews`` (how many of ``interview_quotes``), ``unquoted`` (words that stood in quotation marks and stand
@@ -241,10 +290,11 @@ def compare_rewrite(old: str, new: str) -> dict:
         return {int(n) for n in re.findall(r"\[\[A(\d{1,12})\]\]", body)}
 
     def plain(body):
-        return re.sub(r"\[\[A\d+\]\]", " ", split_limits(body)[0])
+        body = _NOTED.sub(r"\1 ", split_limits(split_seo(body)[0])[0])      # an address says nothing, nor its number
+        return re.sub(r"\[\[A\d+\]\]", " ", body)
 
     def quoted(body):
-        return list(dict.fromkeys(" ".join(next(g for g in m.groups() if g).split()) for m in _SPOKEN.finditer(plain(body))))
+        return spoken(plain(body))
 
     def numbers(body):
         return list(dict.fromkeys(_NUMBER.findall(_without_list_numbers(_ENTRY.sub(" ", plain(body))))))
@@ -255,8 +305,16 @@ def compare_rewrite(old: str, new: str) -> dict:
     def fresh(found):
         before = set(found(old))
         return [one for one in found(new) if one not in before]
-    kept, spoken = interview_quotes(split_limits(new)[0]), set(quoted(new))
+    kept, said = interview_quotes(split_limits(new)[0]), set(quoted(new))
     return {"left_out": sorted(claims(old) - claims(new)),
             "interviews": sum(q not in kept for q in interview_quotes(split_limits(old)[0])),
-            "unquoted": [q for q in quoted(old) if q not in spoken],
+            "unquoted": [q for q in quoted(old) if q not in said],
             "numbers": fresh(numbers), "entries": fresh(entries), "quoted": fresh(quoted)}
+
+
+def notes_left_out(old: str, new: str) -> list[str]:
+    """What the numbered notes of ``old`` name that stand nowhere in ``new``: the names in the list of the sources."""
+    def notes(body):
+        return {m[2]: m[1] for m in _NOTE.finditer(split_seo(body)[0])}
+    named, now = {m[2]: m[1] for m in _SOURCE.finditer(old)}, notes(new)
+    return [named.get(address, f"Fußnote {number}") for address, number in notes(old).items() if address not in now]

@@ -50,7 +50,7 @@ from open_intelligence.cases.report import (SHOWN_QUOTE, SHOWN_QUOTE_BLOCK, mark
                                             shown_quote_problems, token_kind, token_spans)
 from open_intelligence.cases.store import CaseError, read_forms
 from open_intelligence.core.foundation import Operation, digest
-from open_intelligence.knowledge import erasure, flowtext, hash_rules, marks, shared
+from open_intelligence.knowledge import erasure, flowown, flowtext, hash_rules, marks, shared
 from open_intelligence.data import output, protection
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.protection import Output
@@ -529,11 +529,13 @@ def holds_placeholder(body: str) -> bool:
 def quote_places(body: str) -> list[dict]:
     """The passages of a flowing text (``read``) after which a locked quote can stand on its own: not between two
     items of a list (or an item and the line that goes on with it) or two rows of a table, not between words or a quote
-    and the line that says who said them, and not in the part on what was checked (``flowtext.limits_lines``)."""
+    and the line that says who said them, and not in the part on what was checked (``flowtext.limits_lines``) or in the
+    fields for search engines."""
     passages, found, limits = read(body)[1], [], flowtext.limits_lines(body)
+    end = len(flowtext.split_seo(body)[0])          # the fields for search engines are no text
     for passage, after in zip(passages, [*passages[1:], None]):
         first, last = (body.count("\n", 0, at) for at in (passage["start"], max(passage["start"], passage["end"] - 1)))
-        if any(limits[first:last + 1]):
+        if any(limits[first:last + 1]) or passage["start"] >= end:
             continue
         kind, follows = passage["kind"], after["kind"] if after else ""
         if kind == follows == "list_item" or kind == "list_item" and follows == "paragraph" \
@@ -2080,6 +2082,19 @@ class Articles:
             rows = db.execute("SELECT p.claims FROM article_versions v JOIN passages p ON p.version = v.id "
                               "WHERE v.article = ? AND p.claims != '[]'", (article["id"],)).fetchall()
         return {int(claim) for row in rows for claim in json.loads(row["claims"])}
+
+    def own_text(self, slug: str, number: int | None = None) -> frozenset[str]:
+        """The words of the sentences of a flowing text a person wrote herself (``flowown.authored``), read from its
+        versions up to ``number``. Hers is what a version saved in the Redaktion brought; not hers is the first version
+        if it names tools, and one made of a proposal or of a session's text (another origin). Internal: the stored
+        words, also hidden ones; only what stands in a body that may be shown is ever taken from it."""
+        article = self.article(slug)
+        with self.k._db() as db:
+            rows = db.execute("SELECT number, body, origin, tools FROM article_versions WHERE article = ? ORDER BY number",
+                              (article["id"],)).fetchall()
+        return flowown.authored((row["body"] or "", row["origin"] == "written"
+                                 and not (row["number"] == 1 and row["tools"]))
+                                for row in rows if number is None or row["number"] <= number)
 
     def proposal_runs(self, slug: str) -> list[dict]:
         """``{id, inputs, established}`` of every model run a proposal or hint of any version of the article is

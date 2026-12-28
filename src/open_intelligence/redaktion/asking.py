@@ -28,6 +28,7 @@ from open_intelligence.ai.model import ModelConfig, ModelError
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.knowledge import flowroles, flowtext, lesung_frage
 from open_intelligence.knowledge.articles import HIDDEN, Articles
+from open_intelligence.knowledge.flowown import own_places
 from open_intelligence.knowledge.lesung import ReadingError
 from open_intelligence.knowledge.lesung_ablage import Orders
 from open_intelligence.knowledge.lesung_ansicht import View
@@ -177,6 +178,15 @@ async def offer_question(request: Request):
 
 
 @_page_of
+async def offer_article_question(request: Request):
+    """``offer_question`` for the form beside an article, where the finished order to ask is chosen in the form."""
+    _flow(request)          # a text that does not exist is said so before anything is estimated
+    form = await request.form()
+    return _offer(request, "nachfrage", str(form.get("auftrag", "")), None, str(form.get("frage", "")), "",
+                  f"/fliesstext/{request.path_params['slug']}")
+
+
+@_page_of
 async def offer_style(request: Request):
     form, slug = await request.form(), request.path_params["slug"]
     style = str(form.get("form", ""))
@@ -243,7 +253,8 @@ async def job_page(request: Request):
     said = _cost(done["tokens"], done["cost_usd"], done["endpoint"], done["unanswered"], done["estimate"])
     if job.kind == "stil":
         return _back(f"/fliesstext/{target}/fassung/{done['proposals'][0]}", said)
-    return _back(f"/auftraege/{target}/nachfrage/{done['nachfrage']}", said)
+    beside = re.fullmatch(r"/fliesstext/([^/?#]+)", job.purpose)
+    return _back(f"/auftraege/{target}/nachfrage/{done['nachfrage']}" + (f"?text={beside[1]}" if beside else ""), said)
 
 
 # -- the answers ------------------------------------------------------------------------------------------------------
@@ -258,7 +269,10 @@ async def answer_page(request: Request):
     view = kept["view"]
     parts = [None if p is None else {"text": p["text"], "nr": p["nr"], "rows": [view.row(view.by[n]) for n in p["nr"]]}
              for p in kept["antwort"]]
-    return _page(request, "asking_answer.html.j2", kept=kept, parts=parts, base=f"/auftraege/{order}",
+    text = request.query_params.get("text", "")
+    if text and not Articles(orders.k).flow_form(text):
+        raise InputError("dieser Artikel ist kein Fließtext")
+    return _page(request, "asking_answer.html.j2", kept=kept, parts=parts, text=text, base=f"/auftraege/{order}",
                  cost=_cost(kept["token"], kept["kosten_usd"], kept.get("ort"), kept["unbeantwortet"]), hidden=HIDDEN)
 
 
@@ -284,7 +298,10 @@ async def rewrite_page(request: Request):
         before = articles.shown(slug, row["number"])[0]["body"]
         changed = flowtext.compare_rewrite(before, found["body"]) if before is not None else None
         shown = _quotes(articles, quotes + (changed["left_out"] if changed else []))
-        values.update(found=found, form_name=FORM_NAMES[found["form"]], changed=changed,
+        if changed is not None:
+            changed = {**changed, "notes": flowtext.notes_left_out(before, found["body"])}
+        own = own_places(before, articles.own_text(slug, row["number"])) if before is not None else []
+        values.update(found=found, own=len(own), form_name=FORM_NAMES[found["form"]], changed=changed,
                       opinion=flowtext.opinion_line(found["form"]),
                       parts=[as_html(text, _with_claims) for text in texts], quotes=[shown[q] for q in quotes],
                       left_out=[shown[q] for q in changed["left_out"]] if changed else [])
@@ -301,13 +318,14 @@ async def decide_rewrite(request: Request):
     _rewrite(articles, slug, number)
     articles.decide(number, adopt=decision == "uebernehmen", actor=config.actor,
                     basis=_number(await request.form(), "basis_version"))
-    return _back(f"/fliesstext/{slug}", "Neue Fassung übernommen. Die bisherige steht unter „Versionen vergleichen“."
+    return _back(f"/fliesstext/{slug}", "Neue Fassung übernommen. Die bisherige steht unter „Frühere Fassungen“."
                  if decision == "uebernehmen" else "Neue Fassung verworfen. Der Text bleibt, wie er ist.")
 
 
 def routes() -> list[Route]:
     return [Route("/auftraege/{id}/nachfrage", offer_question, methods=["POST"]),
             Route("/auftraege/{id}/nachfrage/{nr:nr}", answer_page),
+            Route("/fliesstext/{slug}/nachfrage", offer_article_question, methods=["POST"]),
             Route("/fliesstext/{slug}/stil", offer_style, methods=["POST"]),
             Route("/fliesstext/{slug}/fassung/{nr:nr}", rewrite_page),
             Route("/fliesstext/{slug}/fassung/{nr:nr}/{decision}", decide_rewrite, methods=["POST"]),

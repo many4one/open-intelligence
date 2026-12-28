@@ -55,6 +55,13 @@ being sent it. Changes none of them. Independent of the writer and checker of AD
      what was checked is put back by code. A person adopts it as a new version or rejects it.
    - The key comes from the starter through a pipe, is held in memory and goes to `https://api.anthropic.com/v1` only.
 
+8. **An order for an article** (approved 28 December 2026, „Ja, umbauen“). An order placed on the page of a flowing text
+   carries that article to the session: decided first by the rule for a draft that goes to a model
+   (`Articles.model_subject`, ADR-082), then handed out and recorded like every other output, for the originals of the article
+   too. What must stay goes as marks (ADR-082). The session delivers the whole article anew and names the version it came from; another
+   version, a lost mark, a new web address or a quote without an entry is refused. The page shows the new version with the
+   additions marked; a person adopts or leaves it as a whole. If the article went on meanwhile, the order waits again.
+
 ## Consequences
 
 - **Weaker than an API request:** the program proves what it handed out, for which originals and when. It does not

@@ -13,8 +13,8 @@ Protection for the local case:
   every request without that cookie is refused;
 - every form carries a CSRF token derived from the session, and every POST must come from the same
   origin;
-- every page is escaped (Jinja2 autoescape) and sent with a strict Content-Security-Policy, no
-  caching and no referrer to other sites.
+- every page is escaped (Jinja2 autoescape) and sent with a strict Content-Security-Policy (no script; the
+  editor of a flowing text: one local file, ``EDITOR_CSP``), no caching and no referrer to other sites.
 
 Every request builds its own scope context and knowledge store (``_stores``); nothing is kept between
 requests. Who decides is the operator given at start (``--actor``), never a form field. Later users,
@@ -73,6 +73,9 @@ PROTECTION_NAMES = {"standard": "Standard (externe KI nur, wo jede Quelle sie er
                     "keine_externe_ki": "keine externe KI (unabhängig von den Quellen)"}
 CSP = ("default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; "
        "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+# The editor of a flowing text alone runs a script: the one local file of ``redaktion/skript`` (ADR-082, point 10).
+# No script inside a page, none from elsewhere; it asks this Redaktion only.
+EDITOR_CSP = f"{CSP}; script-src 'self'; connect-src 'self'"
 # The browser protection every answer carries, error pages and static files too (``Headers``, B-26).
 # Referrer-Policy same-origin: no referrer to other sites, but the browser keeps sending the page's own Origin with
 # a form (with no-referrer it would send "Origin: null" and every form would be refused).
@@ -602,7 +605,7 @@ async def text_page(request: Request):
 def _back(path: str, message: str, place: str = "") -> Response:
     """``place``: the id of an element of the page to go to."""
     from urllib.parse import quote
-    return _secure(RedirectResponse(f"{path}?ok={quote(message)}&z={_message_mark(message)}"
+    return _secure(RedirectResponse(f"{path}{'&' if '?' in path else '?'}ok={quote(message)}&z={_message_mark(message)}"
                                     + (f"#{place}" if place else ""), status_code=303))
 
 
@@ -880,6 +883,7 @@ def create_app(config: Config) -> Starlette:
     from open_intelligence.redaktion.sharing import routes as sharing_routes
     from open_intelligence.redaktion.collections import routes as collection_routes
     from open_intelligence.redaktion.asking import Offers, routes as asking_routes
+    from open_intelligence.redaktion.editor import routes as editor_routes
     from open_intelligence.redaktion.orders import routes as order_routes
     from open_intelligence.redaktion.writing import routes as writing_routes
     # Uploads stay in memory up to the limit, never in a temporary file outside the workspace (C1.0c).
@@ -896,7 +900,8 @@ def create_app(config: Config) -> Starlette:
               Route("/aussage/{id:nr}/freigeben", release_text, methods=["POST"]),
               Route("/aussage/{id:nr}/ersetzung-beenden", end_supersession, methods=["POST"]), *source_routes(),
               Route("/textfassung/{id:nr}", text_page), *writing_routes(), *topic_routes(), *research_routes(), *sharing_routes(), *collection_routes(), *order_routes(),
-              *asking_routes(),
+              *asking_routes(), *editor_routes(),
+              Mount("/skript", app=StaticFiles(directory=Path(__file__).parent / "skript"), name="skript"),
               Mount("/kern", app=StaticFiles(directory=pages.KERN_DIR), name="kern")]
     app = _App(routes=routes, middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS),
                                                      www_redirect=False),

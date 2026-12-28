@@ -17,7 +17,7 @@ import re
 
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.documents import source_text
-from open_intelligence.knowledge import articles, flowtext, marks
+from open_intelligence.knowledge import articles, flowown, flowtext, marks
 from open_intelligence.knowledge.lesung import (LABEL_COVERED, POSITIONS, QUOTED, Dated, Document, ReadingError,
                                                 Repeats, _hidden, covered, joined)
 from open_intelligence.knowledge.lesung_bericht import (CITE, FOLLOWED, GROUPS, LINK, LINKS, MARK, PLACE, STANCE, _day,
@@ -239,6 +239,83 @@ class View(Dated):
         store.create(slug, title=title, actor=actor, flow=form, body=body, tools=self.result["hilfsmittel"])
         return left_out
 
+    # -- a new version of an article ----------------------------------------------------------------------
+
+    def anew(self, packed) -> str:
+        """The article this result makes of the version ``packed`` (``Orders.packed``) was taken from: what had to
+        stay is back at its marks, the notes are numbered on, and a new quote stands as ``> {{12}}``. Refuses if anything
+        of it may not be shown now: an article with a hole is no new version."""
+        shown = self.paragraphs()
+        if not shown or any(block is None for block in shown):
+            raise ReadingError("ein Teil der neuen Fassung stützt sich auf eine Stelle, die inzwischen gesperrt oder "
+                               "gerade nicht prüfbar ist; lege einen neuen Auftrag an")
+        body = packed.unpack("\n\n".join(shown))
+        first, end = flowown.sources(body)
+        lines = re.findall(r"(?m)^(\d{1,4})\. \[([^\[\]\n]*)\]\((https?://[^\s()<>\"]+)\)", body[first:end])
+        # a line that names a page its address does not hold stands for that page only, not for another place there
+        paged = {number for number, label, address in lines if re.search(r"Seite\s\d", label) and "#page=" not in address}
+        found = {address: int(number) for number, address in [
+            *((number, address) for number, _, address in lines), *flowown.NOTE.findall(body)] if number not in paged}
+        listed = [int(n) for n in re.findall(r"(?m)^(\d{1,4})\. ", body[first:end])]
+        new, last = [], max([0, *found.values(), *listed])
+
+        def note(match) -> str:
+            nonlocal last
+            out = ""
+            for number in LINK.findall(match[0]):
+                e = self.by[int(number)]
+                address, label = self._address(e)
+                if address is None:
+                    out += f" ({' '.join(label.split())})"
+                    continue
+                if address not in found:
+                    last += 1
+                    found[address] = last
+                    new.append(f"{last}. [{label}]({address})")
+                out += f"[{found[address]}]({address})"
+            return out
+        body = re.sub(rf"[ ]?{LINKS.pattern}", note, body)
+        if new:
+            first, end = flowown.sources(body)
+            lines = [first + m.end() for m in re.finditer(r"(?m)^\d{1,4}\. .*$", body[first:end])]
+            if lines:           # behind the last source, whatever follows the list
+                body = f"{body[:lines[-1]]}\n{chr(10).join(new)}{body[lines[-1]:]}"
+            else:
+                body = body[:end].rstrip("\n") + ("" if first < end else f"\n\n{flowown.SOURCES}") + "\n\n" \
+                    + "\n".join(new) + "\n\n" + body[end:]
+        return body.rstrip("\n") + "\n"
+
+    def _address(self, e: dict) -> tuple[str | None, str]:
+        """(the public web address of the place an entry quotes, how the list of sources names it)."""
+        d = self.documents[e["kennung"]]
+        link, page = str(self.members[d.kennung].get("link") or ""), d.page(e["start"])
+        label = re.sub(r"[\[\]()<>*_`|]", " ", self.label(d.kennung))
+        if not flowown.ADDRESS.fullmatch(link):
+            return None, label
+        if page and (".pdf" in link or "/blob/" in link):
+            link, label = f"{link}#page={page}", f"{label}, PDF-Seite {page}"
+        return link, " ".join(label.split())
+
+    def into_article(self, orders, *, actor: str) -> dict:
+        """Take the new version over: its new quotes become verbatim claims and stand locked. The person's decision."""
+        order, number = self.result["auftrag"], self.result["nummer"]
+        if orders.offered(orders.get(order["id"])) != number:
+            raise ReadingError("diese Fassung passt nicht mehr zum Artikel, oder du hast schon entschieden")
+        version, packed, seo, limits = orders.packed(order["artikel"])
+        if version["number"] != self.result["artikel_version"]:         # saved in this very moment, from elsewhere
+            raise ReadingError("diese Fassung passt nicht mehr zum Artikel, oder du hast schon entschieden")
+        text = self.anew(packed)
+        for cited in CITE.findall(text):
+            if self._repeats(self._origin(self.quoted(int(cited)))):
+                raise ReadingError("der Name einer Quelle enthält gesperrten Wortlaut")
+        body = CITE.sub(lambda m: f"[[A{self.locked(int(m[1]), actor=actor)}]]", text)
+        body = flowtext.with_seo(flowtext.with_limits(body, limits, version["number"]), seo)
+        tools = "; ".join(dict.fromkeys(part for part in (version["tools"], self.result["hilfsmittel"]) if part))
+        saved = articles.Articles(self.k).save(order["artikel"], body, actor=actor, origin="imported", tools=tools,
+                                               basis=version["number"], source_name=f"Rechercheauftrag {order['id'][:8]}")
+        orders.decide(order["id"], number, actor=actor, version=saved["number"])
+        return saved
+
     def quoted(self, number: int) -> dict:
         """The entry ``number`` if it has a quote that may be shown now; one answer for every other number."""
         e = self.by.get(number)
@@ -266,18 +343,24 @@ class View(Dated):
         made from version ``basis``, which the person saw. Its claim is made last, when nothing found speaks against
         it; if the text is saved elsewhere in that moment, the claim stays in the case and the next try uses it.
         Returns the text up to the new quote."""
-        e = self.quoted(number)
+        self.quoted(number)
         version, body = self.open_text(slug)
         if version["number"] != basis:
             raise ReadingError("der Text hat inzwischen eine neuere Version; Seite neu laden")
         if place not in {p["position"] for p in articles.quote_places(body)}:
             raise ReadingError("an dieser Stelle kann kein Zitat stehen; Seite neu laden")
-        if self._repeats(self._origin(e)):
-            raise ReadingError("der Name der Quelle enthält gesperrten Wortlaut")
-        claim = self._claim(e, actor)
+        claim = self.locked(number, actor=actor)
         made = articles.with_quote(body, place, claim)
         articles.Articles(self.k).save(slug, made, actor=actor, basis=basis)
         return made[:articles.read(made)[1][place]["end"]]
+
+    def locked(self, number: int, *, actor: str) -> int:
+        """The claim a flowing text cites for the quote of an entry (made now unless the case has it). It stays in the
+        case, also if no text cites it in the end."""
+        e = self.quoted(number)
+        if self._repeats(self._origin(e)):
+            raise ReadingError("der Name der Quelle enthält gesperrten Wortlaut")
+        return self._claim(e, actor)
 
     def _origin(self, e: dict) -> str:
         """How the claim of the quote of ``e`` names its source."""

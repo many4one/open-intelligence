@@ -103,7 +103,7 @@ def _article(articles: Articles, slug: str, version: dict | None = None) -> dict
 
 @_guarded
 async def articles_page(request: Request):
-    _, articles = _articles(request)
+    _, articles = _articles(request, reference=True)      # whether a release still holds asks for it
     listed = articles.articles_page(page=page_number(request.query_params.get("seite")), size=PAGE_SIZE)
     return _page(request, "articles.html.j2", articles=listed["rows"], total=listed["total"], page=listed["page"],
                  pages=listed["pages"], address="/artikel", kinds=KINDS, **_names())
@@ -377,6 +377,8 @@ async def restore(request: Request):
     form = await request.form()
     number = _number(form, "number")
     version = articles.restore(slug, number, actor=config.actor, basis=_seen(form))
+    if form.get("zurueck") == "text" and articles.flow_form(slug):
+        return _back(f"/fliesstext/{slug}", f"Fassung {number} ist wieder da, als Fassung {version['number']}.")
     if version.get("unchanged"):
         return _back(f"/artikel/{slug}", f"unverändert: Version {version['number']} hat schon den Text von "
                                          f"Version {number}, keine neue Version")
@@ -548,7 +550,7 @@ async def all_exports(request: Request):
 
 @_guarded
 async def dossiers(request: Request):
-    _, articles = _articles(request)
+    _, articles = _articles(request, reference=True)      # whether a release still holds asks for it
     listed = articles.articles_page(page=page_number(request.query_params.get("seite")), size=PAGE_SIZE,
                                     kind="dossier")
     return _page(request, "articles.html.j2", articles=listed["rows"], total=listed["total"], page=listed["page"],

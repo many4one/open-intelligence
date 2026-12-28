@@ -17,6 +17,7 @@ from open_intelligence.data import protection
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.knowledge import flowtext
 from open_intelligence.knowledge.articles import HIDDEN, Articles, quote_places
+from open_intelligence.knowledge.flowown import PICTURE
 from open_intelligence.knowledge.lesung import ReadingError
 from open_intelligence.knowledge.lesung_ablage import MAX_QUESTION, STEPS, Orders
 from open_intelligence.knowledge.lesung_ansicht import VIEWS, View
@@ -29,6 +30,7 @@ from open_intelligence.redaktion.messages import german
 STATES = {"abgelegt": "liegt im Briefkasten", **STEPS, "fertig": "fertig", "zurueckgezogen": "zurückgezogen"}
 _LOCKED = re.compile(r"(?m)^[ \t]*>[ \t]*\[\[A(\d{1,12})\]\][ \t]*$")
 _CLAIM = re.compile(r"\[\[A(\d{1,12})\]\]")
+_LINK = re.compile(r"\[([^\[\]\n]+)\]\((https?://[^\s()<>\"]+)\)")      # the script of the editor reads it the same way
 
 
 def _page_of(handler):
@@ -53,13 +55,23 @@ def _orders(request: Request, *, reference: bool = False):
 
 def _inline(text: str) -> Markup:
     safe = str(escape(text))
+    safe = re.sub(r"\*\*\*(?=\S)(.+?)(?<=\S)\*\*\*", r"<strong><em>\1</em></strong>", safe)
     safe = re.sub(r"\*\*(?=\S)(.+?)(?<=\S)\*\*", r"<strong>\1</strong>", safe)
     return Markup(re.sub(r"(?<![\w*])\*(?=\S)([^*]+?)(?<=\S)\*(?![\w*])", r"<em>\1</em>", safe))
 
 
+def _table(lines: list[str], inline) -> Markup:
+    rows = [[cell.strip() for cell in line.strip().strip("|").split("|")] for line in lines]
+    head = len(rows) > 1 and all(re.fullmatch(r":?-+:?", cell) for cell in rows[1])
+    out = [Markup("<tr>{}</tr>").format(Markup("").join(
+        Markup("<th>{}</th>" if head and at == 0 else "<td>{}</td>").format(inline(cell)) for cell in row))
+        for at, row in enumerate(rows) if not (head and at == 1)]
+    return Markup('<div class="tabelle"><table>{}</table></div>').format(Markup("").join(out))
+
+
 def as_html(text: str, inline=_inline) -> Markup:
-    """The simple Markdown of a text (headings, lists, block quotes, bold, italics) as HTML; everything else, tags
-    included, is shown as the characters it is."""
+    """The simple Markdown of a text (headings, lists, block quotes, tables, pictures of the folder beside the store,
+    bold, italics) as HTML; everything else, tags included, is shown as the characters it is."""
     out, lines, kind, values = [], [], None, []
 
     def close():
@@ -72,7 +84,19 @@ def as_html(text: str, inline=_inline) -> Markup:
             out.append(Markup({"list": "<ul>{}</ul>", "numbers": "<ol>{}</ol>",
                                "quote": "<blockquote>{}</blockquote>"}.get(kind, "<p>{}</p>")).format(body))
         lines, kind, values = [], None, []
-    for line in text.split("\n"):
+    table: list[str] = []
+    for line in [*text.split("\n"), ""]:
+        if line.strip().startswith("|"):
+            close()
+            table.append(line)
+            continue
+        if table:
+            out.append(_table(table, inline))
+            table = []
+        if picture := PICTURE.fullmatch(line.strip()):
+            close()
+            out.append(Markup('<figure class="bild"><img src="/bild/{}" alt="{}"></figure>').format(picture[2], picture[1]))
+            continue
         heading = re.match(r"(#{1,6})\s+(.*)", line)
         if heading:
             close()
@@ -114,7 +138,11 @@ async def orders_page(request: Request):
 async def place_order(request: Request):
     config, _, _, _, orders = _orders(request, reference=True)
     form = await request.form()
-    order = orders.place(str(form.get("fall", "")), str(form.get("frage", "")), actor=config.actor)
+    article = str(form.get("artikel", ""))
+    order = orders.place(str(form.get("fall", "")), str(form.get("frage", "")), actor=config.actor, article=article)
+    if article:
+        return _back(f"/fliesstext/{article}", "Der Auftrag liegt im Briefkasten. Sage in der Claude-Sitzung: „Hol die "
+                                               "Aufträge ab.“ Die neue Fassung erscheint danach hier.")
     return _back(f"/auftraege/{order}", "Auftrag abgelegt")
 
 
@@ -145,6 +173,8 @@ async def order_page(request: Request):
     values = dict(order=order, states=STATES, view=view, views=VIEWS, which=which, number=number,
                   base=base, limits=as_html("\n".join(view.limits())), asked=orders.followups(order["id"]),
                   external=protection.allows(ctx.protection, protection.Endpoint.EXTERNAL))
+    if which == "text" and order["artikel"]:
+        return _page(request, "order.html.j2", blocks=[], **values)
     if which == "text":
         def inline(text: str) -> Markup:
             return Markup(LINKS.sub(lambda m: bracketed(m, lambda n: f'<a href="{base}/nr/{n}?ergebnis={number}">'
@@ -187,6 +217,8 @@ async def take_text(request: Request):
     form = await request.form()
     slug = str(form.get("slug", "")).strip()
     view = View(knowledge, orders.result(request.path_params["id"], _number(form, "ergebnis")))
+    if view.result["auftrag"]["artikel"]:
+        raise InputError("dieses Ergebnis gehört zu einem Artikel; übernimm es dort")
     left_out = view.to_flow(slug, actor=config.actor)
     return _back(f"/fliesstext/{slug}", "Text angelegt. Du kannst ihn jetzt bearbeiten."
                  + (f" {left_out} Absätze fehlen, weil sie sich auf Gesperrtes stützen." if left_out else ""))
@@ -230,21 +262,23 @@ async def take_quote(request: Request):
     view = View(knowledge, orders.result(request.path_params["id"], _number(form, "ergebnis")))
     before = view.into_text(int(request.path_params["nr"]), slug, _number(form, "stelle"), actor=config.actor,
                             basis=_number(form, "basis_version"))
-    return _back(f"/fliesstext/{slug}", "Zitat eingefügt. Die bisherige Fassung steht unter „Versionen vergleichen“.",
+    return _back(f"/fliesstext/{slug}", "Zitat eingefügt. Die bisherige Fassung steht unter „Frühere Fassungen“.",
                  f"zitat-{len(_parts(before)[1])}")
 
 
 # -- a flowing text ---------------------------------------------------------------------------------------
 
 def _flow(request: Request) -> tuple[Config, Articles, dict, str]:
-    """The latest version of a flowing text and its body as it may be shown now."""
+    """The latest version of a flowing text and its body as it may be shown now, without the fields for search engines:
+    these are ``version["seo"]``."""
     config: Config = request.app.state.config
     articles = Articles(_stores(config)[2])
     slug = request.path_params["slug"]
     version, _, body = articles.editable(slug)
     if version is None or flowtext.form_of(version["parser"]) is None:
         raise InputError("dieser Artikel ist kein Fließtext")
-    return config, articles, version, body
+    body, seo = flowtext.split_seo(body)
+    return config, articles, {**version, "seo": seo}, body
 
 
 def _parts(body: str) -> tuple[list[str], list[int]]:
@@ -277,38 +311,47 @@ def _quotes(articles: Articles, claims: list[int]) -> dict[int, dict]:
 
 
 def _with_claims(text: str) -> Markup:
-    """A claim named inside a sentence leads to it; a quote stands on a line of its own."""
-    return Markup(_CLAIM.sub(r'<a href="/aussage/\1">A\1</a>', str(_inline(text))))
+    """A claim named inside a sentence leads to it; a quote stands on a line of its own. A web address with words
+    (``[Wörter](https://…)``) is a link."""
+    return Markup("").join(
+        Markup('<sup><a href="{}" rel="noreferrer noopener" target="_blank">{}</a></sup>' if words.isdigit() else
+               '<a href="{}" rel="noreferrer noopener" target="_blank">{}</a>').format(address, _inline(words))
+        if address else Markup(_CLAIM.sub(r'<a href="/aussage/\1">A\1</a>', str(_inline(words))))
+        for words, address in _linked(text)).replace("</sup><sup>", Markup('</sup><sup class="auch">'))
+
+
+def _linked(text: str) -> list[tuple[str, str | None]]:
+    """``text`` in pieces: (words, the address they lead to or None)."""
+    found, at = [], 0
+    for link in _LINK.finditer(text):
+        found += [(text[at:link.start()], None), (link[1], link[2])]
+        at = link.end()
+    return [piece for piece in [*found, (text[at:], None)] if piece[0]]
 
 
 @_page_of
 async def flow_page(request: Request):
+    """The article: finished to read, and to write in at once. ``ansicht``: ``lesen`` (nothing around it) or ``druck``."""
+    from open_intelligence.redaktion.editor import edit_page, printed       # it imports this module
     _, articles, version, body = _flow(request)
     texts, quotes = _parts(body)
+    which = request.query_params.get("ansicht")
+    if which not in ("lesen", "druck"):
+        return edit_page(request, articles, version, texts, quotes)
     shown = _quotes(articles, quotes)
-    from open_intelligence.redaktion.asking import FORM_NAMES       # it imports this module
-    level = articles.protection(request.path_params["slug"], version["number"])
-    waiting = [p for p in articles.proposals(request.path_params["slug"]) if p["decision"] is None
-               and p["rewrite"]]
     texts[0] = re.sub(r"\A\s*#[ \t][^\n]*\n?", "", texts[0])     # the title is the heading of the page
+    if which == "druck":
+        return printed(request, articles, version, texts, [shown[q] for q in quotes])
     return _page(request, "flow.html.j2", version=version, slug=request.path_params["slug"],
                  parts=[as_html(text, _with_claims) for text in texts], quotes=[shown[q] for q in quotes], hidden=HIDDEN,
-                 opinion=flowtext.opinion_line(flowtext.form_of(version["parser"])), waiting=waiting, forms=FORM_NAMES,
-                 form=flowtext.form_of(version["parser"]), external=protection.allows(level, protection.Endpoint.EXTERNAL))
-
-
-@_page_of
-async def flow_edit(request: Request):
-    _, articles, version, body = _flow(request)
-    texts, quotes = _parts(body)
-    shown = _quotes(articles, quotes)
-    return _page(request, "flow_edit.html.j2", version=version, slug=request.path_params["slug"], parts=texts,
-                 quotes=[shown[q] for q in quotes], hidden=HIDDEN, order=",".join(map(str, quotes)))
+                 opinion=flowtext.opinion_line(flowtext.form_of(version["parser"])))
 
 
 @_page_of
 async def flow_save(request: Request):
-    """The texts come from the form, the quotes between them from the stored version: a form cannot change one."""
+    """The texts come from the form, the quotes between them from the stored version: a form cannot change one. A new
+    quote stands in a text as ``> [[A12]]`` and is checked like every other when the version is saved. What is refused
+    comes back in the editor as it was typed."""
     config, articles, version, body = _flow(request)
     form = await request.form()
     basis, slug = _number(form, "basis_version"), request.path_params["slug"]
@@ -317,10 +360,24 @@ async def flow_save(request: Request):
         raise InputError("der Text wurde inzwischen geändert oder ein Zitat gesperrt; Seite neu laden")
     typed = [str(form.get(f"text_{i}", "")).replace("\r\n", "\n").strip("\n") for i in range(len(texts))]
     kept = [None if form.get(f"weg_{i}") == "ja" else number for i, number in enumerate(quotes)]
-    if typed == texts and kept == quotes:
-        return _back(f"/fliesstext/{slug}", "keine Änderung, keine neue Version")
-    saved = articles.save(slug, _whole(typed, kept), actor=config.actor, basis=basis)
-    return _back(f"/fliesstext/{slug}", f"Version {saved['number']} gespeichert")
+    before = flowtext.form_of(version["parser"])
+    kind = str(form.get("form") or before)
+    if kind not in flowtext.FORMS:
+        raise InputError("diese Form gibt es nicht")
+    back = f"/fliesstext/{slug}"
+    seo = {name: " ".join(str(form.get(f"seo_{name}", version["seo"].get(name, ""))).split()) for name in flowtext.SEO_FIELDS}
+    if typed == texts and kept == quotes and kind == before and {k: v for k, v in seo.items() if v} == version["seo"]:
+        return _back(back, "Es gab nichts zu speichern.")
+    try:
+        saved = articles.save(slug, flowtext.with_seo(_whole(typed, kept), seo), actor=config.actor, basis=basis, flow=kind)
+    except KnowledgeError as error:
+        from open_intelligence.redaktion.editor import edit_page
+        now, _, body = articles.editable(slug)
+        if now["number"] != basis or _parts(flowtext.split_seo(body)[0])[1] != quotes:
+            raise       # nothing typed here can be saved on this basis any more
+        return edit_page(request, articles, {**now, "seo": seo}, typed, quotes, form=kind, refused=german(str(error)),
+                         out={i for i, number in enumerate(kept) if number is None})
+    return _back(back, f"Gespeichert als Fassung {saved['number']}.")
 
 
 def routes() -> list[Route]:
@@ -330,5 +387,5 @@ def routes() -> list[Route]:
             Route("/auftraege/{id}/nr/{nr:nr}/uebernehmen", take_quote, methods=["POST"]),
             Route("/auftraege/{id}/zurueckziehen", withdraw_order, methods=["POST"]),
             Route("/auftraege/{id}/text", take_text, methods=["POST"]),
-            Route("/fliesstext/{slug}", flow_page), Route("/fliesstext/{slug}/bearbeiten", flow_edit),
+            Route("/fliesstext/{slug}", flow_page),
             Route("/fliesstext/{slug}/speichern", flow_save, methods=["POST"])]

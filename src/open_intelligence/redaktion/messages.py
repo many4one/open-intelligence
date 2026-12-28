@@ -926,6 +926,20 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
      "Die Antwort des Modells wurde verworfen: Es hat ein Zitat aus einem deiner Gespräche verändert oder jemandem neue "
      "Worte zugeschrieben (Regel S1). "
      + _DISCARDED),
+    (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(S2: .*\)$",
+     "Die Antwort des Modells wurde verworfen: Eine Stelle, die du selbst geschrieben hast, eine Tabelle oder ein Bild "
+     "fehlte darin oder stand doppelt (Regel S2). " + _DISCARDED + " Du kannst es noch einmal versuchen."),
+    (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(S3: .*\)$",
+     "Die Antwort des Modells wurde verworfen: Sie nennt eine Internetadresse, die nicht in deinem Text stand (Regel S3). "
+     + _DISCARDED),
+    (r"^(?:flowing draft \(styler\): not sent: )?every sentence of this text is the author's own .*$",
+     "Diesen Text hast du ganz selbst geschrieben. Er bleibt Wort für Wort stehen, deshalb gibt es nichts umzuschreiben."),
+    (r"^(?:flowing draft \(styler\): not sent: )?the text holds a mark that belongs to the program .*$",
+     "In deinem Text steht eine Marke wie [[E1]] oder [[Q1]]. Die braucht das Programm selbst. Nimm sie heraus."),
+    (r"^the field (.+) has at most (\d+) characters$", "Das Feld „\1“ hat höchstens \2 Zeichen."),
+    (r"^the address of a page holds small letters, digits and hyphens only$",
+     "Die Adresse der Seite besteht nur aus Kleinbuchstaben, Ziffern und Bindestrichen, zum Beispiel "
+     "altersvorsorgedepot-2027."),
     (r"^proposal (\d+) was made from wording that is hidden now; it can only be rejected$",
      "Die Fassung \\1 entstand aus Wortlaut, der inzwischen gesperrt ist. Du kannst sie nur verwerfen."),
     (r"^OI_MODEL_PROVIDER must be one of: (.+)$", "Als Anbieter des Modells ist nur möglich: \\1."),

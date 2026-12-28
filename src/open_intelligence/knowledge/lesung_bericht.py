@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import datetime
 import re
 
-from open_intelligence.knowledge import marks
+from open_intelligence.knowledge import flowtext, marks
 from open_intelligence.knowledge.lesung import POSITIONS, QUOTED, QUOTING, Reading, ReadingError
 
 GROUPS = (("hinein", "Später hineingekommen"), ("teilweise", "Teilweise oder der Sache nach hineingekommen"),
@@ -248,6 +248,28 @@ def allowed(text: str, entries) -> None:
             raise ReadingError(f"{{{{nr {number}}}}}: kein Eintrag der Detailauswertung")
     if re.search(r"\{\{|\}\}", LINK.sub("", CITE.sub("", text))):
         raise ReadingError("eine Stelle {{…}} ist nicht lesbar")
+
+
+def allowed_in_article(text: str, entries, spoken) -> None:
+    """``allowed`` for a new version of an article (``lesung_ablage``): it keeps the quotation marks and the marks it
+    had. Words in quotation marks that are new must stand so in the quote of an entry; ``spoken``: those in the text
+    before."""
+    given = {e["nr"]: e for e in entries if isinstance(e, dict) and type(e.get("nr")) is int} \
+        if isinstance(entries, list) else {}
+    for number in [*CITE.findall(text), *LINK.findall(text)]:
+        if given.get(int(number), {}).get("typ") not in QUOTED:
+            raise ReadingError(f"Nummer {number}: kein Eintrag mit Zitat")
+    if re.search(r"\{\{|\}\}", LINK.sub("", CITE.sub("", text))):
+        raise ReadingError("eine Stelle {{…}} ist nicht lesbar")
+
+    def flat(words: str) -> str:
+        return re.sub(r"[\s\u00ad-]+", "", words).casefold()
+    known = [flat(e["zitat"]) for e in given.values() if isinstance(e.get("zitat"), str)]
+    before = {flat(words) for words in spoken}
+    for words in flowtext.spoken(text):
+        if flat(words) not in before and not any(flat(words) in quote for quote in known):
+            raise ReadingError("Worte in Anführungszeichen, die weder im bisherigen Artikel noch in einem Zitat deiner "
+                               "Einträge stehen")
 
 
 def paragraphs(text: str) -> list[str]:

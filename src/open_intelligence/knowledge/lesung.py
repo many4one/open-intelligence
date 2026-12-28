@@ -244,14 +244,15 @@ class Reading(Dated):
 
     # -- what goes to the session ---------------------------------------------------------------------
 
-    def hand_out(self, text: str, documents) -> str:
+    def hand_out(self, text: str, documents, *, also=()) -> str:
         """``text``, made of ``documents`` or saying something about them (a search without a hit does), for the
         session: decided, recorded, then returned. Raises and returns nothing if it is refused, if a quote was
-        hidden or shown since the reading began, or if the proof cannot be recorded."""
+        hidden or shown since the reading began, or if the proof cannot be recorded. ``also``: originals outside the
+        case the text rests on (an article cites them); each is decided like the documents."""
         documents = list(documents) or list(self.documents.values())
         if not documents:
             return text         # no document may be read: only how many there are
-        originals = sorted({d.sha256 for d in documents})
+        originals = sorted({d.sha256 for d in documents} | set(also))
         ctx, authority = self.k.ctx, self.k.authority
         digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
         endpoint, operation = protection.ModelEndpoint(PROVIDER_URL), uuid.uuid4().hex

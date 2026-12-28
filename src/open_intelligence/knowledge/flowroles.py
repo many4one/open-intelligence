@@ -31,7 +31,7 @@ import re
 from open_intelligence.ai.model import ModelConfig, ModelError, ModelGuard, endpoint_kind, guarded
 from open_intelligence.data import output
 from open_intelligence.data.original_store import StoreError
-from open_intelligence.knowledge import flowcost, flowtext
+from open_intelligence.knowledge import flowcost, flowown, flowtext
 from open_intelligence.knowledge.articles import FLOW_STORE_UNCERTAIN, flow_problems, holds_placeholder, read
 from open_intelligence.knowledge.store import KnowledgeError
 
@@ -69,7 +69,12 @@ SYSTEM = {
                "Namen, keine Szene und keine Wertung hinzu, die nicht im bisherigen Text steht, und lässt keine "
                "Einschränkung weg, die eine Aussage erst richtig macht. Ein Blockzitat mit Name und Datum in der letzten "
                "Zeile ist ein Gespräch der Autorin: Du übernimmst es Zeichen für Zeichen oder lässt es ganz weg. Du "
-               "setzt keine neuen Anführungszeichen. Angaben wie (Nr. 12) bleiben bei ihrer Aussage. Den Teil "
+               "setzt keine neuen Anführungszeichen. Marken wie [[E1]] stehen für Stellen, die Wort für Wort bleiben: Sätze der "
+               "Autorin, Tabellen, Bilder, die Liste der Quellen. In kept liest du, was dort steht. Du setzt jede dieser "
+               "Marken genau einmal, an der passenden Stelle, und schreibst so darum herum, dass es sich flüssig liest; "
+               "ihren Inhalt wiederholst du nicht. Steht eine Marke allein in einer Zeile, bleibt sie allein in einer Zeile; "
+               "steht dahinter eine Überschrift, zählt sie als Überschrift. Marken wie [[Q3]] sind Fußnoten: Jede bleibt "
+               "hinter ihrer Aussage. Angaben wie (Nr. 12) bleiben bei ihrer Aussage. Den Teil "
                f"„{flowtext.LIMITS.removeprefix('## ')}“ schreibst du nicht; er wird unverändert angefügt. Du antwortest "
                "nur mit dem ganzen Text, der mit genau einer Überschrift der Ebene 1 beginnt, ohne Vorrede und ohne "
                "Codeblock."),
@@ -190,6 +195,13 @@ def _run(role: str, articles, slug: str, config: ModelConfig, *, actor, instruct
                                      "reject it before another one is ordered")
             target = material["passages"][0]["position"]
         material = {**material, "target": position, "style": form}
+        if role == "styler":
+            whole, material["seo"] = flowtext.split_seo(material["body"])
+            material["before"], material["limits"] = flowtext.split_limits(whole)
+            material["packed"] = flowown.pack(material["before"], articles.own_text(slug, material["version"]))
+            if not re.search(r"\w", re.sub(r"\[\[[EQA]\d+\]\]", "", material["packed"].text)):
+                raise KnowledgeError("every sentence of this text is the author's own and stays as it is; there is "
+                                     "nothing to write anew")
         guard = ModelGuard(ctx, authority, subject, since=since, purpose=f"Fließtext: {role}", env=env)
         endpoint = guard.examine(config.base_url)
     except FlowRunError:
@@ -331,7 +343,7 @@ def _messages(role: str, material: dict) -> list[dict]:
                "quotes": {f"A{claim}": text for claim, text in sorted(material["quotes"].items())},
                "instruction": material["instruction"], "target": material.get("target")}
     if role == "styler":
-        content["style"] = material["style"]
+        content.update(style=material["style"], body=material["packed"].text, kept=material["packed"].own())
         del content["passages"]         # the body holds them all, and every character is paid for
     return [{"role": "system", "content": SYSTEM[role]},
             {"role": "user", "content": json.dumps(content, ensure_ascii=False, indent=1)}]
@@ -372,12 +384,20 @@ def _draft(reply, material: dict, position: int) -> str:
 
 def _rewritten(reply, material: dict) -> str:
     """The proposal a styler's answer becomes: W1 to W4 for the whole text, S1 (every word given to a
-    person stands so in the text before), and the part on what was checked as it was."""
-    before, limits = flowtext.split_limits(material["body"])
+    person stands so in the text before), S2 (every mark for the author's own words, a table or a picture stands once, and
+    code puts the stored words back) and S3 (no web address of its own); the part on what was checked and the fields for
+    search engines as they were."""
+    before, limits = material["before"], material["limits"]
     text = _answer_text(reply).strip()
     if fenced := re.fullmatch(r"```[a-zA-Z]*\n(.*?)\n?```", text, re.S):       # one fence around the whole answer
         text = fenced[1]
     text = flowtext.split_limits(text)[0]
+    try:
+        text = material["packed"].unpack(text)                                                              # S2
+    except flowown.PackError as error:
+        raise _Refused(f"S2: {error}") from None
+    if flowown.new_addresses(before, text):                                                                 # S3
+        raise _Refused("S3: a web address that was not in the text")
     if any(claim not in material["quotes"] for passage in read(text)[1] for claim in passage["claims"]):    # W3
         raise _Refused("W3: a claim that was not offered")
     whole = flowtext.with_limits(text, limits, material["version"])
@@ -385,7 +405,7 @@ def _rewritten(reply, material: dict) -> str:
         raise _Refused("W4: the text would break the rules of a flowing text")
     if not set(flowtext.interview_quotes(text)) <= set(flowtext.interview_quotes(before)):                  # S1
         raise _Refused("S1: words given to a person were changed or added")
-    return flowtext.encode_rewrite(material["style"], whole)
+    return flowtext.encode_rewrite(material["style"], flowtext.with_seo(whole, material["seo"]))
 
 
 def _hints(reply, material: dict) -> list[dict]:
