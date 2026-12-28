@@ -92,3 +92,14 @@ Yes, without a large frontend framework. Every planned function is listed with i
   - a React, Vue or Svelte single-page application (second codebase, API-first, build toolchain, duplicated checks);
   - Alpine.js as a general layer (not needed beside HTMX);
   - Astro for the Redaktion (Astro fits static publication, not authenticated editing).
+
+## Addendum of 28 December 2026: one-time exception for the first article
+
+The owner permits one hand-built article to be published on denkgut.eu without being a released export of the Redaktion: "Altersvorsorgedepot 2027" (`/altersvorsorgedepot-2027/`), with its evidence, reuse page, PDF, images and the necessary site pages, such as the legal notice and privacy policy.
+
+1. The exception covers only this article and its later corrected versions. Every further article needs the Redaktion's export or a new decision.
+2. The article has not passed the Redaktion's release and checks and is not presented as if it had. In their place stand the documented check of quotes, figures and facts, and the owner's explicit release of each version.
+3. Blocks and source restrictions continue to apply. The site reads neither the Redaktion nor the stores or originals. A published version is never overwritten; it can be blocked and replaced by a new one.
+4. The condition in ADR-068 that public upload waits for Lobbyregister compliance evidence does not apply to this article.
+
+This exception is not a release for upload. In all other respects ADR-068 and ADR-069 apply unchanged.

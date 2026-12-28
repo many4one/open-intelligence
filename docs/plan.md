@@ -22,7 +22,7 @@ Darauf baut die **Wissensplattform** (Entscheidung vom 24.11.2026): Aus den Fäl
 überprüfbares Wissen (Aussagen mit Belegständen und Prüfvermerken, Wissenseinträge), das in einer
 gemeinsamen privaten Bibliothek fallübergreifend zusammengeführt und in der lokalen **Redaktion**
 geschrieben, geprüft und als Export ausgegeben wird. Öffentlich wird nur, was ausdrücklich freigegeben
-und nach rechtlicher Prüfung und Lobbyregister-Compliance veröffentlicht wird. Gesetzgebung und
+und nach Lobbyregister-Compliance veröffentlicht wird. Gesetzgebung und
 Finanzlobby sind die ersten Anwendungsfälle, keine Grenzen. Begriffe: [CONTEXT.md](../CONTEXT.md),
 Abschnitt „Wissen und Redaktion“.
 
@@ -76,9 +76,9 @@ Abschnitte weiter unten eine andere Reihenfolge nennen, gilt diese. Begründung 
 
 | # | Schritt | Stand |
 | --- | --- | --- |
-| 1 | **Erster Beitrag zur Altersvorsorge:** drei bis fünf Seiten, zwei Bilder, jede Aussage mit Quelle, dazu eine Seite mit den Belegen | in Arbeit, nur lokal |
+| 1 | **Erster Beitrag zur Altersvorsorge:** drei bis fünf Seiten, zwei Bilder, jede Aussage mit Quelle, dazu eine Seite mit den Belegen | veröffentlicht am 28.12.2026 als Fassung 1: https://denkgut.eu/altersvorsorgedepot-2027/f1/ |
 | 2 | **Arbeit sichern:** Branch `recherche/lesegaenge` hochladen und abnehmen (Starter und Übungsbestand, Fließtext und Modellanschluss nach ADR-082, Sperren im öffentlichen Bereich, Lesung, Rechercheaufträge, Nachfragen und Zitatknopf nach ADR-083) | wartet auf die Freigabe der Eigentümerin (Hochladen, bezahlte Prüfläufe) |
-| 3 | **Einfach veröffentlichen:** eine schlichte statische Seite unter denkgut.eu, von der Eigentümerin selbst hochgeladen | nicht freigegeben; offen: Ausnahme von ADR-068/069 (siehe unten), Impressum, Datenschutzerklärung, Lizenz, rechtliche Prüfung und Regeln des Lobbyregisters |
+| 3 | **Einfach veröffentlichen:** eine schlichte statische Seite unter denkgut.eu, von der Eigentümerin selbst hochgeladen | umgesetzt am 28.12.2026, Freigabe und Hochladen durch die Eigentümerin; Ausnahme von ADR-068/069 (siehe unten) |
 | 4 | **Beitrag erweitern:** Vergleich mit früheren Reformen und anderen Ländern, dafür neue amtliche Quellen lesen | nach Schritt 1 |
 | 5 | **Fließtext vervollständigen:** Ausgabe für Fließtexte, bequemerer Editor, Druckfassung; Wünsche aus dem Schreiben des ersten Beitrags fließen ein | danach |
 | 6 | **Aufräumpaket, Pakete 14 bis 17, Abschlussabnahme K4** | danach; jedes Paket erst nach eigener Freigabe |
@@ -87,9 +87,10 @@ Abschnitte weiter unten eine andere Reihenfolge nennen, gilt diese. Begründung 
 
 - Der erste Beitrag entsteht außerhalb der Redaktion als einfache Webseite. Er ersetzt weder Freigabe noch Export der
   Redaktion. Veröffentlicht wird er erst nach ausdrücklicher Freigabe.
-- Noch zu entscheiden, vor Schritt 3: Nach ADR-068 und ADR-069 (Punkt 11) erscheint unter denkgut.eu nur ein
-  freigegebener Export der Redaktion. Eine von Hand gebaute Seite wäre eine Ausnahme davon. Sie braucht die
-  Entscheidung der Eigentümerin und einen Vermerk in der ADR; bis dahin bleibt der Beitrag lokal.
+- Entschieden am 28.12.2026: Nach ADR-068 und ADR-069 (Punkt 11) erscheint unter denkgut.eu nur ein freigegebener
+  Export der Redaktion. Für den ersten, von Hand gebauten Beitrag und seine korrigierten Fassungen gilt eine einmalige
+  Ausnahme (Nachtrag in beiden ADRs). Die Bedingung eines Lobbyregister-Nachweises aus ADR-068 gilt dafür nicht.
+  Jede neue Fassung braucht die Freigabe der Eigentümerin.
 - Form für weitere Themen: kurzer Text, ein oder zwei Bilder, Belegseite. Die lange Auswertung bleibt privates
   Nachschlagewerk. Themen und Beteiligte werden vor dem Zeichnen gezählt, und die Seite erklärt die Auswahl.
 - Übereinstimmung zwischen Forderung und Gesetz ist kein Nachweis einer Wirkung; Erfolgsquoten gibt es nicht.
@@ -193,8 +194,7 @@ Kennungen, Prüfaufwand nach Art der Wiedergabe), Plan in [c1-plan.md](c1-plan.m
   Kostenschätzung vor dem Senden und einer Obergrenze je Auftrag
   ([Kurzanleitung](redaktion-kurzanleitung.md)); in der Redaktion gibt es dafür noch keine Seite.
 - Aus der bisherigen Planung: G2 als Vorschlagsquelle, G3 als Akteursübersicht (Organisationen),
-  Monitoring-Anschluss, öffentliche Bibliothek und Upload erst nach Lobbyregister-Compliance und
-  rechtlicher Prüfung.
+  Monitoring-Anschluss, öffentliche Bibliothek und Upload erst nach Lobbyregister-Compliance.
 - **Vorkehrungen für D–F schon in Phase C** (siehe „Langfristiges Betriebsziel“), ohne PostgreSQL-Migration,
   öffentlichen Server oder vollständige Mandantenverwaltung zu bauen: neue Einträge (Themen,
   Beziehungen, importierte Dokumente) erhalten stabile Kennungen, die nicht von Pfad, Rechner oder
@@ -515,8 +515,7 @@ Kein Goldstandard, sondern Nutzen für die prüfende Person:
 - Ein Register meldet Selbstangaben; ein Dokument berichtet; beides ist keine Feststellung.
 - Treffen mit der Bundesregierung sind in Deutschland nicht systematisch veröffentlicht;
   Zählungen aus Kleinen Anfragen sind Untergrenzen.
-- Personenbezogene Daten: Zweck festhalten, auf Organisationen konzentrieren, nichts
-  veröffentlichen ohne eigene rechtliche Prüfung. Ein Abgleich von Personen aus dem Register
+- Personenbezogene Daten: Zweck festhalten, auf Organisationen konzentrieren. Ein Abgleich von Personen aus dem Register
   mit dem Entitätsspeicher ist nicht Teil von G1–G3.
 - Eine Übereinstimmung zeigt, dass eine Forderung vor einer passenden Änderung stand, nicht
   wer die Änderung veranlasst hat. Gespräche, Ressortabstimmung und Änderungsanträge sind nicht
