@@ -9,6 +9,12 @@ Artikel freigeben, dann auf derselben Seite „Für Denkgut ausgeben“. Das Pro
 Ordner `<adresse>-<datum>-<uhrzeit>` in den Exportordner (ohne Einstellung `exporte` neben dem Speicher). Hochgeladen wird
 nichts. Fehlt etwas oder ist etwas gesperrt, entsteht kein Ordner.
 
+**Ein Ordner für alle Pakete:** Die Redaktion mit `--export-dir ~/denkgut-exporte` starten. In einer Startdatei steht dafür vor
+dem Aufruf von `scripts/redaktion-starten.sh` die Zeile
+`export OI_STARTER_REDAKTION_ARGS="--export-dir /Users/<name>/denkgut-exporte"` (voller Pfad ohne Leerzeichen). Schon
+ausgegebene Pakete nicht verschieben: Der Speicher merkt sich ihren Ort und meldet sie sonst als nicht gefunden. Die Datei
+`.DS_Store`, die der Finder beim Ansehen anlegt, macht ein Paket nicht ungültig; jede andere zusätzliche Datei schon.
+
 ## Was darin liegt
 
 | Datei | Inhalt |

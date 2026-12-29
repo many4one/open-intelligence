@@ -432,7 +432,7 @@ einziges allgemeines Skript für Teilaktualisierungen ab Phase C, lokal eingebun
 - Eine lokale Oberfläche ist **keine sichere Mehrbenutzeranwendung**. Nicht abgedeckt: andere Benutzer
   desselben Rechners, Betrieb im Netz. Mehrbenutzerbetrieb ist ein eigener späterer Schritt (ADR-060).
 - Die Redaktion schreibt Exporte in einen Ausgabeordner außerhalb des Speichers und des Repositorys
-  (Vorschlag: `~/open-intelligence-data/exporte/`). Der Server liefert keine Dateien aus dem
+  (`--export-dir`, ohne Angabe `exporte` neben dem Speicher; für Denkgut: `~/denkgut-exporte`). Der Server liefert keine Dateien aus dem
   Speicherverzeichnis außer über die geprüften Lesewege.
 
 ### Ansichten des Prototyps

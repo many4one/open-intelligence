@@ -334,6 +334,26 @@ def test_p6_a_block_set_later_is_said_of_the_package(p, tmp_path):
     assert any("inzwischen gesperrt" in german(why) for why in exporter.exports("kosten")[0]["affected"])
 
 
+def test_p6_the_file_finder_leaves_in_a_folder_does_not_break_the_package(p, tmp_path):
+    """macOS writes ``.DS_Store`` into every folder looked at in Finder; anything else that was not exported counts."""
+    folder = tmp_path / "paket"
+    released(p)
+    export(p, tmp_path)
+    manifest = json.loads((folder / "manifest.json").read_text())
+    for at in (folder, folder / "bilder"):
+        at.mkdir(exist_ok=True)
+        (at / ".DS_Store").write_bytes(b"\0\0\0\1Bud1")
+    assert verify_files(folder, manifest) == []
+    assert Exporter(Articles(KnowledgeStore(p["ctx"], AUTH))).exports("kosten")[0]["holds"]
+    for name in ("ds_store", ".DS_Store.txt", "._paket.json", "bilder/.DS_Store2"):
+        (folder / name).write_text("x")
+        assert verify_files(folder, manifest) == [f"file not in the manifest: {name}"], name
+        (folder / name).unlink()
+    (folder / ".DS_Store").unlink()
+    (folder / ".DS_Store").symlink_to(folder / "paket.json")
+    assert verify_files(folder, manifest) == ["file not in the manifest: .DS_Store"]
+
+
 def test_p6_a_source_blocked_later_is_said_of_the_package_too(by_hand, tmp_path):
     p = by_hand
     released(p)

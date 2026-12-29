@@ -1078,10 +1078,14 @@ def export_state(row: dict) -> str:
     return "; ".join(said)
 
 
+# macOS Finder writes this file into a folder a person looks at; it is no part of an export and changes none of its files.
+FINDER_FILE = ".DS_Store"
+
+
 def verify_files(out_dir: Path, manifest: dict, manifest_sha256: str | None = None) -> list[str]:
     """Differences between an export folder and its manifest: the manifest file itself against the
-    SHA-256 recorded with the export, and every file it lists (missing, changed or extra files). Asked only for a
-    folder that is found (``folder_found``); one gone meanwhile is named without its path."""
+    SHA-256 recorded with the export, and every file it lists (missing, changed or extra files; ``FINDER_FILE`` is no
+    extra file). Asked only for a folder that is found (``folder_found``); one gone meanwhile is named without its path."""
     if not out_dir.is_dir():
         return ["the export folder is gone"]
     problems, listed = [], {f["path"] for f in manifest["files"]}
@@ -1098,6 +1102,8 @@ def verify_files(out_dir: Path, manifest: dict, manifest_sha256: str | None = No
         elif digest(path.read_bytes()) != entry["sha256"]:
             problems.append(f"file changed: {entry['path']}")
     for path in out_dir.rglob("*"):
+        if path.name == FINDER_FILE and path.is_file() and not path.is_symlink():
+            continue
         if path.is_file() and path.name != "manifest.json" and str(path.relative_to(out_dir)) not in listed:
             problems.append(f"file not in the manifest: {path.relative_to(out_dir)}")
     return problems
