@@ -8,9 +8,11 @@ lesefassung.md --report langfassung.md``): the first report becomes ``index.html
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import datetime
 import re
 
+from open_intelligence.cases.report import QUOTATION_MARKS
 from open_intelligence.knowledge import flowtext, marks
 from open_intelligence.knowledge.lesung import POSITIONS, QUOTED, QUOTING, Reading, ReadingError
 
@@ -250,10 +252,15 @@ def allowed(text: str, entries) -> None:
         raise ReadingError("eine Stelle {{…}} ist nicht lesbar")
 
 
-def allowed_in_article(text: str, entries, spoken) -> None:
+# every sign that opens or closes a quote, also as a name of HTML; ' and ’ except inside a word
+_SIGN = re.compile("[" + re.escape("".join(sorted(QUOTATION_MARKS | frozenset("‚‹›‘″「」『』")))) + r"]|(?<!\w)['’]|['’](?!\w)|&(?!amp;)#?\w+;|</?q\b")
+
+
+def allowed_in_article(text: str, entries, spoken, before_text: str) -> None:
     """``allowed`` for a new version of an article (``lesung_ablage``): it keeps the quotation marks and the marks it
-    had. Words in quotation marks that are new must stand so in the quote of an entry; ``spoken``: those in the text
-    before."""
+    had. New words in quotation marks are refused, also those of an entry: a quote is set with its number, so that it is
+    locked and goes when its place is hidden. ``spoken``: the words in quotation marks in the text before,
+    ``before_text``; a mark more than there (a pair across paragraphs, one alone, an unusual one) is refused too."""
     given = {e["nr"]: e for e in entries if isinstance(e, dict) and type(e.get("nr")) is int} \
         if isinstance(entries, list) else {}
     for number in [*CITE.findall(text), *LINK.findall(text)]:
@@ -264,12 +271,13 @@ def allowed_in_article(text: str, entries, spoken) -> None:
 
     def flat(words: str) -> str:
         return re.sub(r"[\s\u00ad-]+", "", words).casefold()
-    known = [flat(e["zitat"]) for e in given.values() if isinstance(e.get("zitat"), str)]
     before = {flat(words) for words in spoken}
-    for words in flowtext.spoken(text):
-        if flat(words) not in before and not any(flat(words) in quote for quote in known):
-            raise ReadingError("Worte in Anführungszeichen, die weder im bisherigen Artikel noch in einem Zitat deiner "
-                               "Einträge stehen")
+    more = Counter(_SIGN.findall(text)) - Counter(_SIGN.findall(before_text))
+    across = re.sub(r"\n\s*\n", " ", text)        # a pair of marks may stand in two paragraphs
+    before |= {flat(words) for words in flowtext.spoken(re.sub(r"\n\s*\n", " ", before_text))}
+    if more or any(flat(words) not in before for words in (*flowtext.spoken(text), *flowtext.spoken(across))):
+        raise ReadingError("neue Worte in Anführungszeichen; ein Zitat setzt du nur als eigenen Absatz „> {{Nummer}}“ "
+                           "(auch ein Apostroph am Ende eines Worts zählt als Zeichen)")
 
 
 def paragraphs(text: str) -> list[str]:

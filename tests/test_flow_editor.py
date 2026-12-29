@@ -196,6 +196,22 @@ def test_e3_a_quote_that_cannot_be_used_now_is_counted_and_not_offered(t):
     assert "1 weitere ist gerade nicht verwendbar" in page
 
 
+def test_e3_the_list_asks_only_as_far_as_its_page_needs(t, monkeypatch):
+    monkeypatch.setattr(editor, "OFFERED", 2)
+    for text in ("Vertraulich nennt", "Der Musterverband", "nimmt Stellung", "Inländische Fonds", "begrüßen wir"):
+        t["k"].add_verbatim_claim(sha256=t["letter"].sha256, quote=text, actor="jutta", case="f")
+    real, asked = Articles.claim_repeats_hidden, []
+    monkeypatch.setattr(editor, "_quotes", lambda _, claims: {c: {"text": f"T{c}", "usable": True} for c in claims})
+    monkeypatch.setattr(Articles, "claim_repeats_hidden", lambda self, c, *a: asked.append(c) or real(self, c, *a))
+
+    def listed(page):
+        asked.clear()
+        found = t["c"].get(f"{HERE}/zitate?quelle=fall:f&seite={page}").text
+        return [int(n) for n in re.findall(r'data-a="(\d+)"', found)], len(asked), "Nächste" in found, "Vorherige" in found
+    assert listed(1) == ([1, 2], 3, True, False) and listed(2) == ([3, 4], 5, True, True)
+    assert listed(3) == ([5], 5, False, True) == listed(99)
+
+
 def test_e3_the_printed_notes_name_no_source_of_a_hidden_quote(t):
     claim = with_quote(t)
     assert "Dokument letter" in t["c"].get(f"{HERE}?ansicht=druck").text

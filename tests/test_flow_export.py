@@ -89,6 +89,10 @@ def released(t) -> None:
     articles.set_status("kosten", "approved", actor="jutta", purpose=PURPOSE)
 
 
+def seen(page: str) -> str:
+    return re.search(r'name="bilder" value="([^"]*)"', page)[1]
+
+
 def packages(t) -> Packages:
     return Packages(Articles(KnowledgeStore(t["ctx"], AUTH)))
 
@@ -237,6 +241,18 @@ def test_p3_a_hidden_quote_behind_a_sentence_stops_the_package(p, tmp_path):
     said = refused(p, tmp_path)
     assert "inzwischen gesperrt" in said and DEMAND not in said
     assert "inzwischen gesperrt" in checked(p)
+
+
+def test_p3_a_result_older_than_a_deletion_is_said_so(p):
+    """Another document of the case was deleted with its hidden quote: there is no block to lift."""
+    from open_intelligence.acquisition.deletion import delete_original
+    released(p)
+    p["k"].add_verbatim_claim(sha256=p["law"].sha256, quote="Erlaubt sind inländische Fonds.", actor="jutta", case="f")
+    hide_quote(p, "law", "Erlaubt sind inländische Fonds.")
+    assert "Löschung" not in checked(p)
+    assert delete_original(p["ctx"], CONSENT, p["law"].retrieval_id, actor="jutta").complete
+    said = checked(p)
+    assert "älter als eine Löschung" in said and "hebe die Sperre auf" not in said
 
 
 def test_p3_a_document_of_a_case_behind_a_note_counts_without_any_research(by_hand, tmp_path):
@@ -415,7 +431,6 @@ def test_p3_a_covered_name_of_a_source_stops_the_package(p, tmp_path, monkeypatc
      "Fußnote 7 steht so nicht"),
     (lambda b: b.replace("KI.[1](https://example.org/gesetz.pdf#page=3)", "KI.[1](https://example.org/anders.pdf)"),
      "Fußnote 1 steht so nicht"),
-    (lambda b: b.replace("bild:weg.svg", "bild:fehlt.svg"), "fehlt.svg: dieses Bild gibt es nicht"),
     (lambda b: b.replace("Ein dritter Satz", "{{12}} Ein dritter Satz"), "Marke des Programms"),
     (lambda b: b.replace("2. [Brief", "1. [Brief"), "die Nummer 1 steht zweimal"),
     (lambda b: b.replace("\n2. [Brief", "\n\nSiehe[1](https://example.org/gesetz.pdf#page=3)\n\n2. [Brief"),
@@ -426,6 +441,26 @@ def test_p4_what_a_reader_could_not_use_stops_the_package(p, tmp_path, how, why)
     change(p, how)
     released(p)
     assert why in refused(p, tmp_path)
+
+
+@pytest.mark.parametrize("title, seo, picture, why", [
+    ("Kosten [[A1]]", {}, "Weg", "im Titel steht noch eine Marke"), ("Kosten[1](https://e.org/a)", {}, "Weg", "im Titel steht ein Link"),
+    ("Kosten", {"titel": "Kosten {{12}}"}, "Weg", "(Suchtitel) steht noch eine Marke"),
+    ("Kosten", {}, "Weg {{nr 3}}", "in einer Bildbeschreibung steht noch eine Marke")])
+def test_p4_a_mark_in_a_plain_field_stops_the_package(p, title, seo, picture, why):
+    """These fields go out as they are typed. The article is no released one here: only what is said of the field counts."""
+    from open_intelligence.knowledge import flowtext
+    raw = {"title": title, "number": 1, "body": flowtext.with_seo(f"# Kosten\n\n![{picture}](bild:weg.svg)\n", {**SEO, **seo})}
+    obstacles = []
+    packages(p)._package("kosten", raw, {"approval": None, "sources": [], "claims": []}, obstacles, [])
+    assert any(why in o for o in obstacles), obstacles
+
+
+def test_p4_a_title_loses_its_signs(p, tmp_path):
+    change(p, lambda b: b.replace("# Kosten", "# *Kosten* 2027", 1))
+    released(p)
+    export(p, tmp_path)
+    assert json.loads((tmp_path / "paket" / "paket.json").read_text())["titel"] == "Kosten 2027"
 
 
 def test_p4_a_quote_without_proof_is_named():
@@ -453,6 +488,10 @@ def test_p4_without_the_fields_for_search_engines_there_is_no_package(p, tmp_pat
     '<g xmlns="http://www.w3.org/2000/svg"/>',
     '<svg xmlns="http://www.w3.org/2000/svg"><rect style="fill:\\75rl(https://e.org/a)"/></svg>',
     '<svg xmlns="http://www.w3.org/2000/svg"><rect style="fill:image-set(\'https://e.org/a\' 1x)"/></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg"><rect cursor="image-set(\'https://e.org/a\' 1x), auto"/></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg"><rect cursor="\\75rl(https://e.org/a), auto"/></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg"><rect filter="\\75rl(https://e.org/a)"/></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg"><rect mask="src(\'https://e.org/a\')"/></svg>',
     '<?xml version="1.0" encoding="utf-7"?><svg xmlns="http://www.w3.org/2000/svg"/>',
     '<!DOCTYPE svg [<!ENTITY a "b">]><svg xmlns="http://www.w3.org/2000/svg"/>', "<html/>", "kein Bild"])
 def test_p5_a_drawing_that_could_run_or_load_something_is_refused(bad):
@@ -471,6 +510,74 @@ def test_p5_the_words_of_a_drawing_are_read_and_another_picture_must_be_one():
         picture_words("a.png", b"<html>")
 
 
+def test_p5_a_drawing_may_use_its_own_parts_and_turn_them():
+    drawn = ('<svg xmlns="http://www.w3.org/2000/svg"><g transform="skewX(3) rotate(2)" aria-label="Kosten (in Euro)">'
+             '<rect fill="url(#a)" stroke="rgb(1,2,3)" clip-path="url(#b)"/></g></svg>')
+    assert "Kosten (in Euro)" in picture_words("a.svg", drawn.encode())
+
+
+def test_p5_a_picture_changed_after_the_release_does_not_go_out(p, tmp_path):
+    released(p)
+    assert packages(p).preflight("kosten", purpose=PURPOSE)["obstacles"] == []
+    (p["folder"] / "weg.svg").write_text(SVG.replace("Der Weg", "Ein anderer Weg"))
+    assert "Bild weg.svg wurde nach der Freigabe geändert" in refused(p, tmp_path)
+    page = p["c"].get(HERE).text
+    assert "nicht das, mit dem du diese Fassung freigegeben hast" in page and "Für Denkgut ausgeben" not in page
+    number = str(p["texts"].version("kosten")["number"])
+    assert post(p["c"], f"{HERE}/freigeben", page, basis_version=number, bilder=seen(page)).status_code == 303
+    assert "Für Denkgut ausgeben" in p["c"].get(HERE).text and str(p["texts"].version("kosten")["number"]) == number
+    export(p, tmp_path)
+    assert "Ein anderer Weg" in (tmp_path / "paket" / "bilder" / "weg.svg").read_text()
+
+
+def test_p5_a_release_from_before_pictures_were_bound_is_asked_again(p, tmp_path, monkeypatch):
+    with monkeypatch.context() as m:
+        m.setattr(flowexport, "picture_sums", lambda body, folder: {})
+        released(p)
+    assert "gehört noch nicht zu ihr; gib den Artikel neu frei" in refused(p, tmp_path)
+    assert "Mit diesem Bild freigeben" in p["c"].get(HERE).text
+
+
+def test_p5_a_missing_or_unusable_picture_costs_no_release(p, tmp_path):
+    released(p)
+    articles = Articles(KnowledgeStore(p["ctx"], AUTH))
+    articles.set_status("kosten", "approved", actor="jutta", purpose="Weitergabe")
+    export(p, tmp_path)
+    number = str(p["texts"].version("kosten")["number"])
+    drawing = p["folder"] / "weg.svg"
+    for change_it, why in ((drawing.unlink, "gibt es nicht"),
+                           (lambda: drawing.write_text(SVG.replace("<title>", "<script/><title>")), "nichts zu suchen")):
+        change_it()
+        page = p["c"].get(HERE).text
+        assert why in page and "freigeben</button>" not in page and "Für Denkgut ausgeben" not in page
+        assert post(p["c"], f"{HERE}/freigeben", page, basis_version=number).status_code == 400
+        assert p["texts"].version("kosten")["status"] == "approved"
+        assert Exporter(articles).exports("kosten")[0]["holds"]
+    drawing.write_text(SVG.replace("Der Weg", "Neuer Weg"))
+    page = p["c"].get(HERE).text
+    assert post(p["c"], f"{HERE}/freigeben", page, basis_version=number, bilder=seen(page)).status_code == 303
+    assert sorted(a["purpose"] for a in p["texts"].version("kosten")["approvals"]) == sorted(["Weitergabe", PURPOSE])
+    with pytest.raises(KnowledgeError, match="already approved"):
+        articles.set_status("kosten", "approved", actor="jutta", purpose=PURPOSE)
+
+
+def test_p5_a_picture_changed_since_she_opened_the_page_is_not_released(p):
+    page, number = p["c"].get(HERE).text, str(p["texts"].version("kosten")["number"])
+    (p["folder"] / "weg.svg").write_text(SVG.replace("Der Weg", "Ein anderer Weg"))
+    answer = post(p["c"], f"{HERE}/freigeben", page, basis_version=number, bilder=seen(page))
+    assert answer.status_code == 400 and "seit du die Seite geöffnet hast" in answer.text
+    assert p["texts"].version("kosten")["status"] == "draft"
+
+
+def test_p5_a_text_whose_picture_is_missing_is_not_released(p):
+    (p["folder"] / "weg.svg").unlink()
+    with pytest.raises(KnowledgeError, match="cannot approve: Bild weg.svg: dieses Bild gibt es nicht"):
+        released(p)
+    answer = post(p["c"], f"{HERE}/freigeben", p["c"].get(HERE).text,
+                  basis_version=str(p["texts"].version("kosten")["number"]))
+    assert answer.status_code == 400 and "Freigabe nicht möglich: Bild weg.svg" in answer.text
+
+
 def test_p5_hidden_wording_in_a_drawing_stops_the_package(p, tmp_path):
     (p["folder"] / "weg.svg").write_text(SVG.replace("Der Weg", DEMAND))
     without_the_locked_quote(p)
@@ -487,7 +594,7 @@ def test_p7_the_button_puts_the_package_into_a_folder_and_says_that_nothing_is_p
     assert "Für Denkgut ausgeben" not in p["c"].get(HERE).text
     page = p["c"].get(HERE).text
     number = str(p["texts"].version("kosten")["number"])
-    assert post(p["c"], f"{HERE}/freigeben", page, basis_version=number).status_code == 303
+    assert post(p["c"], f"{HERE}/freigeben", page, basis_version=number, bilder=seen(page)).status_code == 303
     page = p["c"].get(HERE).text
     form = re.search(r'<form[^>]*action="/artikel/kosten/export".*?</form>', page, re.S)[0]
     fields = dict(re.findall(r'name="(purpose|folder|basis_version)" value="([^"]*)"', form))
@@ -506,9 +613,9 @@ def test_p7_the_button_puts_the_package_into_a_folder_and_says_that_nothing_is_p
 
 
 def test_p7_a_refusal_leads_back_to_the_article_in_plain_words(p):
-    (p["folder"] / "weg.svg").unlink()
     released(p)
     page = p["c"].get(HERE).text
+    (p["folder"] / "weg.svg").unlink()
     form = re.search(r'<form[^>]*action="/artikel/kosten/export".*?</form>', page, re.S)[0]
     fields = dict(re.findall(r'name="(purpose|folder|basis_version)" value="([^"]*)"', form))
     started = post(p["c"], "/artikel/kosten/export", page, **fields)

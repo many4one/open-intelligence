@@ -12,7 +12,8 @@ It is made by ``Exporter`` with its checks, its staging, its decision and its re
   proof that somebody compared the sentence with it;
 - **what is blocked** also counts for these: nothing goes out while a document behind a note is blocked or a quote
   behind a sentence is hidden, though no claim of the text names it;
-- **the pictures**: read from the folder of the workspace, an SVG only if nothing in it can run or load anything, and
+- **the pictures**: read from the folder of the workspace, only as they were when the text was released (the approval
+  binds their SHA-256), an SVG only if nothing in it can run or load anything, and
   its words are examined like a field of the text.
 
 ``notices`` say what is no obstacle and what a person should know before publishing. They go into ``paket.json`` as
@@ -55,6 +56,7 @@ _ENTRY = re.compile(r"\(Nr\. \d+(?:, \d+)*\)")
 _DRAWN = frozenset("svg g title desc rect text tspan line circle ellipse path polyline polygon defs linearGradient "
                    "radialGradient stop clipPath marker symbol use".split())
 _CALLS = frozenset("url rgb rgba hsl hsla translate rotate scale matrix".split())     # what a style may call
+_LOADING = re.compile("fill|stroke|filter|mask|clip-path|cursor|color|marker(?:-start|-mid|-end)?|(?:stop|flood|lighting)-color")
 _SIGNS = {"png": (b"\x89PNG\r\n\x1a\n",), "jpg": (b"\xff\xd8\xff",), "webp": (b"RIFF",)}
 
 
@@ -77,6 +79,27 @@ def read_picture(folder: Path, name: str, *, limit: int = MAX_PICTURE) -> bytes:
     if len(data) > limit:
         raise ValueError("dieses Bild ist zu groß")
     return data
+
+
+def picture_sums(body: str, folder: Path) -> dict[str, str]:
+    """{name: SHA-256} of the pictures ``body`` shows, read now: what a release binds. ValueError names one that is not
+    there or could not go out (``picture_words``)."""
+    sums = {}
+    for name in sorted({block.name for block in flowblocks.blocks(body) if block.kind == "picture"}):
+        try:
+            data = read_picture(folder, name)
+            picture_words(name, data)
+            sums[name] = digest(data)
+        except ValueError as error:
+            raise ValueError(f"Bild {name}: {error}") from None
+    return sums
+
+
+def changed_pictures(now: dict[str, str], binding: dict) -> list[str]:
+    """The pictures (``picture_sums``) that are not the ones the approval with this ``binding`` was given for. An
+    approval made before pictures were bound names none, so each counts."""
+    bound = binding.get("pictures") or {}
+    return [name for name, sha in now.items() if bound.get(name) != sha]
 
 
 def picture_words(name: str, data: bytes) -> str | None:
@@ -116,9 +139,10 @@ def picture_words(name: str, data: bytes) -> str | None:
         for key, value in node.attrib.items():
             key = etree.QName(key).localname.casefold()
             loads = key in ("href", "src") and not value.startswith("#")
+            shown = _LOADING.fullmatch(key)      # an attribute of the drawing that is read like a style
             if key.startswith("on") or loads or re.search(r"(?i)url\((?!\s*['\"]?#)|javascript:|@import|expression\(", value):
                 raise ValueError("die Zeichnung lädt oder startet etwas")
-            if key == "style" and ("\\" in value or not _CALLS.issuperset(re.findall(r"([\w-]*)\(", value.casefold()))):
+            if (key == "style" or shown) and ("\\" in value or not _CALLS.issuperset(re.findall(r"([\w-]*)\(", value.casefold()))):
                 raise ValueError("die Zeichnung lädt oder startet etwas")
             words.append(value)
     seen = [part for node in root.iter() if isinstance(node.tag, str) for part in (node.text, *(c.tail for c in node)) if part]
@@ -197,6 +221,11 @@ def _all(value, key: str):
 
 def _notes(value):
     return _all(value, "quelle")
+
+
+def _plain(words: str) -> str:
+    """A title without the signs for bold and italics."""
+    return "".join(run for run, _, _ in flowblocks.runs(words))
 
 
 def _base(address: str) -> str:
@@ -297,7 +326,20 @@ class Packages(Exporter):
             hints.append(f"Ohne Seitenzahl: Fußnote {_some(without_page)}.")
         if without_quote:
             hints.append(f"Ohne gespeichertes Zitat, nur mit Verweis auf die Quelle: Fußnote {_some(without_quote)}.")
-        pictures, fields = self._pictures([part for part in (*content, *more) if part["art"] == "bild"], obstacles, hints)
+        shown = [part for part in (*content, *more) if part["art"] == "bild"]
+        pictures, fields = self._pictures(shown, obstacles, hints)
+        sums = {name: digest(data) for name, data in pictures.items()}
+        if check["approval"]:       # without one the package is refused already
+            obstacles += [f"Bild {name} wurde nach der Freigabe geändert oder gehört noch nicht zu ihr; gib den Artikel neu frei"
+                          for name in changed_pictures(sums, check["approval"].get("binding") or {})]
+        # these go out as they are typed: a mark of the program or of a note would stand on the page
+        for what, words in (("im Titel", raw["title"] or ""), *((f"in den Angaben für Suchmaschinen ({label})", seo.get(name) or "")
+                                                               for name, label in flowtext.SEO_FIELDS.items()),
+                            *(("in einer Bildbeschreibung", part["beschreibung"]) for part in shown)):
+            if _LEFT.search(words):
+                obstacles.append(f"{what} steht noch eine Marke des Programms ([[…]] oder {{{{…}}}})")
+            elif any(address is not None for _, address in flowblocks.linked(words)):
+                obstacles.append(f"{what} steht ein Link oder eine Fußnote; dort geht nur einfacher Text")
         cited = {found["zitat"] for found in _all([content, more], "zitat")}
         check["package"] = {"content": content, "seo": seo, "rows": rows, "more": more, "quotes": {mark: quote for mark, quote in self._quotes(check).items() if mark in cited},
                             "pictures": pictures, "research": research, "originals": sorted(used)}
@@ -377,7 +419,10 @@ class Packages(Exporter):
                 if nr not in view.by:
                     # not shown any more: nothing goes out while a note may still lead there
                     if address is None or any(_base(address) == _base(a) for a in addresses):
-                        obstacles.append("eine Stelle, auf die sich der Text stützt, ist inzwischen gesperrt oder gerade "
+                        obstacles.append("ein übernommenes Rechercheergebnis ist älter als eine Löschung und lässt sich nicht mehr "
+                                         "prüfen; nimm die Sätze heraus, die sich darauf stützen, oder lass sie neu "
+                                         "recherchieren" if view._repeats.too_old() else
+                                         "eine Stelle, auf die sich der Text stützt, ist inzwischen gesperrt oder gerade "
                                          "nicht prüfbar; nimm den Satz heraus oder hebe die Sperre auf")
                     continue
                 at, d = _number_of(rows, address, label), view.document(entry["kennung"])
@@ -466,7 +511,7 @@ class Packages(Exporter):
             "fassung": {"nummer": raw["number"], "uid": raw["uid"], "sha256": raw["sha256"],
                         "gespeichert_am": raw["created_at"]},
             "freigabe": {"zweck": approval["purpose"], "am": approval["at"], "uid": approval["uid"]},
-            "titel": shown["title"], "form": form, "meinung": flowtext.opinion_line(form), "seo": package["seo"],
+            "titel": _plain(shown["title"]), "form": form, "meinung": flowtext.opinion_line(form), "seo": package["seo"],
             "inhalt": package["content"], "zitate": package["quotes"],
             "quellen": [package["rows"][number] for number in sorted(package["rows"])], "quellentext": package["more"],
             "bilder": pictures, "hinweise": check["hints"]}

@@ -19,8 +19,9 @@ This module writes no file, starts no process and opens no connection.
 from __future__ import annotations
 
 from contextlib import ExitStack, contextmanager
+import copy
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 import hashlib
 import json
 import re
@@ -107,9 +108,24 @@ class Dated:
     def _wordings(self, originals) -> list[re.Pattern]:
         """Every wording hidden here or in the public area of these originals, of any length (the rule for fields
         knows wordings of 20 characters and more). One that cannot be read now refuses."""
+        return self._wordings_and_gone(originals, refuse_gone=True)[0]
+
+    def _wordings_and_gone(self, originals, *, refuse_gone: bool = False) -> tuple[list[re.Pattern], str]:
+        """(``_wordings``, when the last hidden wording was deleted for good with its text, '' if none was): that one
+        cannot be compared with anything any more."""
+        found, gone = [], ""
         with self._stores() as stores:
-            return [source_text.quote_pattern(form, ignorecase=True) for store, db in stores for sha in originals
-                    for row in store._hidden_quotes(db, sha) for form in _forms(store._hidden_wording(row))]
+            for store, db in stores:
+                for row in (row for sha in originals for row in store._hidden_quotes(db, sha)):
+                    wording = store._hidden_wording(row)
+                    if wording is False and not refuse_gone \
+                            and store._own_block(db, "text_version", row["text_version"]) == "deleted":
+                        gone = max(gone, *(at for (at,) in db.execute(
+                            "SELECT at FROM blocks WHERE target_kind = 'text_version' AND target_id = ?",
+                            (row["text_version"],))))
+                        continue
+                    found += [source_text.quote_pattern(form, ignorecase=True) for form in _forms(wording)]
+        return found, gone
 
     def document(self, kennung) -> Document:
         found = self.documents.get(kennung) if isinstance(kennung, str) else None
@@ -155,16 +171,36 @@ class Dated:
 class Repeats(Dated):
     """Whether a text repeats wording hidden for a case: of any length in its originals (also those
     taken out of it: removing a document lifts no block), here or in the public area,
-    and whatever else is hidden here. Not to be checked now counts as yes."""
+    and whatever else is hidden here. Not to be checked now counts as yes.
 
-    def __init__(self, knowledge: KnowledgeStore, case: str):
-        self.k = knowledge
+    ``written``: when the text was written ('' if it is written now). A hidden wording may be deleted for good with its
+    original. The deletion does not reach the tray, so what was written there until then may still hold the words, and
+    nobody can tell: it stays hidden. What is written later is compared with the wordings that are left."""
+
+    def __init__(self, knowledge: KnowledgeStore, case: str, written: str = ""):
+        self.k, self.written, self._gone = knowledge, written, ""
         try:
             held = {d["sha256"] for d in marks.documents(knowledge.ctx, case).values()}
-            self._short = self._wordings(sorted(held | CaseStore(knowledge.ctx).removed_originals(case)))
+            self._short, self._gone = self._wordings_and_gone(
+                sorted(held | CaseStore(knowledge.ctx).removed_originals(case)))
         except (KnowledgeError, CaseError):
             self._short = None
         self._texts = articles.Articles(knowledge)._hidden_texts(record=False)
+
+    def of(self, written: str) -> Repeats:
+        """The same for a text of another time."""
+        other = copy.copy(self)
+        other.written = written
+        return other
+
+    def too_old(self) -> bool:
+        """Whether the text is from before a deletion after which nobody can compare it any more."""
+        if not self._gone or not self.written:
+            return False
+        try:
+            return datetime.fromisoformat(self.written) <= datetime.fromisoformat(self._gone)
+        except (TypeError, ValueError):
+            return True
 
     def look_up(self, texts) -> None:
         """Ask for many texts at once; ``__call__`` then answers without a search of its own."""
@@ -174,7 +210,7 @@ class Repeats(Dated):
         if not text.strip():
             return False
         plain = re.sub(r"[*_`]+", "", text)     # emphasis inside a wording does not make it another one
-        return self._short is None or any(p.search(t) for p in self._short for t in (text, plain)) \
+        return self._short is None or self.too_old() or any(p.search(t) for p in self._short for t in (text, plain)) \
             or self._texts.reason(articles._text(text)) is not None
 
 
@@ -223,8 +259,9 @@ class Reading(Dated):
     def _labels(self, labels: dict[str, str]) -> dict[str, str]:
         """The labels, one that repeats wording hidden here or in the public area replaced."""
         try:
-            short = self._wordings(self._originals)
-        except KnowledgeError:      # a hidden wording that cannot be read: any label might repeat it
+            taken_out = CaseStore(self.k.ctx).removed_originals(self.case) - set(self._originals)
+            short = self._wordings(self._originals) + self._wordings_and_gone(sorted(taken_out))[0]
+        except (KnowledgeError, CaseError):      # a hidden wording that cannot be read: any label might repeat it
             return dict.fromkeys(labels, LABEL_COVERED)
 
         def clean(fields):

@@ -13,4 +13,4 @@
 {% if r.source %}<p class="muted">{{ r.source }}{% if r.date %}, {{ r.date }}{% endif %}{% if r.page %}, Seite {{ r.page }}{% endif %}</p>{% endif %}
 <button type="button" data-tun="zitat-nehmen">In den Text setzen</button></div>
 {% endfor %}
-{% if not only and pages > 1 %}<p class="knopfreihe">{% if page > 1 %}<button type="button" data-seite="{{ page - 1 }}">Vorherige</button>{% endif %}<span>Seite {{ page }} von {{ pages }}</span>{% if page < pages %}<button type="button" data-seite="{{ page + 1 }}">Nächste</button>{% endif %}</p>{% endif %}
+{% if not only and (page > 1 or more) %}<p class="knopfreihe">{% if page > 1 %}<button type="button" data-seite="{{ page - 1 }}">Vorherige</button>{% endif %}<span>Seite {{ page }}{% if pages %} von {{ pages }}{% endif %}</span>{% if more %}<button type="button" data-seite="{{ page + 1 }}">Nächste</button>{% endif %}</p>{% endif %}

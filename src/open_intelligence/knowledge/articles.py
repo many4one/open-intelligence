@@ -1421,7 +1421,9 @@ class Articles:
         version["events"] = events  # every status change: who, when, why, for which purpose
         approvals = []  # the approvals since the version last left the approved status
         for event in events:
-            approvals = approvals + [event] if event["status"] == "approved" else []
+            # a later approval for the same purpose (the pictures of a flowing text changed) replaces the earlier one
+            approvals = [a for a in approvals if a["purpose"] != event["purpose"]] + [event] \
+                if event["status"] == "approved" else []
         # An approval that a deletion erased the text or the record of (K2, ADR-080 section 3) no longer counts:
         # it is listed as lapsed, with the deletion as its cause, and a person approves the erased text anew.
         version["approvals"] = [a for a in approvals if not a["erased_by"]]
@@ -2767,11 +2769,13 @@ class Articles:
         return case_of_claims(self.k, {row_number(c) for c in claim_marks(body)})
 
     def set_status(self, slug: str, status: str, *, actor: str, note: str = "", purpose: str = "",
-                   case: str | None = None, basis: int | None = None) -> dict:
+                   case: str | None = None, basis: int | None = None, beside: Path | None = None) -> dict:
         """Move the latest version to ``status``. Approval needs a version without problems and states
         its purpose; a further approval of an approved version adds a purpose. An approval binds the
         source marks to the case (``case``, else the case of the cited claims) as they resolve now. A
-        withdrawal needs a note. A new version always starts as draft."""
+        withdrawal needs a note. A new version always starts as draft. The approval of a flowing text also
+        binds the pictures it shows by their SHA-256; ``beside``: the folder their folder lies in, if not the one
+        of the store."""
         if status not in ARTICLE_STATUSES:
             raise KnowledgeError(f"status must be one of {', '.join(ARTICLE_STATUSES)}")
         version = self._raw_version(slug)
@@ -2792,7 +2796,11 @@ class Articles:
         if status == "approved":
             if not purpose.strip():
                 raise KnowledgeError("an approval states its purpose, e.g. 'Weitergabe an …' or 'Veröffentlichung'")
-            if any(a["purpose"] == purpose.strip() for a in version["approvals"]):
+            flowing = flowtext.form_of(version["parser"]) is not None
+            pictures = self._pictures_now(version["body"], beside) if flowing else {}
+            # the same purpose again only for a text whose pictures are not the ones it was approved with
+            if any(a["purpose"] == purpose.strip() and (a["binding"].get("pictures") or {}) == pictures
+                   for a in version["approvals"]):
                 raise KnowledgeError(f"this version is already approved for {purpose.strip()!r}")
             # Every wording has its mark (#207 Paket 12, owner decision 8 of 19.12.2026): a text without one would
             # be overlooked by every look for hidden wording below, so nothing is approved while one is missing.
@@ -2811,7 +2819,6 @@ class Articles:
             if problems:
                 raise KnowledgeError(f"cannot approve: {len(problems)} problems, e.g. passage "
                                      f"{problems[0]['position'] or '–'}: {problems[0]['problem']}")
-            flowing = flowtext.form_of(version["parser"]) is not None
             if flowing:
                 # ADR-082, point 4: a flowing text is released only when a person decided every hint and proposal
                 # of the article, of whatever version (a later version does not make a hint go away).
@@ -2833,6 +2840,8 @@ class Articles:
                 from open_intelligence.cases.store import CaseStore
                 binding = {"case": bound_case, "incarnation": CaseStore(self.k.ctx).incarnation(bound_case),
                            "marks": resolved}
+            if pictures:
+                binding["pictures"] = pictures
         elif purpose.strip() or case:
             raise KnowledgeError("only an approval states a purpose or a case")
         with self.k._transaction() as db:
@@ -2861,6 +2870,14 @@ class Articles:
                                                                                          else {}, sort_keys=True),
                                                            _now(), actor))
         return self.version(slug)
+
+    def _pictures_now(self, body: str, beside: Path | None) -> dict[str, str]:
+        from open_intelligence.knowledge import flowexport, lesung_ablage      # they import this module
+        place = beside or lesung_ablage.beside(self.k.ctx.root).parent
+        try:
+            return flowexport.picture_sums(body, flowexport.picture_folder(place, self.k.ctx))
+        except ValueError as error:
+            raise KnowledgeError(f"cannot approve: {error}") from None
 
     @staticmethod
     def _undecided(db, article_id: int) -> list[int]:

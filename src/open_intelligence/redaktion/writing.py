@@ -399,7 +399,7 @@ async def set_status(request: Request):
     version = articles.set_status(slug, to, actor=config.actor, note=str(form.get("note", "")),
                                   purpose=str(form.get("purpose", "")),
                                   case=str(form.get("case", "")).strip() or None,
-                                  basis=_seen(form))
+                                  basis=_seen(form), beside=config.order_dir.parent)
     return _back(f"/artikel/{slug}", f"Version {version['number']}: {STATUS_NAMES[version['status']]}")
 
 

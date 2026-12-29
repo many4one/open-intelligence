@@ -71,6 +71,9 @@ being sent it. Changes none of them. Independent of the writer and checker of AD
   reach them there; making a report again refuses if a quote may no longer be shown. The same holds for the tray:
   the question and what the session said in its own words stay in the folder until the operator deletes it. The
   pages do not show them while a rule forbids it, and the folder does not move with the store.
+- A hidden wording deleted for good with its original can no longer be compared with anything. What was written in the
+  case until then (questions, results, an article begun before) may still hold it: it stays covered and goes to no
+  session. What is written later is compared with the wordings that are left, so new orders work again.
 - A document without a stored text version is counted as unreadable; no text is gained during a reading.
 - Hidden wording in a text is recognised in its own original only, as everywhere else. What a session puts in
   its own words, or quotes without quotation marks, cannot be recognised as a quote.

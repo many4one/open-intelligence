@@ -639,20 +639,24 @@ def test_every_reason_of_several_is_said_in_german():
             assert ("something nobody worded" in alone) == (one == reasons[6]) and "claim" not in alone
 
 
-def test_a3_requests_without_an_answer_stay_named_beside_the_answer(a):
-    base = f"/auftraege/{a['order']}"
-    a["net"].replies = [ConnectionResetError(), a["net"].replies[0]]
-    page = finished(a["c"], send(a, offered_question(a)))
-    assert "unbeantwortet" not in page.text and len(a["net"].posted) == 2
-    assert "1 Anfrage(n) blieben ohne Antwort" in a["c"].get(f"{base}/nachfrage/1").text
-    assert "1 Anfrage(n)" in shown(a["c"].get(page.headers["location"]).text)
+def test_a3_a_request_whose_connection_broke_is_sent_once_and_named(a):
     for button in ("question", "style"):
         a["net"].posted.clear()
-        a["net"].replies = [ConnectionResetError(), answer("unbrauchbar" if button == "question" else "# N\n\n[[A999]]")]
+        a["net"].replies = [ConnectionResetError(), answer(said(("Zu spät.", [3])))]
         with pytest.raises((QuestionError, FlowRunError)) as caught:
             question(a) if button == "question" else restyle(text_of(a), "text", priced(), actor="jutta", form="essay",
                                                              limit_usd=LIMIT)
-        assert caught.value.unanswered == 1
+        assert caught.value.unanswered == 1 == len(a["net"].posted)
+
+
+def test_a3_requests_without_an_answer_stay_named_beside_the_answer(a):
+    """As a local endpoint may leave them, which is asked again."""
+    page = finished(a["c"], send(a, offered_question(a)))
+    place = a["orders"].folder / a["order"] / "nachfrage-1.json"
+    kept = json.loads(place.read_text())
+    assert kept["unbeantwortet"] == 0 and "blieben ohne Antwort" not in a["c"].get(page.headers["location"]).text
+    place.write_text(json.dumps({**kept, "unbeantwortet": 1}))
+    assert "1 Anfrage(n) blieben ohne Antwort" in a["c"].get(page.headers["location"]).text
 
 
 def test_a1_a_style_ordered_for_a_version_that_is_no_longer_the_latest_is_not_sent(a):

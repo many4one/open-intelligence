@@ -42,6 +42,10 @@ ANTHROPIC_VERSION = "2026-10-21"
 ANTHROPIC_MAX_OUTPUT_TOKENS = 128_000
 
 
+class UnansweredRequest(ConnectionError):
+    """The connection broke after the request was written, or while it was: it may have arrived."""
+
+
 class ModelError(Exception):
     """kind: config | auth | not_found | rate_limited | unavailable | bad_request | invalid_response | refused | truncated
 
@@ -367,7 +371,12 @@ class ModelGuard:
             entry = {"permit": permit, "transmission": protection.UNKNOWN_TRANSMISSION, "response_sha256": None,
                      "answer_sha256": None}
             self._sent.append(entry)
-            answer = connection.request("POST", path, body, headers)      # the very bytes that were decided
+            try:
+                answer = connection.request("POST", path, body, headers)      # the very bytes that were decided
+            except TimeoutError:
+                raise
+            except (OSError, http.client.HTTPException) as error:
+                raise UnansweredRequest(type(error).__name__) from error
             entry.update(transmission=protection.ANSWERED, response_sha256=hashlib.sha256(answer[2]).hexdigest(),
                          answer_sha256=_answer_digest(answer[2], path))
             changed = self._process_changed()
@@ -708,8 +717,8 @@ class AnthropicModel:
     returns its text with ``finish_reason`` ``max_tokens``, for the caller to judge, and raises
     ``ModelError("truncated")`` if the limit was used up before any text (thinking counts against it).
 
-    A request that was written and not answered in time is not sent again: the model may still be writing,
-    and each repetition would be a further paid request. Only a failed connection and a busy endpoint are
+    A request that was written and not answered, in time or at all, is not sent again: the model may still be
+    writing, and each repetition would be a further paid request. Only a connection that could not be opened and a busy endpoint are
     retried, and a busy endpoint not when it says ``x-should-retry: false``."""
 
     def __init__(self, config: ModelConfig, *, post=_no_guard, sleep=time.sleep):
@@ -738,6 +747,9 @@ class AnthropicModel:
             except TimeoutError:        # socket.timeout is this class
                 raise ModelError("unavailable", f"no answer from {self.config.host} within "
                                                 f"{self.config.timeout:g} s; not sent again (OI_MODEL_TIMEOUT)") from None
+            except UnansweredRequest as error:
+                raise ModelError("unavailable", f"the connection to {self.config.host} broke after the request was sent "
+                                                f"({error}); not sent again") from None
             except (urllib.error.URLError, ConnectionError, OSError, http.client.HTTPException) as error:
                 if retries < 2:
                     retries += 1

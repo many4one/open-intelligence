@@ -20,7 +20,7 @@ ausgegebene Pakete nicht verschieben: Der Speicher merkt sich ihren Ort und meld
 | Datei | Inhalt |
 |---|---|
 | `paket.json` | der Artikel in Teilen, Zitate, Quellen, Suchangaben, Bilderliste, Hinweise |
-| `bilder/…` | die Bilder des Artikels, unverändert |
+| `bilder/…` | die Bilder des Artikels, genau die, mit denen er freigegeben wurde |
 | `manifest.json` | Prüfsummen (`files`), Freigabe, geprüfte Quellen, Hilfsmittel; nur für den Betrieb, nie für eine Seite |
 
 ## `paket.json`

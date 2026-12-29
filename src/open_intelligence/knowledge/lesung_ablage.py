@@ -124,11 +124,12 @@ class Orders:
             raise ReadingError("die Schutzstufe dieses Arbeitsbereichs lässt keine externe KI zu; eine Claude-Sitzung "
                                "darf hier nichts lesen")
 
-    def _may_go_out(self, question: str, case: str) -> None:
-        """An order is read by an external model: the level must allow that, and the question repeats nothing hidden."""
+    def _may_go_out(self, question: str, case: str, written: str = "") -> None:
+        """An order is read by an external model: the level must allow that, and the question repeats nothing hidden.
+        ``written``: when it was placed, unless that is now."""
         self._level()
         if articles.plain_field_obstacles(self.k.ctx, self.k.authority, {"die Frage": question}, own=False) \
-                or Repeats(self.k, case)(question):
+                or Repeats(self.k, case, written)(question):
             raise ReadingError("die Frage wiederholt gesperrten Wortlaut, oder das lässt sich gerade nicht prüfen")
 
     def place(self, case: str, question: str, *, actor: str, article: str = "") -> str:
@@ -152,7 +153,7 @@ class Orders:
     def shown(self, orders: list[dict]) -> list[dict]:
         """The orders for a page: a question that repeats wording hidden now, or cannot be checked, is covered."""
         repeats = {case: Repeats(self.k, case) for case in {o["fall"] for o in orders}}
-        return [{**o, "frage": articles.HIDDEN} if repeats[o["fall"]](o["frage"]) else o for o in orders]
+        return [{**o, "frage": articles.HIDDEN} if repeats[o["fall"]].of(o["am"])(o["frage"]) else o for o in orders]
 
     def get(self, order: str) -> dict:
         """The order with its state: ``abgelegt``, a step of ``STEPS``, ``zurueckgezogen`` or ``fertig``."""
@@ -193,15 +194,24 @@ class Orders:
                 lost += 1
         return sorted(found, key=lambda o: (o["am"], o["id"]), reverse=True), lost
 
-    def withdraw(self, order: str, *, actor: str) -> None:
-        if self.get(order)["stand"] in ("fertig", "zurueckgezogen"):
+    def withdraw(self, order: str, *, actor: str) -> dict:
+        """Take an order back and return it as it was. One whose result the article has outgrown would be handed to every
+        session again: it is closed by leaving that result."""
+        found = self.get(order)
+        if self.outdated(found):
+            self.decide(order, found["ergebnisse"][-1], actor=actor, version=None)
+        elif found["stand"] in ("fertig", "zurueckgezogen"):
             raise ReadingError("dieser Rechercheauftrag ist schon fertig oder zurückgezogen")
-        self._write(self._place(order) / "zurueckgezogen.json", {"von": actor, "am": _now()}, new=True)
+        else:
+            self._write(self._place(order) / "zurueckgezogen.json", {"von": actor, "am": _now()}, new=True)
+        return found
 
     def _running(self, order: str) -> dict:
         found = self.get(order)
         if found["stand"] == "zurueckgezogen":
             raise ReadingError("dieser Rechercheauftrag wurde zurückgezogen")
+        if found["artikel"] and found["ergebnisse"] and self.decided(order, found["ergebnisse"][-1]):
+            raise ReadingError("dieser Rechercheauftrag ist erledigt: Über sein letztes Ergebnis wurde entschieden")
         return found
 
     # -- an order for an article ------------------------------------------------------------------------
@@ -287,7 +297,7 @@ class Orders:
         found = self._running(order)
         self._level()
         reading = Reading(self.k, found["fall"])
-        self._may_go_out(found["frage"], found["fall"])     # after the reading began: it notices any block from then on
+        self._may_go_out(found["frage"], found["fall"], found["am"])     # after the reading began: it notices any block from then on
         if not reading.documents:
             raise ReadingError("in diesem Fall darf eine Claude-Sitzung kein Dokument lesen")
         head = f"=== Auftrag {order} | Fall {found['fall']} | {found['stand']}\n{found['frage']}\n"
@@ -318,7 +328,9 @@ class Orders:
                packed.text, "--- Was hinter den Marken steht und Wort für Wort bleibt"]
         out += [f"[[{name}]]: {words}" for name, words in packed.own().items()]
         out += [f"[[A{claim}]]: {words}" for claim, words in sorted(material["quotes"].items())]
-        repeats, whole = Repeats(self.k, case), "\n".join([*out, ""])
+        # from its first version on: a later one may have kept the words
+        begun = min(v["created_at"] for v in store.versions(slug))
+        repeats, whole = Repeats(self.k, case, begun), "\n".join([*out, ""])
         if any(repeats(part) for part in [whole, *packed.own().values(), *material["quotes"].values()]):
             raise ReadingError("im Artikel steht gesperrter Wortlaut, oder das lässt sich gerade nicht prüfen; er geht "
                                "an keine Claude-Sitzung")
@@ -369,7 +381,7 @@ class Orders:
             raise ReadingError(f"der Artikel ist bei Version {now['number']}; nenne mit --artikel-version die Version, "
                                "aus der dein Text entstand, und hole den Artikel neu, wenn es eine andere ist")
         before = packed.unpack(packed.text)
-        lesung_bericht.allowed_in_article(text, entries, flowtext.spoken(before))
+        lesung_bericht.allowed_in_article(text, entries, flowtext.spoken(before), packed.text)
         try:
             body = packed.unpack(text)
         except flowown.PackError as error:

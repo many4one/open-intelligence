@@ -290,9 +290,12 @@ def test_k_a_request_without_an_answer_is_counted(s, net, outside, monkeypatch):
     monkeypatch.setattr(flowroles, "guarded", flowroles.guarded)         # restored after the test
     monkey_sleep(flowroles)
     net.replies = [ConnectionError("x"), answer(f"Ein Satz [[A{claim}]].")]
+    with pytest.raises(flowroles.FlowRunError) as caught:
+        write(articles, claim, limit_usd=LIMIT)
+    assert caught.value.unanswered == 1 == len(net.posted)          # it may have arrived: not sent again
     made = write(articles, claim, limit_usd=LIMIT)
-    assert made["unanswered"] == 1 and len(net.posted) == 2
-    lines = messages.flow_run_lines(made)
+    assert made["unanswered"] == 0
+    lines = messages.flow_run_lines({**made, "unanswered": 1})
     assert any(line.startswith("1 Anfrage(n) blieben ohne Antwort") for line in lines)
 
 

@@ -115,7 +115,9 @@ async def place_order(request: Request):
 @_page_of
 async def withdraw_order(request: Request):
     config, _, _, _, orders = _orders(request)
-    orders.withdraw(request.path_params["id"], actor=config.actor)
+    order = orders.withdraw(request.path_params["id"], actor=config.actor)
+    if (await request.form()).get("artikel") and order["artikel"]:      # the button beside the article
+        return _back(f"/fliesstext/{order['artikel']}", "Auftrag erledigt; der Artikel bleibt, wie er ist")
     return _back("/auftraege", "Auftrag zurückgezogen")
 
 

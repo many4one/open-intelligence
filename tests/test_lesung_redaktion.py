@@ -281,6 +281,35 @@ def test_o3_a_hidden_wording_that_cannot_be_read_hides_every_entry(d, monkeypatc
     assert v.by == {} and all(p is None for p in v.paragraphs())
 
 
+@pytest.mark.parametrize("words", [SECRET, "Erika Muster"])
+def test_o3_after_a_deletion_what_was_written_before_stays_hidden_and_new_orders_work(d, monkeypatch, words):
+    """A wording deleted for good cannot be compared any more. The tray may still hold it: what is older than the
+    deletion is not shown and not given out; what is written later is."""
+    from open_intelligence.acquisition.deletion import delete_original
+    old, asked = deliver(d), d["orders"].place("f", f"Was heißt {words}?", actor="jutta")
+    hide_quote(d, "letter", words)
+    assert delete_original(d["ctx"], CONSENT, d["letter"].retrieval_id, actor="jutta").complete
+    assert view(d, old).by == {} and words not in d["c"].get("/auftraege").text
+    with pytest.raises(ReadingError, match="gesperrten Wortlaut"):
+        d["orders"].hand_out(asked)
+    monkeypatch.setattr(lesung_ablage, "_now", lambda: "2999-01-01T00:00:00+00:00")
+    new = d["orders"].place("f", QUESTION, actor="jutta")
+    assert QUESTION in d["orders"].hand_out(new) and d["orders"].shown([d["orders"].get(new)])[0]["frage"] == QUESTION
+    deliver(d, entries_without_the_letter(d), "# Kosten\n\nEin Satz {{nr 1}}.\n", order=new)
+    assert sorted(view(d, new).by) == [1, 2, 6]
+
+
+def entries_without_the_letter(d) -> list[dict]:
+    from test_lesung import DRAFT, LAW, of
+    r, rule, fund = reading(d), "Die Kosten dürfen höchstens 1,0 Prozent betragen.", "Erlaubt sind inländische Fonds."
+    assert of(r, d["law"]) and rule in LAW and fund in DRAFT
+    return [{"nr": 1, "typ": "regelung", "aussage": "Kosten höchstens 1,0 Prozent", **cite(r, d["law"], rule),
+             "erstmals": cite(r, d["law"], rule)},
+            {"nr": 2, "typ": "regelung", "aussage": "Nur inländische Fonds", **cite(r, d["law"], fund),
+             "erstmals": cite(r, d["draft"], fund)},
+            {"nr": 6, "typ": "fehlen", "aussage": "Keine Angabe zu Altverträgen", "gesucht": "Altvertrag"}]
+
+
 def test_a_document_taken_out_of_the_case_is_not_shown(d):
     order = deliver(d)
     cases = CaseStore(d["ctx"])

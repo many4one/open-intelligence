@@ -23,7 +23,11 @@ ihn einmal frei.
 Fehlt in der neuen Fassung ein Zitat oder eine Quellenangabe, steht das über den Knöpfen.
 
 Hast du inzwischen weitergeschrieben, wartet der Auftrag wieder. Sage noch einmal „Hol die Aufträge ab“, dann kommt die
-Ergänzung in deine neueste Fassung.
+Ergänzung in deine neueste Fassung. Brauchst du sie nicht mehr, klicke auf **Ergänzung nicht mehr nötig**.
+
+Rechercheaufträge und Bilder liegen neben dem Bestand, in den Ordnern `rechercheauftraege` und `bilder`. Lege eine Kopie
+des Bestands deshalb in einen eigenen Ordner und kopiere beide mit. Im selben Ordner würden sich Original und Kopie die
+Aufträge und Bilder teilen.
 
 ## Kurz nachfragen und anderer Stil
 
@@ -46,7 +50,8 @@ Unter dem Artikel stehen Suchtitel, Kurzbeschreibung und Adresse. Sie werden mit
 ## Freigeben
 
 **Gefällt mir – freigeben** gilt für die Fassung, die du gerade siehst. Schreibst du danach weiter, brauchst du eine neue
-Freigabe. Im Internet steht damit noch nichts.
+Freigabe. Das gilt auch, wenn du ein Bild austauschst: Die Freigabe gehört zu genau den Bildern, die du gesehen hast. Im
+Internet steht damit noch nichts.
 
 ## Für Denkgut ausgeben
 

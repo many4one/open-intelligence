@@ -22,7 +22,8 @@ from open_intelligence.data.original_store import StoreError
 from open_intelligence.knowledge import flowown, flowtext, library
 from open_intelligence.knowledge.articles import HIDDEN, Articles
 from open_intelligence.knowledge.export import Exporter
-from open_intelligence.knowledge.flowexport import MAX_PICTURE, PICTURE_TYPES, picture_folder, read_picture
+from open_intelligence.knowledge.flowexport import (MAX_PICTURE, PICTURE_TYPES, changed_pictures, picture_folder,
+                                                    picture_sums, read_picture)
 from open_intelligence.knowledge.flowown import own_places
 from open_intelligence.knowledge.lesung import QUOTED, ReadingError
 from open_intelligence.knowledge.lesung_ablage import MAX_QUESTION
@@ -53,10 +54,14 @@ def edit_page(request: Request, articles: Articles, version: dict, texts: list[s
     level = articles.protection(slug, version["number"])
     waiting = [p for p in articles.proposals(slug) if p["decision"] is None]
     stored = articles.shown(slug, version["number"])[0]["body"] or ""
-    holds, packages = False, []
+    holds, packages, pictures = False, [], []
+    seen, broken = _pictures(request, stored)
     if version["status"] == "approved":
         released = Articles(_stores(request.app.state.config, reference=True)[2])
-        holds = released.approval(slug, version["number"])["holds"]
+        approval = released.approval(slug, version["number"])
+        holds = approval["holds"]
+        granted = next((a for a in approval["approvals"] if a["purpose"] == PURPOSE), None)
+        pictures = changed_pictures(seen, granted["binding"]) if granted else []
         packages = [e for e in Exporter(released).exports(slug) if e["number"] == version["number"]]
     page = _page(request, "flow_edit.html.j2", code=400 if refused else 200, version=version, slug=slug, parts=texts,
                  quotes=[shown[q] for q in quotes], wording=list(shown.values()), hidden=HIDDEN,
@@ -67,7 +72,7 @@ def edit_page(request: Request, articles: Articles, version: dict, texts: list[s
                  outdated=sum(p["rewrite"] and p["number"] != version["number"] for p in waiting),
                  seo=version["seo"], seo_fields=flowtext.SEO_FIELDS, seo_limits=flowtext.SEO_LIMITS, versions=articles.versions(slug),
                  own=own_places(stored, articles.own_text(slug, version["number"])),
-                 holds=holds, packages=packages, purpose=PURPOSE,
+                 holds=holds, pictures=pictures, broken=broken, seen=_as_seen(seen), packages=packages, purpose=PURPOSE,
                  folder=f"{slug}-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}",
                  draft=version["status"] in ("draft", "in_review"), states=STATES,
                  mine=[o for o in orders.for_article(slug) if o["stand"] != "zurueckgezogen"],
@@ -77,6 +82,20 @@ def edit_page(request: Request, articles: Articles, version: dict, texts: list[s
                  and level is not None and protection.allows(level, protection.Endpoint.EXTERNAL))
     page.headers["Content-Security-Policy"] = EDITOR_CSP
     return page
+
+
+def _pictures(request: Request, body: str) -> tuple[dict[str, str], str]:
+    """(the pictures ``body`` shows with their SHA-256, or why one of them cannot go out)."""
+    config, ctx, _, _, _ = _orders(request)
+    try:
+        return picture_sums(body, picture_folder(config.order_dir.parent, ctx)), ""
+    except ValueError as error:
+        return {}, str(error)
+
+
+def _as_seen(pictures: dict[str, str]) -> str:
+    """The pictures a page showed, for its form: a release is one of what the person saw."""
+    return " ".join(f"{name}:{sha}" for name, sha in sorted(pictures.items()))
 
 
 def _case_of(articles: Articles, quotes: list[int]) -> str:
@@ -151,6 +170,19 @@ def _page_of_rows(rows: list, asked: str | None) -> tuple[list, int, int]:
     return rows[(page - 1) * OFFERED:page * OFFERED], page, pages
 
 
+def _next_rows(rows: list, asked: str | None, may_show) -> tuple[list, int, bool]:
+    """(a page of the ``rows`` that ``may_show``, its number, whether more follow). Asks one row after the other and only as
+    far as the page needs: each answer reads the store, and a case may hold thousands."""
+    page, found = max(1, page_number(asked)), []
+    for row in rows:
+        if may_show(row):
+            found.append(row)
+            if len(found) > page * OFFERED:
+                break
+    page = min(page, max(1, -(-len(found) // OFFERED)))
+    return found[(page - 1) * OFFERED:page * OFFERED], page, len(found) > page * OFFERED
+
+
 def _finds(search: str, *texts) -> bool:
     text = " ".join(t for t in texts if t).casefold()
     return all(word in text for word in search.casefold().split())
@@ -169,13 +201,14 @@ async def offered_quotes(request: Request):
     if not chosen and known:
         chosen = f"fall:{known[0]['name']}"
     kind, _, name = chosen.partition(":")
-    values = dict(cases=known, orders=finished, chosen=chosen, search=search, number=None, rows=[], page=1, pages=1,
-                  unusable=0)
+    values = dict(cases=known, orders=finished, chosen=chosen, search=search, number=None, rows=[], page=1, pages=None,
+                  more=False, unusable=0)
     if kind == "auftrag":
         view = View(knowledge, orders.result(name))
         rows = [{**view.row(e), "vom": view.document(e["kennung"]).date} for e in view.by.values() if e["typ"] in QUOTED]
         rows = [r for r in rows if _finds(search, r["zitat"], r["aussage"], r["dokument"], r.get("wer"))]
         rows, values["page"], values["pages"] = _page_of_rows(rows, params.get("seite"))
+        values["more"] = values["page"] < values["pages"]
         values.update(rows=[{"nr": r["nr"], "text": r["zitat"], "said": r["aussage"], "source": r["dokument"],
                              "date": _day(r["vom"]), "page": r["seite"]} for r in rows],
                       number=view.result["nummer"], order=name, unusable=view.hidden)
@@ -184,8 +217,8 @@ async def offered_quotes(request: Request):
         rows = [c for c in knowledge.claims(case=name) if c.get("rendering") == "woertlich" and c["text"] is not None
                 and _finds(search, c["text"])]
         gate = articles._hidden_texts(record=False) if rows else None
-        rows = [c for c in rows if not articles.claim_repeats_hidden(c["id"], c["text"], gate)]
-        rows, values["page"], values["pages"] = _page_of_rows(rows, params.get("seite"))
+        rows, values["page"], values["more"] = _next_rows(
+            rows, params.get("seite"), lambda c: not articles.claim_repeats_hidden(c["id"], c["text"], gate))
         shown = _quotes(articles, [c["id"] for c in rows])
         usable = [c["id"] for c in rows if shown[c["id"]]["usable"] and articles._locked_quote(c["id"]) is None]
         values.update(rows=[{"claim": c, "text": shown[c]["text"]} for c in usable], unusable=len(rows) - len(usable))
@@ -286,7 +319,12 @@ async def release(request: Request):
     config, _, version, _ = _flow(request)
     # her click is the decision that its sources may be cited outside, as for an export; what a source forbids stays forbidden
     articles = Articles(_stores(config, reference=True)[2])
-    slug, basis = request.path_params["slug"], _number(await request.form(), "basis_version")
+    form = await request.form()
+    slug, basis = request.path_params["slug"], _number(form, "basis_version")
+    seen, broken = _pictures(request, version["body"] or "")
+    if not broken and _as_seen(seen) != str(form.get("bilder", "")):
+        raise InputError("ein Bild des Artikels wurde geändert, seit du die Seite geöffnet hast; lade sie neu und sieh dir "
+                         "das Bild an, bevor du freigibst")
     if version["number"] == basis:
         for proposal in articles.proposals(slug):       # another style of an earlier version can only be left; the page says so
             if proposal["rewrite"] and proposal["decision"] is None and proposal["number"] != basis:
@@ -294,7 +332,8 @@ async def release(request: Request):
     if version["status"] == "draft":
         articles.set_status(slug, "in_review", actor=config.actor, basis=basis)
     try:
-        articles.set_status(slug, "approved", actor=config.actor, purpose=PURPOSE, basis=basis)
+        articles.set_status(slug, "approved", actor=config.actor, purpose=PURPOSE, basis=basis,
+                            beside=config.order_dir.parent)
     except (KnowledgeError, StoreError):
         if version["status"] == "draft" and articles.version(slug)["number"] == basis:
             articles.set_status(slug, "draft", actor=config.actor, basis=basis)      # nothing was released: as it was

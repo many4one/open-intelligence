@@ -69,7 +69,7 @@ Die wörtliche Aussage nennt im Übungsbestand den Dateinamen („Laut 02-stellu
 
 5. Neben jedem Zitat steht **In meinen Text übernehmen**, auch unter der Antwort auf eine Nachfrage. Du wählst deinen Text und die Stelle, dann **Zitat einfügen**. Es entsteht eine neue Version mit dem Zitat, die bisherige bleibt erhalten. Zwischen zwei Punkten einer Liste und im Teil „Was geprüft ist und was nicht“ kann kein Zitat stehen.
 
-Die Auswertung ist die Deutung einer KI. Das Programm prüft nur, dass jedes Zitat wörtlich im Original steht. Einen solchen Text kannst du noch nicht aus der Redaktion exportieren.
+Die Auswertung ist die Deutung einer KI. Das Programm prüft nur, dass jedes Zitat wörtlich im Original steht. Ein freigegebener Text geht als Paket für denkgut.eu hinaus; wie das geht, steht in [redaktion-editor.md](redaktion-editor.md).
 
 ## Kurz nachfragen und den Stil ändern
 
@@ -78,13 +78,13 @@ Beides läuft direkt in der Redaktion und kostet Geld. Der erste Klick schätzt 
 Einmal vorher einrichten: `scripts/claude-schluessel.sh` aufrufen (siehe unten, „Schlüssel eintragen“) und die Redaktion neu starten.
 
 - **Kurz nachfragen** steht auf der Seite eines fertigen Rechercheauftrags. Claude bekommt deine Frage und bis zu 60 Einträge, in denen Wörter deiner Frage vorkommen. Frage deshalb mit den Wörtern, die in den Dokumenten stehen, etwa „Garantie“ oder „GDV“. Neben jedem Absatz der Antwort stehen die Nummern der Einträge und ihre Zitate. Die Dokumente liest Claude dafür nicht neu; für Neues lege einen Rechercheauftrag an.
-- **Anderer Stil** steht auf der Seite deines Textes. Du wählst eine Form und schreibst dazu, was du möchtest, zum Beispiel „als Brief, höchstens eine Seite“. Claude schreibt den ganzen Text neu, auch deine Absätze. Du bekommst einen Vorschlag und entscheidest: übernehmen oder verwerfen. Dein bisheriger Text bleibt als Version erhalten. Die Seite nennt neue Zahlen, neue Anführungszeichen und weggelassene Zitate; dort schaust du zuerst hin.
+- **Anderer Stil** steht auf der Seite deines Textes. Du wählst eine Form und schreibst dazu, was du möchtest, zum Beispiel „als Brief, höchstens eine Seite“. Claude schreibt den Text neu. Was du selbst geschrieben hast, bleibt Wort für Wort stehen, die festen Zitate auch. Du bekommst einen Vorschlag und entscheidest: übernehmen oder verwerfen. Dein bisheriger Text bleibt als Version erhalten. Die Seite nennt neue Zahlen, neue Anführungszeichen und weggelassene Zitate; dort schaust du zuerst hin.
 
 Ob die Sätze stimmen, prüft nur du. Verwirft das Programm eine Antwort, kostet sie trotzdem Geld; der Betrag steht dabei.
 
 ## Mit Claude schreiben und prüfen (zum Üben)
 
-Ein Modell schreibt einen Entwurf, ein zweiter Lauf prüft ihn. Beides sind nur Vorschläge: Am Text ändert sich erst etwas, wenn du einen Vorschlag übernimmst. Dafür gibt es noch keine Seite in der Redaktion. Der Fließtext **musterrente-bericht** steht dort zwar in der Liste der Artikel, und du kannst ihn dort lesen und seinen Text ändern. Seine Passagen werden nicht einzeln geprüft; Freigabe und Export gibt es für ihn dort noch nicht. Zum Schreiben und Prüfen tippst du Kommandos in ein Terminal-Fenster, im Ordner des Programms. Jede Angabe schreibst du ganz aus (`--schaetzen`, nicht `--schaetz`). Jedes Kommando beginnt so:
+Ein Modell schreibt einen Entwurf, ein zweiter Lauf prüft ihn. Beides sind nur Vorschläge: Am Text ändert sich erst etwas, wenn du einen Vorschlag übernimmst. Dafür gibt es noch keine Seite in der Redaktion. Der Fließtext **musterrente-bericht** steht dort zwar in der Liste der Artikel, und du kannst ihn dort lesen und seinen Text ändern. Seine Passagen werden nicht einzeln geprüft; du gibst ihn als Ganzes auf seiner Seite frei und kannst ihn danach als Paket ausgeben. Zum Schreiben und Prüfen tippst du Kommandos in ein Terminal-Fenster, im Ordner des Programms. Jede Angabe schreibst du ganz aus (`--schaetzen`, nicht `--schaetz`). Jedes Kommando beginnt so:
 
 ```
 scripts/fliesstext.sh DEIN-UEBUNGSORDNER uebung …

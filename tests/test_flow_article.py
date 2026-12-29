@@ -217,6 +217,24 @@ def test_w3_an_article_she_wrote_on_meanwhile_is_not_overwritten_and_the_order_w
     assert MINE in t["c"].get(f"{HERE}/nachtrag/{order}").text
 
 
+def test_w3_an_outgrown_order_can_be_closed_and_is_not_given_out_again(t):
+    order = ordered(t)
+    extended(t, order)
+    page = t["c"].get(HERE).text
+    assert "nicht mehr nötig" not in page
+    assert post(t["c"], f"/auftraege/{order}/zurueckziehen", page).status_code == 400       # it waits for her decision
+    write(t)
+    page = t["c"].get(HERE).text
+    assert "Ergänzung nicht mehr nötig" in page
+    closed = post(t["c"], f"/auftraege/{order}/zurueckziehen", page, artikel="kosten")
+    assert closed.status_code == 303 and closed.headers["location"].startswith(f"{HERE}?")
+    assert not t["orders"].outdated(t["orders"].get(order)) and MINE in body(t)
+    assert QUESTION not in t["c"].get(HERE).text.split('id="nachfragen"')[0]
+    with pytest.raises(ReadingError, match="ist erledigt"):        # a session that was still at work on it
+        extended(t, order)
+    assert post(t["c"], f"/auftraege/{order}/zurueckziehen", page).status_code == 400
+
+
 def test_w3_she_can_leave_the_new_version(t):
     order = ordered(t)
     extended(t, order)
@@ -228,6 +246,11 @@ def test_w3_she_can_leave_the_new_version(t):
 @pytest.mark.parametrize("change, reason", [
     (lambda x: x.replace("[[E1]]", ""), "Marke"), (lambda x: x + "\n\n[mehr](https://anderswo.example/x)", "Internetadresse"),
     (lambda x: x + "\n\n> [[A77]]", "eigenen Marke"), (lambda x: x + "\n\nEr sagte „nie gesagt“.", "Anführungszeichen"),
+    (lambda x: x + f"\n\nEr schrieb: „{DEMAND}“", "Anführungszeichen"),       # also the words of an entry
+    (lambda x: x + "\n\nEr sagte „nie\n\ngesagt“.", "Anführungszeichen"), (lambda x: x + "\n\nEr sagte „nie gesagt.", "Anführungszeichen"),
+    (lambda x: x + "\n\nEr sagte ″nie gesagt″.", "Anführungszeichen"),
+    (lambda x: x + "\n\nEr sagte &#8222;nie gesagt&#8220;.", "Anführungszeichen"),
+    (lambda x: x + "\n\nEr sagte &bdquo;nie gesagt&ldquo;.", "Anführungszeichen"),
     (lambda x: x + "\n\nSo {{nr 5}}.", "kein Eintrag mit Zitat"),
     (lambda x: x + "\n\n> Erfunden.\n> — Kim Muster, 2026-12-01", "Gespräch|Anführung|Zitat")])
 def test_w3_a_result_that_would_change_what_must_stay_is_not_taken(t, change, reason):
@@ -247,6 +270,36 @@ def test_w4_a_new_version_that_rests_on_something_hidden_is_neither_shown_nor_ta
     assert refused.status_code == 400 and DEMAND not in shown(refused.text)
     assert post(t["c"], f"{place}/uebernehmen", page, ergebnis="1").status_code == 400
     assert t["texts"].version("kosten")["number"] == 1
+
+
+def test_w3_words_put_in_the_place_of_a_quote_that_stood_there_are_new():
+    from open_intelligence.knowledge.lesung_bericht import allowed_in_article
+    before = "# T\n\nSie nannte es „viel zu teuer“."
+    allowed_in_article("# T\n\nAnders: Sie nannte es „viel zu teuer“.", [], flowtext.spoken(before), before)
+    with pytest.raises(ReadingError, match="neue Worte in Anführungszeichen"):
+        allowed_in_article(before.replace("viel zu teuer", "nie gesagt"), [], flowtext.spoken(before), before)
+    with pytest.raises(ReadingError, match="neue Worte in Anführungszeichen"):
+        allowed_in_article(before.replace("viel zu teuer", "nie\n\ngesagt"), [], flowtext.spoken(before), before)
+    allowed_in_article(before + " Müller &amp; Söhne, wie's geht.", [], flowtext.spoken(before), before)
+
+
+def test_w4_an_article_older_than_a_deleted_wording_is_not_handed_to_a_session(t, monkeypatch):
+    """Whether it holds the words of a short quote cannot be told any more, in a later version neither."""
+    from open_intelligence.acquisition.deletion import delete_original
+    from open_intelligence.knowledge import lesung_ablage
+    write(t, new="Genannt wird Erika Muster.")
+    hide_quote(t, "letter", "Erika Muster")
+    assert delete_original(t["ctx"], CONSENT, t["letter"].retrieval_id, actor="jutta").complete
+    monkeypatch.setattr(lesung_ablage, "_now", lambda: "2999-01-01T00:00:00+00:00")
+    order = t["orders"].place("f", QUESTION, actor="jutta", article="kosten")
+    with pytest.raises(ReadingError, match="im Artikel steht gesperrter Wortlaut") as caught:
+        t["orders"].hand_out(order)
+    assert "Erika" not in str(caught.value)
+    with monkeypatch.context() as m:
+        m.setattr("open_intelligence.knowledge.articles._now", lambda: "2999-01-01T00:00:00+00:00")
+        write(t, "Der zweite Satz", "Der andere Satz")
+    with pytest.raises(ReadingError, match="im Artikel steht gesperrter Wortlaut"):
+        t["orders"].hand_out(order)
 
 
 def test_w4_an_article_with_hidden_wording_is_not_handed_to_a_session(t):

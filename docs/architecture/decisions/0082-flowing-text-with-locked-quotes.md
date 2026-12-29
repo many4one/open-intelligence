@@ -177,5 +177,7 @@ the preview and collections go on refusing a flowing text.
   blocked later makes it „gilt nicht mehr“. A block of another passage of the same document does not, as for articles.
 - **Pictures.** An SVG goes out only with elements of a fixed list and nothing that runs or loads; its words are checked
   against hidden wording. The words in other pictures cannot be read; the package says so.
+  The release binds each picture by its SHA-256: one exchanged afterwards stops the package until the text is released
+  again.
 - **Limits.** Sources outside every case are not checked against blocks. No schema step; `paket.json` has a format name with a
   version, and a change of meaning gets a new one.

@@ -231,6 +231,17 @@ def test_d3_a_quote_hidden_while_a_reading_runs_ends_it(s):
         r.read([d.kennung])
 
 
+def test_d3_a_label_does_not_repeat_a_short_wording_of_a_document_taken_out_of_the_case(s):
+    add(s, "brief", "Ein anderer Text ohne Namen.\n", label="Brief Erika Muster")
+    claim = s["k"].add_verbatim_claim(sha256=s["letter"].sha256, quote="Erika Muster", actor="jutta", case="f")["claim"]
+    s["k"].block("evidence", s["k"].evidence(claim)[0]["id"], reason="privacy", actor="jutta")
+    assert "Erika Muster" not in reading(s).listing()
+    cases = CaseStore(s["ctx"])
+    member = next(m for m in cases.compared("f") if m.sha256 == s["letter"].sha256)
+    cases.remove("f", member.id, reason="gehört nicht dazu", actor="jutta", authority=CONSENT)
+    assert "Erika Muster" not in reading(s).listing()
+
+
 def test_d3_hidden_wording_is_covered_wherever_it_stands_again(s):
     add(s, "again", f"Anfang. {SECRET}. Mitte. Nochmals: {SECRET}.\n")
     again = max(s["k"].text_versions_of(m.sha256)[0]["id"] for m in CaseStore(s["ctx"]).members("f"))

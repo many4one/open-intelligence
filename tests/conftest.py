@@ -62,6 +62,8 @@ HEAVY = frozenset({
     "test_flow_model_rule", "test_flow_roles",
     # the cost rule and the command line of a flowing text (ADR-082), 5 seconds or more
     "test_flow_cost", "test_flow_cli", "test_asking",
+    # the page of an article, its package for the public site and the quote put into a text (ADR-082), 5 seconds or more
+    "test_flow_article", "test_flow_editor", "test_flow_export", "test_take_quote",
 })
 
 

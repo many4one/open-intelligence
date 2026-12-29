@@ -9,7 +9,9 @@ words from there. An entry is **not shown at all** – not its statement, party 
 - it compares entries of which one is not shown.
 
 A paragraph of the text goes with any entry it names. What a session said in its own words about a passage that was
-blocked later, without naming an entry of it, is not recognised (as in ADR-083)."""
+blocked later, without naming an entry of it, is not recognised (as in ADR-083). When a hidden wording is deleted for
+good with its original, a result from before that is not shown any more: whether it holds the words cannot be told
+(``Repeats``)."""
 
 from __future__ import annotations
 
@@ -75,7 +77,7 @@ class View(Dated):
         standing = {nr for nr, e in self.all.items() if all(self._stands(item) for item in self._places(e))}
         # the words of a quote too: they may be hidden as a quote of another document
         quotes = {nr: [self.quote(item) for item in self._places(self.all[nr])] for nr in standing}
-        self._repeats = Repeats(self.k, self.case)
+        self._repeats = Repeats(self.k, self.case, self.result["am"])
         self._repeats.look_up([*texts.values(), *(q for found in quotes.values() for q in found)])
         shown = {nr: e for nr, e in self.all.items() if nr in standing
                  and not any(map(self._repeats, [texts[nr], *quotes[nr]]))}

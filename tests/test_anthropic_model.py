@@ -166,6 +166,36 @@ def test_a_request_without_an_answer_in_time_is_not_sent_again():
     assert caught.value.kind == "unavailable" and len(endpoint.requests) == 1 and "45 s" in str(caught.value)
 
 
+def test_a_request_whose_connection_broke_after_it_was_sent_is_not_sent_again():
+    """It arrived, and the endpoint may bill it. Through the real connection: a server that reads and closes."""
+    import http.server
+    import threading
+    seen = []
+
+    class Closing(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            seen.append(self.rfile.read(int(self.headers["Content-Length"])))
+            self.close_connection = True
+
+        def log_message(self, *args):
+            pass
+    server = http.server.HTTPServer(("127.0.0.1", 0), Closing)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    guard = object.__new__(model_module.ModelGuard)
+    guard._decide, guard._sent = (lambda *a: "permit"), []
+
+    def to_the_server(url, body, headers, timeout):
+        return guard.post(f"http://127.0.0.1:{server.server_address[1]}/v1/messages", body, headers, timeout)
+    try:
+        with pytest.raises(ModelError) as caught:
+            asked(to_the_server, timeout=30.0)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert caught.value.kind == "unavailable" and "not sent again" in str(caught.value) and SLEPT == []
+    assert len(seen) == 1 == len(guard._sent)                # it stays in the proof as of unknown transmission
+
+
 def test_an_unreachable_endpoint_is_tried_three_times():
     endpoint = Endpoint(*[ConnectionRefusedError("refused")] * 3)
     with pytest.raises(ModelError) as caught:
