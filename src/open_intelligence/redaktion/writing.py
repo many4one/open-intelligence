@@ -19,6 +19,7 @@ from starlette.routing import Route
 
 from open_intelligence.knowledge.articles import BASES, KINDS, Articles, front_matter, moves, tools_given
 from open_intelligence.knowledge.export import ExportError, Exporter
+from open_intelligence.knowledge.flowexport import Packages
 from open_intelligence.knowledge.store import ARTICLE_LABELS, KnowledgeError
 from open_intelligence.redaktion.app import (PAGE_SIZE, Config, InputError, _back, _busy, _guarded, _number, _page,
                                              _secure, _stores, page_number)
@@ -440,9 +441,16 @@ async def export_page(request: Request):
     return await _export_view(request)
 
 
+def _exporter(config: Config, slug: str) -> Exporter:
+    """What puts this article out: the package for denkgut.eu for a flowing text (ADR-082), else the page."""
+    articles = _articles_of(config, reference=True)
+    return Packages(articles, config.order_dir.parent) if articles.flow_form(slug) else Exporter(articles)
+
+
 def _check(found: dict, number: int) -> dict:
     return {"obstacles": found["obstacles"], "sources": found["sources"], "claims": found["claims"],
-            "marks": found["marks"], "version": number, "notices": found.get("notices", [])}
+            "marks": found["marks"], "version": number, "notices": found.get("notices", []),
+            "hints": found.get("hints", [])}
 
 
 @_guarded
@@ -456,8 +464,7 @@ async def preflight(request: Request):
     purpose = str(form.get("purpose", ""))
 
     def work(progress):
-        found = Exporter(_articles_of(config, reference=True)).preflight(slug, purpose=purpose, number=number,
-                                                                         progress=progress)
+        found = _exporter(config, slug).preflight(slug, purpose=purpose, number=number, progress=progress)
         return _check(found, number)
     return _start(request, "preflight", slug, purpose, number, work)
 
@@ -480,7 +487,7 @@ async def release(request: Request):
         raise InputError("der Ordner muss unmittelbar im Exportordner liegen (kein symbolischer Link nach außen)")
 
     def work(progress):
-        return Exporter(_articles_of(config, reference=True)).export(
+        return _exporter(config, slug).export(
             slug, target, purpose=purpose, actor=config.actor, number=number, progress=progress)
     return _start(request, "export", slug, purpose, number, work)
 
@@ -502,14 +509,15 @@ async def job_page(request: Request):
     if job.running:
         return _page(request, "job.html.j2", job=job)
     error = job.error
+    flowing = _articles(request)[1].flow_form(slug) is not None
     if isinstance(error, ExportError):
         return _page(request, "error.html.j2", code=400,
-                     error="Kein Export: " + "; ".join(german(o) for o in error.obstacles[:8])
+                     error=("Kein Paket: " if flowing else "Kein Export: ") + "; ".join(german(o) for o in error.obstacles[:8])
                      + (f" (und {len(error.obstacles) - 8} weitere)" if len(error.obstacles) > 8 else ""),
-                     back=f"/artikel/{slug}/export", kept=[])
+                     back=f"/fliesstext/{slug}" if flowing else f"/artikel/{slug}/export", kept=[])
     if isinstance(error, (KnowledgeError, ValueError, OSError)):
         return _page(request, "error.html.j2", code=400, error=f"{german(str(error))} (nach {job.seconds} s)",
-                     back=f"/artikel/{slug}/export", kept=[])
+                     back=f"/fliesstext/{slug}" if flowing else f"/artikel/{slug}/export", kept=[])
     if isinstance(error, sqlite3.OperationalError):   # busy: by what the job had stored; else the error it is
         return await _busy(request, error)
     if error is not None:
@@ -517,6 +525,10 @@ async def job_page(request: Request):
     if job.kind == "preflight":
         return await _export_view(request, purpose=job.purpose, check=job.result, seconds=job.seconds)
     result = job.result
+    if flowing:
+        hints = "".join(f" {hint}" for hint in result["hints"])
+        return _back(f"/fliesstext/{slug}", f"Das Paket für denkgut.eu liegt in {result['out_dir']}. Im Internet steht "
+                                            f"damit noch nichts.{hints}")
     return _back(f"/artikel/{slug}/export", f"Geprüft und freigegebener Export {result['export']} geschrieben: "
                  f"{result['out_dir']} ({result['files']} Dateien, {job.seconds} s) – keine Veröffentlichung")
 

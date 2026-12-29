@@ -1736,7 +1736,11 @@ opens it in the browser (`--no-browser` only prints it, `--port` fixes the port)
   only be taken out. „In meinen Text übernehmen“ beside any quote puts it, locked, into such a text at the place you
   choose, as a new version. The tray is the folder `rechercheauftraege` beside the store; it holds the question and what the
   session said in its own words, no quotes. It is **not** reached by deletions and does not move with the store. A
-  flowing text cannot be exported from the Redaktion yet.
+  released flowing text leaves the Redaktion as a package for denkgut.eu (below).
+- **The package for denkgut.eu:** „Für Denkgut ausgeben“ on the page of a released flowing text checks everything again and
+  writes a folder into the export folder: the text in parts, quotes, numbered sources, pictures, the fields for search
+  engines and a manifest with checksums. If anything is missing or blocked, there is no package. It contains no page and
+  uploads nothing. Format and rules: [docs/denkgut-paket.md](docs/denkgut-paket.md).
 - **The page of an article** (a flowing text, `/fliesstext/…`; guide: [docs/redaktion-editor.md](docs/redaktion-editor.md)):
   the article stands there finished and can be written in. What a person wrote is worked out from the versions, sentence by
   sentence, and stays word for word when the text is written anew in another style or extended by research: a model or a

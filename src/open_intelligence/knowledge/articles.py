@@ -2066,6 +2066,12 @@ class Articles:
         from open_intelligence.knowledge import subjects
         return subjects.article_version(self, slug, number, purpose)
 
+    def package_subject(self, slug: str, number: int | None, *, purpose: str, originals):
+        """The subject for a version of a flowing text that leaves as the package for the public site
+        (``subjects.article_package``)."""
+        from open_intelligence.knowledge import subjects
+        return subjects.article_package(self, slug, number, purpose, originals)
+
     # -- the draft of a flowing text for a model (ADR-082) ---------------------------------------
 
     def model_subject(self, slug: str, *, offered=()):

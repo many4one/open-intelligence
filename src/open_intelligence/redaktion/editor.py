@@ -9,7 +9,7 @@ from the stored version, and ``Articles.save`` checks every new one. The pages h
 
 from __future__ import annotations
 
-import os
+from datetime import datetime, timezone
 import re
 
 from markupsafe import Markup, escape
@@ -21,7 +21,9 @@ from open_intelligence.data import protection
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.knowledge import flowown, flowtext, library
 from open_intelligence.knowledge.articles import HIDDEN, Articles
-from open_intelligence.knowledge.flowown import PICTURE, own_places
+from open_intelligence.knowledge.export import Exporter
+from open_intelligence.knowledge.flowexport import MAX_PICTURE, PICTURE_TYPES, picture_folder, read_picture
+from open_intelligence.knowledge.flowown import own_places
 from open_intelligence.knowledge.lesung import QUOTED, ReadingError
 from open_intelligence.knowledge.lesung_ablage import MAX_QUESTION
 from open_intelligence.knowledge.lesung_ansicht import View
@@ -34,9 +36,6 @@ from open_intelligence.redaktion.orders import (_CLAIM, STATES, _flow, _inline, 
 OFFERED = 30            # quotes on one page of the list
 CONTEXT_CHARS = 700     # what stands before and after a quote in the window that shows its place
 PURPOSE = "Veröffentlichung auf denkgut.eu"
-PICTURES = "bilder"     # the folder beside the store with the pictures of the texts, one folder in it per workspace
-PICTURE_TYPES = {"svg": "image/svg+xml", "png": "image/png", "jpg": "image/jpeg", "webp": "image/webp"}
-MAX_PICTURE = 8 * 1024 * 1024
 
 
 # -- the page ---------------------------------------------------------------------------------------------
@@ -54,6 +53,11 @@ def edit_page(request: Request, articles: Articles, version: dict, texts: list[s
     level = articles.protection(slug, version["number"])
     waiting = [p for p in articles.proposals(slug) if p["decision"] is None]
     stored = articles.shown(slug, version["number"])[0]["body"] or ""
+    holds, packages = False, []
+    if version["status"] == "approved":
+        released = Articles(_stores(request.app.state.config, reference=True)[2])
+        holds = released.approval(slug, version["number"])["holds"]
+        packages = [e for e in Exporter(released).exports(slug) if e["number"] == version["number"]]
     page = _page(request, "flow_edit.html.j2", code=400 if refused else 200, version=version, slug=slug, parts=texts,
                  quotes=[shown[q] for q in quotes], wording=list(shown.values()), hidden=HIDDEN,
                  order=",".join(map(str, quotes)), refused=refused, out=out, forms=FORM_NAMES,
@@ -63,8 +67,8 @@ def edit_page(request: Request, articles: Articles, version: dict, texts: list[s
                  outdated=sum(p["rewrite"] and p["number"] != version["number"] for p in waiting),
                  seo=version["seo"], seo_fields=flowtext.SEO_FIELDS, seo_limits=flowtext.SEO_LIMITS, versions=articles.versions(slug),
                  own=own_places(stored, articles.own_text(slug, version["number"])),
-                 holds=version["status"] == "approved" and Articles(_stores(
-                     request.app.state.config, reference=True)[2]).approval(slug, version["number"])["holds"],
+                 holds=holds, packages=packages, purpose=PURPOSE,
+                 folder=f"{slug}-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}",
                  draft=version["status"] in ("draft", "in_review"), states=STATES,
                  mine=[o for o in orders.for_article(slug) if o["stand"] != "zurueckgezogen"],
                  results=[{**o, "gefragt": orders.followups(o["id"])} for o in orders.shown(orders.all()[0])
@@ -304,20 +308,10 @@ async def picture(request: Request):
     nothing in it runs; opened alone, the policy of every answer forbids scripts too."""
     config, ctx, _, _, _ = _orders(request)
     name = request.path_params["name"]
-    if not PICTURE.fullmatch(f"![](bild:{name})"):
-        raise InputError("dieses Bild gibt es nicht")
-    folder = config.order_dir.parent / PICTURES / ctx.directory.name
-    if folder.is_symlink() or folder.parent.is_symlink():
-        raise InputError("dieses Bild gibt es nicht")
     try:
-        fd = os.open(folder / name,
-                     os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        with os.fdopen(fd, "rb") as handle:
-            data = handle.read(MAX_PICTURE + 1)
-    except OSError:
-        raise InputError("dieses Bild gibt es nicht") from None
-    if len(data) > MAX_PICTURE:
-        raise InputError("dieses Bild ist zu groß")
+        data = read_picture(picture_folder(config.order_dir.parent, ctx), name, limit=MAX_PICTURE)
+    except ValueError as error:
+        raise InputError(str(error)) from None
     return Response(data, media_type=PICTURE_TYPES[name.rsplit(".", 1)[1]])
 
 

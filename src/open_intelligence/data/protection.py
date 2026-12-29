@@ -87,7 +87,8 @@ EXEMPT = "not decided, for the reason noted"
 # connection or answers an HTTP request belongs to an entry here or to the list of places that stay inside
 # (tests/test_ways_out.py); a new one fails that test until it is entered.
 WAYS = (
-    WayOut(1, "article export", ("knowledge/export.py",), DECIDED),
+    WayOut(1, "article export", ("knowledge/export.py", "knowledge/flowexport.py"), DECIDED,
+           "a flowing text goes out as a package for the public site, through the same staging and decision"),
     WayOut(2, "collection export", ("knowledge/collections.py",), DECIDED),
     WayOut(3, "case package", ("cases/package.py",), DECIDED),
     WayOut(4, "compare pages (the operator's local view)", ("comparison/pages.py",), DECIDED,

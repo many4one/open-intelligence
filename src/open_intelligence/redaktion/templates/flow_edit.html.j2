@@ -69,6 +69,9 @@
 <form class="sichern" method="post" action="/fliesstext/{{ slug }}/freigeben"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}"><button type="submit" class="haupt">Gefällt mir – freigeben</button></form>
 <p class="muted">Damit steht noch nichts im Internet.</p>
 {% elif holds %}<p>Diese Fassung ist freigegeben. Auf denkgut.eu steht sie damit noch nicht. Änderst du etwas, entsteht eine neue Fassung; diese bleibt erhalten.</p>
+{% for p in packages %}<p{% if p.affected %} class="fehler"{% endif %}>Paket vom {{ p.at[8:10] }}.{{ p.at[5:7] }}.{{ p.at[:4] }}{% if p.affected %}: Es gilt nicht mehr. {{ p.affected|map("de")|join(" ") }}{% elif p.folder_not_found %}: Der Ordner ist nicht mehr da.{% endif %}<br><span class="muted">{{ p.out_dir }}</span></p>{% endfor %}
+<form class="sichern" method="post" action="/artikel/{{ slug }}/export"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}"><input type="hidden" name="purpose" value="{{ purpose }}"><input type="hidden" name="folder" value="{{ folder }}"><button type="submit" class="haupt">Für Denkgut ausgeben</button></form>
+<p class="muted">Prüft alle Zitate, Quellen und Bilder noch einmal und legt den Artikel als Paket in einen Ordner auf deinem Rechner. Im Internet steht er damit noch nicht.</p>
 {% elif version.status == "approved" %}<p>Die Freigabe dieser Fassung gilt nicht mehr: Eine Stelle oder Quelle darin ist inzwischen gesperrt oder geändert. Ändere und speichere den Artikel, dann kannst du ihn neu freigeben.</p>
 {% else %}<p>Diese Fassung ist zurückgezogen. Änderst du etwas, entsteht eine neue.</p>{% endif %}
 {% if versions|length > 1 %}<details><summary>Frühere Fassungen</summary>

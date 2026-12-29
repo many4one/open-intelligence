@@ -46,7 +46,14 @@ Unter dem Artikel stehen Suchtitel, Kurzbeschreibung und Adresse. Sie werden mit
 ## Freigeben
 
 **Gefällt mir – freigeben** gilt für die Fassung, die du gerade siehst. Schreibst du danach weiter, brauchst du eine neue
-Freigabe. Im Internet steht damit noch nichts: Die Ausgabe für denkgut.eu aus der Redaktion fehlt noch.
+Freigabe. Im Internet steht damit noch nichts.
+
+## Für Denkgut ausgeben
+
+Nach der Freigabe steht unten auf der Seite der Knopf **Für Denkgut ausgeben**. Das Programm prüft Zitate, Quellen und
+Bilder noch einmal und legt den Artikel als Paket in einen Ordner auf deinem Rechner; die Seite nennt ihn. Hochgeladen wird
+nichts. Fehlt etwas oder ist etwas gesperrt, entsteht kein Paket, und die Seite sagt, woran es liegt. Wird später eine
+Quelle gesperrt, steht beim Paket: Es gilt nicht mehr. Was im Paket liegt: [denkgut-paket.md](denkgut-paket.md).
 
 ## Nach einer Änderung am Skript von Hand prüfen
 

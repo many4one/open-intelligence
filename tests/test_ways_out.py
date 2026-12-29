@@ -45,6 +45,7 @@ INSIDE = {
                         "in appendix D as a responsibility of the operator's browser",
     "redaktion/cli.py": "serves the Redaktion on the loopback address only (uvicorn), probes a local port and "
                         "opens the operator's browser at that address",
+    "redaktion/editor.py": "shows a picture of an article, from the folder beside the store, to the operator's own browser",
     "redaktion/sources.py": "redirects after an upload",
     "reports/store.py": "report records in the workspace's own directory",
 }
@@ -76,10 +77,12 @@ INVENTORY = {
     "knowledge/lesung_ablage.py": {"write": 6},
     "knowledge/collections.py": {"write": 4},
     "knowledge/export.py": {"write": 5},
+    "knowledge/flowexport.py": {"write": 4},
     "knowledge/store.py": {"database": 2, "write": 6},
     "knowledge/texts.py": {"process": 1},
     "redaktion/app.py": {"response": 12},
     "redaktion/cli.py": {"network": 3},
+    "redaktion/editor.py": {"response": 1},
     "redaktion/sources.py": {"response": 2},
     "redaktion/writing.py": {"response": 3},
     "reports/store.py": {"write": 2},

@@ -264,6 +264,22 @@ class Orders:
         self._write(self._place(order) / f"entschieden-{number}.json",
                     {"uebernommen_als": version, "von": actor, "am": _now()}, new=True)
 
+    def taken(self, slug: str, version: int) -> tuple[list[tuple[str, int]], int]:
+        """([(order, result)] that went into the article up to ``version``, how many orders could not be read)."""
+        orders, lost = self.all()
+        found = []
+        for order in orders:
+            for number in order["ergebnisse"] if order["artikel"] == slug else ():
+                try:
+                    decision = self._read(self._place(order["id"]) / f"entschieden-{number}.json") or {}
+                except ReadingError:
+                    lost += 1
+                    continue
+                made = decision.get("uebernommen_als")
+                if type(made) is int and made <= version:
+                    found.append((order["id"], number))
+        return found, lost
+
     # -- the session ----------------------------------------------------------------------------------
 
     def hand_out(self, order: str) -> str:

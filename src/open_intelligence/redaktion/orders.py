@@ -15,9 +15,8 @@ from starlette.routing import Route
 
 from open_intelligence.data import protection
 from open_intelligence.data.original_store import StoreError
-from open_intelligence.knowledge import flowtext
+from open_intelligence.knowledge import flowblocks, flowtext
 from open_intelligence.knowledge.articles import HIDDEN, Articles, quote_places
-from open_intelligence.knowledge.flowown import PICTURE
 from open_intelligence.knowledge.lesung import ReadingError
 from open_intelligence.knowledge.lesung_ablage import MAX_QUESTION, STEPS, Orders
 from open_intelligence.knowledge.lesung_ansicht import VIEWS, View
@@ -30,7 +29,6 @@ from open_intelligence.redaktion.messages import german
 STATES = {"abgelegt": "liegt im Briefkasten", **STEPS, "fertig": "fertig", "zurueckgezogen": "zurückgezogen"}
 _LOCKED = re.compile(r"(?m)^[ \t]*>[ \t]*\[\[A(\d{1,12})\]\][ \t]*$")
 _CLAIM = re.compile(r"\[\[A(\d{1,12})\]\]")
-_LINK = re.compile(r"\[([^\[\]\n]+)\]\((https?://[^\s()<>\"]+)\)")      # the script of the editor reads it the same way
 
 
 def _page_of(handler):
@@ -54,73 +52,41 @@ def _orders(request: Request, *, reference: bool = False):
 # -- a text as HTML -----------------------------------------------------------------------------------
 
 def _inline(text: str) -> Markup:
-    safe = str(escape(text))
-    safe = re.sub(r"\*\*\*(?=\S)(.+?)(?<=\S)\*\*\*", r"<strong><em>\1</em></strong>", safe)
-    safe = re.sub(r"\*\*(?=\S)(.+?)(?<=\S)\*\*", r"<strong>\1</strong>", safe)
-    return Markup(re.sub(r"(?<![\w*])\*(?=\S)([^*]+?)(?<=\S)\*(?![\w*])", r"<em>\1</em>", safe))
+    safe = str(escape(flowblocks.emphasis(text)))
+    for sign, tag in ((flowblocks.BOLD, "<strong>"), (flowblocks.BOLD_END, "</strong>"), (flowblocks.ITALIC, "<em>"),
+                      (flowblocks.ITALIC_END, "</em>")):
+        safe = safe.replace(sign, tag)
+    return Markup(safe)
 
 
-def _table(lines: list[str], inline) -> Markup:
-    rows = [[cell.strip() for cell in line.strip().strip("|").split("|")] for line in lines]
-    head = len(rows) > 1 and all(re.fullmatch(r":?-+:?", cell) for cell in rows[1])
+def _table(block: flowblocks.Block, inline) -> Markup:
     out = [Markup("<tr>{}</tr>").format(Markup("").join(
-        Markup("<th>{}</th>" if head and at == 0 else "<td>{}</td>").format(inline(cell)) for cell in row))
-        for at, row in enumerate(rows) if not (head and at == 1)]
+        Markup("<th>{}</th>" if block.head and at == 0 else "<td>{}</td>").format(inline(cell)) for cell in row))
+        for at, row in enumerate(block.rows)]
     return Markup('<div class="tabelle"><table>{}</table></div>').format(Markup("").join(out))
 
 
 def as_html(text: str, inline=_inline) -> Markup:
-    """The simple Markdown of a text (headings, lists, block quotes, tables, pictures of the folder beside the store,
-    bold, italics) as HTML; everything else, tags included, is shown as the characters it is."""
-    out, lines, kind, values = [], [], None, []
-
-    def close():
-        nonlocal lines, kind, values
-        if lines:
-            body = Markup("").join(Markup("<li>{}</li>").format(inline(line)) for line in lines) if kind == "list" \
-                else Markup("").join(Markup('<li value="{}">{}</li>').format(value, inline(line))
-                                     for value, line in zip(values, lines)) if kind == "numbers" else \
-                Markup("<br>" if kind == "quote" else " ").join(inline(line) for line in lines)
+    """The simple Markdown of a text (``flowblocks``) as HTML; everything it does not know, tags included, is shown as
+    the characters it is."""
+    out = []
+    for block in flowblocks.blocks(text):
+        if block.kind == "table":
+            out.append(_table(block, inline))
+        elif block.kind == "picture":
+            out.append(Markup('<figure class="bild"><img src="/bild/{}" alt="{}"></figure>').format(
+                block.name, block.lines[0]))
+        elif block.kind == "heading":
+            level = min(block.level + 1, 6)         # the page has its own first heading
+            out.append(Markup(f"<h{level}>{{}}</h{level}>").format(inline(block.lines[0])))
+        else:
+            body = Markup("").join(Markup("<li>{}</li>").format(inline(line)) for line in block.lines) \
+                if block.kind == "list" else \
+                Markup("").join(Markup('<li value="{}">{}</li>').format(value, inline(line))
+                                for value, line in zip(block.values, block.lines)) if block.kind == "numbers" else \
+                Markup("<br>" if block.kind == "quote" else " ").join(inline(line) for line in block.lines)
             out.append(Markup({"list": "<ul>{}</ul>", "numbers": "<ol>{}</ol>",
-                               "quote": "<blockquote>{}</blockquote>"}.get(kind, "<p>{}</p>")).format(body))
-        lines, kind, values = [], None, []
-    table: list[str] = []
-    for line in [*text.split("\n"), ""]:
-        if line.strip().startswith("|"):
-            close()
-            table.append(line)
-            continue
-        if table:
-            out.append(_table(table, inline))
-            table = []
-        if picture := PICTURE.fullmatch(line.strip()):
-            close()
-            out.append(Markup('<figure class="bild"><img src="/bild/{}" alt="{}"></figure>').format(picture[2], picture[1]))
-            continue
-        heading = re.match(r"(#{1,6})\s+(.*)", line)
-        if heading:
-            close()
-            level = min(len(heading[1]) + 1, 6)         # the page has its own first heading
-            out.append(Markup(f"<h{level}>{{}}</h{level}>").format(inline(heading[2])))
-            continue
-        stripped = line.strip()
-        now = None if not stripped else "list" if re.match(r"[-*] ", stripped) else \
-            "numbers" if (number := re.match(r"(\d{1,9})[.)] ", stripped)) else \
-            "quote" if stripped.startswith(">") else "text"
-        if now == "numbers" and kind in ("text", "list") and int(number[1]) != 1:
-            now = "text"        # "… am" / "25. Juni 2026 …" is one sentence, as the reader of the text takes it
-        if now != kind and not (kind in ("list", "numbers") and now == "text"):
-            close()
-        if now:
-            if now == "numbers":
-                values.append(int(number[1]))
-            kind = kind or now
-            if now == "text" and kind in ("list", "numbers"):
-                lines[-1] += " " + stripped
-            else:
-                lines.append(stripped[1:].strip() if now in ("list", "quote") else
-                             stripped[number.end():].strip() if now == "numbers" else stripped)
-    close()
+                               "quote": "<blockquote>{}</blockquote>"}.get(block.kind, "<p>{}</p>")).format(body))
     return Markup("\n").join(out)
 
 
@@ -287,6 +253,9 @@ def _parts(body: str) -> tuple[list[str], list[int]]:
     return [piece.strip("\n") for piece in pieces[::2]], [int(number) for number in pieces[1::2]]
 
 
+_linked = flowblocks.linked
+
+
 def _whole(texts: list[str], quotes: list[int | None]) -> str:
     """The body of these parts; a quote that is None was taken out."""
     out = [texts[0]]
@@ -318,15 +287,6 @@ def _with_claims(text: str) -> Markup:
                '<a href="{}" rel="noreferrer noopener" target="_blank">{}</a>').format(address, _inline(words))
         if address else Markup(_CLAIM.sub(r'<a href="/aussage/\1">A\1</a>', str(_inline(words))))
         for words, address in _linked(text)).replace("</sup><sup>", Markup('</sup><sup class="auch">'))
-
-
-def _linked(text: str) -> list[tuple[str, str | None]]:
-    """``text`` in pieces: (words, the address they lead to or None)."""
-    found, at = [], 0
-    for link in _LINK.finditer(text):
-        found += [(text[at:link.start()], None), (link[1], link[2])]
-        at = link.end()
-    return [piece for piece in [*found, (text[at:], None)] if piece[0]]
 
 
 @_page_of

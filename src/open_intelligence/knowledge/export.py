@@ -138,6 +138,8 @@ def affected_by_deletion(causes: list[str]) -> str:
 class Exporter:
     """Preview and released export of the articles of one scope."""
 
+    flowing = False         # a flowing text goes out as the package of ``flowexport.Packages`` only (ADR-082)
+
     def __init__(self, articles: Articles):
         self.articles, self.k = articles, articles.k
 
@@ -206,7 +208,7 @@ class Exporter:
         raw = self.articles._raw_version(slug, number)
         if raw is None:
             raise KnowledgeError(f"article {slug} has no version")
-        if flowtext.form_of(raw["parser"]):
+        if flowtext.form_of(raw["parser"]) and not self.flowing:
             # Fail closed (ADR-082): nothing is checked, verified or recorded for an export that cannot be made.
             return {"version": raw, "approval": None, "claims": [], "marks": {}, "sources": [], "shares": [],
                     "notices": [], "obstacles": [FLOW_NO_EXPORT]}
@@ -699,16 +701,23 @@ class Exporter:
             if progress:
                 progress("Dateien schreiben", 1, 1)
             raw = check["version"]
-            subject = self.articles.output_subject(slug, raw["number"], purpose=purpose)
+            subject = self._subject(slug, raw["number"], purpose, check)
             shown, _ = subject.shown()
-            page = self._page(raw, shown, check, preview=False)  # assets in the folder's own kern/
-            return self._write(stage, subject, out_dir, slug, raw, page, check, purpose, actor)
+            return self._write(stage, subject, out_dir, slug, raw, shown, check, purpose, actor)
 
-    def _write(self, stage, subject, out_dir: Path, slug: str, raw: dict, page: str, check: dict, purpose: str,
+    def _subject(self, slug: str, number: int, purpose: str, check: dict):
+        return self.articles.output_subject(slug, number, purpose=purpose)
+
+    def _contents(self, stage, slug: str, raw: dict, shown: dict, check: dict) -> None:
+        """Write what the export consists of into the staging, all but the manifest."""
+        page = self._page(raw, shown, check, preview=False)  # assets in the folder's own kern/
+        pages.write_assets(stage.path)
+        (stage.path / "index.html").write_text(page, encoding="utf-8")
+
+    def _write(self, stage, subject, out_dir: Path, slug: str, raw: dict, shown: dict, check: dict, purpose: str,
                actor: str) -> dict:
         staging = stage.path
-        pages.write_assets(staging)
-        (staging / "index.html").write_text(page, encoding="utf-8")
+        self._contents(stage, slug, raw, shown, check)
         files = sorted(p for p in staging.rglob("*") if p.is_file())
         article = self.articles.article(slug)
         manifest = {
@@ -891,7 +900,11 @@ class Exporter:
             # row with its folder in place stays as it was
             found = folder_found(row["out_dir"])
             if found:
-                affected += verify_files(Path(row["out_dir"]), manifest, row["manifest_sha256"])
+                damaged = verify_files(Path(row["out_dir"]), manifest, row["manifest_sha256"])
+                affected += damaged
+                if manifest.get("places") is not None and not damaged:      # a package (``flowexport``)
+                    from open_intelligence.knowledge.flowexport import content_affected
+                    affected += content_affected(self.articles, Path(row["out_dir"]))
             else:
                 row["folder_not_found"] = True
             row["affected"] = affected
@@ -953,6 +966,9 @@ class Exporter:
                         claims_hit.add(int(user[1:]))
                     else:
                         marks_hit.add(user)
+        if manifest.get("places") is not None:      # a package: its notes and quotes are no claims (``flowexport``)
+            from open_intelligence.knowledge.flowexport import package_affected
+            affected += package_affected(self.k, manifest)
         recorded = manifest.get("shares") or []  # exports made before C2.2 cite none
         now = self.articles._standing([s["share"] for s in recorded])
         for item in recorded:

@@ -150,7 +150,7 @@ The owner rejected a first editor with hint cards and accepted this page with �
 - **No hint cards on the page.** Hints of a checker (point 4) stay in the store and still have to be decided before a
   release; the page starts no checker.
 - **Release (point 5)** by one click, for the version on the page, through `Articles.set_status` with every rule of an
-  approval. Export of a flowing text is still refused.
+  approval. Export of a flowing text is still refused (until the addendum of 29.12.2026 below).
 - **Search title, description and address** are the last part of the text (`## Angaben für Suchmaschinen`), so no schema step.
 - **Script (point 10):** `redaktion/editor.py` with `redaktion/skript/fliesstext.js`. Only this page has
   `script-src 'self'; connect-src 'self'` (`EDITOR_CSP`). The script fills the fields of the plain form; `orders.flow_save`
@@ -159,3 +159,23 @@ The owner rejected a first editor with hint cards and accepted this page with �
   stays in the case.
 - The printed view (point 8) is a working view with a proposed form of the notes.
 - The script has no automated browser test (that would need a new dependency); it is tried by hand.
+
+## Addendum of 29.12.2026: the package for the public site
+
+The owner approved it with „Export bauen“. It replaces "fail closed until built" for one way only: a released flowing text
+leaves as a package (`knowledge/flowexport.py`, format in [docs/denkgut-paket.md](../../denkgut-paket.md)). The HTML export,
+the preview and collections go on refusing a flowing text.
+
+- **Content, no page.** The public site (another repository) makes page, PDF and preview from it and numbers its own
+  editions. The package is no publication and nothing uploads it.
+- **One path.** `Packages` is an `Exporter`: same preflight, staging, decision, record and later re-check. The subject of the
+  output (`Articles.package_subject`) names every original behind a note, so the decision covers them.
+- **Notes.** A note must lead to its line in the list of sources. Quotes come from the research results taken into the
+  article and are read again in the stored original. A source without a stored quote goes out marked as such; this is a
+  notice, no obstacle. The program does not say that a quote supports the sentence.
+- **Blocks.** A blocked or forbidden source, or a hidden quote behind a taken research result, stops the package; one that is
+  blocked later makes it „gilt nicht mehr“. A block of another passage of the same document does not, as for articles.
+- **Pictures.** An SVG goes out only with elements of a fixed list and nothing that runs or loads; its words are checked
+  against hidden wording. The words in other pictures cannot be read; the package says so.
+- **Limits.** Sources outside every case are not checked against blocks. No schema step; `paket.json` has a format name with a
+  version, and a change of meaning gets a new one.

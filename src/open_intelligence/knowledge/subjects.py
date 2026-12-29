@@ -62,7 +62,7 @@ class ArticleVersionSubject:
     kind = "article_version"
 
     def __init__(self, token, articles, slug: str, number: int | None, purpose: str | None, *,
-                 for_model: bool = False, offered: tuple[int, ...] = ()):
+                 for_model: bool = False, offered: tuple[int, ...] = (), package: tuple[str, ...] | None = None):
         if token is not _TOKEN:
             raise protection.refused("a subject is made by its resolver (Articles.output_subject)")
         # M1: a draft for a model is neither a released export (a purpose) nor anything but the two readings
@@ -72,6 +72,9 @@ class ArticleVersionSubject:
         raw = articles._raw_version(slug, number)
         if raw is None:
             raise KnowledgeError(f"article {slug} has no version")
+        if package is not None and (purpose is None or not flowtext.form_of(raw["parser"])):
+            raise protection.refused("only a flowing text goes out as a package, and for a purpose")
+        self._package = package     # the originals its notes and their quotes rest on, beside those of its claims
         self._articles, self._slug, self._number, self._purpose = articles, slug, raw["number"], purpose
         self._sha256 = raw["sha256"]
         self._shown_hidden: frozenset | None = None      # positions hidden when the content was made
@@ -284,8 +287,9 @@ class ArticleVersionSubject:
         else:
             levels = (level,)
         granted = None
-        if self._purpose is not None and flowtext.form_of(raw["parser"]):
-            # Fail closed (ADR-082): no released output of a flowing text is built yet, by whatever way it is asked.
+        originals |= set(self._package or ())
+        if self._purpose is not None and flowtext.form_of(raw["parser"]) and self._package is None:
+            # Fail closed (ADR-082): the package (``knowledge.flowexport``) is the one released output of a flowing text.
             obstacles.append(f"version {raw['number']} of {self._slug}: {FLOW_NO_EXPORT}")
         if self._purpose is not None:
             granted = next((a for a in raw["approvals"] if a["purpose"] == self._purpose), None)
@@ -328,6 +332,14 @@ def article_version(articles, slug: str, number: int | None, purpose: str | None
     if purpose is not None and (not isinstance(purpose, str) or not purpose.strip()):
         raise protection.refused("a released export names its purpose")
     return ArticleVersionSubject(_TOKEN, articles, slug, number, purpose)
+
+
+def article_package(articles, slug: str, number: int | None, purpose: str, originals) -> ArticleVersionSubject:
+    """A version of a flowing text as the package for the public site (``knowledge.flowexport``): ``originals`` are
+    those its notes and their quotes rest on, which no claim of the version names."""
+    if not isinstance(purpose, str) or not purpose.strip():
+        raise protection.refused("a released export names its purpose")
+    return ArticleVersionSubject(_TOKEN, articles, slug, number, purpose, package=tuple(sorted(set(originals))))
 
 
 def article_model(articles, slug: str, offered=()) -> ArticleVersionSubject:

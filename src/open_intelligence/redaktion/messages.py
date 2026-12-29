@@ -153,6 +153,7 @@ _FIELD_NAMES: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^the file name of report (\d+)$", "der Dateiname des Berichts \\1"),
     (r"^the file name or record id of ([ST]\d+)$", "der Dateiname oder die Kennung von \\1"),
     (r"^the case$", "der Fall"),
+    (r"^the text of picture (\S+)$", "die Beschriftung des Bildes \\1"),
     (r"^the text$", "der Text"),
     (r"^(\d+) more fields$", "\\1 weitere Angaben"),
     (r"^it$", "der Text"),
@@ -181,6 +182,7 @@ _ONE_FIELD = (r"(?:the title of the case|"
               r"the reason for the full text of \S+|"
               r"the link of [ST]\d+|"
               r"the text of report \d+|"
+              r"the text of picture \S+|"
               r"the file name of report \d+|the file name or record id of [ST]\d+|"
               r"the case|"
               r"the text|"
@@ -823,6 +825,16 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^(?:no preview: )?a flowing text \(ADR-082\) cannot be exported or previewed yet: .*$",
      "Ein Fließtext lässt sich noch nicht exportieren oder als Vorschau zeigen: die freigegebene Seite eines "
      "Artikels sagt, jede Passage sei einzeln geprüft, und das gilt für ihn nicht."),
+    (r"^a quote of a source of this package is hidden now or its text changed$",
+     "Ein Zitat aus einer Quelle dieses Pakets ist inzwischen gesperrt, oder sein Text hat sich geändert."),
+    (r"^what this package shows beside its text repeats hidden wording or cannot be checked now$",
+     "In den Quellenangaben oder Bildern dieses Pakets steht inzwischen gesperrter Wortlaut, oder das lässt sich gerade "
+     "nicht prüfen."),
+    (r"^what this package shows beside its text cannot be checked now$",
+     "Die Quellenangaben und Bilder dieses Pakets lassen sich gerade nicht prüfen."),
+    (r"^a source of this package is blocked now$", "Eine Quelle dieses Pakets ist inzwischen gesperrt."),
+    (r"^a quote of a source of this package cannot be checked now$",
+     "Ein Zitat aus einer Quelle dieses Pakets lässt sich gerade nicht prüfen."),
     (r"^a flowing text \(ADR-082\) cannot be part of a collection yet: .*$",
      "Ein Fließtext kann noch kein Teil einer Sammlung sein."),
     (r"^this article is a flowing text; .*$",
