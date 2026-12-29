@@ -279,11 +279,64 @@ def test_compaction_ended_anywhere_while_another_process_writes_leaves_every_dat
     assert own(root).exists()
 
 
-# -- a kill while the VACUUM writes the file back (a hot journal) --------------------------------------------------
+# -- a kill at a counted place of the writing back (a hot journal) ---------------------------------------------------
+
+# The classes of COMPACTOR, but every write to the database file of the ``nth`` database is counted from the counting
+# that precedes its VACUUM on. ``at`` 0: the number of writes is printed; otherwise the process ends itself right after
+# write number ``at``. No clock is involved, so the place is the same on a machine of any speed.
+COUNTED = COMPACTOR[:COMPACTOR.index("def stopped(pid)")] + r"""
+at, writes = int(sys.argv[4]), [0]
+
+
+def arm(database):
+    probe = sqlite3.connect(":memory:")                        # how the VFS is reached: see COMPACTOR
+    handle = ctypes.c_void_p.from_address(id(probe) + object.__basicsize__).value
+    vfs = ctypes.cast(ctypes.c_void_p.from_address(handle).value, ctypes.POINTER(Vfs))
+    assert vfs.contents.zName == b"unix" and vfs.contents.iVersion >= 3, vfs.contents.zName
+    put = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.POINTER(Vfs), ctypes.c_char_p, ctypes.c_void_p)(
+        vfs.contents.xSetSystemCall)
+    get = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.POINTER(Vfs), ctypes.c_char_p)(vfs.contents.xGetSystemCall)
+    target = os.stat(database)
+
+    def one(fd, done):
+        mine = os.fstat(fd)
+        if done > 0 and (mine.st_dev, mine.st_ino) == (target.st_dev, target.st_ino):
+            writes[0] += 1
+            if writes[0] == at:
+                os.kill(os.getpid(), signal.SIGKILL)
+        return done
+
+    positioned = ctypes.CFUNCTYPE(ctypes.c_ssize_t, ctypes.c_int, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int64)
+    plain = ctypes.CFUNCTYPE(ctypes.c_ssize_t, ctypes.c_int, ctypes.c_void_p, ctypes.c_size_t)
+    replaced = []
+    for name, shape in (("pwrite", positioned), ("pwrite64", positioned), ("write", plain)):
+        address = get(vfs, name.encode())
+        if not address:
+            continue
+        original = shape(address)
+        hook = shape(lambda fd, *rest, o=original: one(fd, o(fd, *rest)))
+        assert put(vfs, name.encode(), ctypes.cast(hook, ctypes.c_void_p)) == 0, name
+        kept.extend((probe, original, hook))
+        replaced.append(name)
+    assert replaced
+
+
+def counted(db):
+    calls[0] += 1
+    found = real(db)
+    if calls[0] == 2 * nth - 1:
+        arm(db.execute("PRAGMA database_list").fetchall()[0][2])
+    if calls[0] == 2 * nth:
+        print("WRITES", writes[0], flush=True)
+    return found
+compaction.counts = counted
+print("CODE", cli.main(["compact", "--actor", "jutta", "--store", store]), flush=True)
+"""
+
 
 @pytest.fixture(scope="module")
 def large(tmp_path_factory):
-    """A store whose document index takes long enough to be written back that a timer can end it in the middle."""
+    """A store whose document index is large enough that writing it back takes many writes."""
     from open_intelligence.cli_common import context
     from test_p12_wholeness import Chunk
     root = tmp_path_factory.mktemp("p13vg") / "store"
@@ -308,20 +361,21 @@ def test_compaction_ended_while_it_writes_a_database_back_is_rolled_back_by_veri
     nth = names.index("documents.sqlite3") + 1
     counting = tmp_path / "zaehlen"
     shutil.copytree(large, counting)
-    done = subprocess.run([sys.executable, "-c", COMPACTOR, str(counting), str(nth), "time"],
+    done = subprocess.run([sys.executable, "-c", COUNTED, str(counting), str(nth), "counted", "0"],
                           capture_output=True, text=True, timeout=LIMIT, env=environment())
-    took = float(next(line.split()[1] for line in done.stdout.splitlines() if line.startswith("VACUUM")))
-    assert took > 0.01, took
+    total = int(next(line.split()[1] for line in done.stdout.splitlines() if line.startswith("WRITES")))
+    assert total >= 100, total
     before = contents(large / "documents.sqlite3")
     seen = []
     for share in (0.3, 0.4, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95):
         root = tmp_path / f"s{share}"
         shutil.copytree(large, root)
-        done = subprocess.run([sys.executable, "-c", COMPACTOR, str(root), str(nth), "timer", str(took * share)],
+        done = subprocess.run([sys.executable, "-c", COUNTED, str(root), str(nth), "counted", str(int(total * share))],
                               capture_output=True, text=True, timeout=LIMIT, env=environment())
         path = root / "documents.sqlite3"
         found = store_check.examine(path, where="", content=False)
         seen.append((share, done.returncode, found.state if found else None))
+        assert seen[-1][1:] == (-9, store_check.INTERRUPTED), (seen, done.stdout, done.stderr)
         code, said = knowledge(root, "verify")
         assert store_check.examine(path, where="", content=True) is None, said
         assert contents(path) == before

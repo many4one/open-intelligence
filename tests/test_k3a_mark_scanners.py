@@ -15,7 +15,8 @@ Three kinds of test:
   see ``RED_BEFORE``;
 - **the real ways of an article and of a report** (``FLOW``): saving, reading, importing (store, command line,
   Redaktion), reviewing, approving, checking, previewing and exporting an article with a pathological body, and
-  building a report from one; each step bounded in time. Red before the change;
+  building a report from one; each step bounded in computing time, and stopped after three seconds of the clock. Red
+  before the change;
 - **the same results as the expressions** (``test_k3a_mark_comparison.py``).
 
 A passed measurement is not a proof of a linear run time; that is argued in the docstrings of the scanners.
@@ -185,11 +186,11 @@ def test_the_time_for_marks_grows_no_faster_than_the_text(use):
 # -- the real ways of an article and of a report -------------------------------------------------------------------
 
 FLOW_CHARACTERS = 120_000   # the pathological body: three paragraphs of a third each
-FLOW_SECONDS = 1.0          # every step of the way
-FLOW_LIMIT = 3.0            # a step that has not ended after this long ends the child
+FLOW_SECONDS = 1.0          # computing time of every step of the way (the clock depends on what else the machine does)
+FLOW_LIMIT = 3.0            # a step that has not ended after this long by the clock ends the child
 
 FLOW = r'''
-import io, json, os, signal, sys, time
+import io, json, os, resource, signal, sys, time
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -220,6 +221,12 @@ AUTHORITY = OperatorAuthority("jutta", "open-source-research", frozenset(
 times = {}
 
 
+def computed():
+    """Seconds this process (every thread) and the children it waited for have computed."""
+    children = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return time.process_time() + children.ru_utime + children.ru_stime
+
+
 def step(name, action):
     """Run one step; one that does not end within the limit ends the child with what was measured so far."""
     def stop(*_):
@@ -228,12 +235,12 @@ def step(name, action):
         os._exit(0)
     signal.signal(signal.SIGALRM, stop)
     signal.setitimer(signal.ITIMER_REAL, limit)
-    started = time.perf_counter()
+    started = computed()
     try:
         result = action()
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
-    times[name] = time.perf_counter() - started
+    times[name] = computed() - started
     return result
 
 
@@ -374,4 +381,4 @@ def test_a_pathological_article_or_report_stalls_no_step_of_its_way(pathological
         f"({next(step for step, seconds in pathological_flow.items() if seconds is None)})"
     seconds = pathological_flow[name]
     assert seconds is not None, f"{name} had not ended after {FLOW_LIMIT} s ({FLOW_CHARACTERS} characters)"
-    assert seconds < FLOW_SECONDS, f"{name} took {seconds * 1000:.0f} ms ({FLOW_CHARACTERS} characters)"
+    assert seconds < FLOW_SECONDS, f"{name} computed for {seconds * 1000:.0f} ms ({FLOW_CHARACTERS} characters)"
