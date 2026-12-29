@@ -19,7 +19,9 @@ PUBLIC, NEW = "Öffentlicher Bereich", "Neuer Arbeitsbereich …"
 
 
 def environment(**more):
-    return {**os.environ, "OI_STARTER_PYTHON": os.environ.get("OI_STARTER_PYTHON_FOR_TEST", sys.executable),
+    """What the scripts get. No OI_ variable is inherited: other tests of the same run leave some behind (OI_AUDIT_PLAIN)."""
+    inherited = {name: value for name, value in os.environ.items() if not name.startswith("OI_")}
+    return {**inherited, "OI_STARTER_PYTHON": os.environ.get("OI_STARTER_PYTHON_FOR_TEST", sys.executable),
             "PYTHONDONTWRITEBYTECODE": "1", "OI_MODEL_SETTINGS": "/gibt/es/nicht",
             "OI_STARTER_SECURITY": "/usr/bin/false", **more}
 
