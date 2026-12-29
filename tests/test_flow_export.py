@@ -198,6 +198,19 @@ def test_p2_the_released_page_of_an_ordinary_article_stays_closed_to_it_and_the_
 
 # -- P3, P6: blocks -----------------------------------------------------------------------------------------------------
 
+def test_p1_a_page_added_to_a_name_by_hand_keeps_the_quote_at_its_source():
+    """A register text has no pages; the page a person adds to the line must not cost it its quote."""
+    def rows(*names):
+        return {at: {"adresse": "https://register.example/a.pdf", "bezeichnung": name} for at, name in enumerate(names, 1)}
+    number = lambda names, label="Verband: SG1": flowexport._number_of(rows(*names), "https://register.example/a.pdf", label)
+    assert number(["Verband, PDF-Seite 18", "Verband: SG1, PDF-Seite 5"]) == 2
+    assert number(["Verband, PDF-Seite 18", "Verband: SG1, PDF-Seite 2–3"]) == 2
+    assert number(["Verband: SG1, PDF-Seite 5", "Verband: SG1"]) == 2                       # the exact name first
+    assert number(["Verband: SG1, PDF-Seite 5", "Verband: SG1, PDF-Seite 7"]) is None       # one of two: not guessed
+    assert number(["Verband: SG10, PDF-Seite 5", "Verband: SG1 Anlage, PDF-Seite 5"]) is None
+    assert number(["Verband: SG1, PDF-Seite 5", "Verband"], "Verband: SG1, PDF-Seite 7") is None
+
+
 def without_the_locked_quote(p):
     """The note stays, no claim of the text names the letter any more."""
     change(p, lambda body: re.sub(r"\n> \[\[A\d+\]\]\n", "\n", body))

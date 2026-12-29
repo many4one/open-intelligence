@@ -49,6 +49,7 @@ MAX_PICTURE = 8 * 1024 * 1024
 _CLAIM = re.compile(r"\[\[A(\d{1,12})\]\]")
 _LINE = re.compile(r"(\d{1,4})\. \[([^\[\]\n]+)\]\((https?://[^\s()<>\"]+)\)")
 _PAGE = re.compile(r"Seite\s(\d+(?:\s?[–-]\s?\d+)?)")
+_ADDED = re.compile(r", PDF-Seite \d+(?:\s?[–-]\s?\d+)?$")
 _LEFT = re.compile(r"\[\[|\]\]|\{\{|\}\}")
 _ENTRY = re.compile(r"\(Nr\. \d+(?:, \d+)*\)")
 _DRAWN = frozenset("svg g title desc rect text tspan line circle ellipse path polyline polygon defs linearGradient "
@@ -511,9 +512,11 @@ def _some(numbers: list[int]) -> str:
 
 
 def _number_of(rows: dict[int, dict], address: str | None, label: str) -> int | None:
-    """The number of the source with this address: the line that also has this name, else the only one."""
-    same = [at for at, row in rows.items() if row["adresse"] == address]
-    named = [at for at in same if rows[at]["bezeichnung"] == " ".join(label.split())]
+    """The number of the source with this address: the line that also has this name, or this name and a page added by
+    hand (``_ADDED``), else the only one."""
+    same, name = [at for at, row in rows.items() if row["adresse"] == address], " ".join(label.split())
+    named = [at for at in same if rows[at]["bezeichnung"] == name] or \
+            [at for at in same if _ADDED.sub("", rows[at]["bezeichnung"]) == name]
     return named[0] if len(named) == 1 else same[0] if len(same) == 1 else None
 
 
