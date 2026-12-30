@@ -15,7 +15,7 @@
 {% if opinion %}<p><strong>{{ opinion }}</strong></p>{% endif %}
 {% for block in blocks %}{{ block }}
 {% endfor %}
-{% if notes %}<section class="anhang"><h2>Anmerkungen</h2><ol>{% for n in notes %}<li>{{ n }}</li>{% endfor %}</ol></section>{% endif %}
-{% if documents %}<section class="anhang"><h2>Quellen</h2><ul>{% for d in documents %}<li>{{ d }}</li>{% endfor %}</ul></section>{% endif %}
+{% if notes %}<section class="anhang"><h2>{{ "Weitere Anmerkungen" if first > 1 else "Anmerkungen" }}</h2><ol{% if first > 1 %} start="{{ first }}"{% endif %}>{% for n in notes %}<li>{{ n }}</li>{% endfor %}</ol></section>{% endif %}
+{% if documents %}<section class="anhang"><h2>{{ "Dokumente der Zitate" if first > 1 else "Quellen" }}</h2><ul>{% for d in documents %}<li>{{ d }}</li>{% endfor %}</ul></section>{% endif %}
 </article>
 {% endblock %}

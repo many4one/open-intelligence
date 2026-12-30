@@ -390,11 +390,18 @@ class Orders:
             raise ReadingError("den Teil über die Prüfung und die Angaben für Suchmaschinen setzt das Programm; lass sie weg")
         if flowown.new_addresses(before, body):
             raise ReadingError("im Text steht eine neue Internetadresse; auf eine Quelle verweist du mit {{nr 12}}")
-        if set(re.findall(r"\[\[A\d+\]\]", body)) - set(re.findall(r"\[\[A\d+\]\]", before)):
-            raise ReadingError("ein neues Zitat setzt du mit {{Nummer}}, nicht mit einer eigenen Marke")
+        def marks(part: str) -> set[str]:
+            return set(re.findall(r"\[\[A\d+\]\]", part))
+        own_mark = "ein neues Zitat setzt du mit {{Nummer}}, nicht mit einer eigenen Marke"
+        if marks(body) - marks(before):
+            raise ReadingError(own_mark)
         if not set(flowtext.interview_quotes(body)) <= set(flowtext.interview_quotes(before)) | {
                 f"{{{{{n}}}}}" for n in lesung_bericht.CITE.findall(body)}:
             raise ReadingError("ein Zitat aus einem Gespräch der Autorin wurde verändert")
+        if flowown.beside_sources(before, body) is None:
+            raise ReadingError("das Quellenverzeichnis bleibt, wie es ist; auf eine neue Quelle verweist du mit {{nr 12}}")
+        if marks(flowown.without_sources(body)) - marks(flowown.without_sources(before)):       # one that only hung on a source
+            raise ReadingError(own_mark)
         self._can_become_a_text(body)
 
     @staticmethod

@@ -318,12 +318,13 @@
       JSON.stringify(abschnitte()) !== JSON.stringify(anfang);
   }
 
-  async function sichern() {             // the page as the server answered it, or null; what is refused stays here
+  async function sichern(mit) {          // the page as the server answered it, or null; what is refused stays here
     if (sendet) return null;
     const jetzt = abschnitte();
     texte.forEach((feld, i) => { feld.value = jetzt.texte[i] === anfang.texte[i] ? vorher[i] : jetzt.texte[i]; });
     ordnung.forEach((_, i) => { wegfeld(i).checked = jetzt.weg[i]; });
     const daten = new FormData(form);
+    if (mit?.name) daten.append(mit.name, mit.value);        // the button that was pressed: a quote is taken out
     sendet = true;
     blatt.contentEditable = "false";     // nothing is typed that would not be sent
     ablehnung.hidden = true;
@@ -351,7 +352,8 @@
 
   form.addEventListener("submit", async e => {     // the page is left only when the text is stored
     e.preventDefault();
-    const fertig = await sichern();
+    e.submitter?.closest("dialog")?.fertig();
+    const fertig = await sichern(e.submitter);
     if (!fertig) return;
     try { sessionStorage.setItem("fliesstext-stelle", String(Math.round(scrollY))); } catch { /* not kept */ }
     location.assign(fertig.ziel);

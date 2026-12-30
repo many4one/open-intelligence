@@ -120,7 +120,7 @@ Absatz in Markdown) und der Editor mit Hinweiskarten, den die Eigentümerin am 2
 | --- | --- |
 | Wünsche aus dem Schreiben | Erfahrungen der Autorin mit der Artikelseite sammeln; sie bestimmen, was als Nächstes kommt |
 | Druck und Bücher | Form der Fußnoten und des Quellenverzeichnisses festlegen, danach eine endgültige Druckausgabe |
-| Rechercheagent, Stufe 2 | Dokumente von einer Internetadresse einsammeln ist freigegeben und gebaut (30.12.2026, [ADR-084](architecture/decisions/0084-documents-fetched-from-an-address.md)), samt Liste der nicht geholten Adressen je Fall. Danach in dieser Reihenfolge: Zitate fest an die Fußnoten ([Plan](plan-zitate-an-fussnoten.md), Stufe 1 gebaut am 30.12.2026), früherer Gesetzesstand, Gegenprüfung |
+| Rechercheagent, Stufe 2 | Dokumente von einer Internetadresse einsammeln ist freigegeben und gebaut (30.12.2026, [ADR-084](architecture/decisions/0084-documents-fetched-from-an-address.md)), samt Liste der nicht geholten Adressen je Fall. Danach in dieser Reihenfolge: Zitate fest an die Fußnoten ([Plan](plan-zitate-an-fussnoten.md), Stufe 1 und 2 gebaut am 30.12.2026), früherer Gesetzesstand, Gegenprüfung |
 | Textformate | Format je Artikel (kompakt, Analyse, Dossier, Sachbuch) und eine Längenanzeige zur Orientierung |
 | Eigene Recherche | Interviews mit Freigabestand und eigene Fotos neben den amtlichen Quellen |
 | Belege im Text | „sinngemäß übernommen“ und Verlaufsbefunde als eigene Bausteine; Zahlen und Berechnungen mit Quelle |

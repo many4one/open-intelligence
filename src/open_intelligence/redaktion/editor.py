@@ -287,7 +287,7 @@ async def delivered_page(request: Request):
     version, packed, _, _ = orders.packed(order["artikel"])
     body = view.anew(packed)
     old = packed.unpack(packed.text)
-    gone = {**flowtext.compare_rewrite(old, body), "notes": flowtext.notes_left_out(old, body),
+    gone = {**flowtext.compare_rewrite(*map(flowown.without_quotes, (old, body))), "notes": flowtext.notes_left_out(old, body),
             "words": flowown.left_out(old, body, packed.hers)}
     before = {" ".join(block.split()) for block in re.split(r"\n{2,}", flowown.without_quotes(old))}
     body = flowown.without_quotes(body)         # what hangs on the list of sources is counted there, not shown
@@ -370,12 +370,21 @@ async def picture(request: Request):
 
 def printed(request: Request, articles: Articles, version: dict, texts: list[str], quotes: list[dict]) -> Response:
     """A working view: no links in the running text, numbered notes with a short reference, the documents at the end.
-    Not a released edition (ADR-082: a flowing text has no export yet)."""
+    A note with a line in the list of the sources keeps its number, and the list stands as it is; every other note is
+    numbered on behind it. Not a released edition."""
     notes, documents, read = [], {}, {}
+    listed = {(line.number, line.address): line for text in texts for line in flowown.source_lines(text)}
+    # behind every number of the list, also of an entry without a link
+    last = max(int(number) for text in texts for number in re.findall(
+        r"(?m)^[^\S\n]*(\d{1,4})[.)][^\S\n]", text[slice(*flowown.sources(text))])) if listed else 0
 
     def note(text: str) -> Markup:
         notes.append(text)
-        return Markup("<sup>{}</sup>").format(len(notes))
+        return Markup("<sup>{}</sup>").format(last + len(notes))
+
+    def numbered(number: int, text: str) -> Markup:
+        line = next((one for (n, _), one in listed.items() if n == number and text.strip() == f"[{one.label}]({one.address})"), None)
+        return inline(text) if line is None else Markup("{}<br>{}").format(_inline(line.label), re.sub(r"^https?://", "", line.address))
 
     def inline(text: str) -> Markup:
         if flowtext.interview_line(text):
@@ -383,7 +392,10 @@ def printed(request: Request, articles: Articles, version: dict, texts: list[str
             return Markup("— {}{}").format(name, note(f"{name}, Gespräch mit der Autorin, {_day(day)}."))
         out = Markup("")
         for words, address in _linked(text):
-            if address is not None and words.isdigit():     # a numbered note of the text: numbered anew here
+            if address is not None and words.isdecimal() and (int(words), address) in listed:
+                out += Markup("<sup>{}</sup>").format(int(words))
+                continue
+            if address is not None and words.isdigit():     # a note without a line in the list: numbered here
                 out += note(re.sub(r"^https?://", "", address))
                 continue
             out += Markup(_CLAIM.sub(lambda m: str(cited(int(m[1]))), str(_inline(words))))
@@ -404,13 +416,13 @@ def printed(request: Request, articles: Articles, version: dict, texts: list[str
 
     blocks = []
     for at, text in enumerate(texts):
-        blocks.append(as_html(text, inline))
+        blocks.append(as_html(text, inline, numbered))
         if at < len(quotes):
             quote = quotes[at]
             blocks.append(Markup("<blockquote>{}{}</blockquote>").format(
                 HIDDEN if quote["text"] is None else escape(quote["text"]), cited(quote["claim"])))
     return _page(request, "flow_print.html.j2", version=version, slug=request.path_params["slug"], blocks=blocks,
-                 notes=notes, documents=sorted(documents.values(), key=str.casefold),
+                 notes=notes, first=last + 1, documents=sorted(documents.values(), key=str.casefold),
                  opinion=flowtext.opinion_line(flowtext.form_of(version["parser"])))
 
 

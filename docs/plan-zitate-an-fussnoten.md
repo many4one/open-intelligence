@@ -1,7 +1,7 @@
 # Plan: Zitate fest an die Fußnoten
 
-Stand 30.12.2026. **Angenommen am 30.12.2026 mit den drei Empfehlungen. Stufe 1 ist gebaut und nur an einer Kopie
-ausprobiert; Stufe 2 und 3 sind noch nicht freigegeben.** Schritt 2 der bestätigten Reihenfolge für den
+Stand 30.12.2026. **Angenommen am 30.12.2026 mit den drei Empfehlungen. Stufe 1 und 2 sind gebaut und nur an
+einer Kopie ausprobiert; Stufe 3 ist noch nicht freigegeben.** Schritt 2 der bestätigten Reihenfolge für den
 Rechercheagenten.
 
 ## Ziel
@@ -49,7 +49,8 @@ Regeln:
 
 - KI-Modelle bekommen die Zitate der Fußnoten nicht und können Quellenzeilen nicht ändern.
 - Ist ein Zitat gesperrt, bleiben Name und Adresse der Quelle sichtbar; „Zitat herausnehmen“ macht eine neue Fassung.
-- Prüfungen lesen gebündelt. Ziel bei 150 Zitaten: Öffnen etwa 1 s, Speichern unter 2 s (heute mit 126 Zitaten 7 s und 4 s).
+- Prüfungen lesen gebündelt. Ziel bei 150 Zitaten: Öffnen etwa 1 s, Speichern unter 2 s (vorher mit 126 Zitaten 7 s und 4 s).
+  Gemessen an der Kopie mit 157 Zitaten: Öffnen 0,5 s, Speichern 0,6 s.
 - Druckansicht und Vergleich der Fassungen bleiben sauber.
 
 **Stufe 3: neue Artikel ohne Handarbeit**

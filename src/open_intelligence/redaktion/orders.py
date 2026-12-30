@@ -241,7 +241,8 @@ async def take_quote(request: Request):
 def _flow(request: Request) -> tuple[Config, Articles, dict, str]:
     """The latest version of a flowing text and its body as it may be shown now, without the fields for search engines
     (these are ``version["seo"]``) and without the quotes that hang on its list of sources: ``version["hanging"]`` is the
-    body with them, ``version["noted"]`` says which claims hang on the source of a number."""
+    body with them, ``version["noted"]`` says which claims hang on the source of a number, ``version["barred"]`` which of
+    these are hidden."""
     config: Config = request.app.state.config
     articles = Articles(_stores(config)[2])
     slug = request.path_params["slug"]
@@ -250,10 +251,12 @@ def _flow(request: Request) -> tuple[Config, Articles, dict, str]:
         raise InputError("dieser Artikel ist kein Fließtext")
     hanging, seo = flowtext.split_seo(body)
     noted: dict[int, list[int]] = {}
+    hidden = {claim for claims in version["hidden_quotes"].values() for claim in claims}
     for line in flowown.source_lines(hanging):
         if line.claims:
             noted.setdefault(line.number, []).extend(line.claims)
-    return config, articles, {**version, "seo": seo, "hanging": hanging, "noted": noted}, flowown.without_quotes(hanging)
+    barred = {number: found for number, claims in noted.items() if (found := [c for c in claims if c in hidden])}
+    return config, articles, {**version, "seo": seo, "hanging": hanging, "noted": noted, "barred": barred}, flowown.without_quotes(hanging)
 
 
 def _parts(body: str) -> tuple[list[str], list[int]]:
@@ -276,15 +279,16 @@ def _whole(texts: list[str], quotes: list[int | None]) -> str:
 def _quotes(articles: Articles, claims: list[int]) -> dict[int, dict]:
     """Per claim its wording as it may be shown now, and whether it still can be used."""
     found, hidden = {}, articles._hidden_texts(record=False)
-    for claim in dict.fromkeys(claims):
-        try:
-            text, usable = articles.k.claim(claim)["text"], articles.k.status(claim)["usable"]
-            if text is not None and articles.claim_repeats_hidden(claim, text, hidden):
-                text = None     # hidden through another claim, or in the public area
-        except (KnowledgeError, StoreError):
-            text = None
-        usable = text is not None and usable
-        found[claim] = {"claim": claim, "text": text, "usable": usable}
+    with articles.k.reading_together():
+        for claim in dict.fromkeys(claims):
+            try:
+                text, usable = articles.k.claim(claim)["text"], articles.k.status(claim)["usable"]
+                if text is not None and articles.claim_repeats_hidden(claim, text, hidden):
+                    text = None     # hidden through another claim, or in the public area
+            except (KnowledgeError, StoreError):
+                text = None
+            usable = text is not None and usable
+            found[claim] = {"claim": claim, "text": text, "usable": usable}
     return found
 
 
@@ -343,11 +347,32 @@ async def flow_page(request: Request):
                  opinion=flowtext.opinion_line(flowtext.form_of(version["parser"])))
 
 
+def _refusal(error: KnowledgeError) -> str:
+    """Why a text was not saved, in German; of a quote that may not be used now also the way out on this page."""
+    quote = re.fullmatch(r"passage (\d+) cites claim A(\d+) \((.+)\) and may not be used in an article", str(error), re.S)
+    if quote is None:
+        return german(str(error))
+    return (f"Das Zitat A{quote[2]} in Passage {quote[1]} darf nicht mehr verwendet werden: {german(quote[3])}. Hängt es an "
+            "einer Fußnote, lade die Seite neu und wähle „Gesperrte Zitate herausnehmen und speichern“.")
+
+
+def _taken_out(values) -> dict[int, set[int]]:
+    """The quotes of notes a person takes out, as the buttons name them: „12:340 12:341“ (note and claim)."""
+    out: dict[int, set[int]] = {}
+    for one in " ".join(map(str, values)).split():
+        if not re.fullmatch(r"\d{1,4}:\d{1,12}", one):
+            raise InputError("dieses Zitat gibt es hier nicht")
+        number, claim = map(int, one.split(":"))
+        out.setdefault(number, set()).add(claim)
+    return out
+
+
 @_page_of
 async def flow_save(request: Request):
     """The texts come from the form, the quotes between them from the stored version: a form cannot change one. A new
     quote stands in a text as ``> [[A12]]`` and is checked like every other when the version is saved. What is refused
-    comes back in the editor as it was typed."""
+    comes back in the editor as it was typed. „Zitat herausnehmen“ (``heraus``) saves in the same way, without the quotes of
+    a note it names: the line of the source stays, the version before keeps them."""
     config, articles, version, body = _flow(request)
     form = await request.form()
     basis, slug = _number(form, "basis_version"), request.path_params["slug"]
@@ -362,20 +387,26 @@ async def flow_save(request: Request):
         raise InputError("diese Form gibt es nicht")
     back = f"/fliesstext/{slug}"
     seo = {name: " ".join(str(form.get(f"seo_{name}", version["seo"].get(name, ""))).split()) for name in flowtext.SEO_FIELDS}
-    if typed == texts and kept == quotes and kind == before and {k: v for k, v in seo.items() if v} == version["seo"]:
+    out = _taken_out(form.getlist("heraus"))
+    if not out and typed == texts and kept == quotes and kind == before and {k: v for k, v in seo.items() if v} == version["seo"]:
         return _back(back, "Es gab nichts zu speichern.")
     try:
-        whole, gone = flowown.with_quotes(version["hanging"], _whole(typed, kept))
+        whole, gone = flowown.with_quotes(flowown.unhung(version["hanging"], out), _whole(typed, kept))
         saved = articles.save(slug, flowtext.with_seo(whole, seo), actor=config.actor, basis=basis, flow=kind)
     except KnowledgeError as error:
         from open_intelligence.redaktion.editor import edit_page
         now, _, body = articles.editable(slug)
         if now["number"] != basis or _parts(flowtext.split_seo(body)[0])[1] != quotes:
             raise       # nothing typed here can be saved on this basis any more
-        return edit_page(request, articles, {**now, "seo": seo, "noted": version["noted"]}, typed, quotes, form=kind, refused=german(str(error)),
+        return edit_page(request, articles, {**now, "seo": seo, "noted": version["noted"], "barred": version["barred"]},
+                         typed, quotes, form=kind, refused=_refusal(error),
                          out={i for i, number in enumerate(kept) if number is None})
     lost = sum(len(line.claims) for line in gone)
+    taken = sum(map(len, out.values()))
+    here = {line.address for line in flowown.source_lines(whole)}
+    stays = all(line.address in here for line in flowown.source_lines(version["hanging"]) if line.number in out)
     return _back(back, f"Gespeichert als Fassung {saved['number']}." + (
+        f" {'1 Zitat ist' if taken == 1 else f'{taken} Zitate sind'} herausgenommen{', die Quelle bleibt stehen' if stays else ''}." if taken else "") + (
         f" Mit {'der entfernten Quelle' if len(gone) == 1 else f'{len(gone)} entfernten Quellen'} "
         f"{'ist auch 1 Zitat' if lost == 1 else f'sind auch {lost} Zitate'} weg; die bisherige Fassung hat sie noch." if gone else ""))
 

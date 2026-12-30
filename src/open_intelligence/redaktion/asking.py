@@ -296,7 +296,7 @@ async def rewrite_page(request: Request):
     if found:
         texts, quotes = _parts(flowown.without_quotes(found["body"]))
         before = articles.shown(slug, row["number"])[0]["body"]
-        changed = flowtext.compare_rewrite(before, found["body"]) if before is not None else None
+        changed = flowtext.compare_rewrite(*map(flowown.without_quotes, (before, found["body"]))) if before is not None else None
         shown = _quotes(articles, quotes + (changed["left_out"] if changed else []))
         if changed is not None:
             changed = {**changed, "notes": flowtext.notes_left_out(before, found["body"])}

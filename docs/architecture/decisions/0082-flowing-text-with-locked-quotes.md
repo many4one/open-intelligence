@@ -204,3 +204,22 @@ line of the list of sources as the mark of a verbatim claim: `12. [Name](https:/
   whether it supports the sentence.
 - **Limits.** Text behind elements that open on a click (FAQ pages) is not in the stored text. The addresses are read in one
   pass over the store, about 0.3 s for 100,000 documents.
+
+### Stage 2
+
+The owner approved stage 2 with „Ja, Stufe 2 bauen“ (30.12.2026).
+
+- **A hidden quote hides only itself.** This changes a protection rule, for showing only: the line of a source whose quote is
+  blocked is shown with its name and address, never with the wording. The line stays hidden as before if the name or the
+  address repeats hidden wording, or if a document under the address or behind the quote is blocked, may not be read now or
+  cannot be checked. A blocked text version of the document counts as the document. Everything else asks the
+  strict rule as before: a hidden quote stops saving, release, package and requests to a model, comments and proposals on the
+  line stay hidden, and a working copy leaves the whole line out.
+- **Taking a quote out.** One press saves a new version without the named quotes, together with what was typed. The source
+  stays; the version before keeps the quote.
+- **Models and sessions.** The list of the sources and the quotes that hang on it alone are not given to a model. No answer may
+  change that list (rule W5). The protection decision still covers every quote the text cites.
+- **Reading together.** The operations of one page share an open connection (`KnowledgeStore.reading_together`), and hidden
+  quotes are asked for in one question. No check is left out, and a connection is not handed on after an error or after writing.
+- **Print and comparison.** The printed list keeps its numbers. The comparison of versions says how many quotes came to a source
+  or went, and shows no mark.

@@ -199,6 +199,31 @@ def sources(body: str) -> tuple[int, int]:
                 (len(body), len(body)))
 
 
+def listed(body: str | None, passages: list[dict]) -> set[int]:
+    """The positions of the passages that stand in the part with the list of the sources (``body`` None: it is hidden)."""
+    first, last = sources(body or "")
+    return {p["position"] for p in passages if first <= p["start"] < last}
+
+
+def without_sources(body: str | None) -> str | None:
+    """``body`` without the part with the list of the sources: what a model reads of a text."""
+    if body is None:
+        return None
+    first, last = sources(body)
+    return body[:first] + body[last:]
+
+
+def beside_sources(old: str, new: str) -> str | None:
+    """What ``new`` holds beside the part with the list of the sources of ``old``, or None if that part does not stand in
+    it word for word, with everything that hangs on it, or anything came to it. A text without a list has none to keep."""
+    first, last = sources(old)
+    kept = old[first:last].strip()
+    if not kept:
+        return new
+    first, last = sources(new)
+    return without_sources(new) if new[first:last].strip() == kept else None
+
+
 @dataclass(frozen=True)
 class SourceLine:
     """A line of the list of sources: its number, name and web address, and the claims whose quotes hang on it."""
@@ -270,6 +295,11 @@ def base_of(address: str) -> str:
     return address.partition("#")[0]
 
 
+def without_marks(line: str) -> str:
+    """The text of a line of a source without the quotes that hang on it."""
+    return _HANGING.sub("", line)
+
+
 def without_quotes(body: str) -> str:
     """``body`` without the marks on the lines of its list of sources."""
     for line in reversed(source_lines(body)):
@@ -285,6 +315,21 @@ def hung(body: str, claims: dict[int, list[int]]) -> str:
         added = [c for c in dict.fromkeys(claims.get(line.start, ())) if c not in line.claims]
         if added:
             body = body[:line.end].rstrip() + "".join(f" [[A{c}]]" for c in added) + body[line.end:]
+    return body
+
+
+def unhung(body: str, out: dict[int, set[int]]) -> str:
+    """``body`` without these quotes (claims by the number of a source) on the lines of its list of sources. Refuses a
+    quote that does not hang there: what a person sees and what is changed are the same."""
+    lines = source_lines(body)
+    there = {(line.number, claim) for line in lines for claim in line.claims}
+    if missing := sorted({(number, claim) for number, claims in out.items() for claim in claims} - there):
+        raise SourceChanged(f"claim A{missing[0][1]} does not hang on source {missing[0][0]}")
+    for line in reversed(lines):
+        kept = [claim for claim in line.claims if claim not in out.get(line.number, ())]
+        if len(kept) < len(line.claims):
+            body = body[:line.start] + _HANGING.sub("", body[line.start:line.end]).rstrip() \
+                + "".join(f" [[A{claim}]]" for claim in kept) + body[line.end:]
     return body
 
 

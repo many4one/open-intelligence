@@ -759,6 +759,8 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^\[\[(.+?)\]\]: the quoted place is, lies within or holds (.+)$",
      "[[\\1]]: Das Zitat steht an der Stelle {any:2}."),
     (r"^(\d+) passages hidden$", "\\1 Passagen gesperrt"),
+    (r"^1 quotes of sources hidden$", "Ein Zitat einer Quelle ist gesperrt"),
+    (r"^(\d+) quotes of sources hidden$", "\\1 Zitate von Quellen sind gesperrt"),
     (r"^the whole version is hidden$", "die ganze Version ist gesperrt"),
     (r"^the title is hidden$", "der Titel ist gesperrt"),
     (r"^claim (\d+) is protected \((.+)\); it cannot be changed or judged until its text is released$",
@@ -834,6 +836,8 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^the line of source (\d+) holds (\d+) quotes and was changed so that they cannot be put back$",
      "An der Quelle \\1 hängen Zitate (\\2). Ihre Zeile ist so geändert, dass sie sich nicht mehr sicher zuordnen lassen. Lass "
      "Nummer und Adresse der Zeile stehen, oder nimm die Zeile ganz heraus."),
+    (r"^claim A(\d+) does not hang on source (\d+)$",
+     "Das Zitat hängt nicht mehr an Quelle \\2. Bitte lade die Seite neu."),
     (r"^the line of source (\d+) holds (\d+) quotes and stands outside the list of sources now$",
      "An der Quelle \\1 hängen Zitate (\\2), aber ihre Zeile steht nicht mehr im Quellenverzeichnis. Nach „## Quellen“ darf "
      "vor ihr keine andere Überschrift stehen."),
@@ -934,7 +938,7 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^flowing draft \((?:writer|checker|styler)\): model error \(([a-z_]+)\)$",
      "Das Modell hat nicht geantwortet oder einen Fehler gemeldet (\\1). Der Lauf ist als fehlgeschlagen "
      "verzeichnet; am Text wurde nichts geändert."),
-    # why an answer was discarded (``flowroles``: W1 to W4, C1 to C4): the reason in words, the rule behind it
+    # why an answer was discarded (``flowroles``: W1 to W5, C1 to C4): the reason in words, the rule behind it
     (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(W1: .*\)$",
      "Die Antwort des Modells wurde verworfen: Sie war leer oder zu lang (Regel W1). " + _DISCARDED),
     (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(W2: .*\)$",
@@ -966,6 +970,8 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(S2: .*\)$",
      "Die Antwort des Modells wurde verworfen: Eine Stelle, die du selbst geschrieben hast, eine Tabelle oder ein Bild "
      "fehlte darin oder stand doppelt (Regel S2). " + _DISCARDED + " Du kannst es noch einmal versuchen."),
+    (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(W5: .*\)$",
+     "Die Antwort des Modells wurde verworfen: Sie ändert das Quellenverzeichnis (Regel W5). " + _DISCARDED),
     (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(S3: .*\)$",
      "Die Antwort des Modells wurde verworfen: Sie nennt eine Internetadresse, die nicht in deinem Text stand (Regel S3). "
      + _DISCARDED),
@@ -1057,6 +1063,8 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^a first draft is written for a flowing text that holds its title only; .*$",
      "Ein erster Entwurf wird nur für einen Fließtext geschrieben, der allein aus seinem Titel besteht; bitte die "
      "Passage nennen, die neu geschrieben werden soll."),
+    (r"^passage (\d+) belongs to the list of the sources; no model writes there$",
+     "Passage \\1 gehört zum Quellenverzeichnis; dort schreibt keine KI."),
     (r"^passage (\S+) is hidden or no passage of version (\d+)$",
      "Passage \\1 ist gesperrt oder keine Passage von Version \\2."),
     (r"^this was resolved for a request to a model; nothing of it leaves as an output$",

@@ -62,7 +62,8 @@ SYSTEM = {
                 "Hinweis ist {\"position\": Nummer der Passage, \"kind\": eines von abweichung (der Satz sagt mehr "
                 "oder anderes als das Zitat), ohne_beleg (eine Behauptung ohne Beleg), rechtschreibung, kritik, "
                 "\"explanation\": ein kurzer Satz ohne Marken, \"replacement\": optional der neue Wortlaut der "
-                "ganzen Passage}. Ohne Befund antwortest du mit {\"hints\": []}."),
+                "ganzen Passage}. Eine Zahl mit Internetadresse, etwa [3](https://…), ist eine Fußnote: Ihre Quelle siehst "
+                "du nicht, der Satz davor ist nicht ohne_beleg. Ohne Befund antwortest du mit {\"hints\": []}."),
     "styler": ("Du schreibst für eine Redaktion einen fertigen Fließtext in einer anderen Form neu, in Markdown. "
                + _MATERIAL.replace(" seinen Passagen (passages),", "") + " Die neue Form steht in style, ein Wunsch der Autorin zu Ton, Länge oder Anrede in "
                "instruction. Du änderst nur Form, Aufbau, Länge und Ton. Du fügst keine Tatsache, keine Zahl, keinen "
@@ -164,7 +165,7 @@ def _run(role: str, articles, slug: str, config: ModelConfig, *, actor, instruct
         since = output.begin(ctx)
         subject = articles.model_subject(slug, offered=offered)
         material = subject.material(instruction=instruction)
-        claims |= set(material["quotes"])
+        claims |= {*material["quotes"], *material.get("cited", ())}
         shown = {p["position"]: p for p in material["passages"] if not p["hidden"]}
         # R2: the writer writes the first draft on the stub, or one shown passage; never a whole rewrite
         target = None
@@ -183,6 +184,8 @@ def _run(role: str, articles, slug: str, config: ModelConfig, *, actor, instruct
                 target = stub[0]["position"]
             elif type(position) is not int or position not in shown:
                 raise KnowledgeError(f"passage {position} is hidden or no passage of version {material['version']}")
+            elif position in flowown.listed(material["body"], material["passages"]):
+                raise KnowledgeError(f"passage {position} belongs to the list of the sources; no model writes there")
             else:
                 target = position
         elif role == "styler":
@@ -336,10 +339,11 @@ def _count(reply, name: str) -> int | None:
 
 def _messages(role: str, material: dict) -> list[dict]:
     """The request of a role (R1): the constant system text of the role, and the material and nothing else. No
-    store is read here."""
-    content = {"form": material["form"], "title": material["title"], "body": material["body"],
+    store is read here. The list of the sources, and what hangs on it, stays here (ADR-082, addendum, stage 2)."""
+    listed = flowown.listed(material["body"], material["passages"])
+    content = {"form": material["form"], "title": material["title"], "body": flowown.without_sources(material["body"]),
                "passages": [{"position": p["position"], "kind": p["kind"], "text": p["text"]}
-                            for p in material["passages"]],
+                            for p in material["passages"] if p["position"] not in listed],
                "quotes": {f"A{claim}": text for claim, text in sorted(material["quotes"].items())},
                "instruction": material["instruction"], "target": material.get("target")}
     if role == "styler":
@@ -367,8 +371,11 @@ def _wording(text: str, material: dict, position: int) -> str:
         raise _Refused("W3: a claim that was not offered")
     passage = next(p for p in material["passages"] if p["position"] == position)
     body = material["body"]
-    if flow_problems(body[:passage["start"]] + text + body[passage["end"]:]):                   # W4
+    whole = body[:passage["start"]] + text + body[passage["end"]:]
+    if flow_problems(whole):                                                                    # W4
         raise _Refused("W4: the text would break the rules of a flowing text")
+    if flowown.beside_sources(body, whole) is None:                                                   # W5
+        raise _Refused("W5: the list of the sources would be changed")
     return text
 
 
@@ -398,7 +405,11 @@ def _rewritten(reply, material: dict) -> str:
         raise _Refused(f"S2: {error}") from None
     if flowown.new_addresses(before, text):                                                                 # S3
         raise _Refused("S3: a web address that was not in the text")
-    if any(claim not in material["quotes"] for passage in read(text)[1] for claim in passage["claims"]):    # W3
+    beside = flowown.beside_sources(material["packed"].unpack(material["packed"].text), text)   # blank lines as ``unpack`` leaves them
+    if beside is None:                                                                                      # W5
+        raise _Refused("W5: the list of the sources would be changed")
+    if any(claim not in material["quotes"] for passage in read(beside)[1]
+           for claim in passage["claims"]):                                                                 # W3
         raise _Refused("W3: a claim that was not offered")
     whole = flowtext.with_limits(text, limits, material["version"])
     if flow_problems(whole) or holds_placeholder(whole):                                                    # W4
@@ -424,7 +435,8 @@ def _hints(reply, material: dict) -> list[dict]:
         raise _Refused("C1: not the object {\"hints\": [...]}")
     if len(answer["hints"]) > MAX_HINTS:                              # C2
         raise _Refused("C2: too many hints")
-    shown = {p["position"] for p in material["passages"] if not p["hidden"]}
+    shown = {p["position"] for p in material["passages"] if not p["hidden"]} \
+        - flowown.listed(material["body"], material["passages"])
     found = []
     for hint in answer["hints"]:
         if not isinstance(hint, dict) or not set(hint) <= HINT_KEYS:  # C2

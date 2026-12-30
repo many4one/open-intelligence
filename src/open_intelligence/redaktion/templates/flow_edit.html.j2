@@ -9,7 +9,10 @@
 {% for p in waiting %}<p class="meldung">Eine Fassung in anderem Stil ist fertig: <a href="/fliesstext/{{ slug }}/fassung/{{ p.id }}">Ansehen</a></p>{% endfor %}
 {% for o in mine if o.angeboten %}<p class="meldung">Die Nachrecherche ist fertig: „{{ o.frage|truncate(120) }}“ <a href="/fliesstext/{{ slug }}/nachtrag/{{ o.id }}">Neue Fassung ansehen</a></p>{% endfor %}
 <p class="muted ohne-skript">Du änderst den Text zwischen den Zitaten. Die Zitate selbst bleiben, wie sie im Original stehen; du kannst sie nur ganz herausnehmen. Speichern legt eine neue Fassung an.</p>
-{% if version.protected %}<p class="fehler">{{ version.protected|de }}. An gesperrten Stellen steht „{{ hidden }}“. Ersetze oder lösche diese Zeilen, sonst wird das Speichern abgelehnt.</p>{% endif %}
+<button type="submit" form="fliesstext" class="vorgabe" tabindex="-1" aria-hidden="true">Speichern</button>{# the first button of the form is the one Enter presses: it only saves #}
+{% if version.barred %}<p class="fehler">{% if version.barred|length == 1 %}Zu Fußnote {{ version.barred|first }} ist ein Zitat gesperrt{% else %}Zu den Fußnoten {{ version.barred|join(", ") }} sind Zitate gesperrt{% endif %}. Die Quelle bleibt stehen. Solange das Zitat am Artikel hängt, kannst du ihn weder speichern noch freigeben.<br>
+<button type="submit" form="fliesstext" name="heraus" value="{% for number, claims in version.barred.items() %}{% for claim in claims %}{{ number }}:{{ claim }} {% endfor %}{% endfor %}">Gesperrte Zitate herausnehmen und speichern</button></p>{% endif %}
+{% if version.protected and not version.protected.endswith("quotes of sources hidden") %}<p class="fehler">{{ version.protected|de }}.{% if "[gesperrt]" in (version.body or hidden) %} An gesperrten Stellen steht „{{ hidden }}“. Ersetze oder lösche diese Zeilen, sonst wird das Speichern abgelehnt.{% endif %}</p>{% endif %}
 <form id="fliesstext" method="post" autocomplete="off" action="/fliesstext/{{ slug }}/speichern" data-adresse="/fliesstext/{{ slug }}" data-geaendert="{{ "ja" if refused else "" }}" data-fall="{{ case }}" data-belege="{{ noted }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}"><input type="hidden" name="zitate" value="{{ order }}">
 <div id="felder">

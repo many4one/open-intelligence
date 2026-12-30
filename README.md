@@ -1767,7 +1767,9 @@ opens it in the browser (`--no-browser` only prints it, `--port` fixes the port)
   here comes back as a new version of the article with the addition in place; it is adopted or left as a whole. An order whose
   article went on meanwhile waits again. Below stand search title, description and address, saved with the version. One
   click releases the version on the page. Locked quotes can be moved, taken out or seen in the stored
-  original, never changed; tables and pictures stand as blocks (pictures: folder `bilder` beside the store, one per workspace, not
+  original, never changed. A numbered note shows the quotes that hang on its source; one of them can be taken out there, and
+  a blocked one hides only itself: the source stays to be read, and the text is neither saved nor released until the quote is taken
+  out (one button). Models get neither the list of sources nor these quotes. Tables and pictures stand as blocks (pictures: folder `bilder` beside the store, one per workspace, not
   reached by deletions). A text that could not be saved stays on the page. The page runs one local script and works without it as
   a plain form. „Druck“ shows the text with numbered notes: a working view, no released edition.
 - **„Kurz nachfragen“ and „Anderer Stil“** (ADR-083, point 7): two buttons that ask the model set up with

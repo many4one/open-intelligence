@@ -46,6 +46,7 @@ from pathlib import Path
 import re
 import sqlite3
 import subprocess
+import threading
 from typing import NamedTuple
 import unicodedata
 import uuid
@@ -1665,12 +1666,37 @@ class KnowledgeStore:
         # Paket 3 point 4, owner decision of 17.12.2026): hidden as withdrawn while that holds, nothing recorded
         # (``invalidations`` keeps one reason per piece, and the „changed“ stays).
         self._withdrawn_now: set[int] = set()
+        self._idle = threading.local()      # ``.kept``: the open connection nobody uses, inside ``reading_together``
 
     # -- database -------------------------------------------------------------------------------
 
     @contextmanager
+    def reading_together(self):
+        """Inside this block the operations of this object that only read hand one open connection on, instead of each
+        opening the database anew (a new connection reads the whole schema first; a text with 150 quotes asks thousands
+        of times). Only the opening is saved: every question is asked of the database when it is asked, nothing read is
+        kept, no lock is held between two operations, and what a connection is checked for when it is opened (``_db``) is
+        checked each time it is handed on. A connection is used by one operation at a time, and never handed on after an
+        error, after writing or with a transaction open."""
+        if getattr(self._idle, "kept", None) is not None:
+            yield
+            return
+        self._idle.kept = kept = []
+        try:
+            yield
+        finally:
+            self._idle.kept = None
+            for db in kept:
+                db.close()
+
+    @contextmanager
     def _db(self):
-        if self.read_only:
+        """The database for one operation. A write transaction (``_transaction``) has a connection of its own."""
+        alone, self._idle.alone = getattr(self._idle, "alone", False), False
+        kept = None if alone else getattr(self._idle, "kept", None)
+        if kept:
+            db = kept.pop()
+        elif self.read_only:
             if self.path.is_symlink() or not self.path.is_file():
                 raise KnowledgeError(f"no knowledge database in {self.ctx.label}")
             db = sqlite3.connect(sqlite_schema.read_only_uri(self.path), uri=True, timeout=5, isolation_level=None)
@@ -1678,6 +1704,7 @@ class KnowledgeStore:
             for folder in scopes.new_folders(self.path.parent):
                 folder.mkdir(mode=0o700, exist_ok=True)
             db = sqlite3.connect(self.path, timeout=5, isolation_level=None)
+        done = False
         try:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA foreign_keys=ON")
@@ -1692,9 +1719,13 @@ class KnowledgeStore:
                 # Deleted content is overwritten in the database file itself (not in copies, see block()).
                 self._upgrade(db)
             yield db
+            done = True
         finally:
             erasure.unregister(db)
-            db.close()
+            if done and kept is not None and not db.in_transaction and not db.total_changes:
+                kept.append(db)
+            else:
+                db.close()
 
     def _upgrade(self, db) -> None:
         """Bring the database to SCHEMA_VERSION in one transaction (``data.sqlite_schema.upgrade``). Each step adds
@@ -1952,6 +1983,7 @@ class KnowledgeStore:
         an empty transaction changed nothing (4.11, Änderungserfassung)."""
         if self.read_only:
             raise KnowledgeError(f"{self.ctx.label} is only read here; nothing is stored in it")
+        self._idle.alone = True         # ``_db`` reads it at once: no connection is taken from ``reading_together``
         with self._db() as db:
             if _PAGES_KEPT.get():
                 db.execute("PRAGMA cache_spill = OFF")      # before BEGIN, or it has no effect
@@ -3020,6 +3052,18 @@ class KnowledgeStore:
                 "UNION SELECT id, uid, claim, successor, reason, at, actor FROM supersession_ends "
                 "WHERE claim = (SELECT supersedes FROM claims WHERE id = ?) AND successor = ? ORDER BY id",
                 (claim, claim, claim))]
+
+    def hidden_among(self, claims) -> dict[int, str | None]:
+        """Per claim why its wording must not be shown, or None (``claim()["text_hidden"]``), for many at once: their
+        evidence is brought up to date first, as before every read. A claim that does not exist is not in the answer."""
+        claims, found = sorted(set(claims)), {}
+        self._sweep(claims)
+        with self._db() as db:
+            for claim in claims:
+                if db.execute("SELECT 1 FROM claims WHERE id = ?", (claim,)).fetchone():
+                    blocked = self._block(db, "claim", claim)
+                    found[claim] = blocked and f"claim {blocked}" or self._derived_hidden(db, claim)
+        return found
 
     def claim(self, claim_id: int) -> dict:
         self._sweep([claim_id])

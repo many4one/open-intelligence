@@ -825,6 +825,13 @@ def _load(path: str) -> dict:
     return record
 
 
+def _quotes_of_source(change: dict) -> list[str]:
+    """What ``Articles.diff`` says of the quotes on the line of a source, in words."""
+    count = change.get("quotes") or {}
+    return [f"Quelle {change['source']}, Zitate {word}: {count[key]}" for key, word in (("new", "dazu"), ("gone", "weg"))
+            if count.get(key)]
+
+
 def _print(args, data, lines):
     if args.json:
         print(json.dumps(data, indent=1, ensure_ascii=False, default=str))
@@ -995,9 +1002,10 @@ def _article(articles: Articles, what: str, args) -> int:
         for c in changes:
             if c["op"] == "changed":
                 lines.append(f"Passage {c['old']} → {c['new']}: " + "; ".join(
-                    f"{w['op']} „{w['old']}“ → „{w['new']}“" for w in c["words"]))
+                    [f"{w['op']} „{w['old']}“ → „{w['new']}“" for w in c["words"]] + _quotes_of_source(c)))
             else:
-                lines.append(f"{'neu' if c['op'] == 'added' else 'entfernt'}: {c['text'][:110]}")
+                lines.append(f"{'neu' if c['op'] == 'added' else 'entfernt'}: {c['text'][:110]}"
+                             + "".join(f"; {said}" for said in _quotes_of_source(c)))
         _print(args, changes, lines or ["keine Unterschiede"])
     elif what == "restore":
         version = articles.restore(args.slug, args.number, actor=actor, basis=args.basis_version)

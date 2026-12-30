@@ -36,7 +36,7 @@ from __future__ import annotations
 
 from open_intelligence.data import protection
 from open_intelligence.data.protection import Facts
-from open_intelligence.knowledge import flowtext, marks as marks_module, store as knowledge_store
+from open_intelligence.knowledge import flowown, flowtext, marks as marks_module, store as knowledge_store
 from open_intelligence.knowledge.articles import (FLOW_DRAFT_STATUSES, FLOW_NO_EXPORT, FLOW_ONLY, HIDDEN,
                                                   field_obstacles, flow_problems, names_purpose,
                                                   public_marks_obstacles)
@@ -93,7 +93,7 @@ class ArticleVersionSubject:
         """The version and its passages as they may be shown now (``Articles._shown``); what leaves is made
         from this, and the subject remembers what was hidden."""
         raw = self._articles._raw_version(self._slug, self._number)
-        shown, passages = self._articles._shown(raw)
+        shown, passages = self._articles._shown(raw, out=True)
         self._shown_hidden = frozenset(shown["hidden_passages"]) if shown["body"] is not None else None
         self._shown_title_hidden = shown["title"] == HIDDEN
         self._shown_tools_hidden = self._articles.title_hidden(raw["tools"])   # read only, as ``facts`` asks
@@ -109,7 +109,9 @@ class ArticleVersionSubject:
     def material(self, *, instruction: str = "") -> dict:
         """What a request to a model is made from (ADR-082), once per subject: ``{form, title, body, passages,
         quotes, instruction, version, version_sha256}`` of the version as it may be shown now (``shown``).
-        ``quotes``: the wording of every claim a shown passage cites and of every offered claim, by its number.
+        ``quotes``: the wording of every claim a shown passage cites and of every offered claim, by its number. Not of
+        those that only stand in the part with the list of the sources (``listed``: its passages): no model needs
+        them, and it writes nothing there; ``cited`` names them all, and ``facts`` decides about every one of them.
         The evidence state of each of them and the instruction are bound here: ``facts`` refuses when a state
         changed since, and checks the instruction like the text. A claim whose wording may not be shown raises
         ``KnowledgeError``; so does a second call (the content of a run is made once)."""
@@ -122,8 +124,10 @@ class ArticleVersionSubject:
         shown, passages = self.shown()
         k = self._articles.k
         cited = {c for p in passages for c in p["claims"]}
+        listed = flowown.listed(shown["body"], passages)
         quotes = {}
-        for claim in sorted({c for p in passages if not p["hidden"] for c in p["claims"]} | set(self._offered)):
+        for claim in sorted({c for p in passages if not p["hidden"] and p["position"] not in listed for c in p["claims"]}
+                            | set(self._offered)):
             text = k.claim(claim)["text"]
             if text is None:
                 raise KnowledgeError(f"the wording of claim A{claim} may not be shown now")
@@ -134,7 +138,7 @@ class ArticleVersionSubject:
         return {"form": flowtext.form_of(shown["parser"]), "title": shown["title"], "body": shown["body"],
                 "passages": [{"position": p["position"], "kind": p["kind"], "text": p["text"], "claims": p["claims"],
                               "start": p["start"], "end": p["end"], "hidden": bool(p["hidden"])} for p in passages],
-                "quotes": quotes, "instruction": instruction, "version": shown["number"],
+                "quotes": quotes, "cited": sorted(cited), "instruction": instruction, "version": shown["number"],
                 "version_sha256": shown["sha256"]}
 
     def _model_facts(self, ctx, authority) -> Facts:

@@ -6,4 +6,5 @@
 {% if not quote.usable %}<p class="fehler">Dieses Zitat ist gerade nicht verwendbar.</p>{% endif %}
 {% else %}<p class="fehler">Die Stelle im Original kann gerade nicht gezeigt werden: Sie ist gesperrt oder nicht lesbar.</p>
 {% if not note %}<p><a href="/aussage/{{ quote.claim }}" target="_blank" rel="noopener">Seite des Zitats (A{{ quote.claim }})</a></p>{% endif %}{% endif %}
+{% if note == "fenster" and line %}<p><button type="submit" form="fliesstext" name="heraus" value="{{ number }}:{{ quote.claim }}" title="Speichert eine neue Fassung ohne dieses Zitat. Die Quelle bleibt stehen.">Zitat herausnehmen und speichern</button></p>{% endif %}
 {% endfor %}
