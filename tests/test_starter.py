@@ -309,7 +309,7 @@ def interpreter(folder):
 {{ printf 'ARG=%s\\n' "$@"
   if [ "${{OI_MODEL_API_KEY:-}}" = "{MARKER}" ]; then echo KEY=the-marker
   elif [ -n "${{OI_MODEL_API_KEY+x}}" ]; then echo KEY=another; else echo KEY=unset; fi
-  env | grep '^OI_' | grep -v '^OI_MODEL_API_KEY=' | grep -v '^OI_STARTER_' | grep -v '^OI_MODEL_SETTINGS=' | sort
+  env | grep '^OI_' | grep -v '^OI_MODEL_API_KEY=' | grep -v '^OI_STARTER_' | grep -v '^OI_MODEL_SETTINGS=' | LC_ALL=C sort
 }} >"{seen}"
 ''')
     fake.chmod(0o755)
