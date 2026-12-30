@@ -228,7 +228,7 @@ def test_stored_statements_carry_the_terms_and_permit_external_processing(root, 
     cli(root, "hearing", "f", HEARING)
     from open_intelligence.core.foundation import Operation
     from open_intelligence.data.original_store import OperatorAuthority
-    store = CaseStore(context(root, "fall")).ctx.originals()
+    store = context(root, None).originals()
     reader = OperatorAuthority("tester", "open-source-research", frozenset({Operation.READ}), "test")
     [record] = [r for r in store.list(authority=reader) if r.record_id.endswith("/1155598")]
     assert record.provider == "bundestag-anhoerung" and "§ 44b UrhG" in record.metadata["terms"]

@@ -189,6 +189,8 @@ def originals(args) -> int:
             return OK
         if not rows:
             print(f"No stored originals in {ctx.label}.")
+            if ctx.is_private:
+                print("What its cases fetched from public sources lies in the public area: run without --workspace.")
             legacy = store.unclassified_count()
             if legacy:
                 print(f"{legacy} original(s) were stored before scopes and are not classified yet; "

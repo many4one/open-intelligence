@@ -39,7 +39,7 @@
 
 {% endif %}
 <h2>Bibliothek dieses Bereichs</h2>
-<p class="muted">Alle Originale dieses Bereichs, auch ohne Fall. Gezeigt wird nur, was hier jetzt gelesen werden darf und nicht gesperrt ist; das gilt auch für Zahlen, Filter und Suchtreffer. Die Suche bleibt in diesem Bereich.</p>
+<p class="muted">Alle Originale dieses Bereichs, auch ohne Fall, und die öffentlichen Dokumente seiner Fälle. Gezeigt wird nur, was hier jetzt gelesen werden darf und nicht gesperrt ist; das gilt auch für Zahlen, Filter und Suchtreffer. Die Suche bleibt in diesem Bereich.</p>
 <form class="karte" method="get" action="/quellen">
 <div class="zwei">
 <div><label for="q">Volltextsuche in den Dokumenten dieses Bereichs</label><input id="q" type="text" name="q" value="{{ chosen.q or "" }}" maxlength="500">
@@ -62,7 +62,7 @@
 {% for row in rows %}{% set r = row.retrieval %}
 <tr><td><a href="/quelle/{{ r.retrieval_id }}{% if query %}?{{ {"q": query}|urlencode }}{% endif %}">{{ row.title }}</a>{% if row.author %}<br><span class="muted">{{ row.author }}</span>{% endif %}
 {% for hit in row.hits or [] %}<br><span class="muted">{% if hit.pages %}S. {{ hit.pages|join(", ") }}: {% endif %}{{ hit.snippet }}</span>{% endfor %}</td>
-<td>{{ row.origin }}<br><span class="muted">{{ row.format }}</span></td>
+<td>{{ row.origin }}<br><span class="muted">{{ row.format }}{% if private and r.scope == "public" %}, öffentlicher Bereich{% endif %}</span></td>
 <td>{{ row.date or "–" }}<br><span class="muted">aufgenommen {{ r.stored_at[:10] }}</span></td>
 <td><code title="{{ r.sha256 }}">{{ r.sha256[:12] }}…</code></td>
 <td>externe KI: {{ ("nur Claude" if row.external.only_claude else "erlaubt") if row.external.allowed else "nicht erlaubt" }}<br>Weitergabe: {{ row.passing_on }}<br>Schutzstufe: {{ row.level }}</td>

@@ -381,7 +381,8 @@ uv run open-intelligence graph import <ID> --workspace case-1 --actor "your-name
 ```
 
 - Without `--workspace` every command works in the **public area** (the store
-  root). Only the official public sources above can be stored there.
+  root). Only what the program itself fetched from public sources can be stored there (the official sources above,
+  hearings, ministry pages, approved internet addresses), never an imported file.
 - Every folder the store creates is readable only by its operator (mode 0700), also the parent folders of a
   store path that does not exist yet, whichever command comes first (also an export refused on a missing store); a folder that exists already keeps its
   permissions. The Redaktion's default export folder `exporte/` is ignored by Git (#207, Paket 5).
@@ -756,7 +757,12 @@ uv run open-intelligence case compare stromvkg --out ANSICHT_DIR --workspace fal
 ```
 
 `case collect` needs `DIP_API_KEY` and `LOBBYREGISTER_API_KEY` and calls the official
-interfaces (one request per second). Everything it finds is added as `proposed`:
+interfaces (one request per second). What it fetches is stored in the public area, as is what `case hearing` and
+`case consultation` fetch: every workspace of this store can use it, nothing is put on the internet (ADR-084). It
+stays in the workspace if that has the level `keine_externe_ki` or no level, or has blocked the document, deleted its
+text, or done so with something resting on it (deleting a whole original is no block: fetched again it is
+public, unless its text had been prepared and the very same file comes back). Copies a workspace already holds stay there; collecting again adds the public one.
+Everything it finds is added as `proposed`:
 
 - **DIP:** every document the procedure cites. Bill versions (Gesetzentwurf,
   Beschlussempfehlung und Bericht, Gesetzesbeschluss) become targets, compared as the
@@ -797,7 +803,7 @@ sources (5-word shingles): *already in the case* (Jaccard ≥ 0.8), *another ver
 case* (≥ 50 % of the shorter), or *new to the case*; `--match-only` repeats the match without network (the
 page is not fetched, and a note says so).
 Terms of bundestag.de (checked 23.11.2026): content may be downloaded for private use only; written
-statements are works of their authors, analysed in a private workspace (text and data mining, § 44b
+statements are works of their authors, stored on your own machine for analysis (text and data mining, § 44b
 UrhG), quoted within § 51 UrhG and never passed on in full (packages show excerpts). The terms do not
 forbid processing by external AI models, so it is permitted (ADR-067) when the operator switches it on.
 
@@ -828,7 +834,7 @@ stored, because its bytes are not the original (#207, Paket 5). A statement whos
 link redirects to such an address is not fetched and is listed as a problem ("redirected to
 www.bmjv.de: robots.txt of the site excludes this address"). Terms (checked 23.11.2026): the
 imprint of bundesfinanzministerium.de forbids reproducing or distributing its texts without consent;
-the statements are works of their authors, analysed in a private workspace (text and data mining,
+the statements are works of their authors, stored on your own machine for analysis (text and data mining,
 § 44b UrhG), quoted within § 51 UrhG and never passed on in full. External processing by AI models
 is permitted for every ministry unless its website explicitly forbids it (ADR-067). The imprints of BMF,
 BMAS, BMJV and BMG were checked and forbid nothing (23.11.2026); BMI and the economics ministry were not
@@ -1695,12 +1701,12 @@ uv run open-intelligence knowledge article exports --workspace fall-altersvorsor
   **passed on as excerpts**: reading and referencing (`REFERENCE`, which the command grants only for
   `preflight`, `release` and `exports`) permitted under its stored and current restrictions, its
   current rules known, and not an internal upload without a public origin. Reading and keeping a source
-  is not permission to pass it on; in doubt there is no export. Amtliche Werke kept in a workspace have
+  is not permission to pass it on; in doubt there is no export. Amtliche Werke have
   current rules of their own (`acquisition/sources.py`, `OFFICIAL_WORKS`): a law promulgated in the
   Bundesgesetzblatt (`bgbl`, § 5 Abs. 1 UrhG) and a Referentenentwurf a federal ministry published on its
   website (`ministry-draft-bill`, § 5 Abs. 2 UrhG; cite the source, do not alter it), each only for that
   kind of document from that website over https. Other documents of these providers get no rule; the
-  rule adds no external AI processing and does not make them public-area providers. Any obstacle and nothing is written;
+  rule adds no external AI processing. Any obstacle and nothing is written;
   the folder is written next to the target and moved into place only when complete.
 - The export folder (new or empty, outside the store) holds `index.html` in the KERN design, the
   `kern/` files and `manifest.json`: article, version and its SHA-256, the approval (purpose, date),
@@ -1780,11 +1786,12 @@ opens it in the browser (`--no-browser` only prints it, `--port` fixes the port)
   given at start, never a form field.
 
 **Quellen: the library of the workspace** (C1.2). The page lists every original stored in the workspace, also
-without a case (uploads and what the connectors fetched into it); the public area has its own library.
+without a case, and the public documents of its cases, marked „öffentlicher Bereich“ (ADR-084: what the connectors of
+a case fetch lies there); the public area has its own library.
 - Shown per document: title, author, origin, date, SHA-256, source rules (external AI now, passing on),
   protection level, text version and search index, and the cases and topics it belongs to.
 - Filters: origin, format, case (or „ohne Fall“), state of text and index, words of title, author or file
-  name. Full-text search in the documents of this workspace only (its own search index), best first, with
+  name. Full-text search in these documents only (the search index of this workspace), best first, with
   the passages found. The filters restrict the documents that are searched, so the limit of 200 evaluated
   passages counts passages of the filtered documents alone, and the page of a document searches in that
   document; if more passages match than were evaluated, or the search could not look at every one, the

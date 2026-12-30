@@ -14,7 +14,7 @@ Terms (checked 23.11.2026, https://www.bundestag.de/impressum): content of bunde
 downloaded or printed for private use only unless stated otherwise; exceptions exist for the
 image database, the media library and DIP. Printed matters and plenary records are official
 works (§ 5 UrhG). Written statements are works of their authors published by the committee;
-they are stored for analysis in a private workspace (text and data mining, § 44b UrhG; no
+they are stored for analysis on the operator's own machine (text and data mining, § 44b UrhG; no
 machine-readable reservation was found), may be quoted (§ 51 UrhG) and must not be passed on
 in full. External AI processing (ADR-067): permitted, because bundestag.de is a public website that does
 not forbid it (its imprint was checked and has no rule on AI); the statements' own text is not
@@ -43,7 +43,7 @@ HOSTS = frozenset({"www.bundestag.de", "bundestag.de"})
 TERMS = ("Deutscher Bundestag, öffentliche Anhörung eines Ausschusses (www.bundestag.de). Nutzungsbedingungen "
          "(Impressum, geprüft 23.11.2026): Inhalte nur für den privaten Gebrauch herunterladen oder ausdrucken; "
          "jede darüber hinausgehende Verwendung, insbesondere kommerzielle, bedarf der schriftlichen Zustimmung. "
-         "Schriftliche Stellungnahmen sind Werke ihrer Verfasser: Auswertung im privaten Arbeitsbereich (Text- und "
+         "Schriftliche Stellungnahmen sind Werke ihrer Verfasser: Auswertung im eigenen Bestand (Text- und "
          "Data-Mining, § 44b UrhG; kein maschinenlesbarer Vorbehalt gefunden), Zitate im Rahmen von § 51 UrhG; "
          "Volltext nicht weitergeben. Externe Modellverarbeitung: Impressum von bundestag.de geprüft, kein Verbot "
          "(ADR-067; Grundlage steht am Original); nur wenn der Betreiber sie für den Lauf freischaltet.")

@@ -333,7 +333,7 @@ bleibt auch ohne JavaScript bedienbar.
   Inhalte); ein Treffer dort ist kein Beleg.
 - Aus C1.2: Die Bibliothek zeigt die Originale des eigenen Bereichs; Originale des öffentlichen Bereichs,
   die ein Arbeitsbereich lesen darf, stehen in der Bibliothek des öffentlichen Bereichs und sind über ihre
-  Dokumentseite erreichbar. Ein JSON-Original ohne Textfeld `/text` (etwa ein Registereintrag) hat auf der
+  Dokumentseite erreichbar (seit ADR-084 zeigt sie auch die öffentlichen Dokumente der eigenen Fälle). Ein JSON-Original ohne Textfeld `/text` (etwa ein Registereintrag) hat auf der
   Dokumentseite keine Textfassung; Zitate daraus laufen weiter über den Fall mit seinem Textfeld.
 - Aus C1.2 (behoben im selben PR, #176): Sperren der Wissensschicht liest genau eine Stelle
   (`data/blocks.py`, über `ScopeContext.blocked_originals`): die des eigenen Bereichs und die des

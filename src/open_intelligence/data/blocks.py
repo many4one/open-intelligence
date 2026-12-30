@@ -567,10 +567,11 @@ def ways(kind: str, reason: str, *, on_documents: bool, barred: bool = False, te
     return {**found, "hint": None if whole else "block_text_version"}
 
 
-def _barred(db, wanted) -> dict[str, str]:
+def _barred(db, wanted, reasons=PASSING_ON_BARRED_BY) -> dict[str, str]:
     """{SHA-256: reason} among ``wanted`` in the knowledge database ``db`` is open on, read both ways: the blocks
     of claims, evidence and history references by the index, and once more from the table alone
-    (``ROWS_BY_TABLE``, a counter-reading of the module); refused where the two name other targets."""
+    (``ROWS_BY_TABLE``, a counter-reading of the module); refused where the two name other targets. Only blocks for
+    one of ``reasons`` count (None: for any reason)."""
     with _one_state(db):
         by_index = [tuple(row) for row in db.execute(RESTING_BY_INDEX)]
         by_table = sorted((row[0], row[1]) for row in db.execute(ROWS_BY_TABLE) if row[0] in RESTING)
@@ -578,7 +579,7 @@ def _barred(db, wanted) -> dict[str, str]:
             raise _unreliable("the index of the blocks and their table disagree")
         found: dict[str, str] = {}
         for kind, target, reason in by_index:
-            if reason in PASSING_ON_BARRED_BY:
+            if reasons is None or reason in reasons:
                 for sha in _rests_on(db, kind, target) & wanted:
                     found.setdefault(sha, reason)
         return found
@@ -602,6 +603,14 @@ def passing_on_barred(ctx, sha256s) -> dict[str, str]:
             raise StoreError("store_unavailable", f"{_unavailable(Path(directory) / KNOWLEDGE_DATABASE)} "
                                                   f"({type(error).__name__})") from None
     return found
+
+
+def touched_in(directory, sha256s) -> set[str]:
+    """Which of these originals the partition stored in ``directory`` has blocked or deleted the text of, or of which
+    it has blocked or deleted a claim, a quote or a history reference, for whatever reason: what a workspace keeps to
+    itself when it is fetched again (``cases.destination``). Block data that cannot be read refuses."""
+    wanted = set(sha256s)
+    return blocked_among_in(directory, wanted) | _read(directory, lambda db: set(_barred(db, wanted, None)))
 
 
 def barring_subject(ctx, sha256: str) -> str:

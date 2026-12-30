@@ -22,7 +22,8 @@
     open-intelligence case match NAME T1 "§ 40" T2 "§ 38" (--same | --different)
 
 Every command takes --actor and --store; --workspace selects the private workspace the
-case lives in (default: public area). Members must be originals that this workspace may read.
+case lives in (default: public area). Members must be originals that this workspace may read. What ``collect``,
+``hearing`` and ``consultation`` fetch goes into the public area (``cases.destination`` names the exceptions).
 """
 
 import argparse
@@ -33,6 +34,7 @@ import sys
 
 from open_intelligence import cli_common
 from open_intelligence.cases import coverage, package, projects, report, versions
+from open_intelligence.cases.destination import store_for
 from open_intelligence.cases.intake import Intake, Report, describe
 from open_intelligence.cases.store import (FILES_NOT_CHECKED, ROLES, CaseError, CaseStore, FoundBy, Method, Unreadable,
                                            left_out_note, member_state, version_kind)
@@ -355,7 +357,7 @@ def _collect(store: CaseStore, args, authority) -> int:
     from open_intelligence.core.foundation import Operation
     store.get(args.name)
     keeper = cli_common.operator_authority(args.actor, {Operation.READ, Operation.PERSIST, Operation.PROCESS})
-    originals = store.ctx.originals()
+    originals = store_for(store.ctx)
     intake = Intake(store, args.name, authority=keeper, actor=args.actor)
     report = intake.report
     try:
@@ -411,7 +413,7 @@ def _hearing(store: CaseStore, args, authority) -> int:
         try:
             intake = Intake(store, args.name, authority=keeper, actor=args.actor)
             report = intake.report
-            hearings.collect_hearing(intake, connector, store.ctx.originals(), args.url, block=args.block)
+            hearings.collect_hearing(intake, connector, store_for(store.ctx), args.url, block=args.block)
         except (FetchError, InvalidResponse, ValueError) as error:
             print(f"case hearing: page not reachable or not a hearing page: {error}", file=sys.stderr)
             if intake is not None:
@@ -457,7 +459,7 @@ def _consultation(store: CaseStore, args, authority) -> int:
         try:
             intake = Intake(store, args.name, authority=keeper, actor=args.actor)
             report = intake.report
-            consultations.collect_consultation(intake, connector, store.ctx.originals(), args.url)
+            consultations.collect_consultation(intake, connector, store_for(store.ctx), args.url)
         except (FetchError, InvalidResponse, ValueError) as error:
             print(f"case consultation: page not reachable or not a ministry page of a bill: {error}", file=sys.stderr)
             if intake is not None:

@@ -274,7 +274,7 @@ def test_a_statement_redirected_to_an_allowed_address_is_stored_with_both_addres
     from open_intelligence.data.original_store import OperatorAuthority
     store = CaseStore(context(root, "fall"))
     reader = OperatorAuthority("tester", "open-source-research", frozenset({Operation.READ}), "test")
-    [record] = [r for r in store.ctx.originals().list(authority=reader) if r.record_id.endswith("Stellungnahme-gdv.pdf")]
+    [record] = [r for r in context(root, None).originals().list(authority=reader) if r.record_id.endswith("Stellungnahme-gdv.pdf")]
     assert (record.source_url, record.final_url, record.metadata["redirects"]) == (GDV, MOVED_GDV, [MOVED_GDV])
     assert any("(GDV)" in m.label for m in store.members("f"))
 
@@ -295,13 +295,13 @@ def test_stored_statements_carry_the_terms_and_are_never_passed_on_in_full(root,
     cli(root, "consultation", "f", PAGE_URL)
     from open_intelligence.core.foundation import Operation
     from open_intelligence.data.original_store import OperatorAuthority
-    store = CaseStore(context(root, "fall")).ctx.originals()
+    store = context(root, None).originals()
     reader = OperatorAuthority("tester", "open-source-research", frozenset({Operation.READ}), "test")
     [record] = [r for r in store.list(authority=reader) if r.record_id.endswith("Stellungnahme-gdv.pdf")]
     assert record.provider == mc.PROVIDER and "§ 44b UrhG" in record.metadata["terms"]
     assert record.metadata["version"] == "v3" and record.metadata["full_text_disclosure"] is False
     assert record.metadata["ministry"] == "Bundesministerium der Finanzen"
-    assert mc.PROVIDER in sources.NO_FULL_TEXT and mc.PROVIDER not in sources.PUBLIC_PROVIDERS
+    assert mc.PROVIDER in sources.NO_FULL_TEXT
     # public website without a prohibition (the BMF imprint was checked): permitted (ADR-067)
     assert Operation.EXTERNAL_PROCESS in record.restrictions.allowed_operations
     decision = record.metadata["external_ai"]
@@ -428,7 +428,7 @@ def test_a_redirected_statement_records_the_decision_for_both_addresses(root, mo
     assert "not permitted for 1 statement(s) fetched from another website" in out and "bmjv.de" in out
     reader = OperatorAuthority("tester", "open-source-research", frozenset({Operation.READ}), "test")
     stored = {r.record_id.rsplit("/", 1)[-1]: r
-              for r in CaseStore(context(root, "fall")).ctx.originals().list(authority=reader)}
+              for r in context(root, None).originals().list(authority=reader)}
     moved, kept = stored["Stellungnahme-vzbv.pdf"], stored["Stellungnahme-gdv.pdf"]
     assert moved.source_url.startswith(BMF) and moved.final_url == MOVED
     assert Operation.EXTERNAL_PROCESS not in moved.restrictions.allowed_operations

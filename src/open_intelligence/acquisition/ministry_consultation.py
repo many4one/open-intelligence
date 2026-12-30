@@ -21,8 +21,8 @@ every address with a query, so its download links are not fetched) and nothing f
 robots.txt asks for a longer delay or cannot be read. The
 imprint says texts on the site may not be reproduced, distributed or exhibited
 without the ministry's consent (laws and official notices excepted). The statements are works of their
-authors, published by the ministry with their consent: they are stored for analysis in a private
-workspace (text and data mining, § 44b UrhG; no machine-readable reservation found), may be
+authors, published by the ministry with their consent: they are stored for analysis on the operator's
+own machine (text and data mining, § 44b UrhG; no machine-readable reservation found), may be
 quoted (§ 51 UrhG) and are never passed on in full (``sources.NO_FULL_TEXT``, and every stored original
 carries ``full_text_disclosure: false``).
 
@@ -67,8 +67,8 @@ HOSTS = frozenset({h for host in MINISTRIES for h in (host, f"www.{host}")})
 CRAWL_DELAY = 180.0
 TERMS = ("Stellungnahme aus der Verbändebeteiligung zu einem Referentenentwurf, veröffentlicht vom federführenden "
          "Bundesministerium mit Einverständnis der Verfasser. Werk der Verfasser; laut Impressum keine Vervielfältigung "
-         "oder Verbreitung ohne Zustimmung. Auswertung im privaten "
-         "Arbeitsbereich (Text- und Data-Mining, § 44b UrhG; kein maschinenlesbarer Vorbehalt gefunden), Zitate im "
+         "oder Verbreitung ohne Zustimmung. Auswertung im eigenen "
+         "Bestand (Text- und Data-Mining, § 44b UrhG; kein maschinenlesbarer Vorbehalt gefunden), Zitate im "
          "Rahmen von § 51 UrhG; Volltext nicht weitergeben. Externe Modellverarbeitung erlaubt, außer die Website "
          "des Ministeriums verbietet KI-Verarbeitung ausdrücklich (ADR-067; Entscheidung und Grundlage stehen am "
          "Original), und nur, wenn der Betreiber sie für den Lauf freischaltet. Abruf mit 180 "

@@ -574,6 +574,22 @@ class CaseStore:
                        FoundBy.from_json(json.loads(r["found_by"])), r["status"], r["added_at"], r["added_by"], r["pointer"])
                 for r in rows]
 
+    def member_originals(self) -> set[str]:
+        """The SHA-256 of every original that is a member of a case here."""
+        if not self.path.exists():
+            return set()
+        with self._db() as db:
+            return {row[0] for row in db.execute("SELECT DISTINCT sha256 FROM members")}
+
+    def public_originals(self, *, authority) -> dict[str, list]:
+        """Per SHA-256 the public area's copies of the originals of this workspace's cases that the workspace does not
+        store itself: what its connectors fetched (``cases.destination``). None for the public area's own cases."""
+        if not self.ctx.is_private or not (members := self.member_originals()):
+            return {}
+        own, public = self.ctx.readable()
+        held = own.copies_of(members, authority=authority) if own.exists() else {}
+        return public.copies_of(members - held.keys(), authority=authority) if public.exists() else {}
+
     def not_shown(self, sha256s, *, authority) -> set[str]:
         """Which of these originals may not be shown here now (``ScopeContext.show_states``: blocked in the
         knowledge layer, withdrawn, or not checkable at the moment), asked once for all of them. The one rule for

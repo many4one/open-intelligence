@@ -18,8 +18,13 @@ Zitat am gespeicherten Original geprüft werden kann.
    nicht im Internet veröffentlicht. Privat bleibt ein Dokument, wenn die Eigentümerin es so kennzeichnet oder wenn der
    Auftrag aus einem Arbeitsbereich mit strengerer Schutzstufe kommt. **Geändert am 30.12.2026 (Entscheidung der
    Eigentümerin: was aus dem Internet geholt wird, gilt als öffentlich):** Das gilt auch für Dokumente von bundestag.de und
-   den Seiten der Ministerien. Als ganzes Dokument werden Stellungnahmen von dort weiterhin nie weitergegeben. Die eigenen
-   Anschlüsse für Anhörungen und Verbändebeteiligung speichern vorerst weiter im Arbeitsbereich.
+   den Seiten der Ministerien. Als ganzes Dokument werden Stellungnahmen von dort weiterhin nie weitergegeben. Seit
+   demselben Tag gilt es ebenso für alles, was die Anschlüsse eines Falls holen: Anhörungen, Verbändebeteiligung,
+   Bundestagsdokumente, Lobbyregister und Referentenentwürfe. Im Arbeitsbereich bleibt dort außerdem, was er selbst gesperrt
+   oder dessen Text er gelöscht hat, auch als neue Fassung (`cases/destination.py`). Zwei Grenzen: Gibt die Quelle einer
+   neuen Fassung eine neue Nummer (Anhörungen auf bundestag.de), gilt sie als neues Dokument. Und wer ein ganzes Dokument
+   löscht, sperrt es damit nicht; ein neuer Abruf legt es in den öffentlichen Bereich. Schon privat Gespeichertes bleibt
+   liegen; erst ein neuer Abruf legt es auch in den öffentlichen Bereich.
 4. **Weitergegeben werden Zitate.** Das ganze Dokument geht nur hinaus, wenn die Eigentümerin dafür eine Erlaubnis einträgt
    und die Quelle es nicht verbietet. Als amtliches Werk gilt ein so geholtes Dokument nicht von selbst.
 5. **Claude darf es lesen, außer die Quelle verbietet es.** Als Verbot zählen ein eingetragenes Verbot (ADR-067) und ein
@@ -64,7 +69,8 @@ Zitat am gespeicherten Original geprüft werden kann.
 
 ## Verhältnis zu früheren Entscheidungen
 
-- **ADR-071, geändert:** Der öffentliche Bereich nimmt nicht mehr nur Dokumente eingetragener, geprüfter Quellen auf.
+- **ADR-071, geändert:** Der öffentliche Bereich nimmt nicht mehr nur Dokumente eingetragener, geprüfter Quellen auf,
+  sondern auch freigegebene Einzeladressen und alles, was die Anschlüsse eines Falls holen.
 - **ADR-064 (geplant), Abweichung:** Er verlangt dort geklärte Rechte zur Veröffentlichung. Hier liegen auch fremde Werke,
   die nur zitiert werden dürfen.
 - **ADR-067, ergänzt:** Maschinenlesbare Vorbehalte erkennt das Programm selbst, je Adresse.

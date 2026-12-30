@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sqlite3
 import sys
 
 from open_intelligence.acquisition.sources import TERMS
@@ -67,7 +68,8 @@ def build_parser() -> argparse.ArgumentParser:
                            help="enable local OCR for scanned PDFs (needs the local OCR models; off by default)")
         if name == "process":
             p.add_argument("ids", nargs="*", help="retrieval ids of stored originals")
-            p.add_argument("--all", action="store_true", help="every original stored in this scope")
+            p.add_argument("--all", action="store_true", help="every original stored in this scope; in a workspace "
+                           "also the public documents of its cases")
             p.add_argument("--force", action="store_true", help="re-extract even if already processed")
         elif name == "search":
             p.add_argument("query", help='search terms (all must occur); "quoted words" are phrases')
@@ -156,6 +158,18 @@ def _print_search(report):
     print("A match shows where text occurs in an extracted document; it does not establish that a statement is true.")
 
 
+def _all(ctx, authority) -> list[str]:
+    """Every original of this scope; for a workspace also the public documents of its cases (ADR-084)."""
+    from open_intelligence.cases.store import CaseError, CaseStore
+    own = [r.retrieval_id for r in ctx.originals().list(authority=authority)] if ctx.originals().exists() else []
+    try:
+        public = CaseStore(ctx).public_originals(authority=authority)
+    except (CaseError, sqlite3.Error):
+        raise StoreError("store_unavailable", "the cases of this workspace cannot be read; name the originals by id") \
+            from None
+    return own + [max(copies, key=lambda r: (r.stored_at, r.retrieval_id)).retrieval_id for copies in public.values()]
+
+
 def main(argv) -> int:
     args = build_parser().parse_args(argv)
     if not args.actor.strip():
@@ -169,8 +183,7 @@ def main(argv) -> int:
                 return USAGE
             authority = operator_authority(args.actor, service.PROCESS)
             extraction, chunking = _configs(args)
-            ids = args.ids or ([r.retrieval_id for r in ctx.originals().list(authority=authority)]
-                               if ctx.originals().exists() else [])
+            ids = args.ids or _all(ctx, authority)
             outcomes = [service.process(ctx, rid, authority=authority, extraction=extraction, chunking=chunking,
                                         force=args.force, docling=DOCLING) for rid in ids]
             _print_process(outcomes, args.json)
