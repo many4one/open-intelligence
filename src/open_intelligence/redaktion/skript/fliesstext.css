@@ -13,7 +13,7 @@ font:1.1875rem/1.65 "Source Serif 4",Georgia,"Times New Roman",serif}
 #blatt h3,.blatt h4{font:600 1.1875rem/1.35 "Fira Sans",system-ui,sans-serif;color:var(--tinte)}
 #blatt>h1+p,.blatt>h1+p,.blatt>h2+p,.blatt>div:first-child+div>p{font-size:1.3125rem;line-height:1.5;color:#4a5560}
 #blatt a,.blatt a{color:var(--petrol)}
-#blatt sup,.blatt sup{font:.7em/0 "Fira Sans",system-ui,sans-serif;vertical-align:super}#blatt sup a,.blatt sup a{text-decoration:none;padding:0 1px}
+#blatt sup,.blatt sup{font:.7em/0 "Fira Sans",system-ui,sans-serif;vertical-align:super}#blatt sup a,.blatt sup a{text-decoration:none;padding:.4em .3em;margin:0 -.2em;position:relative;border-radius:3px}#blatt sup a:hover,.blatt sup a:hover{background:var(--petrol);color:#fff}
 #blatt table,.blatt table{font:1rem/1.4 "Fira Sans",system-ui,sans-serif;margin:0}#blatt table,#blatt :is(td,th),.blatt table,.blatt :is(td,th){background:none;color:inherit}
 #blatt :is(td,th),.blatt :is(td,th){border:0;border-bottom:1px solid var(--linie);padding:6px 10px 6px 0;overflow-wrap:break-word}
 .belege{font:.8em "Fira Sans",system-ui,sans-serif;margin-left:.5em;white-space:nowrap;cursor:pointer;text-decoration:underline;color:var(--petrol)}

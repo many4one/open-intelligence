@@ -675,8 +675,16 @@
 
   // -- the blocks that stand as they are ---------------------------------------------------------------------------------------
   blatt.addEventListener("click", e => {   // a numbered note, or the number of quotes behind a source
-    const nr = e.target.closest("sup")?.textContent.trim() || e.target.closest(".belege")?.dataset.nr;
-    if (/^\d{1,4}$/.test(nr || "") && belege.has(nr) && getSelection().isCollapsed) { e.preventDefault(); originalFenster(nr, true); }
+    let hoch = e.target.closest("sup");
+    if (hoch && !e.target.closest("a")) {                  // on the comma between two numbers: the nearer one
+      const weit = s => { const r = (s.querySelector("a") || s).getBoundingClientRect(); return Math.max(r.left - e.clientX, e.clientX - r.right, 0); };
+      const davor = hoch.previousElementSibling;
+      if (hoch.matches(".auch") && davor?.matches("sup") && weit(davor) < weit(hoch)) hoch = davor;
+    }
+    const nr = hoch?.textContent.trim() || e.target.closest(".belege")?.dataset.nr;
+    if (!/^\d{1,4}$/.test(nr || "") || !belege.size || !getSelection().isCollapsed) return;
+    e.preventDefault();
+    if (belege.has(nr)) originalFenster(nr, true); else ohneZitat(nr, hoch.querySelector("a")?.href);
   });
   blatt.addEventListener("click", e => {
     const k = e.target.closest("button[data-tun]"), b = k && k.closest(".fest");
@@ -739,6 +747,14 @@
         if (marke) kasten.scrollTop = marke.offsetTop - kasten.offsetTop - 80;
       }
     } catch (f) { warne(platz, f.message); }
+  }
+
+  function ohneZitat(nummer, adresse) {       // a note no quote hangs on yet: say so, and lead to its source
+    const schluss = zu();
+    schluss.textContent = "Schließen";
+    fenster(`Fußnote ${nummer}`, neu("p", { text: "Zu dieser Fußnote ist noch kein Zitat hinterlegt." }),
+      ...(/^https?:/.test(adresse || "") ? [neu("p", {}, neu("a", { href: adresse, target: "_blank", rel: "noreferrer noopener", text: "Quelle im Internet öffnen" }))] : []),
+      reihe(schluss));
   }
 
   let quelle = form.dataset.fall ? `fall:${form.dataset.fall}` : "", suche = "";
