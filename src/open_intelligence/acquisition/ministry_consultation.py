@@ -254,7 +254,7 @@ class ConsultationConnector:
 
     def __init__(self, fetcher: Fetcher):
         self.fetcher = fetcher
-        self._headers = {"User-Agent": f"{AGENT}/0.1 (+https://github.com/many4one/open-intelligence)"}
+        self._headers = {"User-Agent": f"{AGENT}/0.1"}
         self._robots: dict[str, robots.Rules] = {}
 
     def rules(self, url: str) -> robots.Rules:

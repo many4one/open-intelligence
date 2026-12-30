@@ -154,7 +154,7 @@ class LobbyregisterConnector:
     def __init__(self, fetcher: Fetcher, key: str):
         self.fetcher = fetcher
         self._headers = {"Authorization": "ApiKey " + api_key(key), "Accept": "application/json",
-                         "User-Agent": "OpenIntelligence/0.1 (+https://github.com/many4one/open-intelligence)"}
+                         "User-Agent": "OpenIntelligence/0.1"}
         self._prefetched: dict[str, Fetched] = {}
         self.stats: list[str] = []
         self.searches: list[dict] = []  # per search: query, found (as the register reports), taken
@@ -163,7 +163,7 @@ class LobbyregisterConnector:
         cached = self._prefetched.pop(part.url, None)
         if cached is not None:
             return cached
-        headers = self._headers if part.url.startswith(API) else {"User-Agent": "OpenIntelligence/0.1 (+https://github.com/many4one/open-intelligence)"}
+        headers = self._headers if part.url.startswith(API) else {"User-Agent": "OpenIntelligence/0.1"}
         return self.fetcher.get(part.url, headers=headers)
 
     def search(self, query: str, *, limit: int = 10) -> list[dict]:

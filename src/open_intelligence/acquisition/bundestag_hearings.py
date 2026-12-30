@@ -242,7 +242,7 @@ class HearingConnector:
 
     def __init__(self, fetcher: Fetcher):
         self.fetcher = fetcher
-        self._headers = {"User-Agent": "OpenIntelligence/0.1 (+https://github.com/many4one/open-intelligence)"}
+        self._headers = {"User-Agent": "OpenIntelligence/0.1"}
 
     def page(self, url: str) -> tuple[Hearing, Fetched]:
         fetched = self.fetcher.get(url, headers=self._headers)
