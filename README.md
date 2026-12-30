@@ -104,6 +104,10 @@ python scripts/lobby_pilot.py examples/pilot-lobby-registers.json STORE OUT
   DIP, federal court decisions (NeuRIS, rechtsprechung-im-internet.de), Lobbyregister des
   Bundestages, U.S. LDA and FARA, GLEIF, SEC EDGAR. Originals are stored with SHA-256, source
   URL, retrieval time and source restrictions, in a public area or private workspaces.
+- **Earlier freedom-of-information requests** on FragDenStaat, searched and read through its public API; nothing
+  is stored and no request can be sent: `python -m open_intelligence.acquisition.fragdenstaat suche "WORDS"`, or
+  `anfrage NUMBER` for one request with its messages and attachments. The fields naming the requester
+  are left out; a name written in a message can still appear.
 - **Search** over stored documents: local extraction, structure-aware chunks, SQLite full-text
   index, optional semantic search with a local embedding model.
 - **Exact evidence:** quotations are checked against the stored original and resolved to
