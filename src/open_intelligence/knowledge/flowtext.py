@@ -32,6 +32,7 @@ _HINT = re.compile(r"Hinweis \(([a-z_]+)\): (.+)")
 _ATTRIBUTED = re.compile(r"(?:[—–―]|(?<!-)--+(?!-)|(?<=\s)-(?=\s))\s*(?:[^—–―|]{0,80}?\w[^—–―|]{0,80}?\s*[,(]\s*|"
                          r"[^\W\d_a-zäöüß][\w.'’-]*(?:,|\s+(?:(?:von|van|zu)\s+(?:de[rnm]?\s+)?|de\s+)?[^\W\d_a-zäöüß])"
                          r"[^—–―|]{0,120}?\b)\d{4}-\d{2}-\d{2}")
+_SPEAKS_NEXT = re.compile(_ATTRIBUTED.pattern + r"[)\s]*:\s*$")     # who says what the next block holds
 # A passage label at the end of a line (``articles.LABEL``).
 LABEL = re.compile(r"(?<!\s)\s*\{:\s*\.([a-zäöü_]+)\s*\}\s*$")
 _INTERVIEW = re.compile(r"— (?P<name>.+), (?P<day>\d{4}-\d{2}-\d{2})")
@@ -232,11 +233,12 @@ def interview_quotes(body: str) -> list[str]:
     """What ``body`` gives to a person, each as one line: a block quote that is not one claim mark, and a whole
     paragraph, heading, list item or table row that holds an attribution (a dash, a name, a day JJJJ-MM-TT) or is marked as
     a quote inside; a paragraph that begins with an attribution goes with the
-    block before it, unless a colon follows the day. Not a model's to change. Words given
+    block before it, unless a colon follows the day; the block after one that ends so goes with it. Not a model's to change. Words given
     to a person in any other form are not recognised."""
-    found, before, taken = [], "", False
+    found, before, taken, next_too = [], "", False, False
     for quote, words in _blocks(body):
         plain = _plain(words)
+        named, next_too = next_too, _SPEAKS_NEXT.search(plain) is not None
         if (not re.fullmatch(r"\[\[A\d+\]\]", words)) if quote else (
                 plain.startswith((">", "＞")) or _ATTRIBUTED.search(plain)):
             if quote or not begins_with_speaker(words):
@@ -245,6 +247,9 @@ def interview_quotes(body: str) -> list[str]:
                 found[-1] += f" {words}"
             else:
                 found.append(f"{before} {words}".strip())
+            taken = True
+        elif named:                                     # the block before says who says this
+            found[-1] += f" {words}"
             taken = True
         else:
             taken = False

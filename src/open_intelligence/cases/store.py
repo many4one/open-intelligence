@@ -589,6 +589,17 @@ class CaseStore:
         with self._db() as db:
             return [tuple(row) for row in db.execute("SELECT DISTINCT link, sha256, pointer FROM members WHERE link != ''")]
 
+    def sent_days(self) -> list[tuple[str, str, str]]:
+        """(SHA-256, field, day) of every paper of the register of lobbyists that a case here got from a
+        register entry: the day the entry says it was sent."""
+        if not self.path.exists():
+            return []
+        with self._db() as db:
+            rows = [(tuple(row)[:2], FoundBy.from_json(json.loads(row[2]))) for row in db.execute(
+                "SELECT sha256, pointer, found_by FROM members WHERE found_by LIKE '%lobbyregister-statement:%'")]
+        return [(*place, found.date) for place, found in rows
+                if found.date and (found.fields.get("key") or "").startswith("lobbyregister-statement:")]
+
     def public_originals(self, *, authority) -> dict[str, list]:
         """Per SHA-256 the public area's copies of the originals of this workspace's cases that the workspace does not
         store itself: what its connectors fetched (``cases.destination``). None for the public area's own cases."""

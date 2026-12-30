@@ -979,7 +979,7 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
      "Diesen Text hast du ganz selbst geschrieben. Er bleibt Wort für Wort stehen, deshalb gibt es nichts umzuschreiben."),
     (r"^(?:flowing draft \(styler\): not sent: )?the text holds a mark that belongs to the program .*$",
      "In deinem Text steht eine Marke wie [[E1]] oder [[Q1]]. Die braucht das Programm selbst. Nimm sie heraus."),
-    (r"^the field (.+) has at most (\d+) characters$", "Das Feld „\1“ hat höchstens \2 Zeichen."),
+    (r"^the field (.+) has at most (\d+) characters$", r"Das Feld „\1“ hat höchstens \2 Zeichen."),
     (r"^the address of a page holds small letters, digits and hyphens only$",
      "Die Adresse der Seite besteht nur aus Kleinbuchstaben, Ziffern und Bindestrichen, zum Beispiel "
      "altersvorsorgedepot-2027."),

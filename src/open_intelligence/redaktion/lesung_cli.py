@@ -16,8 +16,12 @@
     zitate ARTIKEL DATEI [--case FALL] [--speichern --artikel-version N]
                                                        the quotes of DATEI for the notes of a flowing text: which stand
                                                        in the document their note names; with --speichern, hang them on
+    artikel KURZNAME ENTWURF.md BELEGE.json [--case FALL] [--form FORM] [--speichern [--artikel-version N]]
+                                                       a finished article out of a draft with marks like {frist} and the
+                                                       sources and quotes of BELEGE: notes, pages, list of sources; with
+                                                       --speichern, stored as a new text or as the version after N
 
-``auftraege`` and ``stand`` need no --case: an order names its own. ``zitate`` reads the documents behind the notes; a claim
+``auftraege`` and ``stand`` need no --case: an order names its own. ``zitate`` and ``artikel`` read the documents behind the notes; a claim
 belongs to --case where the document is a confirmed one of it. DATEI: [{"nummer": 12, "zitat": "…", "seite": 5}].
 
 Every command tells its caller something of stored text; for a Claude session that means an external model. All need
@@ -38,7 +42,7 @@ from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeError
 from open_intelligence.documents import source_text
-from open_intelligence.knowledge import flownotes, lesung, lesung_ablage, lesung_bericht
+from open_intelligence.knowledge import flowbuild, flownotes, flowtext, lesung, lesung_ablage, lesung_bericht
 from open_intelligence.knowledge.store import READ_OPERATIONS, KnowledgeError, KnowledgeStore
 from open_intelligence.redaktion import messages
 
@@ -94,6 +98,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--speichern", action="store_true", help="hang the quotes that were found on their notes, as a new "
                    "version; only after the person said yes")
     p.add_argument("--artikel-version", type=int, help="with --speichern: the version the check was made on")
+    p = command("artikel", "a finished article out of a draft and its quotes", case=False)
+    p.add_argument("artikel", metavar="KURZNAME")
+    p.add_argument("entwurf")
+    p.add_argument("belege")
+    p.add_argument("--case", default="", help="the case whose confirmed documents the claims belong to")
+    p.add_argument("--form", choices=flowtext.FORMS, help=f"of a new article: {flowbuild.FORM} without it")
+    p.add_argument("--speichern", action="store_true", help="store the article if nothing is missing; only after the "
+                   "person said yes")
+    p.add_argument("--artikel-version", type=int, help="with --speichern: the version the new one follows")
     return parser
 
 
@@ -133,6 +146,8 @@ def _main(argv) -> int:
             return cli_common.OK
         if args.command == "zitate":
             return _quotes(knowledge, args)
+        if args.command == "artikel":
+            return _article(knowledge, args)
         reading = lesung.Reading(knowledge, args.case)
         if args.command == "abgeben":
             print(orders.deliver(args.auftrag, reading, _entries(args.datei), _text(args.text), stand=args.stand,
@@ -156,6 +171,21 @@ def _quotes(knowledge: KnowledgeStore, args) -> int:
             f"Gespeichert als Version {saved['number']}. Der Text ist derselbe, freigegeben ist sie noch nicht.\n"
     print(answer, end="")
     return cli_common.INTEGRITY if any(item.said for item in items) else cli_common.OK
+
+
+def _article(knowledge: KnowledgeStore, args) -> int:
+    if args.artikel_version is not None and not args.speichern:
+        raise lesung.ReadingError("--artikel-version gehört zu --speichern")
+    build = flowbuild.Build(knowledge, args.artikel, _text(args.entwurf), flowbuild.plan_of(_entries(args.belege)),
+                            case=args.case, form=args.form)
+    build.look(actor=args.actor)
+    answer = build.hand_out(build.report())             # before anything is stored
+    if args.speichern and not build.problems:
+        saved = build.save(basis=args.artikel_version, actor=args.actor, tools=TOOLS)
+        answer += "Nichts Neues: Der Artikel steht schon genau so da.\n" if saved.get("unchanged") else \
+            f"Gespeichert als Version {saved['number']}. Freigegeben ist sie noch nicht.\n"
+    print(answer, end="")
+    return cli_common.INTEGRITY if build.problems else cli_common.OK
 
 
 def _waiting(orders: lesung_ablage.Orders) -> int:

@@ -2217,13 +2217,17 @@ class Articles:
         versions up to ``number``. Hers is what a version saved in the Redaktion brought; not hers is the first version
         if it names tools, and one made of a proposal or of a session's text (another origin). Internal: the stored
         words, also hidden ones; only what stands in a body that may be shown is ever taken from it."""
+        return flowown.authored(self.written(slug, number))
+
+    def written(self, slug: str, number: int | None = None) -> list[tuple[str, bool]]:
+        """(body, whether a person wrote it) of every version up to ``number``, from the first on; internal like
+        ``own_text``."""
         article = self.article(slug)
         with self.k._db() as db:
             rows = db.execute("SELECT number, body, origin, tools FROM article_versions WHERE article = ? ORDER BY number",
                               (article["id"],)).fetchall()
-        return flowown.authored((row["body"] or "", row["origin"] == "written"
-                                 and not (row["number"] == 1 and row["tools"]))
-                                for row in rows if number is None or row["number"] <= number)
+        return [(row["body"] or "", row["origin"] == "written" and not (row["number"] == 1 and row["tools"]))
+                for row in rows if number is None or row["number"] <= number]
 
     def proposal_runs(self, slug: str) -> list[dict]:
         """``{id, inputs, established}`` of every model run a proposal or hint of any version of the article is

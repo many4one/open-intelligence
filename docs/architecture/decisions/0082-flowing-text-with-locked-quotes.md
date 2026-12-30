@@ -223,3 +223,31 @@ The owner approved stage 2 with „Ja, Stufe 2 bauen“ (30.12.2026).
   quotes are asked for in one question. No check is left out, and a connection is not handed on after an error or after writing.
 - **Print and comparison.** The printed list keeps its numbers. The comparison of versions says how many quotes came to a source
   or went, and shows no mark.
+
+### Stage 3
+
+The owner approved stage 3 with „Gleich Stufe 3 bauen“ (30.12.2026).
+
+- **One call makes the article** (`lesung_cli artikel`, `knowledge.flowbuild`). A session gives a draft with marks like
+  `{frist}` and a file with the sources and the quotes behind the marks. The program looks up every quote as in stage 1, sets
+  the numbered notes (one per source and page), the pages and the list of sources, and hangs the quotes on it.
+- **All or nothing.** A quote that is not found, stands on several pages or cannot be checked, and a mark without an entry stop
+  the article. A mark without a quote is a mere pointer and is named as one. What the text can be refused for without its
+  quotes is asked before the first claim is stored.
+- **Two days for a paper of the register of lobbyists**, both in the name of the source. The day in the paper is given by the
+  session and must stand in the stored text outside hidden places. A day hidden in one stored copy is not taken from another, and
+  if a copy may not be read, no day is taken. The program does not check that it is the day of the paper.
+  The day it was sent comes from the register entry a case holds; without one, or if entries disagree, none is named.
+- **A new version** follows the version named with `--artikel-version`. It is refused if a sentence the author wrote or a quote
+  she put in is missing from the draft, or if words of a conversation are new or changed. What is hers is
+  read from each version she saved against the one before it, so an undo counts. Her own fields for search engines, also one she
+  took out, and the part on what was checked are kept; the notes in that part get the numbers of now. The report names how many
+  sentences she struck out come back, which quotes she took off a source hang on it again,
+  how many quotes of conversations go, source lines she wrote that go, and fewer quotes.
+- **Words of a conversation** (`flowtext.interview_quotes`) now include the paragraph after a line that ends with who speaks and
+  a colon. This makes the rule stricter wherever it is asked, also for texts a model rewrites.
+- **Hidden wording** in the draft or in a name stops the article at the look, without saying where or what. Before storing,
+  everything is looked at once more; if anything changed since the answer, nothing is stored.
+- **Origin.** The version is stored as imported, with the tools of the session, so none of its sentences counts as the author's.
+- **Limits.** The names of the other sources are the session's words and are not compared with the document. Of a paper whose PDF
+  is not stored, the text of the register is read; its notes name no page.

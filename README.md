@@ -138,7 +138,8 @@ python scripts/lobby_pilot.py examples/pilot-lobby-registers.json STORE OUT
   says how, and how the key is entered with `scripts/claude-schluessel.sh`.
 - **Reading a case with a Claude session** (ADR-083): three readings and a checker collect rules, positions and their
   results as entries with verbatim quotes; code checks the quotes and makes a detailed report by time, result and
-  party, and fills the quotes of a short reading version. `python -m open_intelligence.redaktion.lesung_cli --help`;
+  party, and fills the quotes of a short reading version. The command `artikel` makes a finished article out of a draft and
+  its quotes: numbered notes with pages, the list of sources, and the quotes on it (ADR-082). `python -m open_intelligence.redaktion.lesung_cli --help`;
   the rules for the readers: [docs/agents/lesung.md](docs/agents/lesung.md). Every command needs your
   consent, because what is read goes to an external model. Only documents whose source permits that are given out, and every output is recorded first.
 - **Entity store** (SQLite) with FollowTheMoney export; equal names are never merged (kept, no active

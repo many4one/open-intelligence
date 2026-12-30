@@ -65,7 +65,7 @@ HEAVY = frozenset({
     # the page of an article, its package for the public site and the quote put into a text (ADR-082), 5 seconds or more
     "test_flow_article", "test_flow_editor", "test_flow_export", "test_flow_notes", "test_take_quote",
     # quotes at the notes, stage 2 (ADR-082), 5 seconds or more
-    "test_flow_notes_guard",
+    "test_flow_notes_guard", "test_flow_build",
 })
 
 

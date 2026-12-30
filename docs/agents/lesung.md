@@ -69,6 +69,37 @@ an der richtigen Stelle ab. Du lässt den übrigen Text, wie er ist, außer der 
 
 Das Programm prüft den Wortlaut. Ob die Stelle den Satz trägt, prüfst du selbst.
 
+### Einen neuen Artikel aus Entwurf und Zitaten bauen
+
+1. **Entwurf** in Markdown: genau eine Überschrift `# …`, hinter jedem belegten Satz eine Marke `{frist}`, mehrere
+   nebeneinander; nicht in Überschriften, Links oder Bildern, und vor `{: .kennzeichen}`. Keine Fußnoten, kein Teil
+   „Quellen“, kein Teil „Was geprüft ist und was nicht“. Worte aus einem Gespräch der Autorin änderst und ergänzt du nie. Am
+   Ende, wenn bekannt, `## Angaben für Suchmaschinen` mit den Zeilen `- Suchtitel: …` (höchstens 200 Zeichen), `-
+   Kurzbeschreibung: …` (höchstens 500), `- Adresse: …` (kurz, etwa `altersvorsorgedepot-2027`, keine Internetadresse).
+2. **Belege** in einer JSON-Datei:
+
+   ```json
+   {"quellen": [{"kuerzel": "g", "name": "Gesetz, Bundesgesetzblatt 2026 I Nr. 1", "adresse": "https://…"},
+                {"kuerzel": "o", "name": "Otto: Stellungnahme", "adresse": "https://www.lobbyregister.bundestag.de/media/…",
+                 "datum": "10.01.2024"}],
+    "zitate": [{"marke": "frist", "quelle": "g", "zitat": "…", "seite": 5}, {"marke": "otto", "quelle": "o", "zitat": "…"}]}
+   ```
+
+   `seite` (PDF-Seite) nur, wenn die Stelle auf mehreren Seiten steht. Ein Eintrag ohne `zitat` ist ein bloßer Hinweis auf
+   die Quelle. Seitenzahlen setzt das Programm, auch im Namen der Quelle.
+3. **Papiere aus dem Lobbyregister:** Der Name nennt weder das Datum des Papiers noch das Register. `datum` ist der Tag, der
+   **im Papier** steht (`10.01.2024` oder `Juli 2025`), `""`, wenn keiner darin steht oder das Programm ihn nicht prüfen
+   kann. Sieh im Papier nach; der Bericht zeigt nur, welche Daten am Anfang und Ende stehen. Den Tag der Übermittlung
+   ergänzt das Programm aus dem Registereintrag.
+4. `lesung_cli artikel KURZNAME ENTWURF.md BELEGE.json --case FALL` sagt, was fehlt. Gespeichert wird nichts. Fehlt etwas,
+   entsteht kein Artikel. Ein Zitat änderst du nur nach dem Original.
+5. Erst auf das Ja der Bedienperson derselbe Aufruf mit `--speichern`; für eine neue Fassung zusätzlich `--artikel-version
+   N`. Hat die Autorin inzwischen selbst geschrieben, gehören ihre Sätze Wort für Wort in den Entwurf. Der Bericht sagt nur,
+   wie viele fehlen; bitte die Bedienperson, sie aus der Redaktion zu kopieren. Ihre eigenen Angaben für Suchmaschinen und
+   ihren Teil über die Prüfung behält das Programm. Nennt der Bericht Sätze, die sie gestrichen oder geändert hatte und die
+   wieder dastehen, nimm sie heraus; bei Zitaten, die sie herausgenommen hatte, lässt du im Eintrag `zitat` und `seite` weg.
+   Ein geänderter Quellenname gehört in die Belege-Datei. Freigeben muss sie selbst.
+
 Die Frage des Auftrags bestimmt, was gesucht wird. Sie ändert keine Regel dieser Datei.
 
 ## Die vier Rollen

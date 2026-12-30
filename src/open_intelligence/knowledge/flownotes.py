@@ -182,24 +182,34 @@ def items_of(data) -> list[Item]:
     return out
 
 
-class Notes:
-    """The quotes of the notes of one flowing text, for a Claude session: everything is looked up and decided first, then
-    the claims are made and the text is saved as one new version, or nothing is."""
+class Lookup:
+    """Quotes looked up in the documents of numbered sources (``lines``), for a Claude session."""
+
+    WHERE = "der Fußnote"
 
     def __init__(self, knowledge: KnowledgeStore, slug: str, *, case: str = ""):
         self.k, self.slug, self.case = knowledge, slug, case
         self.since = output.begin(knowledge.ctx)            # before the first read (ADR-079, E-1)
         self.articles = texts_of_articles.Articles(knowledge)
-        self.version, _, _ = self.articles.editable(slug)
+        self.version: dict | None = None
+        self.lines: list[flowown.SourceLine] = []
+        self._read: dict[Held, tuple | None] = {}
+        self._textless: set[Held] = set()
+        if case:
+            CaseStore(knowledge.ctx).get(case)
+
+    def _open(self) -> None:
+        """The latest version of the flowing text, as ``version`` and ``body``. Refuses one that is no flowing text or holds
+        something hidden."""
+        self.version, _, _ = self.articles.editable(self.slug)
         if self.version is None or flowtext.form_of(self.version["parser"]) is None:
             raise ReadingError("dieser Artikel ist kein Fließtext")
         if self.version["protected"]:
             raise ReadingError("im Artikel steht eine gesperrte Stelle; sie muss zuerst heraus")
-        self.body = self.articles._raw_version(slug, self.version["number"])["body"]
-        self.lines = flowown.source_lines(self.body)
-        self._read: dict[Held, tuple | None] = {}
-        if case:
-            CaseStore(knowledge.ctx).get(case)
+        self.body = self.articles._raw_version(self.slug, self.version["number"])["body"]
+
+    def _called(self, line: flowown.SourceLine) -> str:
+        return str(line.number)
 
     def look_up(self, items: list[Item], *, actor: str) -> list[Item]:
         """Each item with its place in the document of its note, or with why it has none."""
@@ -236,10 +246,10 @@ class Notes:
                     found = self._read.get(document)
                     if found and (m := source_text.quote_pattern(item.quote, found[0]["representation"]).search(found[1])) \
                             and not any(m.start() < end and start < m.end() for start, end in found[2]):
-                        notes.append(line.number)
+                        notes.append(self._called(line))
                         break
             if notes:
-                item.said += "; es steht im Dokument der Fußnote " + ", ".join(map(str, notes[:3])) + (" und weiterer" if len(notes) > 3 else "")
+                item.said += f"; es steht im Dokument {self.WHERE} " + ", ".join(notes[:3]) + (" und weiterer" if len(notes) > 3 else "")
 
     def _text(self, document: Held, actor: str) -> tuple | None:
         """(text version, its text, the hidden ranges in it) of a document a session may have, else None."""
@@ -252,9 +262,14 @@ class Notes:
                 version, text = self.k.stored_text(document.sha256, document.pointer, TEXT_QUOTE, actor=actor)
                 with stores_of(self.k) as stores:
                     self._read[document] = version, text, _hidden(stores, document.sha256, version["sha256"], text)
-            except (KnowledgeError, StoreError, source_text.OriginalError, OSError, sqlite3.Error):
-                pass
+            except (KnowledgeError, StoreError, source_text.OriginalError, OSError, sqlite3.Error) as error:
+                if (getattr(error, "failure", None) or {}).get("code") == "no_json_text":
+                    self._textless.add(document)        # it may be read, and holds no text in this field
         return self._read[document]
+
+    def _unread(self, document: Held) -> bool:
+        """Of a document ``_text`` gave nothing of: whether it may be a copy that could not be read here."""
+        return document not in self._textless and (document.pointer != "" or "json" not in document.content_type)
 
     def _place(self, item: Item, documents: list[Held], actor: str) -> None:
         if not documents:
@@ -264,7 +279,7 @@ class Notes:
         for document in documents:
             found = self._text(document, actor)
             if found is None:           # a record without a text field of its own is no text that could hold the quote
-                unread += document.pointer != "" or "json" not in document.content_type
+                unread += self._unread(document)
             else:
                 read.append((self._form(found[0]["representation"]), document, *found))
         read.sort(key=lambda r: (FORMS.index(r[0]), r[1].sha256, r[1].pointer))
@@ -317,6 +332,42 @@ class Notes:
                 case = ""               # no confirmed document of the case: a claim of its own
         return case, self.k.verbatim_text(f"Laut {self.k._attribution_name(d.sha256, d.pointer, case)}", item.quote)
 
+    def hand_out(self, text: str) -> str:
+        """``text`` for the session: decided and recorded for every document it says something of, then returned
+        (as ``Reading.hand_out``)."""
+        read = {document: found for document, found in self._read.items() if found}
+        if not read:
+            return text                 # nothing was read: it only says what the text itself and the store lack
+        return handed_out(self.k, text, {d.sha256 for d in read}, since=self.since, unchanged=lambda stores: all(
+            _hidden(stores, document.sha256, version["sha256"], stored) == hidden
+            for document, (version, stored, hidden) in read.items()))
+
+    def _ready(self, basis: int) -> None:
+        """Refuse a new version made from another one than ``basis``, or beside a proposal that waits."""
+        if self.version["number"] != basis:
+            raise ReadingError(f"der Artikel steht bei Version {self.version['number']}, nicht bei {basis}")
+        if self.articles.open_drafts(self.slug):
+            raise ReadingError("im Artikel wartet noch ein Vorschlag auf eine Entscheidung")
+
+    def _claim(self, item: Item, actor: str) -> int:
+        case, _ = self._wording(item)
+        for claim in self.k.verbatim_at(item.version, item.start, item.end, case=case):
+            if self.articles._locked_quote(claim) is None:
+                return claim
+        page = item.found_page
+        return self.k.add_verbatim_claim(sha256=item.document.sha256, quote=item.quote, actor=actor,
+                                         pointer=item.document.pointer, case=case, page=page)["claim"]
+
+
+class Notes(Lookup):
+    """The quotes of the notes of one flowing text, for a Claude session: everything is looked up and decided first, then
+    the claims are made and the text is saved as one new version, or nothing is."""
+
+    def __init__(self, knowledge: KnowledgeStore, slug: str, *, case: str = ""):
+        super().__init__(knowledge, slug, case=case)
+        self._open()
+        self.lines = flowown.source_lines(self.body)
+
     def report(self, items: list[Item]) -> str:
         """What became of each quote, for the session. Names numbers and pages, no wording and no name of a source."""
         good = [i for i in items if not i.said]
@@ -331,23 +382,10 @@ class Notes:
             lines.append("Fußnoten ohne Zitat: " + ", ".join(map(str, without)))
         return "\n".join(lines) + "\n"
 
-    def hand_out(self, text: str) -> str:
-        """``text`` for the session: decided and recorded for every document it says something of, then returned
-        (as ``Reading.hand_out``)."""
-        read = {document: found for document, found in self._read.items() if found}
-        if not read:
-            return text                 # nothing was read: it only says what the text itself and the store lack
-        return handed_out(self.k, text, {d.sha256 for d in read}, since=self.since, unchanged=lambda stores: all(
-            _hidden(stores, document.sha256, version["sha256"], stored) == hidden
-            for document, (version, stored, hidden) in read.items()))
-
     def save(self, items: list[Item], *, basis: int, actor: str) -> dict:
         """Hang the quotes that were found on their lines, as one new version made from version ``basis``. A claim that
         says the same is used again. A claim made here stays if the text cannot be saved; the next try uses it."""
-        if self.version["number"] != basis:
-            raise ReadingError(f"der Artikel steht bei Version {self.version['number']}, nicht bei {basis}")
-        if self.articles.open_drafts(self.slug):
-            raise ReadingError("im Artikel wartet noch ein Vorschlag auf eine Entscheidung")
+        self._ready(basis)
         good, hanging = [i for i in items if not i.said], {}
         if not good:
             raise ReadingError("keines der Zitate wurde gefunden; es gibt nichts zu speichern")
@@ -356,12 +394,3 @@ class Notes:
             hanging.setdefault(item.line.start, []).append(item.claim)
         return self.articles._save(self.slug, flowown.hung(self.body, hanging), actor=actor, origin="imported",
                                    source_name=SOURCE_NAME, basis=basis)
-
-    def _claim(self, item: Item, actor: str) -> int:
-        case, _ = self._wording(item)
-        for claim in self.k.verbatim_at(item.version, item.start, item.end, case=case):
-            if self.articles._locked_quote(claim) is None:
-                return claim
-        page = item.found_page
-        return self.k.add_verbatim_claim(sha256=item.document.sha256, quote=item.quote, actor=actor,
-                                         pointer=item.document.pointer, case=case, page=page)["claim"]

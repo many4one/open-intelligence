@@ -1,7 +1,7 @@
 # Plan: Zitate fest an die Fußnoten
 
-Stand 30.12.2026. **Angenommen am 30.12.2026 mit den drei Empfehlungen. Stufe 1 und 2 sind gebaut und nur an
-einer Kopie ausprobiert; Stufe 3 ist noch nicht freigegeben.** Schritt 2 der bestätigten Reihenfolge für den
+Stand 30.12.2026. **Angenommen am 30.12.2026 mit den drei Empfehlungen. Alle drei Stufen sind gebaut und
+nur an Kopien ausprobiert.** Schritt 2 der bestätigten Reihenfolge für den
 Rechercheagenten.
 
 ## Ziel
@@ -59,6 +59,8 @@ Regeln:
   Bauskripte der Artikel 2 bis 4.
 - Bei Lobbypapieren zeigt er das Datum im Dokument und das Versanddatum; beide kommen in den Namen der Quelle.
 - Erster echter Einsatz: das Dossier Gaskraftwerke.
+- Probe an einer Kopie mit den Entwürfen der Artikel 3 und 4: Text gleich, Fußnoten und Quellen gleich, außer wo ein Zitat nicht
+  prüfbar ist (FAQ, verbundene Buchstaben) oder von einem Lobbypapier nur der Registertext gespeichert ist (dann ohne Seite).
 
 **Später, jeweils mit eigenem Ja:** aufgeklappte FAQ-Texte, verbundene Buchstaben, Zitate aus Rechercheaufträgen direkt an die
 Quellenzeile (berührt bestehende Tests), Datumsvergleich als Hinweis.
