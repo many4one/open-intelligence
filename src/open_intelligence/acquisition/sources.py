@@ -10,11 +10,12 @@ them on every read, check and deletion.
 import urllib.parse
 
 from open_intelligence.acquisition import (bundestag_hearings, caselaw, dip, documents, fara, gleif, lda, lobbyregister,
-                                          ministry_consultation, sec)
+                                          ministry_consultation, sec, web_address)
 from open_intelligence.acquisition.common import (
     LOCAL_FILE, external_ai_for_urls, on_site, public_restrictions, site_of, web_source_restrictions,
 )
 from open_intelligence.core.foundation import Operation, SourceRestrictions
+from open_intelligence.data import addresses
 from open_intelligence.data.original_store import Disclosure
 from open_intelligence.data.scope import is_private
 
@@ -23,9 +24,13 @@ TRUSTED_RESTRICTIONS = {gleif.PROVIDER: public_restrictions(), sec.PROVIDER: pub
 TERMS = {gleif.PROVIDER: gleif.TERMS, sec.PROVIDER: sec.TERMS, dip.PROVIDER: dip.TERMS, **caselaw.TERMS,
          lobbyregister.PROVIDER: lobbyregister.TERMS, bundestag_hearings.PROVIDER: bundestag_hearings.TERMS,
          ministry_consultation.PROVIDER: ministry_consultation.TERMS, lda.PROVIDER: lda.TERMS, fara.PROVIDER: fara.TERMS}
-PROVIDER_NAMES = {gleif.PROVIDER: "GLEIF", sec.PROVIDER: "SEC EDGAR", **documents.LABELS}
+TERMS[addresses.PROVIDER] = web_address.TERMS
+PROVIDER_NAMES = {gleif.PROVIDER: "GLEIF", sec.PROVIDER: "SEC EDGAR", **documents.LABELS,
+                  addresses.PROVIDER: "Internetadresse"}
 # The only providers that may write into the PUBLIC area.
-PUBLIC_PROVIDERS = frozenset(TRUSTED_RESTRICTIONS)
+# Documents from an address a person approved (ADR-084, amending ADR-071) are the exception to the registered
+# sources: they have no fixed restrictions, the current rule of their websites applies (``_web_urls``).
+PUBLIC_PROVIDERS = frozenset(TRUSTED_RESTRICTIONS) | {addresses.PROVIDER}
 # Providers whose terms do not allow passing a document on in full: a package shows excerpts and
 # quotes only, whatever permission is entered for it (``case package --full-text`` is refused).
 NO_FULL_TEXT = {bundestag_hearings.PROVIDER: "schriftliche Stellungnahmen aus Bundestagsanhörungen sind Werke ihrer "
@@ -85,9 +90,12 @@ def _opted_in(retrieval) -> bool:
 
 
 def _web_urls(retrieval) -> tuple[str, ...]:
-    """The addresses of a document from a public website (a web connector, or a file imported with
-    ``--public-url``): the address stated at import, the one requested and the one that served it after a
-    redirect. Empty for every other retrieval (a register, DIP, an internal file)."""
+    """The addresses of a document from a public website (a web connector, an approved address, or a file imported
+    with ``--public-url``): the address stated at import, the one requested and the one that served it after a
+    redirect; for an approved address also every address in between. Empty for every other retrieval (a register,
+    DIP, an internal file)."""
+    if retrieval.provider == addresses.PROVIDER:
+        return addresses.addresses_of(retrieval)
     if retrieval.provider in WEB_SOURCES or (retrieval.provider == LOCAL_FILE and retrieval.metadata.get("public_url")):
         return tuple(dict.fromkeys(u for u in (retrieval.metadata.get("public_url"), retrieval.source_url,
                                                retrieval.final_url) if u))

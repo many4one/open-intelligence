@@ -108,6 +108,15 @@ python scripts/lobby_pilot.py examples/pilot-lobby-registers.json STORE OUT
   is stored and no request can be sent: `python -m open_intelligence.acquisition.fragdenstaat suche "WORDS"`, or
   `anfrage NUMBER` for one request with its messages and attachments. The fields naming the requester
   are left out; a name written in a message can still appear.
+- **Documents from internet addresses** (ADR-084): a person approves a list of addresses once, then each document is
+  stored, given a text version and put into a case. robots.txt and its waiting time are kept; sign-ins, paywalls and
+  bot checks are never passed; a page that reserves its text against AI is stored but not given to an external model
+  (if its robots.txt expressly allows Claude and shuts out others only, Claude alone may read it).
+  Documents go into the public area unless marked private. What failed is listed with the case. In the Redaktion on
+  the page „Quellen“, or with `python -m open_intelligence.cases.addresses holen CASE ADDRESS …`: it first shows the
+  list and prints the code that approves it; `liste CASE` shows what became of the addresses. Known limits: the terms
+  of use of a site are not read, only listed AI services are recognised in robots.txt, sign-ins, paywalls and bot
+  checks are recognised by simple marks, a consent page without a redirect not at all, and pages that build their text in the browser give no text.
 - **Search** over stored documents: local extraction, structure-aware chunks, SQLite full-text
   index, optional semantic search with a local embedding model.
 - **Exact evidence:** quotations are checked against the stored original and resolved to

@@ -50,7 +50,7 @@ import time
 from urllib.parse import urlsplit
 
 from open_intelligence.core.foundation import Operation
-from open_intelligence.data import blocks
+from open_intelligence.data import addresses, blocks
 from open_intelligence.data.original_store import LOCAL_FILE, StoreError
 from open_intelligence.data.scope import PROTECTION_LEVELS, new_folders, read_local_runtimes
 
@@ -469,10 +469,12 @@ def internal_uploads(ctx, *, authority) -> set[str]:
 WHOLE_DOCUMENTS = ("case", "originals")
 
 
-def _sources(ctx, authority, facts: Facts, operations, *, passing_on: bool, whole: bool = False) -> None:
+def _sources(ctx, authority, facts: Facts, operations, *, passing_on: bool, whole: bool = False,
+             claude: bool = False) -> None:
     """Every original of the subject, read here and now: not blocked, stored, and **every** stored copy in
     every partition this workspace reads permits ``operations`` under its stored and current rules, which
-    must be configured. ``passing_on``: also the rules for handing content to others (no internal upload
+    must be configured. For a model outside this machine, no copy may come from an address with a stored
+    reservation (``addresses.reserved``, ADR-084; ``claude``: it goes to Claude, which a site may expressly allow). ``passing_on``: also the rules for handing content to others (no internal upload
     without a public origin; what goes out in full may be passed on in full). ``whole``: the way takes whole
     documents (a case package, a copy, pages of originals, a request to a model outside this machine), so a
     document with a claim or quote blocked for a reason that forbids passing it on does not go
@@ -502,6 +504,10 @@ def _sources(ctx, authority, facts: Facts, operations, *, passing_on: bool, whol
             for holder, retrieval in copies:
                 for operation in operations:
                     holder.check(retrieval, operation, authority=authority, configured=True)
+                if Operation.EXTERNAL_PROCESS in operations and addresses.reserved(ctx, retrieval, authority=authority,
+                                                                                         claude=claude):
+                    raise refused(f"original {sha[:12]} comes from an internet address with a machine-readable "
+                                  "reservation against AI or text and data mining (ADR-084)")
                 if passing_on and internal_upload(retrieval):
                     raise refused(f"original {sha[:12]} is an internal upload without a public origin; passing "
                                   "it on is not settled")
@@ -683,7 +689,13 @@ def _model_request(ctx, authority, subject, endpoint, env) -> tuple:
     return facts, kind, registration, _workspace_level(ctx, facts, kind)
 
 
-def _model_sources(ctx, authority, facts: Facts, kind: Endpoint) -> None:
+def _to_claude(endpoint: ModelEndpoint) -> bool:
+    """Whether a request goes to Anthropic itself, not to another service that may offer the same model."""
+    parts = urlsplit(endpoint.base_url)
+    return parts.scheme == "https" and parts.hostname == "api.anthropic.com" and endpoint.unix_socket is None
+
+
+def _model_sources(ctx, authority, facts: Facts, kind: Endpoint, endpoint: ModelEndpoint) -> None:
     """The originals of the request for an endpoint of this class: local needs READ and PROCESS; external the
     operator's consent for the run and EXTERNAL_PROCESS of every stored copy; administratively trusted no
     consent per run, but the same permission of every original (E2)."""
@@ -696,7 +708,7 @@ def _model_sources(ctx, authority, facts: Facts, kind: Endpoint) -> None:
     else:
         holder_authority = replace(authority, operations=authority.operations | {Operation.EXTERNAL_PROCESS})
     _sources(ctx, holder_authority, facts, (Operation.READ, Operation.EXTERNAL_PROCESS), passing_on=False,
-             whole=True)
+             whole=True, claude=_to_claude(endpoint))
 
 
 def examine_model_request(ctx, authority, subject, endpoint: ModelEndpoint, *, env=None) -> str:
@@ -708,7 +720,7 @@ def examine_model_request(ctx, authority, subject, endpoint: ModelEndpoint, *, e
     address, process at the port, model identity) are still to come. For a refusal before costly work begins,
     and for telling the operator in advance; every request is decided by ``decide_model_request``."""
     facts, kind, _, _ = _model_request(ctx, authority, subject, endpoint, env)
-    _model_sources(ctx, authority, facts, kind)
+    _model_sources(ctx, authority, facts, kind, endpoint)
     return kind.value
 
 
@@ -784,7 +796,7 @@ def decide_model_request(ctx, authority, subject, endpoint: ModelEndpoint, reque
                           f"its port was checked and is the registered runtime; that check could not be made "
                           f"({dict((name, detail) for name, _, detail in checks)[PROCESS_CHECK]})")
         verification = "verified" if not open_checks else "not verified: " + ", ".join(open_checks)
-    _model_sources(ctx, authority, facts, kind)
+    _model_sources(ctx, authority, facts, kind, endpoint)
     return _issue(Permit(secrets.token_hex(16), ctx.scope, authority, f"model request ({kind.value})",
                          purpose, operation, subject.kind, facts.reference, facts.version_sha256, facts.originals,
                          level, request_sha256, endpoint=endpoint, endpoint_class=kind.value,

@@ -14,7 +14,7 @@ import unicodedata
 
 from open_intelligence.comparison import run as comparison
 from open_intelligence.core.foundation import Operation
-from open_intelligence.data import sqlite_busy, sqlite_schema
+from open_intelligence.data import addresses, sqlite_busy, sqlite_schema
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import deletion_lock, new_folders
 from open_intelligence.documents import source_text
@@ -874,7 +874,9 @@ class CaseStore:
             if self.typed_label(member):
                 typed[label] = member.label
         for number, search in enumerate(self.searches(name), 1):
-            given[f"the query of search {number}"] = typed[f"the query of search {number}"] = search["query"]
+            given[f"the query of search {number}"] = search["query"]
+            if search["source"] != addresses.PROVIDER:      # a web address may hold ``[[``, as a member's link may
+                typed[f"the query of search {number}"] = search["query"]
             given[f"the note of search {number}"] = search["note"]
         return _typed_obstacles(self.ctx, authority, given, own=set(typed))
 

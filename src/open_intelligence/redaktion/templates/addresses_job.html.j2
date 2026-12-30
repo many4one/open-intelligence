@@ -1,0 +1,18 @@
+{% extends "base.html.j2" %}
+{% block title %}Adressen holen{% endblock %}
+{% block refresh %}{% if job.running %}<meta http-equiv="refresh" content="2">{% endif %}{% endblock %}
+{% block body %}
+<p><a href="/quellen">Zurück zu den Quellen</a> · <a href="/fall/{{ case }}">Zum Fall</a></p>
+{% if job.running %}
+<h1>Adressen werden geholt</h1>
+<p class="meldung" role="status"><span style="overflow-wrap:anywhere">{{ job.step }}</span>{% if job.total %} ({{ job.done }} von {{ job.total }} fertig){% endif %} · seit {{ job.seconds }} s</p>
+{% if job.total %}<progress max="{{ job.total }}" value="{{ job.done }}">{{ job.done }} von {{ job.total }}</progress>{% endif %}
+<p class="muted">Manche Seiten verlangen Pausen von mehreren Minuten zwischen zwei Abrufen. Diese Seite lädt sich alle zwei Sekunden neu.</p>
+{% else %}
+<h1>{{ results|selectattr("ok")|list|length }} von {{ results|length }} geholt</h1>
+<ul>{% for r in results %}<li>{% if r.retrieval_id %}<a href="/quelle/{{ r.retrieval_id }}" style="overflow-wrap:anywhere">{{ r.url }}</a>{% else %}<span style="overflow-wrap:anywhere">{{ r.url }}</span>{% endif %}
+{% if r.problem %}<br><strong>{{ r.problem }}</strong>{% endif %}
+{% if r.retrieval_id %}<br><span class="muted">{% if r.private %}in diesem Arbeitsbereich, {{ r.private }}{% else %}im öffentlichen Bereich{% endif %}</span>{% endif %}
+{% for note in r.notes %}<br><span class="muted">{{ note }}</span>{% endfor %}</li>{% endfor %}</ul>
+{% endif %}
+{% endblock %}

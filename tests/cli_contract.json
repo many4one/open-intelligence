@@ -1238,6 +1238,7 @@
       "ministerium-stellungnahme",
       "lda",
       "fara",
+      "internetadresse",
       "local-file"
      ],
      "const": null,
@@ -3939,6 +3940,7 @@
       "ministerium-stellungnahme",
       "lda",
       "fara",
+      "internetadresse",
       "local-file"
      ],
      "const": null,

@@ -1,0 +1,79 @@
+"""Documents fetched from an internet address (ADR-084): what the data layer has to know of them.
+
+An address can carry a machine-readable reservation against AI services or text and data mining. Where the program
+finds one while fetching (``acquisition.web_address``), it stores it as a record of its own under that address
+(``PROVIDER``, ``RESERVATION``). ``reserved`` answers from these records whether a stored original came from a
+reserved address, whatever connector or person stored it and whenever: also earlier versions are then not given to
+an external model (``data.protection``). A later fetch without a reservation does not lift it.
+
+The records are asked by their key (provider, kind, address), so the effort does not grow with the holdings.
+"""
+
+import re
+import urllib.parse
+
+PROVIDER = "internetadresse"
+DOCUMENT = "dokument"           # record kind: what the address served
+RESERVATION = "ki-vorbehalt"    # record kind: a reservation found for the address
+OTHERS_ONLY = "ki-vorbehalt-andere"    # record kind: the site shuts out other AI services and expressly allows Claude
+_ESCAPE = re.compile(r"%([0-9A-Fa-f]{2})")
+_UNRESERVED = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+
+
+def _escapes(text: str) -> str:
+    """Percent escapes in one spelling (RFC 3986, 6.2.2): unreserved characters plain, hex in upper case."""
+    text = urllib.parse.quote(text, safe="%/:?#[]@!$&'()*+,;=~")
+    return _ESCAPE.sub(lambda m: c if (c := chr(int(m[1], 16))) in _UNRESERVED else m[0].upper(), text)
+
+
+def _without_dots(path: str) -> str:
+    """``.`` and ``..`` in a path resolved (RFC 3986, 5.2.4), as a server does before it answers."""
+    kept, pieces = [], path.split("/")
+    for number, piece in enumerate(pieces):
+        if piece == "..":
+            if len(kept) > 1:
+                kept.pop()
+        elif piece != ".":
+            kept.append(piece)
+            continue
+        if number == len(pieces) - 1:
+            kept.append("")
+    return "/".join(kept)
+
+
+def address_key(url) -> str | None:
+    """One spelling for one address: https, the host in lower case (IDNA), no default port, no fragment, no ``..``. ``http``
+    and ``https`` count as the same address. None if ``url`` is no web address."""
+    try:
+        parts = urllib.parse.urlsplit(str(url or "").strip())
+        port = parts.port
+        host = (parts.hostname or "").rstrip(".").encode("idna").decode("ascii").lower()
+    except (ValueError, UnicodeError):
+        return None
+    if parts.scheme.lower() not in ("http", "https") or not host:
+        return None
+    netloc = host if port in (None, 80, 443) else f"{host}:{port}"
+    return urllib.parse.urlunsplit(("https", netloc, _without_dots(_escapes(parts.path)) or "/", _escapes(parts.query), ""))
+
+
+def addresses_of(retrieval) -> tuple[str, ...]:
+    """Every web address stored with a retrieval: requested (for an import the one stated, ``imports``), passed
+    through and served from."""
+    meta = retrieval.metadata or {}
+    passed = meta.get("redirects")
+    found = (address_key(url) for url in (retrieval.source_url, retrieval.final_url,
+                                          *(passed if isinstance(passed, list) else ())))
+    return tuple(dict.fromkeys(key for key in found if key))
+
+
+def reserved(ctx, retrieval, *, authority, claude: bool = False) -> str | None:
+    """The address of ``retrieval`` for which a reservation is stored where ``ctx`` reads, or None. ``claude``: the
+    text would go to Claude itself, so a reservation against other services only (``OTHERS_ONLY``) does not count.
+    Raises what reading the stores raises: the caller refuses then."""
+    for store in ctx.readable():
+        if store.exists():
+            for key in addresses_of(retrieval):
+                if len(key) <= 2048 and any(store.latest(PROVIDER, kind, key, authority=authority) is not None
+                                            for kind in ((RESERVATION,) if claude else (RESERVATION, OTHERS_ONLY))):
+                    return key
+    return None

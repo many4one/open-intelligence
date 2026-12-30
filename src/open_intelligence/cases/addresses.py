@@ -1,0 +1,447 @@
+"""Documents from internet addresses a person approved, stored and put into a case (ADR-084).
+
+A person gives a list of addresses for one case. ``Order`` is that list as it will be fetched; its ``approval`` is a
+short code over all of it (workspace, case, public or private, role, every address in order). Nothing is fetched
+without the code of exactly this order, so a list shown to the person and then changed is no longer approved. The
+command prints the list and the code first; the Redaktion shows the list on a page of its own.
+
+``collect`` then takes the addresses one by one (``acquisition.web_address.Reader``):
+
+- a reservation against AI found for an address is stored first, under every address of the way to the document
+  (``data.addresses``), so no moment exists in which the document is there without it;
+- the document goes into the public area (owner decision of 30.12.2026: what comes from the internet counts as public,
+  statements on sites of the Bundestag and the ministries too). It stays in the workspace only if the person says so
+  or if the workspace has a stricter level than the public area (or none that is known);
+- it becomes a confirmed member of the case, with text version and search index;
+- every address is noted in the case with what came of it (``attempts``), in the workspace only.
+
+    python -m open_intelligence.cases.addresses holen FALL ADRESSE… [--liste DATEI] --workspace W --actor A
+    python -m open_intelligence.cases.addresses liste FALL --workspace W --actor A
+"""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass, field
+import hashlib
+import json
+from pathlib import Path
+import re
+import sys
+import urllib.parse
+
+from open_intelligence import cli_common
+from open_intelligence.acquisition import sources, web_address
+from open_intelligence.acquisition.collect import store_fetched
+from open_intelligence.acquisition.common import external_ai_for_urls, web_source_restrictions
+from open_intelligence.acquisition.fragdenstaat import _printable
+from open_intelligence.acquisition.http import FetchError, check_url, ANY_PUBLIC
+from open_intelligence.acquisition.imports import QUOTABLE, content_type_of
+from open_intelligence.cases.store import AlreadyMember, CaseError, CaseStore, FoundBy, Method, NotReadableHere
+from open_intelligence.core.foundation import Operation
+from open_intelligence.data import addresses, protection
+from open_intelligence.data.original_store import LOCAL_FILE, OriginalRecord, StoreError
+from open_intelligence.data.scope import PUBLIC_PROTECTION, ScopeError
+from open_intelligence.documents import service
+from open_intelligence.documents.chunking import ChunkConfig
+from open_intelligence.documents.extract import ExtractionConfig, detect_format
+
+MAX_ADDRESSES = 200
+FEW_CHARACTERS = 200       # a text shorter than this is most likely not the document (a page made by scripts)
+TRANSPORT = None           # for tests: the transport and the sleep of the reader
+SLEEP = None
+
+
+class OrderError(ValueError):
+    """The list cannot be fetched as it is; the message says which line."""
+
+
+@dataclass(frozen=True)
+class Order:
+    case: str
+    urls: tuple[str, ...]
+    private: bool = False
+    role: str = "source"
+
+    def approval(self, scope: str) -> str:
+        whole = json.dumps([scope, self.case, self.private, self.role, list(self.urls)], ensure_ascii=True)
+        return hashlib.sha256(whole.encode()).hexdigest()[:12]
+
+
+def order(case: str, lines, *, private: bool = False, role: str = "source") -> Order:
+    """The order for the addresses in ``lines`` (one each, ``http`` is asked as ``https``; empty lines and lines
+    beginning with # are left out)."""
+    found = {}
+    for line in lines:
+        given = str(line).strip()
+        if not given or given.startswith("#"):
+            continue
+        key = addresses.address_key(given)
+        if key is not None and len(key) > web_address.MAX_ADDRESS:
+            raise OrderError(f"diese Adresse ist zu lang (höchstens {web_address.MAX_ADDRESS} Zeichen): {given[:200]}")
+        if "ß" in urllib.parse.urlsplit(given if key else "").netloc:     # two rules make two different names of it
+            raise OrderError(f"ein ß im Namen der Seite ist nicht eindeutig; bitte die Adresse mit xn--… angeben: {given[:200]}")
+        try:
+            if key is None or len(given.split()) != 1 \
+                    or urllib.parse.urlsplit(given).username is not None:
+                raise ValueError
+            found.setdefault(check_url(key, ANY_PUBLIC))
+        except (ValueError, FetchError):
+            raise OrderError(f"das ist keine Adresse des öffentlichen Internets (https://…): {given[:200]}") from None
+    if not found:
+        raise OrderError("die Liste enthält keine Adresse")
+    if len(found) > MAX_ADDRESSES:
+        raise OrderError(f"höchstens {MAX_ADDRESSES} Adressen auf einmal; die Liste enthält {len(found)}")
+    return Order(case, tuple(found), bool(private), role)
+
+
+def stays_private(ctx, private: bool) -> str:
+    """Why a document stays in the workspace, or an empty text: it goes into the public area."""
+    if private:
+        return "auf Wunsch"
+    if protection.stricter(ctx.protection, PUBLIC_PROTECTION):
+        return "wegen der Schutzstufe des Arbeitsbereichs"
+    return ""
+
+
+def shown(ctx, order: Order) -> list[dict]:
+    """The list as the person sees it before the approval."""
+    return [{"url": url, "privat": stays_private(ctx, order.private),
+             "angaben": bool(urllib.parse.urlsplit(url).query)} for url in order.urls]
+
+
+@dataclass
+class Result:
+    url: str
+    ok: bool = False
+    problem: str = ""
+    notes: list = field(default_factory=list)
+    sha256: str = ""
+    retrieval_id: str = ""
+    private: str = ""
+    reserved: bool = False
+
+
+def _standing(ctx, authority, sha256: str) -> dict:
+    """What may be done with these bytes now, over every copy this workspace reads (``external``: by Claude)."""
+    asking = cli_common.operator_authority(authority.actor, {Operation.READ, Operation.EXTERNAL_PROCESS})
+    try:
+        protection.examine_model_request(ctx, asking, protection.originals_subject([sha256]),
+                                         protection.ModelEndpoint("https://api.anthropic.com/v1"), env={})
+        external = True
+    except StoreError:
+        external = False
+    disclosure = ctx.disclosure(sha256, authority=authority)
+    return {"external": external, "full": disclosure.full, "barred": disclosure.barred,
+            "internal": protection.internal_copy(ctx, sha256, authority=authority) is not None}
+
+
+def _copies(ctx, authority, sha256: str) -> list:
+    return [(store, r) for store in ctx.readable() if store.exists()
+            for r in store.list(authority=authority, sha256=sha256)]
+
+
+class _PublicAddresses:
+    """The addresses the public area holds a document from, whatever source stored it. Read once for an order and
+    only when a reservation is found that would otherwise stay in the workspace."""
+
+    def __init__(self, public, authority):
+        self._public, self._authority, self._keys, self._added = public, authority, None, set()
+
+    def add(self, trail) -> None:
+        self._added |= {addresses.address_key(url) for url in trail}
+
+    def __contains__(self, key) -> bool:
+        if self._keys is None:
+            store = self._public.originals()
+            self._keys = {k for r in (store.list(authority=self._authority) if store.exists() else ())
+                          if r.provider != addresses.PROVIDER or r.record_kind == addresses.DOCUMENT
+                          for k in addresses.addresses_of(r)}
+        return key in self._keys or key in self._added
+
+
+def _store_reservations(ctx, held, public, authority, reading, *, publicly: bool) -> None:
+    """One record under every address of the way. In the public area if the document goes there (``publicly``), and
+    for an address the public area already holds a document from (``held``): the reservation then protects that
+    document for every workspace, and the address is no secret. Then only the kind is recorded, not the other
+    addresses of the way. Every other record stays in the workspace, so a failed or private address does not become
+    public. A reservation this workspace found earlier goes along when the document becomes public now."""
+    for kind, given in ((addresses.RESERVATION, reading.reservations), (addresses.OTHERS_ONLY, reading.others_only)):
+        for url in dict.fromkeys(addresses.address_key(url) for url in reading.trail):
+            found, target = given, public.originals()
+            if not found:
+                if not publicly or not ctx.originals().exists() or ctx.originals().latest(
+                        addresses.PROVIDER, kind, url, authority=authority) is None:
+                    continue
+                found = [{"art": "früher gefundener Vorbehalt"}]
+            elif not publicly:
+                if url in held:
+                    found = [{"art": r["art"]} for r in found]
+                else:
+                    target = ctx.originals()
+            content = json.dumps({"adresse": url, "gefunden": found}, ensure_ascii=False, sort_keys=True,
+                                 indent=1).encode()
+            known = target.latest(addresses.PROVIDER, kind, url, authority=authority) if target.exists() else None
+            if known is not None and (known.sha256 == hashlib.sha256(content).hexdigest() or not given):
+                continue
+            title = "Vorbehalt gegen KI" if kind == addresses.RESERVATION else "Vorbehalt gegen andere KI als Claude"
+            target.put(OriginalRecord(content, addresses.PROVIDER, kind, url, url, url, _now(), "application/json", None,
+                                      {"title": f"{title}: {url}"[:300], "terms": web_address.TERMS,
+                                       "made_by": "Aufzeichnung des Programms, kein Dokument der Seite"}),
+                       restrictions=web_source_restrictions(False), authority=authority)
+
+
+def _now() -> str:
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _content_type(fetched) -> str:
+    """The type the bytes have; the site's own statement (with its character set) where it says the same, and for a
+    page it calls HTML that does not begin like one (a comment, ``<head>`` or a byte order mark comes first)."""
+    found = content_type_of(fetched.body)
+    served = (fetched.content_type or "").strip()
+    kind = served.split(";")[0].strip().lower()
+    if kind == found:
+        return served if _decodes(served) else found
+    page = kind in ("text/html", "application/xhtml+xml") and detect_format(fetched.body, served) == "html" \
+        and b"<" in fetched.body[:2048]
+    found = kind if page else found
+    return served if page and _decodes(served) else found
+
+
+def _decodes(served: str) -> bool:
+    """Whether the character set a site names exists and decodes text."""
+    named = re.search(r"charset\s*=\s*[\"']?([^\s;\"']+)", served, re.I)
+    try:
+        return named is None or b"a".decode(named[1]) is not None
+    except (LookupError, UnicodeError):
+        return False
+
+
+def _kind(fetched) -> str:
+    """The kind of file. What cannot be told, and what a site calls a PDF but does not begin like one (it would be
+    read as text), is ``unsupported``."""
+    try:
+        kind = detect_format(fetched.body, _content_type(fetched), None)
+    except Exception:  # noqa: BLE001 - a damaged file; a reservation found with it must still be stored
+        return "unsupported"
+    called = (fetched.content_type or "").split(";")[0].strip().lower()
+    return "unsupported" if called == "application/pdf" and kind != "pdf" else kind
+
+
+def _take(ctx, public, held_publicly, authority, order: Order, reading, result: Result):
+    """Store what was read. Returns the SHA-256, or None with ``result.problem`` set."""
+    result.private = stays_private(ctx, order.private)
+    target = (ctx if result.private else public).originals()
+    versions = [found for store in ctx.readable() if store.exists() and (found := store.latest(
+        addresses.PROVIDER, addresses.DOCUMENT, order_key(result.url), authority=authority)) is not None]
+    earlier = max(versions, key=lambda r: r.retrieved_at, default=None)
+    result.reserved = bool(reading.reservations)
+    fetched = reading.fetched
+    kind = _kind(fetched) if fetched is not None else ""
+    publicly = not result.private and kind in QUOTABLE
+    _store_reservations(ctx, held_publicly, public, authority, reading, publicly=publicly)
+    if reading.reservations:
+        result.notes.append("die Seite schließt KI aus; Claude bekommt Texte dieser Adresse nicht, auch nicht aus "
+                            "früher gespeicherten Kopien")
+    elif reading.others_only:
+        result.notes.append("die Seite erlaubt Claude ausdrücklich und schließt andere KI-Dienste aus; nur Claude "
+                            "darf diesen Text bekommen")
+    if fetched is None:
+        result.problem = reading.problem
+        return None
+    if kind not in QUOTABLE:
+        result.problem = f"Diese Art von Datei ({kind}) kann das Programm nicht zitieren; nur PDF, Webseiten und Text"
+        return None
+    if publicly:
+        held_publicly.add(reading.trail)
+    copies = _copies(ctx, authority, fetched.sha256)
+    before = _standing(ctx, authority, fetched.sha256) if copies else None
+    site = external_ai_for_urls(reading.trail)
+    permitted = site["permitted"] and not reading.reservations
+    # The same file from the same address through a registered source (DIP, for instance) is the better record: a
+    # second copy would add nothing but this way's stricter rules.
+    way = {addresses.address_key(url) for url in reading.trail}
+    held = next((r for _, r in copies if r.provider not in (addresses.PROVIDER, LOCAL_FILE)
+                 and way & set(addresses.addresses_of(r))), None)
+    if held is not None:
+        result.retrieval_id = held.retrieval_id
+        result.private = "" if held.scope == public.scope else result.private or "liegt schon im Arbeitsbereich"
+        result.notes.append("war schon aus einer eingetragenen Quelle im Bestand")
+    else:
+        metadata = {**reading.described, "described_by": "Angabe der Seite, nicht geprüft",
+                    "external_ai": {**site, "permitted": permitted, "rule": "ADR-084",
+                                    "reservations": reading.reservations + reading.others_only,
+                                    **({"reason": "the site reserves its text (machine-readable)"}
+                                       if reading.reservations else {})}}
+        ban = next(filter(None, map(sources.no_full_text_for_url, reading.trail)), None)
+        if ban:
+            metadata.update({"full_text_disclosure": False, "full_text_ban": {"source": ban[0], "reason": ban[1]}})
+        stored = store_fetched(target, fetched, provider=addresses.PROVIDER, record_kind=addresses.DOCUMENT,
+                               record_id=order_key(result.url), metadata=metadata, terms=web_address.TERMS,
+                               restrictions=web_source_restrictions(permitted), authority=authority,
+                               content=fetched.body, content_type=_content_type(fetched))
+        result.retrieval_id = stored["retrieval_id"]
+        if stored["status"] == "already_stored":
+            result.notes.append("die Datei war schon im Bestand und ist unverändert")
+        elif earlier is not None and earlier.sha256 != fetched.sha256:
+            result.notes.append("neue Fassung; die frühere bleibt, und Zitate daraus gelten weiter für sie")
+    if not reading.reservations and not site["permitted"]:
+        result.notes.append("für diese Seite ist ein KI-Verbot eingetragen; Claude bekommt diesen Text nicht")
+    if not reading.reservations and any(addresses.reserved(ctx, r, authority=authority, claude=True)
+                                        for _, r in _copies(ctx, authority, fetched.sha256)):
+        result.notes.append("früher schloss die Seite KI aus; das gilt weiter, Claude bekommt diesen Text nicht")
+    after = _standing(ctx, authority, fetched.sha256)
+    if before is not None:
+        if before["external"] and not after["external"]:
+            result.notes.append("die früher gespeicherte Kopie durfte Claude lesen, jetzt nicht mehr")
+        elif permitted and not after["external"] and not protection.stricter(ctx.protection, PUBLIC_PROTECTION):
+            result.notes.append("eine früher gespeicherte Kopie derselben Datei sperrt sie weiter für Claude")
+        if before["full"] and not after["full"]:
+            result.notes.append("das ganze Dokument durfte bisher weitergegeben werden, jetzt nicht mehr")
+        if after["internal"]:
+            result.notes.append("eine Kopie ohne öffentliche Adresse liegt im Bestand; Zitate daraus dürfen deshalb "
+                                "nicht weitergegeben werden")
+    return fetched.sha256
+
+
+def order_key(url: str) -> str:
+    return addresses.address_key(url)
+
+
+def _finish(ctx, cases, knowledge, order: Order, reading, result: Result, *, actor: str) -> None:
+    """Case, text version and search index of a stored document."""
+    label = reading.described.get("title") or urllib.parse.unquote(
+        urllib.parse.urlsplit(result.url).path.rstrip("/").rsplit("/", 1)[-1]) or urllib.parse.urlsplit(result.url).hostname
+    label = label.replace("[[", "[ [")     # ``[[`` is a mark in articles; a page's title is not one
+    try:
+        cases.add(order.case, result.sha256, role=order.role, label=label[:300], authority=knowledge.authority, actor=actor,
+                  found_by=FoundBy.of(Method.MANUAL, detail="von einer Internetadresse geholt"), link=result.url)
+    except AlreadyMember:
+        result.notes.append("war schon im Fall")
+    except NotReadableHere:
+        result.problem = "Das Dokument darf hier nicht gelesen werden (gesperrt oder gelöscht); es kommt nicht in den Fall"
+        return
+    try:
+        version = knowledge.prepare_text(result.sha256, actor=actor)
+    except (ValueError, StoreError):
+        from open_intelligence.knowledge import texts
+        known = [texts.failure_note(f) for f in knowledge.text_failures_of(result.sha256)]
+        result.problem = "Gespeichert, aber ohne lesbaren Text" + (f": {known[-1]}" if known else "")
+        return
+    if len(knowledge.read_text(version["id"]).strip()) < FEW_CHARACTERS:
+        result.problem = "Gespeichert, aber fast ohne Text; vermutlich baut die Seite ihren Inhalt erst im Browser auf"
+        return
+    outcome = service.process(ctx, result.retrieval_id, authority=knowledge.authority, extraction=ExtractionConfig(),
+                              chunking=ChunkConfig())
+    if outcome.status not in ("indexed", "unchanged", "capture_added"):
+        result.notes.append("nicht im Suchindex; der Text ist trotzdem lesbar und zitierbar")
+    result.ok = True
+
+
+def collect(ctx, public, knowledge, order: Order, *, approval: str, actor: str, progress=lambda step, done, total: None,
+            transport=None, sleep=None) -> list[Result]:
+    """Fetch an approved order. ``ctx``: the workspace of the case; ``public``: the public area of the same store."""
+    if not ctx.is_private:
+        raise OrderError("Adressen werden für einen Fall in einem Arbeitsbereich geholt")
+    if approval != order.approval(ctx.scope):
+        raise OrderError("diese Liste ist nicht freigegeben (oder seit der Freigabe geändert); es wurde nichts geholt")
+    cases = CaseStore(ctx)
+    cases.get(order.case)
+    reader = web_address.Reader(transport or TRANSPORT, sleep or SLEEP)
+    results, held_publicly = [], _PublicAddresses(public, knowledge.authority)
+    for number, url in enumerate(order.urls):
+        progress(f"Geholt wird {url}", number, len(order.urls))
+        result = Result(url)
+        results.append(result)
+        try:
+            reading = reader.read(url)
+            sha256 = _take(ctx, public, held_publicly, knowledge.authority, order, reading, result)
+            if sha256 is not None:
+                result.sha256 = sha256
+                _finish(ctx, cases, knowledge, order, reading, result, actor=actor)
+        except (StoreError, CaseError, OSError) as error:
+            result.problem = f"Speichern fehlgeschlagen: {getattr(error, 'code', None) or type(error).__name__}"
+        except Exception as error:  # noqa: BLE001 - one odd page must not end the order; it goes to the list
+            result.problem = f"Mit dieser Seite kommt das Programm nicht zurecht ({type(error).__name__})"
+        cases.record_search(order.case, source=addresses.PROVIDER, query=url, found=None, taken=int(result.ok),
+                            actor=actor, note="; ".join(filter(None, (result.problem, *result.notes))))
+    progress("fertig", len(order.urls), len(order.urls))
+    return results
+
+
+def attempts(cases: CaseStore, name: str) -> list[dict]:
+    """The addresses asked for this case with what came of the last attempt, failures first."""
+    last = {s["query"]: {"url": s["query"], "ok": bool(s["taken"]), "text": s["note"], "am": s["at"]}
+            for s in cases.searches(name) if s["source"] == addresses.PROVIDER}
+    return sorted(last.values(), key=lambda a: a["ok"])
+
+
+# -- the command -------------------------------------------------------------------------------------------
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="python -m open_intelligence.cases.addresses",
+                                     description="Dokumente von freigegebenen Internetadressen in einen Fall holen.")
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("holen", help="Liste zeigen; mit --freigabe genau diese Liste holen")
+    p.add_argument("fall")
+    p.add_argument("adressen", nargs="*")
+    p.add_argument("--liste", help="Textdatei mit einer Adresse je Zeile")
+    p.add_argument("--privat", action="store_true", help="im Arbeitsbereich behalten statt im öffentlichen Bereich")
+    p.add_argument("--rolle", choices=("source", "hint"), default="source")
+    p.add_argument("--freigabe", metavar="CODE", help="der Code, der unter der gezeigten Liste steht")
+    cli_common.add_common(p, json=False)
+    p = sub.add_parser("liste", help="was aus den Adressen eines Falls wurde")
+    p.add_argument("fall")
+    cli_common.add_common(p, json=False)
+    return parser
+
+
+def _command(argv) -> int:
+    from open_intelligence.knowledge.store import READ_OPERATIONS, KnowledgeStore
+    args = _parser().parse_args(argv)
+    if not args.workspace:
+        print("Bitte den Arbeitsbereich nennen (--workspace).", file=sys.stderr)
+        return cli_common.USAGE
+    try:
+        ctx = cli_common.context(args.store, args.workspace)
+        cases = CaseStore(ctx)
+        cases.get(args.fall)
+        if args.command == "liste":
+            found = attempts(cases, args.fall)
+            for a in found:
+                print(_printable(f"{'geholt      ' if a['ok'] else 'NICHT nutzbar'}  {a['url']}"
+                                 + (f"\n              {a['text']}" if a["text"] else "")))
+            return cli_common.OK if found else cli_common.NOTHING
+        lines = [*args.adressen, *(Path(args.liste).read_text(encoding="utf-8").splitlines() if args.liste else ())]
+        wanted = order(args.fall, lines, private=args.privat, role=args.rolle)
+        if args.freigabe is None:
+            print(f"{len(wanted.urls)} Adresse(n) für den Fall {args.fall}. Noch wurde nichts geholt.")
+            for entry in shown(ctx, wanted):
+                print(f"  {entry['url']}\n      " + (f"bleibt privat, {entry['privat']}" if entry["privat"] else "öffentlicher Bereich")
+                      + ("; enthält Angaben hinter dem Fragezeichen" if entry["angaben"] else ""))
+            print(f"Freigabe für genau diese Liste: --freigabe {wanted.approval(ctx.scope)}")
+            return cli_common.OK
+        authority = cli_common.operator_authority(args.actor, READ_OPERATIONS)
+        results = collect(ctx, cli_common.context(args.store, None), KnowledgeStore(ctx, authority), wanted,
+                          approval=args.freigabe, actor=args.actor.strip(),
+                          progress=lambda step, done, total: print(f"{done}/{total} {step}", file=sys.stderr))
+    except (ValueError, StoreError, ScopeError, OSError) as error:
+        print(_printable(str(error)), file=sys.stderr)
+        return cli_common.USAGE
+    for r in results:
+        print(_printable(f"{'geholt      ' if r.ok else 'NICHT nutzbar' if r.sha256 else 'NICHT geholt'}  {r.url}"
+                         + "".join(f"\n              {line}" for line in (r.problem, *r.notes) if line)
+                         + (f"\n              {r.sha256[:12]}, " + (f"privat ({r.private})" if r.private else "öffentlicher Bereich")
+                            if r.sha256 else "")))
+    good = sum(r.ok for r in results)
+    return cli_common.OK if good == len(results) else cli_common.PARTIAL if good else cli_common.FAILED
+
+
+def main(argv=None) -> int:
+    return cli_common.run(_command, argv)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

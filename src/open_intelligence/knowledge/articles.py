@@ -51,7 +51,7 @@ from open_intelligence.cases.report import (SHOWN_QUOTE, SHOWN_QUOTE_BLOCK, mark
 from open_intelligence.cases.store import CaseError, read_forms
 from open_intelligence.core.foundation import Operation, digest
 from open_intelligence.knowledge import erasure, flowown, flowtext, hash_rules, marks, shared
-from open_intelligence.data import output, protection
+from open_intelligence.data import addresses, output, protection
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.protection import Output
 from open_intelligence.data.scope import PROTECTION_LEVELS, ScopeContext
@@ -1666,6 +1666,8 @@ class Articles:
                         continue
                     for retrieval in holder.list(authority=authority, sha256=sha):
                         holder._permitted(retrieval, authority, Operation.EXTERNAL_PROCESS)
+                        if addresses.reserved(self.k.ctx, retrieval, authority=authority, claude=True):
+                            return "its internet address carries a reservation against AI or text and data mining"
         except StoreError as error:
             return error.detail or error.code
         except (KnowledgeError, OSError, sqlite3.Error):

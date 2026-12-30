@@ -647,6 +647,12 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^no preview: (.+)$", "Keine Vorschau: {any:1}"),
     (r"^no working copy: (.+)$", "Keine Arbeitsfassung: {any:1}"),
     (r"^an original it rests on is blocked here$", "Ein Original, auf dem es beruht, ist hier gesperrt."),
+    (r"^original (\w{12}) comes from an internet address with a machine-readable reservation against AI or text and data "
+     r"mining \(ADR-084\)$",
+     "Original \\1 stammt von einer Internetadresse mit einem maschinenlesbaren Vorbehalt gegen KI oder Text- und "
+     "Data-Mining. Eine externe KI bekommt es nicht."),
+    (r"^its internet address carries a reservation against AI or text and data mining$",
+     "Die Internetadresse trägt einen Vorbehalt gegen KI oder Text- und Data-Mining."),
     (r"^original (\w{12}) may not be used for this: (.+)$", "Original \\1 darf dafür nicht verwendet werden: {any:2}"),
     (r"^original (\w{12}) cannot be read now, so nothing of it may leave$",
      "Original \\1 ist derzeit nicht lesbar; nichts davon geht hinaus."),
