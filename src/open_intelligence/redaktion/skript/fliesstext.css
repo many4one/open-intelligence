@@ -1,0 +1,58 @@
+/* The page of an article (ADR-082, point 10): the sheet looks as the page on denkgut.eu does. */
+#blatt,.blatt{--papier:#fbf8f1;--tinte:#14365d;--petrol:#0f5257;--schrift:#1f2a33;--linie:#d8d2c4}
+.kopfzeile{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:baseline}.ansichten{display:flex;gap:12px}
+.blatt{background:var(--papier);color:var(--schrift);border:1px solid var(--linie);border-radius:4px;padding:36px 48px 64px;overflow-wrap:anywhere;
+font:1.1875rem/1.65 "Source Serif 4",Georgia,"Times New Roman",serif}
+#blatt *,.blatt *{font-family:"Source Serif 4",Georgia,"Times New Roman",serif}#blatt :is(sup,table,figcaption,h3) *,.blatt :is(sup,table,h4) *,#blatt button{font-family:"Fira Sans",system-ui,sans-serif}
+#blatt :is(p,li,blockquote),.blatt :is(p,li,blockquote){font-size:inherit;line-height:inherit}
+#blatt,.blatt{font-variant-numeric:lining-nums}
+.blatt>*{max-width:40em;margin-left:auto;margin-right:auto}
+/* on a page that only shows, the headings of a text are one level lower (``orders.as_html``) */
+#blatt h1,.blatt :is(h1,h2){font:700 2.25rem/1.2 "Source Serif 4",Georgia,serif;color:var(--tinte);margin-bottom:.5em}
+#blatt h2,.blatt h3{font:700 1.5rem/1.3 "Source Serif 4",Georgia,serif;color:var(--tinte);margin-top:1.6em;margin-bottom:.4em}
+#blatt h3,.blatt h4{font:600 1.1875rem/1.35 "Fira Sans",system-ui,sans-serif;color:var(--tinte)}
+#blatt>h1+p,.blatt>h1+p,.blatt>h2+p,.blatt>div:first-child+div>p{font-size:1.3125rem;line-height:1.5;color:#4a5560}
+#blatt a,.blatt a{color:var(--petrol)}
+#blatt sup,.blatt sup{font:.7em/0 "Fira Sans",system-ui,sans-serif;vertical-align:super}#blatt sup a,.blatt sup a{text-decoration:none;padding:0 1px}
+#blatt table,.blatt table{font:1rem/1.4 "Fira Sans",system-ui,sans-serif;margin:0}#blatt table,#blatt :is(td,th),.blatt table,.blatt :is(td,th){background:none;color:inherit}
+#blatt :is(td,th),.blatt :is(td,th){border:0;border-bottom:1px solid var(--linie);padding:6px 10px 6px 0;overflow-wrap:break-word}
+#blatt sup.auch::before,.blatt sup.auch::before{content:", "}
+.tabelle{overflow-x:auto;contain:inline-size}#blatt img,.blatt img{display:block;width:100%;height:auto;background:#fff}
+#blatt ol li,.blatt ol li{overflow-wrap:anywhere}
+.neu{border-left:4px solid #1d5fb0;padding-left:14px;background:#eef4fa}
+h1.klein{font-size:1.5rem}button.haupt{background:var(--accent);color:#fff;font-weight:600}
+#seo{border:1px solid var(--line);border-radius:4px;padding:12px 16px;margin:24px 0}#seo legend{font-weight:600;padding:0 6px}#seo details{margin-top:12px}
+form.fassung{display:flex;gap:12px;align-items:center;margin:6px 0}form.fassung span{margin-right:auto}form.fassung button{margin:0;padding:2px 10px}
+aside.kontext details{margin:16px 0}aside.kontext summary{cursor:pointer;font-weight:500}
+.fest.tafel{border-left:0;background:none;padding:0}
+#felder[hidden],.ohne-skript[hidden]{display:none}
+#werkzeug{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:6px;padding:8px;background:var(--head);border:1px solid var(--line);border-radius:4px 4px 0 0}
+#werkzeug button{margin:0;padding:4px 10px;font-size:1rem}
+#werkzeug button[aria-pressed=true]{background:var(--accent);color:#fff}
+#werkzeug .trenner{width:1px;background:var(--line);margin:0 4px}
+#blatt{border:1px solid var(--line);border-top:0;border-radius:0 0 4px 4px;padding:36px 48px 64px;min-height:60vh;outline:none;
+white-space:pre-wrap;overflow-wrap:anywhere;font:1.1875rem/1.65 "Source Serif 4",Georgia,"Times New Roman",serif;background:var(--papier);color:var(--schrift)}
+#blatt:focus-visible{box-shadow:inset 0 0 0 2px var(--focus)}
+#blatt>*{max-width:40em;margin-left:auto;margin-right:auto}
+#blatt>p{margin-top:0;margin-bottom:1em}#blatt>h1{margin-top:0}#blatt>h2{margin-top:1.6em;margin-bottom:.4em}
+#blatt>h3{margin-top:1.3em;margin-bottom:.3em}
+#blatt>p.leer:not(:focus){min-height:1.2em;margin-bottom:.2em}
+#blatt .marke{background:var(--info-bg);border-radius:3px;padding:0 4px;font-size:.85em}
+.fest{border-left:4px solid var(--accent);background:var(--head);padding:8px 14px;margin-top:.6em;margin-bottom:.8em;white-space:normal;border-radius:0 4px 4px 0;user-select:text}
+.fest.interview{border-left-color:var(--diff-line)}.fest.roh{border-left-color:var(--line)}
+.fest blockquote,.fest pre{margin:0;white-space:pre-line}.fest pre{font-size:.9rem;white-space:pre-wrap}
+.fest figcaption{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px;font:.875rem/1.4 "Fira Sans",system-ui,sans-serif;color:var(--muted)}
+.fest figcaption span{margin-right:auto}.fest figcaption button{margin:0;padding:2px 8px;font-size:.875rem}
+.fest.gesperrt{border-left-color:#a33}
+#speicherreihe{position:sticky;bottom:0;background:var(--bg);padding:8px 0;border-top:1px solid var(--line);align-items:center;z-index:4}
+#speicherreihe button{margin:0}
+#ueberblick{list-style:none;margin:0;padding:0;font-size:1rem}#ueberblick .achtung{font-weight:600}#ueberblick .achtung::before{content:"! "}
+dialog{border:1px solid var(--line);border-radius:6px;padding:20px;width:min(44rem,94vw);max-height:88vh;color:var(--fg);background:var(--bg)}
+dialog::backdrop{background:rgba(0,0,0,.35)}dialog h2{margin:0 0 8px;font-size:1.25rem}
+dialog .knopfreihe{justify-content:flex-end;margin-top:8px}dialog input[type=date],dialog input[type=radio]{width:auto}
+dialog .wahl{border:1px solid var(--line);border-radius:4px;padding:8px 12px;margin:8px 0;font-size:1rem}
+dialog .wahl p{margin:4px 0}dialog .wahl button{margin-top:4px}dialog .original{max-height:50vh}
+@media (max-width:760px){#blatt{padding:16px}}
+#blatt .fest:not(.tafel),.blatt blockquote.zitat{background:#f3eee2;color:var(--schrift)}#blatt .fest figcaption,.blatt .muted{color:#4a5560}
+#blatt .marke{background:#e3ebf3;color:var(--schrift)}.blatt blockquote.zitat{border-left:4px solid var(--petrol);padding:8px 14px;margin-top:.6em;margin-bottom:.8em}
+@media (min-width:1201px){aside.kontext{position:sticky;top:0;align-self:start;max-height:100vh;min-height:100vh;overflow:auto;box-sizing:border-box}}

@@ -118,6 +118,8 @@ async def collection_page(request: Request):
     # version saved while the page is built cannot mix into it (its form carries this number as ``basis``).
     version = collections.version(slug)
     number = version["number"] if version else None
+    if version is None:     # its own title as the list shows it: ``[gesperrt]`` while it repeats hidden wording
+        collection["title"] = collections.articles.shown_title(collection["title"])
     problems = collections.problems(slug, number=number) if version else []
     approval = collections.approval(slug, number) if version else None
     newer = {n["position"]: n for n in collections.newer(slug, number)} if version else {}

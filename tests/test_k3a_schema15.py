@@ -379,6 +379,7 @@ def test_t2_a_share_of_a_workspace_that_is_not_migrated_is_unavailable_until_it_
     assert (item["status"], item["claim"], item["evidence"]) == ("unavailable", None, [])
     assert snapshot(directory) == before, "reading a share changed the workspace that gave it"
     open_in_its_own_scope(old, WORKSPACE)
+    open_in_its_own_scope(old, "public")
     assert shared.standing(old.ctx(LIBRARY), AUTHORITY, [uid])[uid]["status"] == "active"
 
 

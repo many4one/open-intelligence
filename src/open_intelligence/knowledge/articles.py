@@ -44,16 +44,17 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 import re
+import sqlite3
 
 from open_intelligence.cases.report import (SHOWN_QUOTE, SHOWN_QUOTE_BLOCK, mark_place, markdown_blocks,
                                             shown_quote_problems, token_kind, token_spans)
-from open_intelligence.cases.store import CaseError
+from open_intelligence.cases.store import CaseError, read_forms
 from open_intelligence.core.foundation import Operation, digest
-from open_intelligence.knowledge import erasure, hash_rules, marks, shared
+from open_intelligence.knowledge import erasure, flowown, flowtext, hash_rules, marks, shared
 from open_intelligence.data import output, protection
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.protection import Output
-from open_intelligence.data.scope import PROTECTION_LEVELS
+from open_intelligence.data.scope import PROTECTION_LEVELS, ScopeContext
 from open_intelligence.knowledge.history_refs import canonical
 from open_intelligence.knowledge import store as knowledge_store
 from open_intelligence.knowledge.store import (repeats, ARTICLE_LABELS, ARTICLE_STATUSES, BASIS_HOLDS, MIN_REUSE_CHARS,
@@ -77,7 +78,7 @@ INTERNAL_EXPORT = "interne Arbeitsfassung (keine Freigabe, nicht zur Weitergabe)
 # The label at the end of a passage, with the white space before it. ``(?<!\s)``: a match begins at the first
 # white space before the label, as the leftmost match always did; without it every later white space of a long
 # run was tried as a start too (time with the square of the run).
-LABEL = re.compile(r"(?<!\s)\s*\{:\s*\.([a-zäöü_]+)\s*\}\s*$")
+LABEL = flowtext.LABEL
 # The marks of an article that stand for content of the knowledge layer (``_cited``):
 # - a claim, ``[[A7]]`` or ``[[A7|shown text]]``;
 # - a claim another workspace shared with this one, cited as the **share** by its permanent uid (C2.2, ADR-077):
@@ -457,6 +458,105 @@ def read(body: str) -> tuple[str | None, list[dict]]:
     return title, passages
 
 
+FLOW_TITLE = "a flowing text has exactly one title: one heading of level 1 ('# …'), with text"
+FLOW_SOURCE_MARK = ("a flowing text cites a document only through a locked quote ([[A<number>]] of a verbatim "
+                    "claim); a source mark is not possible in it")
+FLOW_SHOWN_TEXT = ("a locked quote is cited as [[A<number>]] alone: its wording comes from the stored original, "
+                   "a shown text is not possible")
+FLOW_SHARE = "a flowing text cites no share ([[G:…]])"
+FLOW_PLACEHOLDER = "a line stands as [gesperrt]: replace or delete it"
+FLOW_BLOCK_QUOTE = ("a block quote of a flowing text is one locked quote ([[A<number>]] alone) or an interview "
+                    "quote that cites nothing and whose last line is '— Name, JJJJ-MM-TT'")
+ORDINARY_ONLY = "a flowing text (ADR-082) has no review of single passages"
+# The draft of a flowing text for a model (ADR-082): the roles, the statuses in which a version is a draft, and the
+# format of the marker a run stored by ``Articles.store_model_result`` carries in its configuration (``flow``).
+FLOW_ROLES = ("writer", "checker", "styler")
+FLOW_DRAFT_STATUSES = ("draft", "in_review")
+FLOW_RUN_FORMAT = 1
+FLOW_ONLY = "only the draft of a flowing text (ADR-082) goes to a model for writing and checking"
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+# Why ``Articles.store_model_result`` stored nothing it can vouch for, when the error came at or after the commit:
+# the proposals may be stored (``KnowledgeStore.propose``, ``outcome_uncertain``). It says no more than is known.
+FLOW_STORE_UNCERTAIN = "whether the run and its proposals were stored is not certain; look at the proposals of the text"
+# What is not built for a flowing text yet (ADR-082, points 6 and 8) is refused, never made by the rules of an
+# ordinary article: the pages and the manifest of an export state that every passage was reviewed one by one.
+FLOW_NO_EXPORT = ("a flowing text (ADR-082) cannot be exported or previewed yet: the released page of an article "
+                  "states that every passage was reviewed one by one, which does not hold for it")
+FLOW_NO_PART = ("a flowing text (ADR-082) cannot be part of a collection yet: a collection states that every passage "
+                "of its parts was reviewed one by one")
+
+
+def flow_problems(body: str) -> list[dict]:
+    """What in ``body`` breaks the rules of a flowing text (ADR-082), as ``{position, code, problem}`` per passage
+    of ``read(body)`` (``position`` None: the whole text). One answer for saving (the first refuses) and for a
+    stored version (``Articles.problems``). Never the wording of a passage.
+
+    - ``title_rule``: not exactly one heading of level 1, or one without text;
+    - ``flow_source_mark``: a source mark (a document, a quote from it, a Vorschrift): nothing in the body pins
+      its place, so it is no locked quote;
+    - ``flow_shown_text``: a claim mark with a shown text;
+    - ``flow_share``: a share mark;
+    - ``flow_block_quote``: a block quote that is neither one claim mark alone nor an interview quote (it cites
+      no claim, has text, and its last line is ``flowtext.interview_line``)."""
+    lines = body.split("\n")
+    found = []
+    titles = [text for _, kind, text, level, _ in _anchors(lines)[1] if kind in ("title", "heading") and level == 1]
+    if len(titles) != 1 or not LABEL.sub("", titles[0]).strip():
+        found.append({"position": None, "code": "title_rule", "problem": FLOW_TITLE})
+    for p, shown in zip(read(body)[1], passage_parts(body)):
+        def note(code: str, problem: str, where=p["position"]) -> None:
+            found.append({"position": where, "code": code, "problem": problem})
+        if any(marks.specs_in(part) for part in shown):
+            note("flow_source_mark", FLOW_SOURCE_MARK)
+        if any(end - start != len(number) + 5 for part in shown
+               for start, end, number in _cited(part, "[[A", _CLAIM_NUMBER)):
+            note("flow_shown_text", FLOW_SHOWN_TEXT)
+        if p["shares"] or p["malformed_share_marks"]:
+            note("flow_share", FLOW_SHARE)
+        if p["kind"] == "quote" and claim_mark(p["text"]) is None:
+            quoted = [line.strip()[1:].strip() for line in body[p["start"]:p["end"]].split("\n") if line.strip()]
+            said = " ".join(quoted[:-1]).strip()
+            if p["claims"] or not said or not flowtext.interview_line(LABEL.sub("", quoted[-1])):
+                note("flow_block_quote", FLOW_BLOCK_QUOTE)
+    return found
+
+
+def holds_placeholder(body: str) -> bool:
+    """Whether a line of a flowing text is what ``editable`` shows for blocked wording."""
+    return any(line.lstrip(" \t>#*-").startswith(HIDDEN) for line in body.split("\n"))
+
+
+def quote_places(body: str) -> list[dict]:
+    """The passages of a flowing text (``read``) after which a locked quote can stand on its own: not between two
+    items of a list (or an item and the line that goes on with it) or two rows of a table, not between words or a quote
+    and the line that says who said them, and not in the part on what was checked (``flowtext.limits_lines``) or in the
+    fields for search engines."""
+    passages, found, limits = read(body)[1], [], flowtext.limits_lines(body)
+    end = len(flowtext.split_seo(body)[0])          # the fields for search engines are no text
+    for passage, after in zip(passages, [*passages[1:], None]):
+        first, last = (body.count("\n", 0, at) for at in (passage["start"], max(passage["start"], passage["end"] - 1)))
+        if any(limits[first:last + 1]) or passage["start"] >= end:
+            continue
+        kind, follows = passage["kind"], after["kind"] if after else ""
+        if kind == follows == "list_item" or kind == "list_item" and follows == "paragraph" \
+                and "\n\n" not in body[passage["end"]:after["start"]] \
+                or kind in ("table_head", "table_row") and follows == "table_row" \
+                or after and follows != "quote" and flowtext.begins_with_speaker(after["text"]):
+            continue
+        found.append(passage)
+    return found
+
+
+def with_quote(body: str, position: int, claim: int) -> str:
+    """``body`` with the locked quote of ``claim`` as a paragraph of its own after passage ``position``, which must be
+    one of ``quote_places``; nothing else changes."""
+    place = next((p for p in quote_places(body) if p["position"] == position), None)
+    if place is None:
+        raise ValueError(f"no quote can stand after passage {position}")
+    rest = body[place["end"]:].lstrip("\n")
+    return f"{body[:place['end']]}\n\n> [[A{claim}]]\n" + (f"\n{rest}" if rest else "")
+
+
 def word_diff(old: str, new: str) -> list[dict]:
     """Word-level differences of two texts: [{op: replace|delete|insert, old, new}]."""
     a, b = old.split(), new.split()
@@ -471,6 +571,11 @@ FIELD_MARK = ("holds [[ (also with invisible characters between), which a page w
               "write [ [ with a space")
 FIELD_UNCHECKED = "cannot be checked against hidden wording now (the marks of the wordings are not complete); try " \
                   "again later"
+PUBLIC_UNCHECKED = "cannot be checked against wording hidden in the public area now ({}); try again later"
+PUBLIC_OTHER_VERSION = ("cannot be checked against wording hidden in the public area: its knowledge database is not at "
+                        "the current version ('knowledge migrate' without --workspace brings an older one up to date)")
+PUBLIC_MARKS_WANTING = ("cannot be checked against wording hidden in the public area: the marks of its wordings are "
+                        "not complete ('knowledge migrate' without --workspace makes them anew)")
 SHARES_UNREADABLE = ("the shares addressed to this workspace cannot be read now, so the text cannot be checked "
                      "against them")
 
@@ -492,8 +597,11 @@ def field_obstacles(fields: dict, texts: "HiddenWordings | None", shares=None, *
     - it repeats the wording of a shared claim (``shares``: a function giving ``(uid, wording)`` of the shares to
       compare with, the shares the text cites or rests on; nothing of another workspace is copied, ADR-077).
 
-    One search for the candidates of all fields. When the wording marks are not complete (``StoreError``) or the
-    shares cannot be read, the obstacle says that the fields cannot be checked now: never a pass, never a crash.
+    For a workspace the wordings hidden in the public area count as its own do (``HiddenWordings.there``).
+
+    One search for the candidates of all fields. When the wording marks are not complete (``StoreError``), the public
+    area cannot be asked (``PublicUnchecked``) or the shares cannot be read, the obstacle says that the fields cannot
+    be checked now: never a pass, never a crash.
     Reads only; the messages name the field and the claim, never the wording."""
     given = {name: text for name, text in fields.items() if isinstance(text, str) and text.strip()}
     found: list[str] = []
@@ -507,7 +615,7 @@ def field_obstacles(fields: dict, texts: "HiddenWordings | None", shares=None, *
         try:
             texts.look_up(list(normalized.values()))          # one search for all of them (#204)
             for name, text in normalized.items():
-                found += [f"{name} repeats {what}" for what, _ in texts.within(text)]
+                found += [f"{name} repeats {what}" for what, _ in texts.here(text)]
         except StoreError:
             found.append(f"{' and '.join(given)} {FIELD_UNCHECKED}")
     if shares is not None:
@@ -517,12 +625,18 @@ def field_obstacles(fields: dict, texts: "HiddenWordings | None", shares=None, *
                           for name, text in normalized.items() if repeats(_norm(wording), text)]
         except shared.UNREADABLE:
             found.append(SHARES_UNREADABLE)
+    if texts is not None:
+        found += _public_obstacles(texts, normalized)
     return list(dict.fromkeys(found))
 
 
 def plain_field_obstacles(ctx, authority, fields: dict, *, own=True) -> list[str]:
     """``field_obstacles`` for fields that leave outside an article (a package, a share, what is typed into a case):
-    against the hidden wordings of the workspace, read only, and the wording of every claim shared with it."""
+    against the hidden wordings of the workspace and of the public area, whose blocks count in every workspace, read
+    only, and the wording of every claim shared with it. Each field is asked as written and as a reader sees it
+    (``_as_seen``)."""
+    found = field_obstacles(fields, None, own=own)      # ``[[`` as it was typed, not as decoding makes it
+    fields = {name: _as_seen(text) for name, text in fields.items()}
     knowledge = KnowledgeStore(ctx, authority, read_only=True)
     texts = Articles(knowledge)._hidden_texts(record=False) \
         if knowledge.path.is_file() and not knowledge.path.is_symlink() else None
@@ -530,7 +644,128 @@ def plain_field_obstacles(ctx, authority, fields: dict, *, own=True) -> list[str
     def received():
         uids = [item["share"] for item in shared.received(ctx, authority, purposes=False)] if ctx.is_private else []
         return shared.wording(ctx, authority, uids) if uids else ()
-    return field_obstacles(fields, texts, received, own=own)
+    found += field_obstacles(fields, texts, received, own=False)
+    if texts is None:       # no knowledge of its own yet: the public area is asked all the same
+        found += _public_obstacles(HiddenWordings(knowledge, False),
+                                   {name: _text(text) for name, text in fields.items()
+                                    if isinstance(text, str) and text.strip()})
+    return found
+
+
+_QUOTE_SIGNS = re.compile(r"(?m)^[^\S\n]*(?:>[^\S\n]*)+")
+APART = "\n\u241e\n"      # between two forms of a text: a sign no wording holds, so none is found across them
+
+
+def _as_seen(text):
+    """``text`` and, behind it, what a reader sees otherwise than it is written: the lines of a block quote without
+    their ``>`` (a page joins them) and each web address decoded (``read_forms``), with or without ``https://``: a
+    word that holds ``%``, ``+``, ``://``, ``-`` or ``_``. For the search of wordings only."""
+    if not isinstance(text, str) or not text.strip():
+        return text
+    more = [plain] if (plain := _QUOTE_SIGNS.sub("", text)) != text else []
+    for word in dict.fromkeys(text.split()):
+        if any(sign in word for sign in ("%", "+", "://", "-", "_")):
+            more += read_forms(word)[1:]
+    return APART.join([text, *more])
+
+
+def _public_knowledge(ctx, authority) -> KnowledgeStore | None:
+    """The knowledge of the public area, read only, or None where there never was any."""
+    knowledge = KnowledgeStore(ScopeContext.public(ctx.root, rules=ctx.rules, public_providers=ctx.public_providers),
+                               authority, read_only=True)
+    return knowledge if knowledge.path.exists() or knowledge.path.is_symlink() else None
+
+
+class PublicUnchecked(StoreError):
+    """What is hidden in the public area cannot be asked now, so no text of the workspace is said to repeat none of
+    it. ``reason``: why, as a person may read it (the kind of error only, no path). A ``StoreError``, so it ends
+    whatever a store that cannot be read ends."""
+
+    def __init__(self, error: Exception):
+        said = str(error)                   # which of the two that waiting does not mend; never handed on
+        self.reason = (PUBLIC_OTHER_VERSION if "schema version" in said
+                       else PUBLIC_MARKS_WANTING if "marks of the wordings" in said
+                       else PUBLIC_UNCHECKED.format(type(error).__name__))
+        super().__init__("store_unavailable", f"the text {self.reason}")
+
+
+def names_purpose(obstacles: list[str]) -> bool:
+    """Whether one of the obstacles of ``field_obstacles`` is about „the purpose“, also beside another field („the
+    title of the collection and the purpose cannot be checked …“): then no message names the purpose."""
+    return any(re.match(r"(?:the .+ and )?the purpose ", o) or o == SHARES_UNREADABLE for o in obstacles)
+
+
+def not_asked(reason: str | None) -> bool:
+    """Whether something is hidden only because the public area cannot be asked now (``PublicUnchecked.reason``)."""
+    return bool(reason) and reason.startswith("cannot be checked against wording hidden in the public area")
+
+
+@contextlib.contextmanager
+def _asking_public():
+    """Whatever goes wrong while the public area is read is one ``PublicUnchecked``."""
+    try:
+        yield
+    except PublicUnchecked:
+        raise
+    except (StoreError, KnowledgeError, sqlite3.Error, OSError) as error:
+        raise PublicUnchecked(error) from None
+
+
+def _public_unchecked(names, error: PublicUnchecked) -> str:
+    named = list(names)
+    if len(named) > 4:                      # a case can have hundreds of fields; the reason stands behind them
+        named = named[:3] + [f"{len(named) - 3} more fields"]
+    return f"{' and '.join(named)} {error.reason}"
+
+
+def public_marks_obstacles(ctx, authority, name: str = "the case") -> list[str]:
+    """Before an approval or an output to third parties (``name``: of what): an obstacle if a wording of the public
+    area could be overlooked by ``HiddenWordings.there`` because of its mark: marks not computed or made another way
+    (``marks_open``), or a hidden wording without any. Wordings there that are not hidden hold nothing, whatever their
+    marks. Reads the key of every wording there once, so it is asked once for an approval or an output, never for a
+    page."""
+    if not ctx.is_private:
+        return []
+    try:
+        with _asking_public():
+            if (knowledge := _public_knowledge(ctx, authority)) is None:
+                return []
+            wanting = _hidden_without_mark(knowledge)
+    except PublicUnchecked as error:
+        return [_public_unchecked([name], error)]
+    return [f"{name} {PUBLIC_MARKS_WANTING}"] if wanting else []
+
+
+def _hidden_without_mark(knowledge) -> bool:
+    """Whether the marks of ``knowledge`` (read only) are open, or a wording hidden there now that is long enough to be
+    searched has no mark. The wordings without a mark, none in a sound database, are asked for blocks as ``within``
+    asks its candidates."""
+    if knowledge_store.SCHEMA_VERSION < 17:
+        return False
+    with knowledge._db() as db:
+        if not knowledge_store.marks_wanting(db):
+            return False
+        if marks_open(db):
+            return True
+        bare = [(kind, dict(row)) for kind, column, table, where in knowledge_store.MARK_KINDS for row in db.execute(
+            f"SELECT t.*, t.{column} AS wording FROM {table} t WHERE COALESCE(t.{column}, '') != '' {where} AND NOT "
+            f"EXISTS (SELECT 1 FROM wording_marks m WHERE m.kind = '{kind}' AND m.id = t.id)")
+            if len(_norm(row["wording"])) >= MIN_REUSE_CHARS]
+    knowledge._sweep(sorted({row["id"] if kind == "claim" else row["claim"] for kind, row in bare}))
+    with knowledge._db() as db:
+        return any((knowledge._block(db, "claim", row["id"]) or knowledge._derived_hidden(db, row["id"]))
+                   if kind == "claim" else knowledge._hidden_evidence(db, row) for kind, row in bare)
+
+
+def _public_obstacles(texts: "HiddenWordings", normalized: dict[str, str]) -> list[str]:
+    """The wordings hidden in the public area that the fields repeat (``{name: normalized text}``), for a workspace:
+    each by its number there. What cannot be read there now is an obstacle that names the kind of error only, never a
+    pass."""
+    try:
+        texts.look_up_there(list(normalized.values()))
+        return [f"{name} repeats {what}" for name, text in normalized.items() for what, _ in texts.there(text)]
+    except PublicUnchecked as error:
+        return [_public_unchecked(normalized, error)]
 
 
 def foreign_text_obstacles(ctx, authority, text: str) -> list[str]:
@@ -541,8 +776,8 @@ def foreign_text_obstacles(ctx, authority, text: str) -> list[str]:
       ``article export`` writes it): a working copy is released as an article, with its checks, not as a report;
     - it cites claims or shares (``[[A7]]``, ``[[G:…]]``), which stand for protected content only the knowledge
       layer resolves;
-    - it repeats the wording of a claim or a quote that is hidden here (blocked, withdrawn, resting on a
-      blocked original);
+    - it repeats the wording of a claim or a quote that is hidden here or in the public area (blocked, withdrawn,
+      resting on a blocked original);
     - it repeats the wording of a claim another workspace shared with this one (ADR-077: nothing of it is
       copied).
 
@@ -579,7 +814,9 @@ def _conflict(basis: int, now: int) -> VersionConflict:
 
 
 class HiddenWordings:
-    """What ``Articles._hidden_texts`` returns: the hidden wordings of one workspace as one call sees them.
+    """What ``Articles._hidden_texts`` returns: the hidden wordings of one workspace as one call sees them, and with
+    them those of the public area, whose blocks count in every workspace (``there``; read only, nothing is recorded in
+    it). What cannot be read there now raises ``PublicUnchecked``: it is never "nothing hidden".
 
     ``within(normalized)`` answers from the text that is checked (#204, ADR-081): the claims and quotes whose
     stored mark is the fingerprint of a place in that text are the candidates; those whose whole wording the text
@@ -587,7 +824,7 @@ class HiddenWordings:
     taken from a mark. What was decided about a candidate holds for this object, so one call decides once; the
     object is never kept beyond the call that made it.
 
-    Iterating reads every claim and quote of the workspace, as before #204: (what, normalized text) of each
+    Iterating reads every claim and quote of the workspace (not of the public area), as before #204: (what, normalized text) of each
     hidden one. It is the reference the tests compare ``within`` with; no page uses it."""
 
     def __init__(self, knowledge: KnowledgeStore, record: bool):
@@ -599,12 +836,63 @@ class HiddenWordings:
         self._looked: set[int] = set()
         self._by_mark: dict[int, list] = {}
         self._answers: dict[str, list] = {}
+        self._public: HiddenWordings | None | bool = False      # those of the public area; False: not asked for yet
+        self._refused: PublicUnchecked | None = None            # why the public area could not be asked: asked once
+
+    def _of_public(self) -> "HiddenWordings | None":
+        """The hidden wordings of the public area, or None: this is the public area, or nothing was ever hidden there.
+        Opened once for this object, when it is first needed."""
+        if self._public is False:
+            ctx = self.k.ctx
+            with self._asking():
+                knowledge = _public_knowledge(ctx, self.k.authority) if ctx.is_private else None
+            self._public = HiddenWordings(knowledge, False) if knowledge is not None else None
+        return self._public
+
+    @contextlib.contextmanager
+    def _asking(self):
+        """``_asking_public`` for this object: what could not be asked once is not asked again by it, so one call gives
+        one answer."""
+        if self._refused is not None:
+            raise self._refused
+        try:
+            with _asking_public():
+                yield
+        except PublicUnchecked as error:
+            self._refused = error
+            raise
+
+    def look_up_there(self, texts: list[str]) -> None:
+        """``look_up`` for the public area: one search for many texts that ``there`` is asked about."""
+        if (public := self._of_public()) is not None:
+            with self._asking():
+                public.look_up(texts)
+
+    def there(self, normalized: str) -> list[tuple[str, str]]:
+        """As ``here``, of the wordings hidden in the public area; each is named as one of that area, so its number
+        is never taken for one of this workspace."""
+        if (public := self._of_public()) is None:
+            return []
+        with self._asking():
+            return [(f"{what} of the public area", text) for what, text in public.here(normalized)]
+
+    def places_there(self, places) -> list[str | None]:
+        """For each place in an original (SHA-256 of the original, SHA-256 of its text, character range or None, quote):
+        the quote hidden in the public area whose place it is, that it lies within or holds
+        (``KnowledgeStore.hidden_place``), or None."""
+        places = list(places)
+        if not places or (public := self._of_public()) is None:
+            return [None] * len(places)
+        with self._asking(), public.k._db() as db:
+            found = [public.k.hidden_place(db, *place) for place in places]
+        return [what and re.sub(r"(?<=hidden evidence )\d+", r"\g<0> of the public area", what, count=1)
+                for what in found]
 
     def __iter__(self):
         k = self.k
         with k._db() as db:
             ids = [r["id"] for r in db.execute("SELECT id FROM claims")]
-        if self.record:
+        if self.record or k.read_only:      # a store that is only read records nothing, it hides (``_sweep``)
             k._sweep(ids)
         else:
             k._ask_changed(ids)     # reads only: what is never recorded is asked here (#207, Paket 3 point 4)
@@ -658,9 +946,41 @@ class HiddenWordings:
         found = {item for mark in self._marks(normalized) for item in self._by_mark.get(mark, ())}
         return sorted(found, key=lambda item: (item[0] != "claim", item[1]))
 
+    def repeated_claims(self, normalized: str) -> set[int]:
+        """The claims whose text, or one of whose quotes, ``normalized`` (a normalized text) repeats word for word,
+        **hidden or not** (ADR-082: what the draft of a flowing text uses besides what it cites). Found as
+        ``within`` finds its candidates, by the marks (index ``wording_marks_mark``), each compared in full;
+        nothing is brought up to date or asked for blocks. Raises ``StoreError`` while the marks are not complete."""
+        return {claim for _, _, claim, wording in self._candidates(normalized) if repeats(wording, normalized)}
+
     def within(self, normalized: str) -> list[tuple[str, str]]:
-        """(what, normalized text) of every hidden wording that ``normalized`` (a normalized text) repeats,
-        claims first, each kind by number."""
+        """(what, normalized text) of every hidden wording that ``normalized`` (a normalized text) repeats: those of
+        the workspace (``here``), then those of the public area (``there``)."""
+        return self.here(normalized) + self.there(normalized)
+
+    def unasked(self) -> str | None:
+        """Why the public area cannot be asked now (``PublicUnchecked.reason``), or None: tells an approval that
+        cannot be checked now from one that no longer holds."""
+        try:
+            self.look_up_there(["a text long enough to be searched"])
+        except PublicUnchecked as error:
+            return error.reason
+        return None
+
+    def reason(self, normalized: str) -> str | None:
+        """Why a normalized text may not be shown or stored, as a passage names it: ``repeats …`` (the first of
+        ``within``), or that the public area cannot be asked now (``PublicUnchecked.reason``): then the text is hidden
+        and the page around it stays. None: it repeats nothing hidden."""
+        own = next((f"repeats {what}" for what, _ in self.here(normalized)), None)
+        if own:             # known, whether or not the public area can be asked
+            return own
+        try:
+            return next((f"repeats {what}" for what, _ in self.there(normalized)), None)
+        except PublicUnchecked as error:
+            return error.reason
+
+    def here(self, normalized: str) -> list[tuple[str, str]]:
+        """Of the wordings hidden in this workspace: claims first, each kind by number."""
         k = self.k
         if knowledge_store.SCHEMA_VERSION < 17:     # a store held at an earlier version (tests of earlier steps)
             if self._all is None:
@@ -675,7 +995,7 @@ class HiddenWordings:
                     if repeats(wording, normalized)]
         new = [item for item in repeated if item[:2] not in self._decided]
         if new:
-            if self.record:
+            if self.record or k.read_only:
                 k._sweep(sorted({claim for _, _, claim in new}))
             else:
                 k._ask_changed(sorted({claim for _, _, claim in new}))
@@ -729,9 +1049,10 @@ class Articles:
     # -- what is hidden ---------------------------------------------------------------------------
 
     def _hidden_texts(self, *, record: bool = True) -> "HiddenWordings":
-        """The hidden claim wordings and hidden quotes of the workspace that are long enough to search, for one
-        call: ``within(text)`` finds those a text repeats. ``record`` false: read only (permissions that changed
-        are not swept and recorded first)."""
+        """The hidden claim wordings and hidden quotes of the workspace and of the public area that are long enough to
+        search, for one call: ``within(text)`` finds those a text repeats. ``record`` false: nothing is recorded. A store opened
+        for reading only then still asks whether each original may be used and hides what rests on one that may not;
+        one opened for writing asks this only of evidence recorded as changed."""
         return HiddenWordings(self.k, record)
 
     def claim_repeats_hidden(self, claim: int, text: str, texts: "HiddenWordings") -> str | None:
@@ -768,19 +1089,26 @@ class Articles:
         whole = _text(body)
         normed = [_text(p["text"]) for p in passages]       # each passage's text in both forms, made once per call
         texts.look_up([whole, *normed])                     # one search for all of them (#204)
+        with contextlib.suppress(PublicUnchecked):          # ``reason`` says so for each text it matters for
+            texts.look_up_there([whole, *normed])
         for p, text in zip(passages, normed):
             reason = next((r for r in (hidden_claim(c) for c in p["claims"]) if r), None)
             if reason is None:
-                reason = next((f"repeats {what}" for what, _ in texts.within(text)), None)
+                reason = texts.reason(text)
             if reason:
                 hidden[p["position"]] = reason
-        across = next((f"repeats {what}" for what, text in texts.within(whole)
-                       if not any(repeats(text, shown) for shown in normed)), None)
+        try:
+            across = next((f"repeats {what}" for what, text in texts.within(whole)
+                           if not any(repeats(text, shown) for shown in normed)), None)
+        except PublicUnchecked as error:
+            across = error.reason       # nothing of it is shown, nothing is stored; the page around it stays
         return hidden, across
 
     def _protect(self, body: str, passages: list[dict]) -> None:
         """Refuse new text that cites, or repeats verbatim, a blocked or withdrawn claim or quote."""
         hidden, across = self._hidden(body, passages)
+        if not_asked(across):
+            raise KnowledgeError(f"the text {across}")
         if hidden:
             position, reason = next(iter(hidden.items()))
             raise KnowledgeError(f"passage {position} {reason} and may not be used in an article")
@@ -800,7 +1128,7 @@ class Articles:
             return False
         if texts is None:
             texts = self._hidden_texts(record=False)
-        return bool(texts.within(_text(title)))
+        return texts.reason(_text(title)) is not None
 
     def shown_title(self, title: str | None, texts: "HiddenWordings | None" = None) -> str | None:
         """A stored title as it may be shown and written out: ``[gesperrt]`` while it repeats hidden wording."""
@@ -824,6 +1152,7 @@ class Articles:
         if given:
             with contextlib.suppress(StoreError):
                 texts.look_up(given)
+                texts.look_up_there(given)
         return [self.shown_field(value, texts) for value in values]
 
     def _shares_of(self, passages: list[dict]) -> list[str]:
@@ -865,6 +1194,9 @@ class Articles:
         into the body, refuses the save. The message names no wording."""
         composed = f"# {title}\n\n{body}"
         hidden, across = self._hidden(composed, read(composed)[1])
+        unasked = next((r for r in (across, *hidden.values()) if not_asked(r)), None)
+        if unasked:
+            raise KnowledgeError(f"the text {unasked}")
         if hidden or across:
             raise KnowledgeError(TITLE_HIDDEN)
 
@@ -914,13 +1246,40 @@ class Articles:
 
     # -- articles and versions ------------------------------------------------------------------
 
-    def create(self, slug: str, *, title: str, actor: str, kind: str = "artikel") -> int:
-        """A new article with its own ``title``, given beside any text (Paket 9: the field rule applies to it)."""
-        return self._create(slug, title=title, actor=actor, kind=kind, beside=True)
+    def create(self, slug: str, *, title: str, actor: str, kind: str = "artikel", flow: str | None = None,
+               body: str | None = None, tools: str | None = None) -> int:
+        """A new article with its own ``title``, given beside any text (Paket 9: the field rule applies to it).
+
+        ``flow`` (a form of ``flowtext.FORMS``): a **flowing text** (ADR-082). The article and its version 1 are
+        stored together or not at all, because only a version carries the marker: ``body`` (and ``tools``), else
+        the title as its one heading, for a draft that arrives as a proposal. Without ``flow``, ``body`` and
+        ``tools`` are refused: an ordinary article gets its text by ``save``."""
+        if flow is None:
+            if body is not None or tools is not None:
+                raise KnowledgeError("an article is created without text; save its first version")
+            return self._create(slug, title=title, actor=actor, kind=kind, beside=True)
+        flowtext.marker(flow)
+        self._new_article(slug, title=title, kind=kind, beside=True)
+        saved = self._save(slug, body if body is not None else f"# {title.strip()}\n", actor=actor, tools=tools,
+                           flow=flow, new={"title": title.strip(), "kind": kind})
+        return saved["article"]
 
     def _create(self, slug: str, *, title: str, actor: str, kind: str, beside: bool) -> int:
         """``create``; ``beside`` false when the title is the first heading of a body that is saved next (an
         imported file): that heading is a passage and keeps the rules of a passage (a claim mark in it stays)."""
+        self._new_article(slug, title=title, kind=kind, beside=beside)
+        with self.k._transaction() as db:
+            return self._insert_article(db, slug, title, kind, actor)
+
+    @staticmethod
+    def _insert_article(db, slug: str, title: str, kind: str, actor: str) -> int:
+        if db.execute("SELECT 1 FROM articles WHERE slug = ?", (slug,)).fetchone():
+            raise KnowledgeError(f"an article {slug} already exists")
+        return db.execute("INSERT INTO articles (slug, title, kind, created_at, created_by) VALUES (?, ?, ?, ?, ?)",
+                          (slug, title.strip(), kind, _now(), actor)).lastrowid
+
+    def _new_article(self, slug: str, *, title: str, kind: str, beside: bool) -> None:
+        """What a new article must meet, checked before anything is stored (``_create``)."""
         if not _SLUG.fullmatch(slug or ""):
             raise KnowledgeError("article name: lowercase letters, digits and hyphens, at most 64 characters")
         if kind not in KINDS:
@@ -930,17 +1289,15 @@ class Articles:
         if title_marks(title):
             raise KnowledgeError(title_marks(title)[0])
         texts = self._hidden_texts()
-        if self.title_hidden(title, texts):   # the message names no wording
+        reason = texts.reason(_text(title))
+        if not_asked(reason):
+            raise KnowledgeError(f"the title {reason}")
+        if reason:                            # the message names no wording
             raise KnowledgeError(TITLE_REPEATS_HIDDEN)
         if beside:      # the one rule for a field beside the text (Paket 9); hidden wording was asked just above
             obstacles = self.field_obstacles({"the title": title}, texts=texts, own=_title_marks_first(title))
             if obstacles:
                 raise KnowledgeError(obstacles[0])
-        with self.k._transaction() as db:
-            if db.execute("SELECT 1 FROM articles WHERE slug = ?", (slug,)).fetchone():
-                raise KnowledgeError(f"an article {slug} already exists")
-            return db.execute("INSERT INTO articles (slug, title, kind, created_at, created_by) VALUES (?, ?, ?, ?, ?)",
-                              (slug, title.strip(), kind, _now(), actor)).lastrowid
 
     def article(self, slug: str) -> dict:
         with self.k._db() as db:
@@ -967,6 +1324,16 @@ class Articles:
                                                 (*values, size, (page - 1) * size))]
         return {"rows": self._listed(rows), "total": total, "page": page, "pages": pages}
 
+    def flowing(self) -> list[dict]:
+        """The flowing texts, the one saved last first, as ``{slug, title}``; the title as it may be shown now."""
+        with self.k._db() as db:
+            rows = db.execute(
+                "SELECT a.slug, v.title FROM articles a JOIN article_versions v ON v.article = a.id AND v.number = "
+                "(SELECT MAX(number) FROM article_versions WHERE article = a.id) WHERE v.parser LIKE ? "
+                "ORDER BY v.id DESC", (f"{flowtext.FLOW}/%",)).fetchall()
+        texts = self._hidden_texts(record=False) if rows else None
+        return [{"slug": row["slug"], "title": self.shown_title(row["title"], texts)} for row in rows]
+
     def _listed(self, rows: list[dict]) -> list[dict]:
         """These rows of ``articles`` as a list shows them: the latest version as it may be shown now."""
         texts = self._hidden_texts() if rows else HiddenWordings(self.k, True)
@@ -984,7 +1351,10 @@ class Articles:
             if latest and latest["status"] == "approved":
                 # The recorded status is not the answer to „is it approved now“ (B-17, #198 4.12): whether the
                 # approvals of an approved version hold is asked from ``approval``, as for a collection.
-                row["latest"]["holds"] = self.approval(row["slug"], latest["number"], texts=texts)["holds"]
+                approval = self.approval(row["slug"], latest["number"], texts=texts)
+                row["latest"]["holds"] = approval["holds"]
+                if approval["unasked"]:     # only then: whether it holds cannot be told now
+                    row["latest"]["unasked"] = approval["unasked"]
         return rows
 
     def waiting(self) -> list[dict]:
@@ -1051,7 +1421,9 @@ class Articles:
         version["events"] = events  # every status change: who, when, why, for which purpose
         approvals = []  # the approvals since the version last left the approved status
         for event in events:
-            approvals = approvals + [event] if event["status"] == "approved" else []
+            # a later approval for the same purpose (the pictures of a flowing text changed) replaces the earlier one
+            approvals = [a for a in approvals if a["purpose"] != event["purpose"]] + [event] \
+                if event["status"] == "approved" else []
         # An approval that a deletion erased the text or the record of (K2, ADR-080 section 3) no longer counts:
         # it is listed as lapsed, with the deletion as its cause, and a person approves the erased text anew.
         version["approvals"] = [a for a in approvals if not a["erased_by"]]
@@ -1078,7 +1450,7 @@ class Articles:
         passages = self._raw_passages(version)
         hidden, across = self._hidden(version["body"], passages, texts=texts)
         # The title is asked as a passage is, also when no passage carries it (r3-alltag-10).
-        title_hidden = bool(texts.within(_text(version["title"] or "")))
+        title_hidden = texts.reason(_text(version["title"] or "")) is not None
         # The tools entry is a field beside the text (Paket 9): hidden while it repeats hidden wording.
         tools_hidden = self.title_hidden(version.get("tools"), texts)
         shown = dict(version)
@@ -1146,7 +1518,13 @@ class Articles:
         exactly what the article page and the working copy already show; saving checks the new text as always."""
         version, passages = self.shown(slug)
         if version is None:
-            return None, [], f"# {self.shown_title(self.article(slug)['title'])}\n\n"
+            title = self.article(slug)["title"]
+            reason = self._hidden_texts(record=False).reason(_text(title or ""))
+            if not_asked(reason):               # else ``[gesperrt]`` would be saved in place of the title
+                raise KnowledgeError(f"the title {reason}")
+            return None, [], f"# {HIDDEN if reason else title}\n\n"
+        if not_asked(version["protected"]):     # nothing can be saved now, and an empty form would look like a loss
+            raise KnowledgeError(f"the text {version['protected']}")
         return version, passages, version["body"] if version["body"] is not None else ""
 
     def versions(self, slug: str) -> list[dict]:
@@ -1163,14 +1541,186 @@ class Articles:
 
     def save(self, slug: str, body: str, *, actor: str, title: str | None = None, origin: str = "written",
              tools: str | None = None, source_name: str = "", source_sha256: str = "",
-             basis: int | None = None) -> dict:
+             basis: int | None = None, flow: str | None = None) -> dict:
         """Save ``body`` as the next version (nothing new if it equals the latest). The title is the
         body's first ``# `` heading, else ``title``, else the article's. ``tools`` (the „Hilfsmittel“ the released
         page names) as given, ``""`` included; ``None`` keeps the latest version's. A version differs from the latest
         by its text, its title or its tools; a new one starts as draft (#207, Paket 6). A version saved by someone
         else in the meantime is never built upon unnoticed: ``basis`` (see the class) is checked, and so is the
-        latest version this method read."""
+        latest version this method read.
+
+        ``flow`` (ADR-082): ``None`` keeps the kind of the latest version, and for a flowing text its form; a form
+        of ``flowtext.FORMS`` makes a flowing version of that form (another form than the latest is a change,
+        whatever the text). An article never holds both kinds (``_parser``). A flowing version is held to
+        ``_protect_flow`` on top of every rule of a version."""
+        return self._save(slug, body, actor=actor, title=title, origin=origin, tools=tools, source_name=source_name,
+                          source_sha256=source_sha256, basis=basis, flow=flow)
+
+    def flow_form(self, slug: str, number: int | None = None) -> str | None:
+        """The form of a version (the latest without ``number``) if it is a flowing text (ADR-082), else None:
+        an ordinary article, or one without a version."""
+        version = self._raw_version(slug, number)
+        return flowtext.form_of(version["parser"]) if version else None
+
+    @staticmethod
+    def _parser(flow, latest: dict | None) -> str:
+        """The marker of the next version (``article_versions.parser``). ``flow`` None: the latest version's kind
+        and form; a form: a flowing version of it; False: an ordinary version (an imported file, a claim taken
+        over). **An article never holds both kinds**: the marker lifts the review of single passages, so an
+        ordinary article does not become a flowing text by a later version, nor the other way round."""
+        flowing = flowtext.form_of(latest["parser"]) if latest else None
+        if flow is None:
+            return latest["parser"] if flowing else PARSER
+        if flow is False:
+            if flowing:
+                raise KnowledgeError("this article is a flowing text; a version of an ordinary article (an imported "
+                                     "file, a claim taken over) cannot follow")
+            return PARSER
+        marker = flowtext.marker(flow)
+        if latest and not flowing:
+            raise KnowledgeError("this article has versions of an ordinary article; a flowing text is a new article")
+        return marker
+
+    def _quote_evidence(self, claim: int) -> dict | None:
+        """The one active supporting piece of evidence of a claim if it is a quote, as recorded now (reads only),
+        else None: no evidence, several, or a Verlauf finding."""
+        with self.k._db() as db:
+            rows = [dict(db.execute("SELECT * FROM evidence WHERE id = ?", (e,)).fetchone())
+                    for e in self.k._active(db, claim)]
+            supporting = [row for row in rows if row["direction"] == "supports"]
+            if len(supporting) != 1 or supporting[0]["kind"] != "quote":
+                return None
+            return {**supporting[0], "hidden": self.k._hidden_evidence(db, supporting[0])}
+
+    def _locked_quote(self, claim: int, *, status: dict | None = None, recorded: bool = False) -> dict | None:
+        """Why claim ``claim`` is no locked quote of a flowing text now (ADR-082, point 3), as ``{code, claim,
+        problem}``, or None. A locked quote is a verbatim claim of the system that is usable now and rests on
+        exactly one quote, and that quote stands at its recorded place in its stored text version, read again
+        now (``KnowledgeStore._verify_quote``, the check of ``verify``; nothing is recorded):
+
+        - ``claim_unusable``: the claim does not exist or is not usable now;
+        - ``quote_not_verbatim``: its wording is not the system's (a paraphrase, a person's text), it rests on a
+          Verlauf finding or on several pieces of evidence, or the quote no longer stands at its place;
+        - ``quote_unverifiable``: the place cannot be read now (text version or original blocked, deleted,
+          withdrawn, not readable). Never a pass and never an error.
+
+        ``status``: the claim's status if the caller read it; ``recorded``: read what is recorded now without
+        bringing evidence up to date (inside a write transaction). Names the claim, never a wording."""
+        def found(code: str, why: str) -> dict:
+            return {"code": code, "claim": claim, "problem": f"claim A{claim} {why}"}
+        try:
+            if status is None:
+                try:
+                    status = self.k._status_now(claim) if recorded else self.k.status(claim)
+                except KnowledgeError:      # no such claim here (as ``_changed_since`` says it)
+                    return found("claim_unusable", "is not usable now")
+            if not status["usable"]:
+                return found("claim_unusable", "is not usable now")
+            if status["wording"] != "technisch_geprueft":
+                return found("quote_not_verbatim", "is no verbatim claim: only a quote taken word for word from a "
+                                                   "stored original is a locked quote")
+            row = self._quote_evidence(claim)
+            if row is None:
+                return found("quote_not_verbatim", "does not rest on exactly one quote")
+            if row["hidden"]:
+                return found("quote_unverifiable", "cannot be verified now: its quote is hidden")
+            result, _ = self.k._verify_quote(row)
+        except (KnowledgeError, StoreError, OSError):
+            return found("quote_unverifiable", "cannot be verified now")
+        if result == "changed":
+            return found("quote_not_verbatim", "is not verbatim: the quote no longer stands at its recorded place")
+        if result != "ok":
+            return found("quote_unverifiable", "cannot be verified now: its text version or its original cannot be "
+                                               "read")
+        return None
+
+    def offerable(self, case: str) -> list[dict]:
+        """The verbatim claims of ``case`` a writer of a flowing text can be offered (ADR-082, point 3), in the
+        order of their ids: ``{claim, text, problem}``. ``problem``: why the claim is no locked quote now
+        (``_locked_quote``), or None; ``text``: as ``KnowledgeStore.claims`` shows it (None while hidden). Reads
+        only, and only the claims of the one case."""
+        if not isinstance(case, str) or not case.strip():
+            raise KnowledgeError("name the case whose verbatim claims are listed")
+        from open_intelligence.cases.store import CaseStore
+        CaseStore(self.k.ctx).get(case)        # a case that does not exist is said so, not shown as empty
+        found = []
+        for row in self.k.claims(case=case):
+            if row.get("rendering") != "woertlich":
+                continue
+            problem = self._locked_quote(row["id"])
+            found.append({"claim": row["id"], "text": row["text"], "problem": problem["problem"] if problem else None,
+                          "external": None if problem else self._not_external(row["id"])})
+        return found
+
+    def _not_external(self, claim: int) -> str | None:
+        """Why the rules of a source of claim ``claim`` do not let its wording go to a model outside this
+        machine, or None: the stored and the current rules of every stored copy of every original the claim
+        rests on, asked as the store asks them (``OriginalStore._permitted``). Information for the list of
+        ``offerable`` only: it reads, decides nothing and looks at neither blocks nor the protection level; the
+        guard of the order decides (``data.protection.decide_model_request``)."""
+        authority = self.k.authority
+        try:
+            for sha in self.k.rests_on([claim])[claim]["originals"]:
+                for holder in self.k.ctx.readable():
+                    if not holder.exists():
+                        continue
+                    for retrieval in holder.list(authority=authority, sha256=sha):
+                        holder._permitted(retrieval, authority, Operation.EXTERNAL_PROCESS)
+        except StoreError as error:
+            return error.detail or error.code
+        except (KnowledgeError, OSError, sqlite3.Error):
+            return "its source cannot be checked now"
+        return None
+
+    def open_drafts(self, slug: str) -> list[int]:
+        """The proposals on the latest version of an article that are no hints and that no person decided
+        yet, by id. Reads only, and no wording."""
         article = self.article(slug)
+        with self.k._db() as db:
+            rows = db.execute(
+                "SELECT p.id, p.text FROM text_proposals p JOIN article_versions v ON v.id = p.version LEFT JOIN "
+                "proposal_decisions d ON d.proposal = p.id WHERE v.article = ? AND d.proposal IS NULL AND "
+                "v.number = (SELECT MAX(number) FROM article_versions WHERE article = ?) ORDER BY p.id",
+                (article["id"], article["id"])).fetchall()
+        return [row["id"] for row in rows if flowtext.decode_hint(row["text"]) is None]
+
+    def _not_passable(self, claim: int) -> dict | None:
+        """Why the source of a locked quote may not be passed on now (ADR-082, point 3: the share rules of each
+        source), as ``{code, claim, problem}``, or None: the rule of the export for excerpts of an original
+        (``Exporter._passable``), asked of the original of the claim's one quote."""
+        from open_intelligence.knowledge.export import Exporter   # export imports this module
+        try:
+            row = self._quote_evidence(claim)
+            if row is None:
+                return None       # no locked quote: ``_locked_quote`` says so
+            obstacle = Exporter(self)._passable(self.k.text_version(row["text_version"])["original_sha256"])[0]
+        except (KnowledgeError, StoreError, OSError):
+            obstacle = "its source cannot be checked now"
+        if obstacle is None:
+            return None
+        return {"code": "source_not_passable", "claim": claim,
+                "problem": f"the source of claim A{claim} may not be passed on: {obstacle}"}
+
+    def _protect_flow(self, body: str, passages: list[dict]) -> None:
+        """Refuse a new flowing version (ADR-082) whose body breaks a rule of ``flow_problems`` or cites a claim
+        that is no locked quote now (``_locked_quote``). Nothing is stored."""
+        for problem in flow_problems(body):
+            where = f"passage {problem['position']}: " if problem["position"] else ""
+            raise KnowledgeError(f"{where}{problem['problem']}")
+        if holds_placeholder(body):
+            raise KnowledgeError(FLOW_PLACEHOLDER)      # what ``editable`` puts there for blocked wording is no text
+        for claim in sorted({c for p in passages for c in p["claims"]}):
+            problem = self._locked_quote(claim)
+            if problem:
+                raise KnowledgeError(f"{problem['problem']}; a flowing text cites only locked quotes")
+
+    def _save(self, slug: str, body: str, *, actor: str, title: str | None = None, origin: str = "written",
+              tools: str | None = None, source_name: str = "", source_sha256: str = "",
+              basis: int | None = None, flow=None, new: dict | None = None) -> dict:
+        """``save``. ``flow``: see ``_parser`` (False: an ordinary version is asked for). ``new`` (``{title,
+        kind}``): the article does not exist yet and is stored with this version in one transaction (``create``
+        with ``flow``); the answer then names it as ``article``."""
+        article = {"id": None, "title": new["title"]} if new else self.article(slug)
         if not isinstance(body, str) or not body.strip():
             raise KnowledgeError("an article version needs text")
         body = body.replace("\r\n", "\n")
@@ -1182,12 +1732,17 @@ class Articles:
         if title_marks(title):   # the title as it will be stored and shown, also when it is not the body's
             raise KnowledgeError(title_marks(title)[0])
         sha = hash_rules.article_version(body)
-        latest = self._raw_version(slug)
+        latest = None if new else self._raw_version(slug)
         latest_number = latest["number"] if latest else 0
         if basis is not None and latest_number != basis:
             raise _conflict(basis, latest_number)
+        parser = self._parser(flow, latest)
+        if flowtext.form_of(parser):
+            self._protect_flow(body, passages)
         tools = (latest["tools"] if latest else "") if tools is None else tools.strip()
-        if latest and latest["sha256"] == sha and latest["title"] == title and latest["tools"] == tools:
+        # the form of a flowing text is part of the version and outside the hash of its body (ADR-082)
+        if latest and latest["sha256"] == sha and latest["title"] == title and latest["tools"] == tools \
+                and (latest["parser"] == parser or not flowtext.form_of(parser)):
             return {**self.version(slug), "unchanged": True}
         # The one rule for the fields beside the text (Paket 9, owner decision 7): the tools entry, and the title
         # when it is not the body's own heading (that one is a passage). After ``title_marks``, so a source mark in
@@ -1198,6 +1753,8 @@ class Articles:
         if obstacles:
             raise KnowledgeError(obstacles[0])
         with self.k._transaction() as db:
+            if new:
+                article["id"] = self._insert_article(db, slug, new["title"], new["kind"], actor)
             now = self._hold(db, article["id"], basis)
             if now != latest_number:  # saved meanwhile: this body was not written on it
                 raise _conflict(latest_number, now)
@@ -1206,7 +1763,7 @@ class Articles:
                 "INSERT INTO article_versions (article, number, parent, title, body, sha256, origin, tools, source_name, "
                 "source_sha256, parser, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (article["id"], number, latest["id"] if latest else None, title, body, sha, origin, tools,
-                 source_name, source_sha256, PARSER, _now(), actor)).lastrowid
+                 source_name, source_sha256, parser, _now(), actor)).lastrowid
             for p in passages:
                 db.execute("INSERT INTO passages (version, position, kind, text, label, section, table_head, claims, "
                            "neighbours, start, end, text_sha256, context_sha256, shares) "
@@ -1257,10 +1814,11 @@ class Articles:
         else:
             basis = self._basis_of_working_copy(slug, meta)
         try:
-            return self.save(slug, body, actor=actor, title=meta.get("title"), origin="imported",
-                             tools=tools_given(tools if tools and tools.strip() else None, meta), source_name=name,
-                             source_sha256=digest(raw),
-                             basis=basis)
+            # an imported file is a version of an ordinary article, never of a flowing text (``_parser``)
+            return self._save(slug, body, actor=actor, title=meta.get("title"), origin="imported",
+                              tools=tools_given(tools if tools and tools.strip() else None, meta), source_name=name,
+                              source_sha256=digest(raw),
+                              basis=basis, flow=False)
         except VersionConflict:
             if basis is None:
                 raise
@@ -1341,10 +1899,14 @@ class Articles:
         """A new version with the text of an earlier one; refused if any part of it is hidden now."""
         old = self._raw_version(slug, number)
         shown, _ = self._shown(old)
+        if not_asked(shown["protected"]):
+            raise KnowledgeError(f"the text {shown['protected']}")
         if shown["protected"]:
             raise KnowledgeError(f"version {number} cannot be restored: {shown['protected']}")
+        # a flowing version comes back with its form, which is part of it (ADR-082)
         return self.save(slug, old["body"], actor=actor, title=old["title"], origin="restored",
-                         tools=old["tools"], source_name=f"version {number}", basis=basis)
+                         tools=old["tools"], source_name=f"version {number}", basis=basis,
+                         flow=flowtext.form_of(old["parser"]))
 
     def diff(self, slug: str, a: int, b: int) -> list[dict]:
         """Passages of version ``a`` against ``b``: equal ones skipped, changed ones with a word diff;
@@ -1458,6 +2020,14 @@ class Articles:
                 repeated = self.claim_repeats_hidden(claim, rows.get(claim) or "", texts)
                 if repeated:
                     return f"the cited claim A{claim} hands on hidden wording: {repeated}"
+        if flowtext.form_of(version["parser"]):
+            # A flowing text (ADR-082) rests on no passage review: its release rests on its locked quotes, each
+            # read again at its place, and on the share rules of their sources, as they stand now.
+            for claim in cited:
+                problem = self._locked_quote(claim, recorded=True) or self._not_passable(claim)
+                if problem:
+                    return problem["problem"]
+            return None
         now = self._valid_reviews(version, recorded=True)
         for position, review in now.items():  # every passage needs a review that holds now, the one seen before
             if review is None or review["id"] != (reviews.get(position) or {}).get("id"):
@@ -1497,6 +2067,196 @@ class Articles:
         export for that purpose. Without: an internal working output (preview, working copy)."""
         from open_intelligence.knowledge import subjects
         return subjects.article_version(self, slug, number, purpose)
+
+    def package_subject(self, slug: str, number: int | None, *, purpose: str, originals):
+        """The subject for a version of a flowing text that leaves as the package for the public site
+        (``subjects.article_package``)."""
+        from open_intelligence.knowledge import subjects
+        return subjects.article_package(self, slug, number, purpose, originals)
+
+    # -- the draft of a flowing text for a model (ADR-082) ---------------------------------------
+
+    def model_subject(self, slug: str, *, offered=()):
+        """The subject for the latest version of a flowing text as the content of requests to a model (writing,
+        checking): the draft with the wording of its locked quotes and of the claims ``offered`` to the writer.
+        It goes to a model only, into no output (``subjects.article_model``)."""
+        from open_intelligence.knowledge import subjects
+        return subjects.article_model(self, slug, offered)
+
+    def cited_ever(self, slug: str) -> set[int]:
+        """Every claim any version of the article cites or cited. Reads only."""
+        article = self.article(slug)
+        with self.k._db() as db:
+            rows = db.execute("SELECT p.claims FROM article_versions v JOIN passages p ON p.version = v.id "
+                              "WHERE v.article = ? AND p.claims != '[]'", (article["id"],)).fetchall()
+        return {int(claim) for row in rows for claim in json.loads(row["claims"])}
+
+    def own_text(self, slug: str, number: int | None = None) -> frozenset[str]:
+        """The words of the sentences of a flowing text a person wrote herself (``flowown.authored``), read from its
+        versions up to ``number``. Hers is what a version saved in the Redaktion brought; not hers is the first version
+        if it names tools, and one made of a proposal or of a session's text (another origin). Internal: the stored
+        words, also hidden ones; only what stands in a body that may be shown is ever taken from it."""
+        article = self.article(slug)
+        with self.k._db() as db:
+            rows = db.execute("SELECT number, body, origin, tools FROM article_versions WHERE article = ? ORDER BY number",
+                              (article["id"],)).fetchall()
+        return flowown.authored((row["body"] or "", row["origin"] == "written"
+                                 and not (row["number"] == 1 and row["tools"]))
+                                for row in rows if number is None or row["number"] <= number)
+
+    def proposal_runs(self, slug: str) -> list[dict]:
+        """``{id, inputs, established}`` of every model run a proposal or hint of any version of the article is
+        linked to. ``established``: the run was stored with its proof by ``store_model_result`` (its
+        configuration holds ``run_proof`` and the marker ``flow`` of format ``FLOW_RUN_FORMAT``), and its inputs
+        are a list of SHA-256: only then are its inputs the originals its requests were decided for. Reads only."""
+        article = self.article(slug)
+        with self.k._db() as db:
+            rows = db.execute(
+                "SELECT DISTINCT r.id, r.inputs, r.configuration FROM article_versions v JOIN text_proposals p "
+                "ON p.version = v.id JOIN model_runs r ON r.id = p.model_run WHERE v.article = ? ORDER BY r.id",
+                (article["id"],)).fetchall()
+        found = []
+        for row in rows:
+            try:
+                inputs, configuration = json.loads(row["inputs"]), json.loads(row["configuration"])
+            except ValueError:
+                inputs, configuration = None, None
+            configuration = configuration if isinstance(configuration, dict) else {}
+            flow = configuration.get("flow")
+            established = (isinstance(configuration.get("run_proof"), dict) and isinstance(flow, dict)
+                           and type(flow.get("format")) is int and flow["format"] == FLOW_RUN_FORMAT
+                           and isinstance(inputs, list)
+                           and all(isinstance(sha, str) and _SHA256.fullmatch(sha) is not None for sha in inputs))
+            found.append({"id": row["id"], "inputs": inputs if established else [], "established": established})
+        return found
+
+    def store_model_result(self, slug: str, *, role: str, version: int, proof: dict | None, reply_text: str,
+                           run: dict, items: list[dict], actor: str, since: tuple) -> dict:
+        """The one write of a model run on the draft of a flowing text (ADR-082): the run and, with it or not at
+        all, its ``items`` (``{position, text}``: a new wording of a passage, or an encoded hint) as proposals of
+        origin ``model`` on version ``version``. Returns ``{run, outcome, proposals, reason}``.
+
+        The row of the run is built here: its inputs are the originals the requests were decided for
+        (``proof["originals"]``), its proof is ``proof["run"]``, its result ``reply_text``, and its configuration
+        gets the marker ``flow`` (format, role, article, version, SHA-256 of the version, number of proposals,
+        the proof). ``KnowledgeStore.propose`` checks the proof and the answer, takes ``external`` from the proof
+        and marks the proof as used; the conditions K1 to K5 hold inside its transaction (``insert`` below). One
+        item that may not be stored fails the run: the run is recorded as failed and no proposal is stored.
+        An error at or after the commit is passed on as what it is: ``reason`` is ``FLOW_STORE_UNCERTAIN`` and no
+        proposal is named, because whether they are stored is not known. A database in which not even the failed
+        run can be recorded (busy, or failing) raises ``KnowledgeError``, never the raw error: with
+        ``FLOW_STORE_UNCERTAIN`` as its message if everything was written before, else naming that nothing was
+        stored.
+
+        ``run`` with ``outcome`` ``failed`` (the model failed after a request was written, or its answer was not
+        the asked form): the failed run is recorded with its ``detail``, a code sentence; it takes no items."""
+        article = self.article(slug)
+        if role not in FLOW_ROLES:
+            raise KnowledgeError(f"the role of a model on a flowing text is one of {', '.join(FLOW_ROLES)}")
+        raw = self._raw_version(slug, version) if isinstance(version, int) and version > 0 else None
+        if raw is None or not flowtext.form_of(raw["parser"]):
+            raise KnowledgeError(FLOW_ONLY)
+        failed = run.get("outcome", "ok") != "ok"
+        items = list(items or [])
+        if failed and items:
+            raise KnowledgeError("a failed model run brings no proposals")
+        if not failed and (not isinstance(proof, dict) or not isinstance(proof.get("run"), str)
+                           or not isinstance(proof.get("originals"), list)):
+            raise KnowledgeError("the result of a model on a flowing text is stored with the proof of its run")
+        named = isinstance(proof, dict) and isinstance(proof.get("run"), str) \
+            and isinstance(proof.get("originals"), list)
+        flow = {**((run.get("configuration") or {}).get("flow") or {}), "format": FLOW_RUN_FORMAT, "role": role,
+                "article": article["uid"], "version": raw["number"], "version_sha256": raw["sha256"],
+                "proposals": len(items), "proof": proof["run"] if named else None}
+        row = {**run, "configuration": {**(run.get("configuration") or {}), "flow": flow},
+               "inputs": sorted(proof["originals"]) if named else []}
+        if named:
+            row["proof"], row["result"] = proof["run"], reply_text
+            row["external"] = proof.get("external") is True      # a stored run takes it from the proof itself
+        reason = None
+        if not failed:
+            # Before the transaction, as ``propose`` does it for one proposal: the passage is shown, and the text
+            # cites and repeats nothing hidden. What fails here fails the run (whole or nothing).
+            shown = {p["position"]: p for p in self._shown(raw)[1]}
+            try:
+                for item in items:
+                    position, text = item.get("position"), item.get("text")
+                    if type(position) is not int or position not in shown or shown[position]["hidden"]:
+                        raise KnowledgeError(f"passage {position} is hidden or no passage of version {version}")
+                    if not isinstance(text, str) or not text.strip():
+                        raise KnowledgeError("a proposal needs text")
+                    self._protect(text, read(text)[1])
+            except (KnowledgeError, StoreError):
+                reason = "an item may not be stored (a passage that is not shown, or hidden wording)"
+                row = {**row, "outcome": "failed", "detail": f"flowing draft ({role}): not stored: {reason}"}
+                failed = True
+        made: list[int] = []
+        written: list[int] = []     # the run whose row and proposals were all written, only the mark and commit left
+
+        def insert(db, run_id: int, read_proof) -> None:
+            try:
+                # K1: still a flowing text, still at this version, and that version neither released nor withdrawn
+                now = db.execute("SELECT id, parser, sha256 FROM article_versions WHERE article = ? AND number = ?",
+                                 (article["id"], version)).fetchone()
+                if now is None or not flowtext.form_of(now["parser"]):
+                    raise KnowledgeError(FLOW_ONLY)
+                self._hold(db, article["id"], version)
+                event = db.execute("SELECT status FROM article_events WHERE version = ? ORDER BY id DESC LIMIT 1",
+                                   (now["id"],)).fetchone()
+                if event is not None and event["status"] not in FLOW_DRAFT_STATUSES:
+                    raise KnowledgeError(f"version {version} was released or withdrawn meanwhile; nothing of the "
+                                         "model run is stored on it")
+                # K2: every item is given on a passage of that version
+                for item in items:
+                    if not db.execute("SELECT 1 FROM passages WHERE version = ? AND position = ?",
+                                      (now["id"], item["position"])).fetchone():
+                        raise KnowledgeError(f"article {slug} has no passage {item['position']}")
+                # K3: the rule of ``propose`` for a run outside this machine, by what the stored row says
+                stored = db.execute("SELECT external, inputs FROM model_runs WHERE id = ?", (run_id,)).fetchone()
+                if stored["external"] and not protection.allows(self.protection(slug, version),
+                                                                protection.Endpoint.EXTERNAL):
+                    raise KnowledgeError("external model processing is excluded for this version: its protection "
+                                         "level, or that of a shared claim it cites, does not allow it")
+                # K4: every request of the run was decided for this very version as a draft for a model
+                wanted = {"kind": "article_version", "reference": f"{article['uid']}/{version}/model",
+                          "version_sha256": now["sha256"]}
+                if not isinstance(read_proof, dict) or not read_proof.get("requests") or any(
+                        request.get("subject") != wanted for request in read_proof["requests"]):
+                    raise KnowledgeError("the proof of this run was not decided for this version of the flowing "
+                                         "text as a draft for a model")
+                # K5: the inputs that are stored are the originals the requests were decided for, all of them
+                if json.loads(stored["inputs"]) != sorted(read_proof["originals"]):
+                    raise KnowledgeError("the inputs of the run are not the originals its requests were decided for")
+            except KnowledgeError:
+                raise
+            except (TypeError, AttributeError, KeyError, ValueError) as error:
+                raise KnowledgeError(f"the proof of this run cannot be read as one ({type(error).__name__})") from None
+            for item in items:
+                made.append(db.execute(
+                    "INSERT INTO text_proposals (version, position, text, origin, model_run, at, actor) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)", (now["id"], item["position"], item["text"].strip(), "model",
+                                                     run_id, _now(), actor)).lastrowid)
+            written.append(run_id)
+        try:
+            done = self.k.propose(row, [], actor=actor, since=since, also=None if failed else insert)
+        except sqlite3.DatabaseError as error:
+            # the record of the failed run could not be written either: no raw error of the database leaves here
+            if written:         # everything was written and the mark or the commit failed: not known to be undone
+                raise KnowledgeError(FLOW_STORE_UNCERTAIN) from None
+            raise KnowledgeError("the run of the model could not be recorded now and nothing of it was stored: the "
+                                 f"database is busy or failed ({type(error).__name__})") from None
+        if done["outcome"] != "ok":
+            made.clear()
+            if reason is None and not failed:
+                reason = "the run was not taken over (see the detail of the run)"
+                try:
+                    takeover = json.loads(self.k.model_run(done["run"])["configuration"]).get(knowledge_store.TAKEOVER)
+                    code = ((takeover or {}).get("reason") or {}).get("code")
+                except (KnowledgeError, ValueError, AttributeError, sqlite3.DatabaseError):
+                    code = "outcome_uncertain"      # what cannot be read is not said to be undone
+                if code == "outcome_uncertain":
+                    reason = FLOW_STORE_UNCERTAIN
+        return {"run": done["run"], "outcome": done["outcome"], "proposals": list(made), "reason": reason}
 
     def share_uses(self) -> dict[str, list[dict]]:
         """Per share uid, where the latest version of each article cites it: ``{"slug", "title", "version",
@@ -1601,11 +2361,15 @@ class Articles:
         version = self._raw_version(slug, number)
         if version is None:
             raise KnowledgeError(f"article {slug} has no version")
+        if flowtext.form_of(version["parser"]):
+            raise KnowledgeError(f"no review of a passage: {ORDINARY_ONLY}")
         _, passages = self._shown(version)
         passage = next((p for p in passages if p["position"] == position), None)
         if passage is None:
             raise KnowledgeError(f"article {slug} has no passage {position}")
         if passage["hidden"]:
+            if not_asked(passage["hidden"]):
+                raise KnowledgeError(f"the text {passage['hidden']}")
             raise KnowledgeError(f"passage {position} is hidden ({passage['hidden']}); write a new version without it")
         finding = ""
         if asserts_fact and passage["label"] in NON_FACTUAL:
@@ -1705,8 +2469,9 @@ class Articles:
                 end = body.index("\n", anchor["end"]) if "\n" in body[anchor["end"]:] else len(body)
                 body = body[:end] + "\n\n" + paragraph + body[end:]
                 insert_at = after + 1
-        saved = self.save(slug, body, actor=actor, tools=latest["tools"] if latest else "",
-                          basis=basis if basis is not None else (latest["number"] if latest else 0))
+        # the passage rests on a review „uebernommen“: a version of an ordinary article, never of a flowing text
+        saved = self._save(slug, body, actor=actor, tools=latest["tools"] if latest else "",
+                           basis=basis if basis is not None else (latest["number"] if latest else 0), flow=False)
         version = self._raw_version(slug, saved["number"])
         passages = self._raw_passages(version)
         matches = [p for p in passages if p["claims"] == [claim_id] and p["text"] == text and p["label"] == label]
@@ -1729,8 +2494,8 @@ class Articles:
         opinion, assessment, hypothesis or transition that cite no claim, and that have no valid review yet.
         Nothing about them is decided in advance. ``texts``: see ``_hidden``; handed on by ``page`` alone."""
         version = self._raw_version(slug)
-        if version is None:
-            return []
+        if version is None or flowtext.form_of(version["parser"]):
+            return []       # a flowing text (ADR-082) has no passage review, so nothing waits for a joint one
         valid = self._valid_reviews(version)
         _, passages = self._shown(version, texts)
         return [p for p in passages if not p["hidden"] and valid.get(p["position"]) is None
@@ -1742,6 +2507,8 @@ class Articles:
         stays unreviewed. Asserting a fact sends the passage back (it needs evidence or new wording); a
         relabelled factual claim is found as before. No default decides anything."""
         version = self._raw_version(slug)
+        if version is not None and flowtext.form_of(version["parser"]):
+            raise KnowledgeError(f"no joint review: {ORDINARY_ONLY}")
         if version is None or version["number"] != basis_version:
             raise _conflict(basis_version, version["number"] if version else 0)
         eligible = {p["position"] for p in self.batch_candidates(slug)}
@@ -1766,7 +2533,14 @@ class Articles:
         """What stands in the way of approving a version: hidden content, unlabelled body passages,
         unreviewed passages (title, headings and table headers included), reviews that lapsed (text,
         context or evidence states changed) or ask for a change, and cited claims that are not usable.
-        ``texts``: see ``_hidden``; handed on by ``page`` alone."""
+        ``texts``: see ``_hidden``; handed on by ``page`` alone.
+
+        A **flowing text** (ADR-082) has no labels and no passage reviews: ``no_label``, ``not_reviewed``,
+        ``review_lapsed`` and ``change_requested`` are not asked of it. Every other obstacle stays, and it has its
+        own: the rules of its body (``flow_problems``: ``title_rule``, ``flow_source_mark``, ``flow_shown_text``,
+        ``flow_share``, ``flow_block_quote``), and for every cited claim ``quote_not_verbatim`` or
+        ``quote_unverifiable`` (``_locked_quote``: its place read again now) and ``source_not_passable``
+        (``_not_passable``). Open hints are no problem of a version: they stop the release (``set_status``)."""
         version = self._raw_version(slug, number)
         if version is None:
             return [{"position": None, "code": "no_version", "problem": "no version"}]
@@ -1775,11 +2549,16 @@ class Articles:
         shown, passages = self._shown(version, texts)
         if shown["body"] is None:
             return [{"position": None, "code": "protected", "detail": shown["protected"], "problem": shown["protected"]}]
-        valid = self._valid_reviews(version)
+        flowing = flowtext.form_of(version["parser"]) is not None
+        valid = {} if flowing else self._valid_reviews(version)
         with self.k._db() as db:
             reviewed = {r["text_sha256"] for r in db.execute("SELECT text_sha256 FROM passage_reviews WHERE article = ?",
                                                              (version["article"],))}
         found = []
+        of_flow: dict[int, list[dict]] = {}     # the rules of a flowing body, by passage (None: the whole text)
+        for problem in flow_problems(version["body"]) if flowing else []:
+            of_flow.setdefault(problem["position"], []).append(problem)
+        found += of_flow.pop(None, [])
         standing = self._version_standing(passages)
         # #201: a mark the pages would read otherwise than these checks. Read again from the stored body, as a
         # version saved before the correction may hold one; such a version cannot be approved, an earlier approval
@@ -1817,7 +2596,8 @@ class Articles:
             if malformed.get(where):
                 found.append({"position": where, "code": "malformed_mark",
                               "problem": f"malformed mark: {malformed[where][0]} ({MARK_FORMS})"})
-            if not p["label"] and p["kind"] not in STRUCTURE:
+            found += of_flow.get(where, [])
+            if not flowing and not p["label"] and p["kind"] not in STRUCTURE:
                 found.append({"position": where, "code": "no_label", "problem": "no label"})
             for uid in p.get("shares", []):
                 state = standing[uid]["status"]
@@ -1852,6 +2632,12 @@ class Articles:
                     found.append({"position": where, "code": "claim_repeats_hidden", "claim": claim,
                                   "problem": f"the cited claim A{claim} hands on hidden wording: {repeated}; reword the "
                                   "claim or lift the cause of the block"})
+                if flowing:
+                    problem = self._locked_quote(claim, status=status) or self._not_passable(claim)
+                    if problem:
+                        found.append({"position": where, **problem})
+            if flowing:
+                continue        # no passage review is asked of a flowing text
             review = valid[where]
             if review is None:
                 lapsed = p["text_sha256"] in reviewed
@@ -1983,11 +2769,13 @@ class Articles:
         return case_of_claims(self.k, {row_number(c) for c in claim_marks(body)})
 
     def set_status(self, slug: str, status: str, *, actor: str, note: str = "", purpose: str = "",
-                   case: str | None = None, basis: int | None = None) -> dict:
+                   case: str | None = None, basis: int | None = None, beside: Path | None = None) -> dict:
         """Move the latest version to ``status``. Approval needs a version without problems and states
         its purpose; a further approval of an approved version adds a purpose. An approval binds the
         source marks to the case (``case``, else the case of the cited claims) as they resolve now. A
-        withdrawal needs a note. A new version always starts as draft."""
+        withdrawal needs a note. A new version always starts as draft. The approval of a flowing text also
+        binds the pictures it shows by their SHA-256; ``beside``: the folder their folder lies in, if not the one
+        of the store."""
         if status not in ARTICLE_STATUSES:
             raise KnowledgeError(f"status must be one of {', '.join(ARTICLE_STATUSES)}")
         version = self._raw_version(slug)
@@ -2008,7 +2796,11 @@ class Articles:
         if status == "approved":
             if not purpose.strip():
                 raise KnowledgeError("an approval states its purpose, e.g. 'Weitergabe an …' or 'Veröffentlichung'")
-            if any(a["purpose"] == purpose.strip() for a in version["approvals"]):
+            flowing = flowtext.form_of(version["parser"]) is not None
+            pictures = self._pictures_now(version["body"], beside) if flowing else {}
+            # the same purpose again only for a text whose pictures are not the ones it was approved with
+            if any(a["purpose"] == purpose.strip() and (a["binding"].get("pictures") or {}) == pictures
+                   for a in version["approvals"]):
                 raise KnowledgeError(f"this version is already approved for {purpose.strip()!r}")
             # Every wording has its mark (#207 Paket 12, owner decision 8 of 19.12.2026): a text without one would
             # be overlooked by every look for hidden wording below, so nothing is approved while one is missing.
@@ -2016,6 +2808,8 @@ class Articles:
                 wanting = marks_wanting(db)
             if wanting:
                 raise StoreError("store_unavailable", wanting)
+            if wanting := public_marks_obstacles(self.k.ctx, self.k.authority, "the text"):
+                raise KnowledgeError(f"cannot approve: {wanting[0]}")
             # the purpose is a field beside the text (Paket 9): it goes out with every export for it
             obstacles = self.field_obstacles({"the purpose": purpose.strip()}, self._raw_passages(version),
                                              texts=self._hidden_texts())
@@ -2025,7 +2819,15 @@ class Articles:
             if problems:
                 raise KnowledgeError(f"cannot approve: {len(problems)} problems, e.g. passage "
                                      f"{problems[0]['position'] or '–'}: {problems[0]['problem']}")
-            reviews = self._valid_reviews(version)  # what the approval rests on; compared again below
+            if flowing:
+                # ADR-082, point 4: a flowing text is released only when a person decided every hint and proposal
+                # of the article, of whatever version (a later version does not make a hint go away).
+                with self.k._db() as db:
+                    undecided = self._undecided(db, version["article"])
+                if undecided:
+                    raise KnowledgeError(f"cannot approve: {self._undecided_said(undecided)}")
+            # what the approval rests on; compared again below (a flowing text rests on no passage review)
+            reviews = {} if flowing else self._valid_reviews(version)
             binding = {}
             if marks.specs(version["body"]):
                 bound_case = self.case_of(version["body"], case)
@@ -2038,6 +2840,8 @@ class Articles:
                 from open_intelligence.cases.store import CaseStore
                 binding = {"case": bound_case, "incarnation": CaseStore(self.k.ctx).incarnation(bound_case),
                            "marks": resolved}
+            if pictures:
+                binding["pictures"] = pictures
         elif purpose.strip() or case:
             raise KnowledgeError("only an approval states a purpose or a case")
         with self.k._transaction() as db:
@@ -2056,6 +2860,10 @@ class Articles:
                 changed = self._changed_since(version, reviews)
                 if changed:
                     raise KnowledgeError(f"cannot approve: {changed}")
+                if flowing:     # a hint added since the look above
+                    undecided = self._undecided(db, version["article"])
+                    if undecided:
+                        raise KnowledgeError(f"cannot approve: {self._undecided_said(undecided)}")
             db.execute("INSERT INTO article_events (version, status, note, purpose, version_sha256, binding, at, actor) "
                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (version["id"], status, note.strip(), purpose.strip(),
                                                            version["sha256"], json.dumps(binding if status == "approved"
@@ -2063,9 +2871,31 @@ class Articles:
                                                            _now(), actor))
         return self.version(slug)
 
+    def _pictures_now(self, body: str, beside: Path | None) -> dict[str, str]:
+        from open_intelligence.knowledge import flowexport, lesung_ablage      # they import this module
+        place = beside or lesung_ablage.beside(self.k.ctx.root).parent
+        try:
+            return flowexport.picture_sums(body, flowexport.picture_folder(place, self.k.ctx))
+        except ValueError as error:
+            raise KnowledgeError(f"cannot approve: {error}") from None
+
+    @staticmethod
+    def _undecided(db, article_id: int) -> list[int]:
+        """The proposals and hints of every version of an article that no person decided yet, by id."""
+        return [r[0] for r in db.execute(
+            "SELECT p.id FROM text_proposals p JOIN article_versions v ON v.id = p.version LEFT JOIN "
+            "proposal_decisions d ON d.proposal = p.id WHERE v.article = ? AND d.proposal IS NULL ORDER BY p.id",
+            (article_id,))]
+
+    @staticmethod
+    def _undecided_said(undecided: list[int]) -> str:
+        return (f"{len(undecided)} hints or proposals are not decided, e.g. {undecided[0]}; adopt each or leave it "
+                "as it is first")
+
     def approval(self, slug: str, number: int | None = None, *, texts=None) -> dict:
         """The approvals of a version (one per purpose: version SHA-256, who, when) and whether they
-        hold today; B4 builds releases on this. ``texts``: see ``_hidden``; handed on by ``page`` alone."""
+        hold today; B4 builds releases on this. ``texts``: see ``_hidden``; handed on by ``page`` alone.
+        The release of a flowing text (ADR-082) holds only while an approval is left that no deletion lapsed."""
         version = self._raw_version(slug, number)
         if version is None:
             raise KnowledgeError(f"article {slug} has no version")
@@ -2080,8 +2910,17 @@ class Articles:
                   for a in version["approvals"]}
         if lapsed and all(lapsed.values()):
             holds = False         # every approval of the version lapsed so
+        if flowtext.form_of(version["parser"]) and not version["approvals"]:
+            # A flowing text (ADR-082) has no passage reviews that lapse with an erased text: when a deletion
+            # erased the text every approval was given on (``_raw_version``), no release is left that holds.
+            holds = False
+        # Why it cannot be told now whether they hold, if the public area cannot be asked; None where the workspace
+        # itself hides a passage: that ended them, whatever is hidden there. Said to a person, never a pass.
+        unasked = texts.unasked() if version["status"] == "approved" and not holds else None
+        if unasked and not all(map(not_asked, self._shown(version, texts)[0]["hidden_passages"].values())):
+            unasked = None
         return {"version": version["number"], "version_id": version["id"], "sha256": version["sha256"],
-                "status": version["status"], "holds": holds, "problems": problems,
+                "status": version["status"], "holds": holds, "problems": problems, "unasked": unasked,
                 "approvals": [{"purpose": HIDDEN if lapsed[a["purpose"]] else a["purpose"],
                                "version_sha256": a["version_sha256"], "at": a["at"],
                                "actor": a["actor"], "binding": a["binding"], "uid": a["uid"],
@@ -2107,9 +2946,11 @@ class Articles:
     def _no_hidden_in_note(self, text: str, what: str) -> None:
         """Refuse a comment or a resolution note that repeats a hidden wording (#207, Paket 2d; r3-wege-6), as a
         proposal is refused. The message says why and names the identifier, never the wording."""
-        found = next((w for w, _ in self._hidden_texts().within(_text(text or ""))), None)
+        found = self._hidden_texts().reason(_text(text or ""))
+        if not_asked(found):
+            raise KnowledgeError(f"the text {found}")
         if found:
-            raise KnowledgeError(f"{what} repeats {found}; write it without that wording (name the claim or "
+            raise KnowledgeError(f"{what} {found}; write it without that wording (name the claim or "
                                  "the evidence by its number instead)")
 
     def resolve(self, comment: int, *, actor: str, note: str = "") -> None:
@@ -2147,7 +2988,7 @@ class Articles:
             row["hidden"] = (row["position"] in hidden) or (row["position"] is None and bool(version["protected"]))
             # a comment that itself repeats a hidden wording, on a passage that is shown, is hidden as a proposal is
             # (#207, Paket 2d; r3-wege-6): its text and its resolution note
-            row["hidden"] = row["hidden"] or any(texts.within(_text(row[key] or "")) for key in ("text", "resolution"))
+            row["hidden"] = row["hidden"] or any(texts.reason(_text(row[key] or "")) for key in ("text", "resolution"))
             if row["hidden"]:
                 row["text"] = row["resolution"] = None
         return rows, {number: passages for number, (_, passages) in shown.items()}
@@ -2183,6 +3024,8 @@ class Articles:
         if passage is None:
             raise KnowledgeError(f"article {slug} has no passage {position}")
         if passage["hidden"]:
+            if not_asked(passage["hidden"]):
+                raise KnowledgeError(f"the text {passage['hidden']}")
             raise KnowledgeError(f"passage {position} is hidden ({passage['hidden']})")
         if model_run is not None:
             run = self.k.model_run(model_run)
@@ -2200,6 +3043,43 @@ class Articles:
                               "VALUES (?, ?, ?, ?, ?, ?, ?)", (version["id"], position, text.strip(),
                                                                "model" if model_run else "person", model_run, _now(),
                                                                actor)).lastrowid
+
+    def add_hint(self, slug: str, position: int, kind: str, explanation: str, *, actor: str, replacement: str = "",
+                 model_run: int | None = None, basis: int | None = None) -> int:
+        """A hint on one passage of the latest version of a flowing text (ADR-082, point 4): its ``kind``
+        (``flowtext.HINT_KINDS``), what it found, and optionally the new wording of the passage. Stored as a
+        proposal with the encoded text (``flowtext.encode_hint``), so every rule of ``propose`` holds for it: the
+        passage is shown, the text repeats nothing hidden, a ``model_run`` exists and an external one is
+        permitted by the level of the version. Nothing changes until a person decides it (``decide``)."""
+        if not self.flow_form(slug):
+            raise KnowledgeError("a hint is given on a flowing text; an ordinary article takes proposals")
+        return self.propose(slug, position, flowtext.encode_hint(kind, explanation, replacement), actor=actor,
+                            model_run=model_run, basis=basis)
+
+    def hints(self, slug: str, *, texts=None) -> list[dict]:
+        """The hints of a flowing text, of every version, decoded: ``{id, version, position, kind, explanation,
+        replacement, origin, model_run, at, actor, decided, new_version, hidden}``. ``decided``: ``adopted``,
+        ``rejected`` (left as it is) or None (open: it stops the release). While a hint is hidden (``proposals``)
+        its explanation and replacement are None. A proposal that is no hint is not listed here."""
+        if not self.flow_form(slug):
+            return []
+        article = self.article(slug)
+        with self.k._db() as db:
+            raw = {r["id"]: r["text"] for r in db.execute(
+                "SELECT p.id, p.text FROM text_proposals p JOIN article_versions v ON v.id = p.version "
+                "WHERE v.article = ?", (article["id"],))}
+        found = []
+        for row in self.proposals(slug, texts=texts):
+            hint = flowtext.decode_hint(raw.get(row["id"]))
+            if hint is None:
+                continue
+            found.append({"id": row["id"], "version": row["number"], "position": row["position"], "kind": hint["kind"],
+                          "explanation": None if row["hidden"] else hint["explanation"],
+                          "replacement": None if row["hidden"] else hint["replacement"],
+                          "origin": row["origin"], "model_run": row["model_run"], "at": row["at"],
+                          "actor": row["actor"], "decided": row["decision"], "new_version": row["new_version"],
+                          "hidden": row["hidden"]})
+        return found
 
     def proposals(self, slug: str, *, texts=None) -> list[dict]:
         """The proposals of an article with their decision; the text only while its passage is shown and
@@ -2221,6 +3101,10 @@ class Articles:
             hidden_text, across = self._hidden(row["text"], proposed, texts=texts)
             row["hidden"] = bool(any(p["hidden"] for p in passages if p["position"] == row["position"])
                                  or hidden_text or across)
+            # the whole text anew (ADR-083) rests on every passage of its version, not on the one it is stored at
+            row["rewrite"] = row["origin"] == "model" and flowtext.decode_rewrite(row["text"]) is not None
+            if row["rewrite"] and any(p["hidden"] for p in passages):
+                row["hidden"] = True
             if row["hidden"]:
                 row["text"] = None
         return rows
@@ -2229,9 +3113,9 @@ class Articles:
         """Adopt a proposal (a new version with the passage replaced; checked like any version) or
         reject it."""
         with self.k._db() as db:
-            row = db.execute("SELECT p.*, v.number, a.slug, v.body FROM text_proposals p JOIN article_versions v "
-                             "ON v.id = p.version JOIN articles a ON a.id = v.article WHERE p.id = ?",
-                             (proposal,)).fetchone()
+            row = db.execute("SELECT p.*, v.number, a.slug, v.body, v.parser FROM text_proposals p JOIN "
+                             "article_versions v ON v.id = p.version JOIN articles a ON a.id = v.article "
+                             "WHERE p.id = ?", (proposal,)).fetchone()
             if row is None:
                 raise KnowledgeError(f"no proposal {proposal}")
             if db.execute("SELECT 1 FROM proposal_decisions WHERE proposal = ?", (proposal,)).fetchone():
@@ -2239,14 +3123,38 @@ class Articles:
         new_version = None
         if adopt:
             latest = self._raw_version(row["slug"])
-            if latest["number"] != row["number"]:
+            flowing = flowtext.form_of(row["parser"]) is not None
+            text = row["text"]
+            rewrite = flowtext.decode_rewrite(text) if flowing and row["origin"] == "model" else None
+            if rewrite is not None:     # ADR-083: the whole text anew, only for the very version it was made from
+                if latest["number"] != row["number"]:
+                    raise KnowledgeError(f"the proposal is for version {row['number']}, the article is at version "
+                                         f"{latest['number']}; propose again")
+                if next(p for p in self.proposals(row["slug"]) if p["id"] == proposal)["hidden"]:
+                    raise KnowledgeError(f"proposal {proposal} was made from wording that is hidden now; it can only "
+                                         "be rejected")
+                passage, text = {"start": 0, "end": len(latest["body"])}, rewrite["body"]
+            elif flowing:     # ADR-082: of a hint only the replacement is taken, and the later version is the ground
+                hint = flowtext.decode_hint(text)
+                if hint is not None:
+                    if not hint["replacement"].strip():
+                        raise KnowledgeError(f"hint {proposal} proposes no new wording; it can only be left as it is")
+                    text = hint["replacement"]
+                passage = self._passage_again(row, latest)
+            elif latest["number"] != row["number"]:
                 raise KnowledgeError(f"the proposal is for version {row['number']}, the article is at version "
                                      f"{latest['number']}; propose again")
-            passage = next(p for p in self._raw_passages(latest) if p["position"] == row["position"])
-            body = row["body"][:passage["start"]] + row["text"] + row["body"][passage["end"]:]
-            new_version = self.save(row["slug"], body, actor=actor, origin="proposal", tools=latest["tools"],
+            else:
+                passage = next(p for p in self._raw_passages(latest) if p["position"] == row["position"])
+            body = latest["body"][:passage["start"]] + text + latest["body"][passage["end"]:]
+            tools = latest["tools"]
+            if rewrite is not None and row["model_run"] is not None:        # which model wrote it is said beside it
+                run = self.k.model_run(row["model_run"])
+                tools = "; ".join(dict.fromkeys(part for part in (tools, f"neu geschrieben mit {run['model']}") if part))
+            new_version = self.save(row["slug"], body, actor=actor, origin="proposal", tools=tools,
+                                    flow=rewrite["form"] if rewrite is not None else None,
                                     source_name=f"proposal {proposal}",
-                                    basis=row["number"] if basis is None else basis)["id"]
+                                    basis=latest["number"] if basis is None else basis)["id"]
         with self.k._transaction() as db:
             if not adopt:
                 article = db.execute("SELECT id FROM articles WHERE slug = ?", (row["slug"],)).fetchone()
@@ -2254,3 +3162,21 @@ class Articles:
             db.execute("INSERT INTO proposal_decisions (proposal, decision, new_version, at, actor) VALUES (?, ?, ?, ?, ?)",
                        (proposal, "adopted" if adopt else "rejected", new_version, _now(), actor))
         return {"proposal": proposal, "decision": "adopted" if adopt else "rejected", "version": new_version}
+
+    def _passage_again(self, row, latest: dict) -> dict:
+        """The passage of the latest version a proposal of a flowing text is adopted into (ADR-082): the one
+        passage of the latest version with the same text as the passage it was given on (``text_sha256``), so its own
+        passage while the article is at its version. If that text stands or stood more than once, in the latest
+        version or in the proposal's, only the one at the same position is meant: an equal passage elsewhere is
+        not the one the proposal was given on. Without one the proposal can only be left as it is: its ground
+        changed."""
+        passages = self._raw_passages(latest)
+        then = self._raw_passages(self._raw_version(row["slug"], row["number"]))
+        sha = next(p["text_sha256"] for p in then if p["position"] == row["position"])
+        same = [p for p in passages if p["text_sha256"] == sha]
+        if len(same) > 1 or len([p for p in then if p["text_sha256"] == sha]) > 1:
+            same = [p for p in same if p["position"] == row["position"]]
+        if len(same) != 1:
+            raise KnowledgeError(f"the passage of proposal {row['id']} (version {row['number']}) is not found "
+                                 f"unchanged in version {latest['number']}; it can only be left as it is")
+        return same[0]

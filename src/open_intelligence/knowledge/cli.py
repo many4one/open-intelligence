@@ -560,8 +560,9 @@ def _collection(collections, what: str, args) -> int:
         rows = collections.collections()
         _print(args, rows, [f"{r['slug']} ({r['kind']}): {r['title']}"
                             + (f", Fassung {r['latest']['number']}, {r['latest']['status']}"
-                               + {True: " (Freigabe gilt)", False: " (Freigabe gilt nicht mehr)"}.get(
-                                   r["latest"]["holds"], "")
+                               + (" (Freigabe gerade nicht prüfbar)" if r["latest"].get("unasked") else
+                                  {True: " (Freigabe gilt)", False: " (Freigabe gilt nicht mehr)"}.get(
+                                      r["latest"]["holds"], ""))
                                + f", {r['latest']['parts']} Teile" if r["latest"] else ", noch keine Fassung")
                             for r in rows] or ["keine Sammlungen"])
     elif what == "show":
@@ -586,9 +587,11 @@ def _collection(collections, what: str, args) -> int:
     elif what == "approval":
         approval = collections.approval(args.slug, args.version)
         _print(args, approval, [f"Fassung {approval['version']}: {approval['status']}; "
-                                + ("gilt" if approval["holds"] else "gilt nicht")]
+                                + ("gilt" if approval["holds"] else f"gerade nicht prüfbar: {approval['unasked']}"
+                                   if approval["unasked"] else "gilt nicht")]
                + [f"  freigegeben für {a['purpose']} am {a['at']} von {a['actor']}: "
-                  + ("gilt" if a["holds"] else f"gilt nicht ({len(a['problems'])} Hindernisse)")
+                  + ("gilt" if a["holds"] else "gerade nicht prüfbar" if approval["unasked"]
+                     else f"gilt nicht ({len(a['problems'])} Hindernisse)")
                   for a in approval["approvals"]])
     elif what == "approve":
         version = collections.approve(args.slug, purpose=args.purpose, actor=args.actor, note=args.note,
@@ -961,7 +964,8 @@ def _article(articles: Articles, what: str, args) -> int:
     elif what == "approval":
         approval = articles.approval(args.slug, args.version)
         _print(args, approval, [f"Version {approval['version']}: {approval['status']}; "
-                                + ("gilt" if approval["holds"] else f"gilt nicht ({len(approval['problems'])} Hindernisse)")]
+                                + ("gilt" if approval["holds"] else f"gerade nicht prüfbar: {approval['unasked']}"
+                                   if approval["unasked"] else f"gilt nicht ({len(approval['problems'])} Hindernisse)")]
                + [f"  freigegeben für {a['purpose']} am {a['at']} von {a['actor']}" for a in approval["approvals"]])
     elif what == "proposals":
         rows = articles.proposals(args.slug)

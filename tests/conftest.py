@@ -49,7 +49,22 @@ HEAVY = frozenset({
     "test_p12_wartezeit", "test_p12_wholeness", "test_p12_wholeness_kill", "test_p12_passing_on",
     # new on this branch (#207, Paket 13), 5 seconds or more
     "test_p13_claim_search_full", "test_p13_fts_trennschluessel_kill", "test_p13_fts_restsegmente_kill",
-    "test_p13_alte_trennschluessel_kill", "test_p13_verdichten_kill"})
+    "test_p13_alte_trennschluessel_kill", "test_p13_verdichten_kill",
+    "test_package_hidden_places", "test_public_hidden_fields", "test_public_hidden_reports",
+    "test_public_hidden_articles", "test_public_hidden_shares",
+    # the start dialog and the practice store, 5 seconds or more
+    "test_starter",
+    # flowing text with locked quotes (ADR-082), 5 seconds or more
+    "test_flowtext",
+    # reading by a Claude session (ADR-083), 5 seconds or more
+    "test_lesung", "test_lesung_redaktion",
+    # the draft of a flowing text to a model (ADR-082), 5 seconds or more
+    "test_flow_model_rule", "test_flow_roles",
+    # the cost rule and the command line of a flowing text (ADR-082), 5 seconds or more
+    "test_flow_cost", "test_flow_cli", "test_asking",
+    # the page of an article, its package for the public site and the quote put into a text (ADR-082), 5 seconds or more
+    "test_flow_article", "test_flow_editor", "test_flow_export", "test_take_quote",
+})
 
 
 def pytest_collection_modifyitems(items):

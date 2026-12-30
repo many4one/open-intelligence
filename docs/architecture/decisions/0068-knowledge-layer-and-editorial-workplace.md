@@ -30,7 +30,7 @@ Cases know which documents matter; reports say what follows from them. Between t
 
 Release requires every passage reviewed and every used claim usable. AI revisions of sections are stored as proposals; adopting one creates a new version, nothing is overwritten. Markdown can be imported (origin and tools recorded, all passages unreviewed) and exported.
 
-**Outputs.** Preview, approved export (local folder with manifest) and public publication (an actual upload with destination, legal review and Lobbyregister compliance evidence) are distinct records. A local export never counts as published. Before every export, publication and update, the current source rules, disclosure limits, shares and releases are re-checked; on any failure nothing is produced. A reverse index from originals to exports and publications marks affected outputs when a source is withdrawn, blocked or restricted.
+**Outputs.** Preview, approved export (local folder with manifest) and public publication (an actual upload with destination and Lobbyregister compliance evidence) are distinct records. A local export never counts as published. Before every export, publication and update, the current source rules, disclosure limits, shares and releases are re-checked; on any failure nothing is produced. A reverse index from originals to exports and publications marks affected outputs when a source is withdrawn, blocked or restricted.
 
 **Append-only and legal deletion.** Append-only records serve editorial traceability; they never prevent a legally required blocking (content hidden everywhere) or deletion (content removed, a tombstone without protected content remains, ADR-040/061). Both propagate to dependent objects through the reverse index.
 
@@ -92,8 +92,19 @@ This amendment makes „Evidence in a PDF points to a stored text version“ pre
 
 ## Consequences
 
-Statements, reviews and texts become individually traceable and reusable across cases without opening workspace boundaries. Reviews lapse more often (changed evidence or context), which costs review time but keeps confirmations honest. Text versions and snapshots use additional local storage. Public upload stays unavailable until compliance and legal review exist.
+Statements, reviews and texts become individually traceable and reusable across cases without opening workspace boundaries. Reviews lapse more often (changed evidence or context), which costs review time but keeps confirmations honest. Text versions and snapshots use additional local storage. Public upload stays unavailable until Lobbyregister compliance evidence exists.
 
 ## Non-Decisions
 
 Exact schemas and table names, the context window of a passage review, the representation of shares in the library view, Starlette and Jinja2 versions, the public upload target and the multi-user model remain open and are decided in the implementing PRs (B2–B7, step C).
+
+## Addendum of 28 December 2026: one-time exception for the first article
+
+The owner permits one hand-built article to be published on denkgut.eu without being a released export of the Redaktion: "Altersvorsorgedepot 2027" (`/altersvorsorgedepot-2027/`), with its evidence, reuse page, PDF, images and the necessary site pages, such as the legal notice and privacy policy.
+
+1. The exception covers only this article and its later corrected versions. Every further article needs the Redaktion's export or a new decision.
+2. The article has not passed the Redaktion's release and checks and is not presented as if it had. In their place stand the documented check of quotes, figures and facts, and the owner's explicit release of each version.
+3. Blocks and source restrictions continue to apply. The site reads neither the Redaktion nor the stores or originals. A published version is never overwritten; it can be blocked and replaced by a new one.
+4. The condition in ADR-068 that public upload waits for Lobbyregister compliance evidence does not apply to this article.
+
+This exception is not a release for upload. In all other respects ADR-068 and ADR-069 apply unchanged.

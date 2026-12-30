@@ -280,11 +280,15 @@ class CaseError(ValueError):
 def _typed_obstacles(ctx, authority, fields: dict, *, own=True) -> list[str]:
     """``articles.plain_field_obstacles`` for fields of a case, read with a reading made for this check only, as for
     the report of a package (``package._report_obstacles``)."""
-    from open_intelligence import cli_common
     from open_intelligence.knowledge.articles import plain_field_obstacles   # it imports this module
+    return plain_field_obstacles(ctx, _reader(authority), fields, own=own)
+
+
+def _reader(authority):
+    """The authority of a check only: the same person, reading and naming, nothing else."""
+    from open_intelligence import cli_common
     from open_intelligence.knowledge.store import READ_OPERATIONS
-    reader = cli_common.operator_authority(authority.actor, set(READ_OPERATIONS) | {Operation.REFERENCE})
-    return plain_field_obstacles(ctx, reader, fields, own=own)
+    return cli_common.operator_authority(authority.actor, set(READ_OPERATIONS) | {Operation.REFERENCE})
 
 
 def link_forms(link: str) -> str:
@@ -297,6 +301,16 @@ def link_forms(link: str) -> str:
     decoded = unquote_plus(link)
     forms = [link, decoded, decoded.replace("-", " ").replace("_", " ")]
     return "\n".join(dict.fromkeys(forms))
+
+
+def read_forms(name: str) -> tuple[str, ...]:
+    """The forms in which a file name or an address inside a text is read, the written one first: as ``link_forms``,
+    one by one (a decoded address may hold a line break itself), and with ``_`` alone read as a space. The limit: a
+    wording that holds a hyphen itself is not found where every space became a hyphen too."""
+    from urllib.parse import unquote_plus
+    decoded = unquote_plus(name)
+    return tuple(dict.fromkeys([name, decoded, decoded.replace("_", " "),
+                                decoded.replace("-", " ").replace("_", " ")]))
 
 
 CORRECTABLE = {"case": ("title", "question"), "member": ("label", "note"), "search": ("query", "note")}
@@ -833,20 +847,23 @@ class CaseStore:
         sqlite_busy.changed()       # only records (never raises): the correction is committed (#198 4.11)
         return given
 
-    def field_obstacles(self, name: str, authority, fields: dict | None = None) -> list[str]:
+    def field_obstacles(self, name: str, authority, fields: dict | None = None,
+                        carried: dict | None = None) -> list[str]:
         """Why what a package of the case carries beside its documents may not leave as it is (Paket 9, owner
         decision 7): the one rule of typed fields (``articles.plain_field_obstacles``), read now, for the case's
         title and question, the label, note and link of every member, the query and note of every recorded search, and
         ``fields`` (``{name: text}``: what the package itself was given, its recipient, purpose, hosting and the
         reason of each full text). None of them may repeat hidden wording or the wording of a claim shared with
         this workspace; the fields a person typed (``fields``, the title, the question, the queries and the labels
-        a person typed, ``typed_label``) may not hold ``[[`` either. What cannot be checked now is
+        a person typed, ``typed_label``) may not hold ``[[`` either. ``carried`` (``{name: text}``) is what the
+        package holds besides and nobody typed as a field, asked for wording only: the addresses its documents were
+        fetched from, its reports (they cite with ``[[``) and their file names. What cannot be checked now is
         an obstacle, never a pass. Reads only, so it may be asked inside the transaction that records a release;
         the messages name the field (``the label of member 3``), never the wording."""
         case = self.get(name)
         typed = {**(fields or {}), "the title of the case": case.get("title"),
                  "the question of the case": case.get("question")}
-        given = dict(typed)
+        given = {**(carried or {}), **typed}
         for member in self.members(name):
             label = f"the label of member {member.id}"
             given[label], given[f"the note of member {member.id}"] = member.label, member.note
@@ -861,12 +878,21 @@ class CaseStore:
             given[f"the note of search {number}"] = search["note"]
         return _typed_obstacles(self.ctx, authority, given, own=set(typed))
 
+    def hidden_places(self, authority, sha256: str, text: str, representation: str = ""):
+        """What is hidden now of an original of a case and where it stands in ``text`` (``knowledge.store.hidden_places``,
+        the one rule of hidden places), read with a reading made for this check only, as ``_typed_obstacles``."""
+        from open_intelligence import cli_common
+        from open_intelligence.knowledge.store import READ_OPERATIONS, hidden_places   # it imports this module
+        reader = cli_common.operator_authority(authority.actor, set(READ_OPERATIONS))
+        return hidden_places(self.ctx, reader, sha256, text, representation)
+
     def fields_refusal(self, name: str, authority, fields: dict, what: str) -> str | None:
         """Why the output ``what`` of the case (``package``, ``order file``, ``coverage page``) may not be made now
         under the one rule of typed fields (``field_obstacles``), or None: the first obstacle and how many more. The
         one wording of the refusal for every output of a case to third parties (Paket 10, owner decision 3 of
         19.12.2026); it names the field, never the wording."""
-        found = self.field_obstacles(name, authority, fields)
+        from open_intelligence.knowledge.articles import public_marks_obstacles   # it imports this module
+        found = self.field_obstacles(name, authority, fields) + public_marks_obstacles(self.ctx, _reader(authority))
         if not found:
             return None
         return f"no {what}: {found[0]}" + (f" (and {len(found) - 1} more)" if len(found) > 1 else "")
@@ -877,6 +903,14 @@ class CaseStore:
         if db.execute("SELECT 1 FROM cases WHERE name = ?", (name,)).fetchone() is None:
             return -1
         return db.execute("SELECT count(*) FROM case_deletions WHERE name = ?", (name,)).fetchone()[0]
+
+    def removed_originals(self, name: str, *, since: str = "", role: str | None = None) -> set[str]:
+        """The SHA-256 of the originals taken out of a case (from the time ``since`` on, of ``role``), for comparing with
+        what is hidden or may not be sent, never to be shown."""
+        self.get(name)
+        with self._db() as db:
+            return {row[0] for row in db.execute("SELECT DISTINCT sha256 FROM member_removals WHERE case_name = ? AND "
+                                                 "removed_at >= ? AND (? IS NULL OR role = ?)", (name, since, role, role))}
 
     def removals(self, name: str, *, authority) -> list[dict]:
         """The notes of the members removed from a case, oldest first. The reason is free text about the

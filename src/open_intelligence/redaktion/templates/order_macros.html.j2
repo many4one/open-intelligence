@@ -1,0 +1,15 @@
+{% macro day(value) %}{{ value.split("-")|reverse|join(".") if value else "ohne Datum" }}{% endmacro %}
+{% macro quote(s, base="", number="", text="") %}<blockquote>„{{ s.zitat }}“<br><span class="muted"><a href="{{ s.ziel }}">{{ s.dokument }}{% if s.seite %}, Seite {{ s.seite }}{% endif %}</a></span></blockquote>{% if base %}<p><a class="knopf" href="{{ base }}/nr/{{ s.nr }}/uebernehmen?ergebnis={{ number }}{% if text %}&amp;text={{ text }}{% endif %}">In meinen Text übernehmen</a></p>{% endif %}{% endmacro %}
+{% macro entry(row, base, number) %}
+<div class="passage" id="nr-{{ row.nr }}">
+<p class="muted"><a href="{{ base }}/nr/{{ row.nr }}?ergebnis={{ number }}">Nr. {{ row.nr }}</a>{% if row.typ != "fehlen" %} · {{ day(row.datum) }}{% endif %}{% if row.wer %} · {{ row.wer }}{% if row.laut_register %} (laut Bezeichnung im Bestand){% endif %} · {{ row.art }}{% if row.anlage %} · Anlage{% endif %}{% elif row.typ == "regelung" %} · Regel{% if row.vorschrift %}, {{ row.vorschrift }}{% endif %}{% if row.frueher %} · steht nur in einer früheren Fassung{% endif %}{% elif row.typ == "vorgang" %} · aus dem Verfahren{% endif %}{% if row.thema %} · {{ row.thema }}{% endif %}</p>
+<p><strong>{{ row.aussage }}</strong></p>
+{% if row.zitat %}{{ quote(row, base, number) }}{% endif %}
+{% if row.bedeutung %}<p>{{ row.bedeutung }}</p>{% endif %}
+{% if row.typ == "regelung" %}<p class="muted">Zuerst in: <a href="{{ row.zuerst.ziel }}">{{ row.zuerst.dokument }}</a></p>
+{% if row.begruendung %}<details><summary>Amtliche Begründung</summary>{{ quote(row.begruendung, base, number) }}</details>{% elif row.begruendung_gesperrt %}<p class="muted">Amtliche Begründung: [gesperrt]</p>{% endif %}{% endif %}
+{% if row.ergebnis %}<p><strong>Ergebnis:</strong> {{ row.ergebnis }}. {{ row.abgleich }}{% if row.regeln %} (Regel {% for n in row.regeln %}<a href="{{ base }}/nr/{{ n }}?ergebnis={{ number }}">Nr. {{ n }}</a>{% if not loop.last %}, {% endif %}{% endfor %}){% endif %}</p>{% elif row.ergebnis_gesperrt %}<p class="muted">Ergebnis: [gesperrt]</p>{% endif %}
+{% if row.gesucht %}<p class="muted">Gesucht mit: {{ row.gesucht }}</p>{% endif %}
+<p class="muted">Bedeutung: {{ row.pruefung }}</p>
+</div>
+{% endmacro %}

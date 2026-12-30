@@ -63,6 +63,7 @@ QUOTATION_MARKS = frozenset('"\u00ab\u00bb\u201c\u201d\u201e\u201f\u275d\u275e\u
 _QUOTATION_MARK = re.compile("[" + "".join(re.escape(c) for c in sorted(QUOTATION_MARKS)) + "]")
 SHOWN_QUOTE = "the passage holds quotation marks, and the shown text of this mark is not part of its verified quote"
 SHOWN_QUOTE_BLOCK = "the passage is a block quote, and the shown text of this mark is not part of its verified quote"
+HIDDEN_THERE = "wording of this document is hidden here; a quote that touches it is not passed on"
 # The key of a mark in a message (``mark_place``): a document key, a Vorschrift or the like, never a sentence.
 _PLACE_KEY = re.compile(r"[\w§.:/-]{1,40}")
 
@@ -219,6 +220,7 @@ class Report:
     blocks: list
     name: str = ""
     raw: bytes = b""
+    shown: tuple = ()       # its text as its page shows it, and where its links lead (``check``)
 
 
 def _key(name: str) -> str:
@@ -651,10 +653,14 @@ class Marks:
             doc = self.docs.get(key)
             if doc is None:
                 raise ReportError(f"{where}: unknown document {key} in {mark_place(spec)}")
-            found = quote_pattern(quote, doc.get("representation", "")).search(doc["text"])
+            hidden = doc.get("hidden_ranges") or ()
+            # a match that touches a hidden place quotes the „[gesperrt]“ in its stead, which the original does not say
+            found = next((m for m in quote_pattern(quote, doc.get("representation", "")).finditer(doc["text"])
+                          if not any(m.start() < end and start < m.end() for start, end in hidden)), None)
             if found is None:
                 # the place, never the wording (Paket 9): a message may be shown where the quote may not
-                raise ReportError(f"{where}: quote not found verbatim in {key}: {mark_place(spec)}")
+                raise ReportError(f"{where}: quote not found verbatim in {key}: {mark_place(spec)}"
+                                  + (f" ({HIDDEN_THERE})" if hidden else ""))
             start, end = found.span()
             page = doc["text"].count("\f", 0, start) + 1 if "\f" in doc["text"] else None
             if (key, start, end) not in {(q["key"], q["chars"][0], q["chars"][1]) for q in self.quotes}:
@@ -758,7 +764,22 @@ class Renderer:
 def check(report: Report, marks: Marks) -> None:
     """Resolve every mark once (strict); collects the quoted ranges in ``marks``."""
     marks.count = 0
-    Renderer(report, marks, "web", count=True).body()
+    body, _ = Renderer(report, marks, "web", count=True).body()
+    report.shown = shown_texts(body)
+
+
+_INLINE_TAG = re.compile(r"</?(?:a|code|em|strong)\b[^>]*>")
+_ANY_TAG = re.compile(r"<[^>]*>")
+_HREF = re.compile(r'<a href="([^"]*)"')
+
+
+def shown_texts(body: str) -> tuple[str, ...]:
+    """What a reader of the page ``body`` (of ``Renderer.body``) sees, for the search of hidden wording: the text of
+    each paragraph, heading, list item and table cell, with every mark and link as the page writes it out, and the
+    addresses of its links. Read from the page itself, so no second reading of the Markdown can differ from it."""
+    text = _ANY_TAG.sub("\n\n", _INLINE_TAG.sub("", body))
+    return tuple(html.unescape(part) for part in [*filter(str.strip, text.split("\n\n")),
+                                                  *dict.fromkeys(_HREF.findall(body))])
 
 
 def reviewed(facts: dict) -> bool:

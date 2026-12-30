@@ -47,11 +47,12 @@ from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.protection import Output
 from open_intelligence.data.scope import PROTECTION_LEVELS
 from open_intelligence.knowledge import store as knowledge_store
-from open_intelligence.knowledge import erasure, marks as marks_module, texts
+from open_intelligence.knowledge import erasure, flowtext, marks as marks_module, texts
 from open_intelligence.knowledge import shared
 from open_intelligence.knowledge import articles as articles_module
+from open_intelligence.knowledge.articles import FLOW_NO_EXPORT
 from open_intelligence.knowledge.articles import (HIDDEN, LABEL, Articles, claim_mark, claim_marks, field_obstacles,
-                                                  malformed_marks, share_mark, share_marks)
+                                                  malformed_marks, not_asked, share_mark, share_marks)
 from open_intelligence.knowledge.store import BASIS_HOLDS, KnowledgeError, row_number
 
 DISCLOSE = (Operation.READ, Operation.REFERENCE)  # what passing excerpts on needs (documents/service.py)
@@ -137,6 +138,8 @@ def affected_by_deletion(causes: list[str]) -> str:
 class Exporter:
     """Preview and released export of the articles of one scope."""
 
+    flowing = False         # a flowing text goes out as the package of ``flowexport.Packages`` only (ADR-082)
+
     def __init__(self, articles: Articles):
         self.articles, self.k = articles, articles.k
 
@@ -205,6 +208,10 @@ class Exporter:
         raw = self.articles._raw_version(slug, number)
         if raw is None:
             raise KnowledgeError(f"article {slug} has no version")
+        if flowtext.form_of(raw["parser"]) and not self.flowing:
+            # Fail closed (ADR-082): nothing is checked, verified or recorded for an export that cannot be made.
+            return {"version": raw, "approval": None, "claims": [], "marks": {}, "sources": [], "shares": [],
+                    "notices": [], "obstacles": [FLOW_NO_EXPORT]}
         try:
             self.k.authority.require(Operation.REFERENCE)
         except StoreError:
@@ -242,7 +249,10 @@ class Exporter:
             report("Freigabe, Quellenmarken und Weitergaberechte prüfen", len(claims), len(claims))
             approval = self.articles.approval(slug, raw["number"])
             granted = next((a for a in approval["approvals"] if a["purpose"] == purpose), None)
-            if granted is None:
+            unasked = granted is None and approval["unasked"]   # the purposes cannot be told now, so no approval is found
+            if unasked:
+                obstacles.append(f"the text {unasked}")
+            elif granted is None:
                 obstacles.append(f"version {raw['number']} is not approved for {named!r}"
                                  + (f" (approved for: {', '.join(a['purpose'] for a in approval['approvals'])})"
                                     if approval["approvals"] else ""))
@@ -306,7 +316,9 @@ class Exporter:
             resolved = {}
             if marks_module.specs(raw["body"]):
                 bound_case = bound.get("case")
-                if not bound_case:
+                if unasked:
+                    pass        # named above; what the approval is bound to is not known now
+                elif not bound_case:
                     obstacles.append("the source marks were not bound to a case at approval; approve again")
                 elif case and case != bound_case:
                     obstacles.append(f"the approval is bound to case {bound_case}, not {case}")
@@ -358,7 +370,8 @@ class Exporter:
                     count += 1
                     name = f"the label of the Vorschrift {mark_place(spec)} ({count})"
                 fields[name] = entry["label"]
-        obstacles += [f"{o}; correct it with 'case correct'" if o.startswith("the label of case document ") else o
+        obstacles += [f"{o}; correct it with 'case correct'" if o.startswith("the label of case document ")
+                      and " cannot be checked " not in o else o     # nothing is known to be wrong with it then
                       for o in field_obstacles({k: v for k, v in fields.items() if k != "the purpose"}, wordings,
                                                compared, own=own)]
         # The shares the version cites, read last (ADR-077): each must be usable here now. What is recorded of
@@ -404,7 +417,9 @@ class Exporter:
             claim = claims.get(claim_id)
             if claim is None:
                 status = self.k.claim(claim_id)
-                text = status["text"] if status["text"] is not None else HIDDEN
+                # not usable (the preview of a draft): asked as a usable one is (``_preview_page``)
+                text = status["text"] if status["text"] is not None and not self.articles.claim_repeats_hidden(
+                    claim_id, status["text"], self.articles._hidden_texts(record=False)) else HIDDEN
                 return f"Aussage A{claim_id}: {_e(text)} <strong>(nicht verwendbar)</strong>"
             parts = [f"<strong>{_e(KIND_NAMES.get(claim['kind'], claim['kind']))}:</strong> {_e(claim['text'])}"]
             for item in claim["evidence"]:
@@ -637,15 +652,19 @@ class Exporter:
         raw = self.articles._raw_version(slug, number)
         if raw is None:
             raise KnowledgeError(f"article {slug} has no version")
+        if flowtext.form_of(raw["parser"]):     # the page states the review of single passages (ADR-082)
+            raise KnowledgeError(f"no preview: {FLOW_NO_EXPORT}")
         shown, _ = subject.shown()
         if shown["body"] is None:
             raise KnowledgeError(f"version {raw['number']} {shown['protected']}; no preview")
-        cited = []
+        cited, texts = [], self.articles._hidden_texts(record=False)
         for claim in sorted({row_number(c) for c in claim_marks(shown["body"])}):
             status = self.k.status(claim)
             if status["usable"]:
                 row = self.k.claim(claim)
-                cited.append({"id": claim, "kind": row["kind"], "text": row["text"], "state": status["state"],
+                # a claim that hands on hidden wording holds the release (``problems``); its wording is not shown
+                shown_text = HIDDEN if self.articles.claim_repeats_hidden(claim, row["text"], texts) else row["text"]
+                cited.append({"id": claim, "kind": row["kind"], "text": shown_text, "state": status["state"],
                               "evidence": []})
         valid = self.articles.reviews(slug, raw["number"])
         state = {"total": len(valid), "valid": sum(1 for r in valid.values() if r and r["result"] == "ok")}
@@ -674,22 +693,31 @@ class Exporter:
         with output.staging(self.k.ctx) as stage:
             # every database it reads is whole, before anything is read (#207 Paket 12)
             stage.check_whole(also=knowledge_store.passing_on_marks)
+            if wanting := articles_module.public_marks_obstacles(self.k.ctx, self.k.authority, "the text"):
+                raise ExportError(wanting)
             check = self.preflight(slug, purpose=purpose, number=number, case=case, progress=progress)
             if check["obstacles"]:
                 raise ExportError(check["obstacles"])
             if progress:
                 progress("Dateien schreiben", 1, 1)
             raw = check["version"]
-            subject = self.articles.output_subject(slug, raw["number"], purpose=purpose)
+            subject = self._subject(slug, raw["number"], purpose, check)
             shown, _ = subject.shown()
-            page = self._page(raw, shown, check, preview=False)  # assets in the folder's own kern/
-            return self._write(stage, subject, out_dir, slug, raw, page, check, purpose, actor)
+            return self._write(stage, subject, out_dir, slug, raw, shown, check, purpose, actor)
 
-    def _write(self, stage, subject, out_dir: Path, slug: str, raw: dict, page: str, check: dict, purpose: str,
+    def _subject(self, slug: str, number: int, purpose: str, check: dict):
+        return self.articles.output_subject(slug, number, purpose=purpose)
+
+    def _contents(self, stage, slug: str, raw: dict, shown: dict, check: dict) -> None:
+        """Write what the export consists of into the staging, all but the manifest."""
+        page = self._page(raw, shown, check, preview=False)  # assets in the folder's own kern/
+        pages.write_assets(stage.path)
+        (stage.path / "index.html").write_text(page, encoding="utf-8")
+
+    def _write(self, stage, subject, out_dir: Path, slug: str, raw: dict, shown: dict, check: dict, purpose: str,
                actor: str) -> dict:
         staging = stage.path
-        pages.write_assets(staging)
-        (staging / "index.html").write_text(page, encoding="utf-8")
+        self._contents(stage, slug, raw, shown, check)
         files = sorted(p for p in staging.rglob("*") if p.is_file())
         article = self.articles.article(slug)
         manifest = {
@@ -872,14 +900,18 @@ class Exporter:
             # row with its folder in place stays as it was
             found = folder_found(row["out_dir"])
             if found:
-                affected += verify_files(Path(row["out_dir"]), manifest, row["manifest_sha256"])
+                damaged = verify_files(Path(row["out_dir"]), manifest, row["manifest_sha256"])
+                affected += damaged
+                if manifest.get("places") is not None and not damaged:      # a package (``flowexport``)
+                    from open_intelligence.knowledge.flowexport import content_affected
+                    affected += content_affected(self.articles, Path(row["out_dir"]))
             else:
                 row["folder_not_found"] = True
             row["affected"] = affected
             row["holds"] = not affected and found
             # the purpose as it may be shown now (Paket 9): ``[gesperrt]`` while it repeats hidden wording or this
             # cannot be checked. Its approval no longer holds then, so only such an export is asked (and read anew).
-            if APPROVAL_LAPSED in affected:
+            if APPROVAL_LAPSED in affected or any(not_asked(a.removeprefix("the text ")) for a in affected):
                 row["purpose"] = self.articles.shown_field(row["purpose"])
         return rows
 
@@ -892,7 +924,9 @@ class Exporter:
         affected, claims_hit, marks_hit, shares_hit = [], set(), set(), set()
         approval = self.articles.approval(slug, number)
         granted = next((a for a in approval["approvals"] if a["purpose"] == purpose), None)
-        if not granted or not granted["holds"]:
+        if approval["unasked"]:     # whether it holds cannot be told now, which is no ended approval
+            affected.append(f"the text {approval['unasked']}")
+        elif not granted or not granted["holds"]:
             affected.append(APPROVAL_LAPSED)
         # The level the export was handed on under, against the level that holds now. Stricter now (this
         # workspace's level, or one that goes with a cited share or the basis of a cited claim), or no level
@@ -932,6 +966,9 @@ class Exporter:
                         claims_hit.add(int(user[1:]))
                     else:
                         marks_hit.add(user)
+        if manifest.get("places") is not None:      # a package: its notes and quotes are no claims (``flowexport``)
+            from open_intelligence.knowledge.flowexport import package_affected
+            affected += package_affected(self.k, manifest)
         recorded = manifest.get("shares") or []  # exports made before C2.2 cite none
         now = self.articles._standing([s["share"] for s in recorded])
         for item in recorded:
@@ -1041,10 +1078,14 @@ def export_state(row: dict) -> str:
     return "; ".join(said)
 
 
+# macOS Finder writes this file into a folder a person looks at; it is no part of an export and changes none of its files.
+FINDER_FILE = ".DS_Store"
+
+
 def verify_files(out_dir: Path, manifest: dict, manifest_sha256: str | None = None) -> list[str]:
     """Differences between an export folder and its manifest: the manifest file itself against the
-    SHA-256 recorded with the export, and every file it lists (missing, changed or extra files). Asked only for a
-    folder that is found (``folder_found``); one gone meanwhile is named without its path."""
+    SHA-256 recorded with the export, and every file it lists (missing, changed or extra files; ``FINDER_FILE`` is no
+    extra file). Asked only for a folder that is found (``folder_found``); one gone meanwhile is named without its path."""
     if not out_dir.is_dir():
         return ["the export folder is gone"]
     problems, listed = [], {f["path"] for f in manifest["files"]}
@@ -1061,6 +1102,8 @@ def verify_files(out_dir: Path, manifest: dict, manifest_sha256: str | None = No
         elif digest(path.read_bytes()) != entry["sha256"]:
             problems.append(f"file changed: {entry['path']}")
     for path in out_dir.rglob("*"):
+        if path.name == FINDER_FILE and path.is_file() and not path.is_symlink():
+            continue
         if path.is_file() and path.name != "manifest.json" and str(path.relative_to(out_dir)) not in listed:
             problems.append(f"file not in the manifest: {path.relative_to(out_dir)}")
     return problems

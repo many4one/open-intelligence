@@ -87,7 +87,8 @@ EXEMPT = "not decided, for the reason noted"
 # connection or answers an HTTP request belongs to an entry here or to the list of places that stay inside
 # (tests/test_ways_out.py); a new one fails that test until it is entered.
 WAYS = (
-    WayOut(1, "article export", ("knowledge/export.py",), DECIDED),
+    WayOut(1, "article export", ("knowledge/export.py", "knowledge/flowexport.py"), DECIDED,
+           "a flowing text goes out as a package for the public site, through the same staging and decision"),
     WayOut(2, "collection export", ("knowledge/collections.py",), DECIDED),
     WayOut(3, "case package", ("cases/package.py",), DECIDED),
     WayOut(4, "compare pages (the operator's local view)", ("comparison/pages.py",), DECIDED,
@@ -192,6 +193,8 @@ class Facts:
     version_sha256: str | None = None         # SHA-256 of the checked version, where the subject has one
     working: bool = False                     # resolved for an internal working output only: sources that could
     #                                           not be established are not listed, so nothing of it is passed on
+    model_only: bool = False                  # resolved for a request to a model only (ADR-082: the draft of a
+    #                                           flowing text): it goes into no output, of whichever kind
 
 
 # kind -> (module, class): the only classes the decision accepts as subjects. A class is entered here in the
@@ -390,6 +393,9 @@ def _subject_facts(ctx, authority, subject) -> Facts:
              and (facts.version_sha256 is None or _is_sha256(facts.version_sha256)))
     if not sound:
         raise refused("the facts of this subject are incomplete or belong to another workspace")
+    # P1 (ADR-082): only an article version is resolved for a model alone, and never as a working subject too.
+    if type(facts.model_only) is not bool or (facts.model_only and (facts.working or kind != "article_version")):
+        raise refused(f"the facts of this {kind} are not those of a draft resolved for a model")
     if facts.complete is not True or type(facts.working) is not bool:
         raise refused(f"the sources of this {kind} are not completely known, so nothing of it may leave")
     if facts.obstacles:
@@ -580,6 +586,9 @@ def decide_output(ctx, authority, subject, way: Output, purpose: str, *, files, 
     passing_on = way is Output.THIRD_PARTY
     authority.require(Operation.REFERENCE if passing_on else Operation.READ)
     facts = _subject_facts(ctx, authority, subject)
+    if facts.model_only:
+        # P2 (ADR-082): a draft resolved for a model is no output, internal or to third parties.
+        raise refused("this was resolved for a request to a model; nothing of it leaves as an output")
     if facts.working and passing_on:
         raise refused("this was resolved for an internal working output; nothing of it is passed on to third "
                       "parties")

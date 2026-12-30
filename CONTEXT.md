@@ -310,7 +310,7 @@ Die lokal erzeugten statischen Seiten einer freigegebenen Artikelversion, mit Ma
 der Vorprüfung. Ein Export ist keine Veröffentlichung.
 
 **Veröffentlichung**:
-Die tatsächliche öffentliche Bereitstellung eines Exports, mit Ziel, rechtlicher Prüfung und
+Die tatsächliche öffentliche Bereitstellung eines Exports, mit Ziel und
 Lobbyregister-Compliance. Aktualisierung und **Rückzug** sind eigene Einträge.
 _Avoid_: Freigabe (die Freigabe ist die Entscheidung über eine Version; Weitergabe die Regel eines Originals)
 

@@ -3,7 +3,7 @@
 {% block body %}
 <p><a href="/sammlungen">Sammlungen</a></p>
 <h1>{{ (version or collection).title }}</h1>
-<p class="muted">{{ kind_names[collection.kind] }} · {{ collection.slug }}{% if version %} · Fassung {{ version.number }} · {{ status_names[version.status] }}{% if version.status == "approved" and not approval.holds %} <span class="status status-nein">Freigabe gilt nicht mehr</span>{% endif %}{% if protection_of == "keine_externe_ki" %} · <span class="status">keine externe KI</span>{% elif protection_of is none %} · <span class="status status-nein">nichts darf hinaus</span>{% endif %}{% else %} · noch keine Fassung{% endif %}</p>
+<p class="muted">{{ kind_names[collection.kind] }} · {{ collection.slug }}{% if version %} · Fassung {{ version.number }} · {{ status_names[version.status] }}{% if version.status == "approved" and not approval.holds %} {% if approval.unasked %}<span class="status status-offen">Freigabe gerade nicht prüfbar</span>{% else %}<span class="status status-nein">Freigabe gilt nicht mehr</span>{% endif %}{% endif %}{% if protection_of == "keine_externe_ki" %} · <span class="status">keine externe KI</span>{% elif protection_of is none %} · <span class="status status-nein">nichts darf hinaus</span>{% endif %}{% else %} · noch keine Fassung{% endif %}</p>
 {% if version %}
 <h2>Teile</h2>
 <table>
@@ -17,7 +17,7 @@
 <h2>Freigabe</h2>
 <p class="muted">Eine Freigabe gilt für genau diese Fassung (Titel, Teile in dieser Reihenfolge mit ihren Prüfsummen, {{ version.sha256[:12] }}…) und einen Zweck. Sie setzt voraus, dass jeder Teil für denselben Zweck freigegeben ist und seine Freigabe jetzt gilt; das wird bei jedem Aufruf neu geprüft.</p>
 {% if approval.approvals %}<ul>{% for a in approval.approvals %}<li>freigegeben für <strong>{{ a.purpose }}</strong> am {{ a.at[:10] }} von {{ a.actor }} ·
-{% if a.holds %}<span class="status status-ok">gilt</span>{% else %}<span class="status status-nein">gilt nicht mehr</span> <span class="muted">({% for x in a.problems %}Teil {{ x.position }}: {{ x.problem|de }}{{ "; " if not loop.last }}{% endfor %})</span>{% endif %}</li>{% endfor %}</ul>
+{% if a.holds %}<span class="status status-ok">gilt</span>{% elif approval.unasked %}<span class="status status-offen">Freigabe gerade nicht prüfbar</span> <span class="muted">({{ approval.unasked|de }})</span>{% else %}<span class="status status-nein">gilt nicht mehr</span> <span class="muted">({% for x in a.problems %}Teil {{ x.position }}: {{ x.problem|de }}{{ "; " if not loop.last }}{% endfor %})</span>{% endif %}</li>{% endfor %}</ul>
 {% elif version.status == "withdrawn" %}<p>Diese Fassung ist zurückgezogen.</p>{% else %}<p>Diese Fassung ist nicht freigegeben.</p>{% endif %}
 {% if version.status != "withdrawn" %}
 <form class="karte" method="post" action="/sammlung/{{ collection.slug }}/freigeben">

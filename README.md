@@ -115,6 +115,19 @@ python scripts/lobby_pilot.py examples/pilot-lobby-registers.json STORE OUT
 - **Knowledge layer**: claims with quote or history evidence, evidence states, reviews, blocking and
   deletion; **articles** with passage review, versions, approval per purpose and a checked export; the
   **Redaktion** in the browser (127.0.0.1 only). The command line and the Redaktion use the same rules.
+  On macOS `scripts/redaktion-starten.sh STORE_DIR` starts it without typing: a dialog offers the public area,
+  the store's private workspaces or a new workspace with its protection level.
+  For a double click, put a file `NAME.command` on the desktop that calls the script with the store directory.
+  `scripts/uebungsbestand-anlegen.sh NEW_DIR` makes a practice store with three invented documents and a case;
+  a short guide in German is [docs/redaktion-kurzanleitung.md](docs/redaktion-kurzanleitung.md).
+  The writer and the checker of a flowing text (ADR-082) are started with `scripts/fliesstext.sh`: an order to a
+  model outside this machine is estimated first, and sent only with a stated upper limit of its cost; the guide
+  says how, and how the key is entered with `scripts/claude-schluessel.sh`.
+- **Reading a case with a Claude session** (ADR-083): three readings and a checker collect rules, positions and their
+  results as entries with verbatim quotes; code checks the quotes and makes a detailed report by time, result and
+  party, and fills the quotes of a short reading version. `python -m open_intelligence.redaktion.lesung_cli --help`;
+  the rules for the readers: [docs/agents/lesung.md](docs/agents/lesung.md). Every command needs your
+  consent, because what is read goes to an external model. Only documents whose source permits that are given out, and every output is recorded first.
 - **Entity store** (SQLite) with FollowTheMoney export; equal names are never merged (kept, no active
   user today).
 - **Docker** setup with a mounted data directory: [docs/deployment.md](docs/deployment.md).
@@ -927,6 +940,37 @@ it. Every page carries `noindex`. The release is recorded in the
 case. `--out` must be new or empty; recipient and purpose are required. Uploading or sending
 the folder is up to you. The local `case compare` view is unchanged.
 
+**Hidden places.** A quote blocked for `privacy`, `other` or `editorial_withdrawal` keeps its document in the
+package, without the blocked place (the other reasons refuse the package, see `block`). The package is made
+from texts in which every hidden place found in that original, blocked in the workspace or in the public area,
+reads `[gesperrt]` (a place too short for it leaves a cut mark or a gap): excerpts and their surroundings,
+pair pages, full text pages, the text file given with `--full-text`, the Verlauf, `ergebnis.json`, print
+versions and PDFs. An original a hidden quote rests on is not copied into `originale/`, also when its source
+allows it, because the place cannot be taken out of the file; `quellen.html`, `freigabe.html` and
+`freigabe.json` (`passages_withheld`) say so. The comparisons are computed from these texts, so at a hidden
+place „neu“, „geändert“ or „gleich“ may differ from the original; every page of such a package says it. A
+report with a quote that overlaps a hidden place stops the build (a quote may end or begin right beside it).
+No package is made when what is hidden cannot be read, when it changes before the release is decided, when a
+hidden quote was never found in its original (check status `not_found`, for example because a name is split at
+a line end there or was mistyped; this holds also when the quote was corrected later, its claim was rejected
+or its wording was deleted, because nobody can tell which place was meant), or when a hidden quote was taken
+from another reading of the same text and its place is not certain now: not every place with these letters is
+found again with the same letters before and after it, or one text is a field of a record and the other its
+whole file. In the last two cases the message names the document (S1, T1), its member number and the number of
+the evidence; a package can then only be made without that document (`case remove NAME ID --reason TEXT`),
+with another confirmed source and target in the case. A block cannot be lifted, so check a quote before you
+block it. Limits: the block keeps its scope, so the same words in another document or elsewhere in the same
+text stay, also where a page sets two versions side by side (a quote taken from another field or an earlier
+reading of the same original is left out wherever its wording stands, from an earlier reading also where it is
+written otherwise now, for example split at a line end; only letters and digits count there, so a short quote
+such as „5,3 %“ takes „53“ in other numbers with it, and a sign that stands on the other side of the words
+now, such as a ticked box, stays; of two blocks with the same 30 letters before and after the same words, one
+misread earlier and the other now, the hidden one can stay as it is misread now); labels, notes, links and the
+text of a report are checked for blocked wording of 20 characters or more only, blocked in the workspace or in
+the public area, not for one whose wording was deleted; a blocked history comparison (`history_ref`, or
+evidence and claims that rest on one) hides the stored comparison, not the wording of the law in the Verlauf
+pages; packages already handed out do not change, and `case show` does not mark them for such a block.
+
 Released packages are listed in `case show` (and its `--json`, key `releases`) and in the section
 „Freigegebene Pakete“ of the case page in the Redaktion: recipient, purpose, date and whether the package still
 holds, read now from its stored release note (owner decisions 5 to 7 of 19.12.2026). A package is *betroffen*,
@@ -1275,7 +1319,8 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   `terms_changed`, `privacy`, `legal_requirement`, `editorial_withdrawal`, `other`), never free text.
   The answer names which ways the block closed and which stay open (the blocked place; case packages, copies
   for third parties and requests to models outside this machine with the whole document; the document for one's
-  own use; the other places of the document), on the command line and in the Redaktion, whose block form says
+  own use; the other places of the document; with the limits of a package that stays open, see
+  „Hidden places“), on the command line and in the Redaktion, whose block form says
   the same per reason before; `--json` gives the codes under `ways`.
   `--delete` also removes that content from the database (with SQLite `secure_delete`) and the text
   files; the block row stays as a tombstone with the code. Deleting a text version also takes its original
@@ -1498,6 +1543,32 @@ uv run open-intelligence knowledge article export altersvorsorge --out ENTWURF.m
   meanwhile never enters it; the rule of typed fields is asked for that reading and for the case as stored at the
   decision. And the purpose of a share, asked when it is requested and
   again right before it is stored. A message names the field (`the label of member 3`), never the wording.
+  What leaves outside an article (these fields of a package and of its case, the text and file name of a
+  report with its Kurzname, the address a document was fetched from and its record id, the purpose of a new
+  share) is asked for wording hidden in the workspace and in the public area: as written, with web addresses
+  decoded, and a report also as its finished page shows it (a block quote over several lines, a mark written
+  out as its quote). A quote whose original may no longer be used in one of the two areas counts as hidden
+  there, also when the workspace holds a permitted copy of its own. A public area that cannot be read now
+  refuses (after an update, run `knowledge migrate` without `--workspace` too). Limits: a wording that holds a
+  hyphen itself is not found in a file name or address in which every space became a hyphen too, nor one that
+  holds a `+` where spaces became hyphens or underscores.
+  Articles, collections and shared claims of a workspace are asked for wording hidden in the public area too: the
+  text, title and fields of a version when it is saved, shown, approved, exported or (a draft) sent to a model, the
+  text and the quotes of a claim it cites, its quote marks, the title and purpose of a collection, and a claim when it
+  is shared and at every reading of the share, with the names of its documents. What repeats such wording shows
+  `[gesperrt]`, an approval lapses, an earlier export no longer holds, a claim shared before is `unavailable` in the
+  other workspace; a message says „of the public area“ with the number there. For the quote of a cited or shared claim
+  and for a quote mark the place counts, as in the workspace: the same words in another document are not the hidden
+  place, and a quote is no hidden place only because the public area may no longer use its original while the
+  workspace holds a permitted copy of its own. When the knowledge database of the public area is not at the current
+  version or its marks are not complete, a workspace shows no text of an article (the page says why), saves, approves
+  and exports nothing (a text too short to be searched is still shown and saved), and its shares give nothing; the lists say that an
+  approval cannot be checked now, not that it ended. Withdrawing still works and nothing is changed or lost. **After
+  an update, run `knowledge migrate` without `--workspace` too**, or start the Redaktion once on the public area. A
+  hidden wording that has no mark at all stops approval, export, sharing and a request to a model. Limits: the claim
+  page, the research hits, the page of an original and the list of cited claims beside the edit form still show a
+  wording hidden only in the public area, and a new quote can still be taken there; all of it stays inside the
+  workspace.
   The purpose of a share that repeats wording hidden later, in the workspace that shared it or in the one it is
   shared with, or that cannot be checked now, is shown as `[gesperrt]` where the share is read and where the shares
   of a workspace are listed and in what revoking it gives back (`knowledge share revoke`, also with `--json`); the
@@ -1657,6 +1728,36 @@ opens it in the browser (`--no-browser` only prints it, `--port` fixes the port)
   shows neither the reason nor the SHA-256 of such an original, and a message that a member or a document of a
   comparison cannot be read names it by its number and the state only. The values stay stored and come back when
   the block ends.
+- **Rechercheaufträge** (ADR-083): put a question about a case into a tray; nothing starts by itself. A Claude session
+  told „Hol die Aufträge ab“ fetches it, shows how far it is and delivers its result: the Lesefassung and the entries by
+  time, by party, by outcome, the rules of the law and what was not found. Every quote is read again in the stored
+  original when the page is made and leads to its place there. An entry that may not be shown now is only counted.
+  „Text anlegen“ makes a flowing text (ADR-082) of the Lesefassung: you change the text, its quotes are locked and can
+  only be taken out. „In meinen Text übernehmen“ beside any quote puts it, locked, into such a text at the place you
+  choose, as a new version. The tray is the folder `rechercheauftraege` beside the store; it holds the question and what the
+  session said in its own words, no quotes. It is **not** reached by deletions and does not move with the store. A
+  released flowing text leaves the Redaktion as a package for denkgut.eu (below).
+- **The package for denkgut.eu:** „Für Denkgut ausgeben“ on the page of a released flowing text checks everything again and
+  writes a folder into the export folder: the text in parts, quotes, numbered sources, pictures, the fields for search
+  engines and a manifest with checksums. If anything is missing or blocked, there is no package. It contains no page and
+  uploads nothing. Format and rules: [docs/denkgut-paket.md](docs/denkgut-paket.md).
+- **The page of an article** (a flowing text, `/fliesstext/…`; guide: [docs/redaktion-editor.md](docs/redaktion-editor.md)):
+  the article stands there finished and can be written in. What a person wrote is worked out from the versions, sentence by
+  sentence, and stays word for word when the text is written anew in another style or extended by research: a model or a
+  session gets a mark in its place, and an answer without one of the marks is refused. An order for research placed
+  here comes back as a new version of the article with the addition in place; it is adopted or left as a whole. An order whose
+  article went on meanwhile waits again. Below stand search title, description and address, saved with the version. One
+  click releases the version on the page. Locked quotes can be moved, taken out or seen in the stored
+  original, never changed; tables and pictures stand as blocks (pictures: folder `bilder` beside the store, one per workspace, not
+  reached by deletions). A text that could not be saved stays on the page. The page runs one local script and works without it as
+  a plain form. „Druck“ shows the text with numbered notes: a working view, no released edition.
+- **„Kurz nachfragen“ and „Anderer Stil“** (ADR-083, point 7): two buttons that ask the model set up with
+  `scripts/claude-schluessel.sh`. The first click sends nothing and shows what would be sent, to whom, and the most it can
+  cost; the second click sends once, for at most that. A short question about a result is answered from up to 60
+  entries of it, chosen by the words of the question; each paragraph names its entries, with their quotes beside it.
+  Another style writes a flowing text anew as a proposal: locked quotes, interview quotes and the author's own words stay as they are, the page
+  points out new numbers, new quotation marks and quotes left out, and you adopt or reject it. Whether the sentences are
+  right is checked by nobody but you. What a request cost stands with its answer, also when the answer was refused.
 - **Aussagen prüfen**: a claim with its status and its evidence; next to each quote the stored text
   version of the original, opened at the quote and marked, with page, tool version and SHA-256 (the
   whole text version is one click away). Record an assessment for the current evidence state (confirm
@@ -1984,7 +2085,8 @@ Part two (B6), in the same Redaktion under **Artikel**:
   (`--export-dir`, default `exporte` next to the store) – the form names a folder, never a path.
   *Nur prüfen* lists every obstacle and writes nothing. Both run in the background; a progress page
   shows the step and refreshes itself (no script). Exports already made are listed with whether they
-  still hold. Nothing is published or uploaded.
+  still hold (a `.DS_Store` that macOS Finder left in the folder does not count as a change). Nothing is published or
+  uploaded.
 - **Review effort by kind of rendering** (C1.0d, ADR-068). The machine checks wording; people judge content.
   - **Verbatim claims:** A *verbatim claim* is made from a quote (or from a computed history finding). The system writes its text (source reference and quote) and checks it against the stored original. It is usable without a review of its wording, and only as a source statement, never as a fact. It stops being usable as soon as its quote, source or evidence state changes, or a person rejects it, doubts it or asks for more research.
   - **Where „Laut …“ comes from** (Paket 10, owner decision 15 of 19.12.2026). The source reference of a new verbatim claim names only what a source delivered, never what you typed: the label a connector gave the document in the case (DIP, Lobbyregister, hearing, consultation) if nobody corrected it; for a file you imported (Redaktion upload, `originals import`), its file name, never the title, author or date typed at the import; otherwise the title the connector stored, then the file name. A label you typed (`case add --label`, the Redaktion's upload or „Dem Fall zuordnen“, `case import`, `case correct`) still stands beside the quote as the document's name, but is not the source reference. So give files telling names: the file name, too, was chosen by a person (a limit). A claim from a history finding names the case's Verlauf. Existing claims keep their reference; `knowledge claim typed-sources [--json]` lists, read only, those whose stored reference differs from the one a new claim would get (number, case, stored and new reference; a hidden claim by number and „verborgen“ only, a reference that repeats hidden wording as [gesperrt]). It reads every verbatim claim once (about a minute for 100,000) and records nothing; what happens to each is your decision.

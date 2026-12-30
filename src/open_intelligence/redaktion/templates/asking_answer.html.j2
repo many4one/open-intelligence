@@ -1,0 +1,20 @@
+{% extends "base.html.j2" %}
+{% import "order_macros.html.j2" as m %}
+{% block title %}Nachfrage{% endblock %}
+{% block body %}
+<p>{% if text %}<a href="/fliesstext/{{ text }}">Zurück zum Artikel</a> · {% endif %}<a href="{{ base }}?ergebnis={{ kept.ergebnis }}">{{ "Zum Rechercheergebnis" if text else "Zurück zum Ergebnis " ~ kept.ergebnis }}</a></p>
+<h1>Nachfrage</h1>
+<p style="white-space:pre-wrap">{{ kept.frage if kept.frage is not none else hidden }}</p>
+<p><span class="status status-offen">KI-Antwort, von niemandem geprüft</span> {{ kept.modell }} · {{ m.day(kept.am[:10]) }}</p>
+{% for p in parts %}{% if p is none %}<p class="muted">{{ hidden }}</p>{% else %}
+<p>{{ p.text }} ({% for n in p.nr %}<a href="{{ base }}/nr/{{ n }}?ergebnis={{ kept.ergebnis }}">Nr.&nbsp;{{ n }}</a>{% if not loop.last %}, {% endif %}{% endfor %})</p>
+<details{% if text %} open{% endif %}><summary>Zitate dazu</summary>{% for row in p.rows %}{% if row.zitat %}<p class="muted">Nr. {{ row.nr }}{% if row.wer %} · {{ row.wer }}{% endif %}</p>{{ m.quote(row, base, kept.ergebnis, text) }}{% else %}<p class="muted">Nr. {{ row.nr }}: {{ row.aussage }}</p>{% endif %}{% endfor %}</details>{% endif %}
+{% else %}<p>Aus den gesendeten Einträgen ließ sich die Frage nicht beantworten.</p>{% endfor %}
+{% if kept.offen is none %}<p class="muted">{{ hidden }}</p>{% elif kept.offen %}<p><strong>Offen geblieben:</strong> {{ kept.offen }}</p>{% endif %}
+{% endblock %}
+{% block context %}
+<h2>Worauf die Antwort beruht</h2>
+<p>Claude bekam {{ kept.gesendet }} von {{ kept.von_eintraegen }} Einträgen, ausgesucht nach den Wörtern deiner Frage. Anderes kann fehlen. Die Dokumente selbst hat Claude dafür nicht neu gelesen.</p>
+<p>Die Zitate setzt das Programm aus den gespeicherten Originalen ein. Ob sie die Sätze tragen, hat niemand geprüft.</p>
+<p class="muted">{{ cost }}</p>
+{% endblock %}

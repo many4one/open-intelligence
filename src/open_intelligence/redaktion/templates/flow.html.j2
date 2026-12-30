@@ -1,0 +1,13 @@
+{% extends "base.html.j2" %}
+{% import "flow_macros.html.j2" as m %}
+{% block refresh %}<link rel="stylesheet" href="/skript/fliesstext.css">{% endblock %}
+{% block title %}{{ version.title }}{% endblock %}
+{% block body %}
+<p class="kopfzeile"><a href="/artikel">Alle Artikel</a> <span class="ansichten"><a href="/fliesstext/{{ slug }}">Netz</a> <a href="/fliesstext/{{ slug }}?ansicht=druck">Druck</a> <strong aria-current="page">Nur lesen</strong></span></p>
+{% if version.protected %}<p class="fehler">{{ version.protected|de }}: Gesperrte Stellen sind ausgeblendet.</p>{% endif %}
+<div class="blatt"><h1>{{ version.title }}</h1>
+{% if opinion %}<p class="meinung"><strong>{{ opinion }}</strong></p>{% endif %}
+{% for part in parts %}{{ part }}
+{% if not loop.last %}{{ m.locked(quotes[loop.index0], hidden, loop.index) }}{% endif %}
+{% endfor %}</div>
+{% endblock %}

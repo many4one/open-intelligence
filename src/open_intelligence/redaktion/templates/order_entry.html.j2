@@ -1,0 +1,10 @@
+{% extends "base.html.j2" %}
+{% import "order_macros.html.j2" as m %}
+{% block title %}Eintrag {{ row.nr }}{% endblock %}
+{% block body %}
+<p><a href="{{ base }}?ergebnis={{ number }}">Zurück zum Rechercheauftrag</a></p>
+<h1>Eintrag {{ row.nr }}</h1>
+{{ m.entry(row, base, number) }}
+{% if related %}<h2>{{ "Forderungen und Positionen dazu" if row.typ == "regelung" else "Regeln dazu" }}</h2>
+{% for r in related %}{{ m.entry(r, base, number) }}{% endfor %}{% endif %}
+{% endblock %}

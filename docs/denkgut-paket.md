@@ -1,0 +1,92 @@
+# Das Paket für denkgut.eu
+
+Stand 29.12.2026, Format `open-intelligence/denkgut-paket/v1`. Für alle, die das Paket in Denkgut einlesen.
+Code: `src/open_intelligence/knowledge/flowexport.py`, Tests: `tests/test_flow_export.py`, Entscheidung: ADR-082.
+
+## Wie es entsteht
+
+Artikel freigeben, dann auf derselben Seite „Für Denkgut ausgeben“. Das Programm prüft alles noch einmal und schreibt einen
+Ordner `<adresse>-<datum>-<uhrzeit>` in den Exportordner (ohne Einstellung `exporte` neben dem Speicher). Hochgeladen wird
+nichts. Fehlt etwas oder ist etwas gesperrt, entsteht kein Ordner.
+
+**Ein Ordner für alle Pakete:** Die Redaktion mit `--export-dir ~/denkgut-exporte` starten. In einer Startdatei steht dafür vor
+dem Aufruf von `scripts/redaktion-starten.sh` die Zeile
+`export OI_STARTER_REDAKTION_ARGS="--export-dir /Users/<name>/denkgut-exporte"` (voller Pfad ohne Leerzeichen). Schon
+ausgegebene Pakete nicht verschieben: Der Speicher merkt sich ihren Ort und meldet sie sonst als nicht gefunden. Die Datei
+`.DS_Store`, die der Finder beim Ansehen anlegt, macht ein Paket nicht ungültig; jede andere zusätzliche Datei schon.
+
+## Was darin liegt
+
+| Datei | Inhalt |
+|---|---|
+| `paket.json` | der Artikel in Teilen, Zitate, Quellen, Suchangaben, Bilderliste, Hinweise |
+| `bilder/…` | die Bilder des Artikels, genau die, mit denen er freigegeben wurde |
+| `manifest.json` | Prüfsummen (`files`), Freigabe, geprüfte Quellen, Hilfsmittel; nur für den Betrieb, nie für eine Seite |
+
+## `paket.json`
+
+| Feld | Bedeutung |
+|---|---|
+| `format` | genau die Zeichenkette oben; eine unbekannte ablehnen |
+| `artikel` | `kennung`, `uid`: bleibt über alle Fassungen gleich |
+| `fassung` | `nummer`, `uid`, `sha256`, `gespeichert_am` in Open Intelligence. **Nicht** die Fassung auf denkgut.eu (`f1`, `f2` …); die vergibt Denkgut |
+| `freigabe` | `zweck`, `am`, `uid` |
+| `titel`, `form`, `meinung` | Überschrift; Textform, z. B. `feuilleton`; Kennzeichnung als Meinung oder `null` |
+| `seo` | `titel`, `beschreibung`, `adresse` (der Teil hinter denkgut.eu/) |
+| `inhalt` | die Teile des Artikels in ihrer Reihenfolge, ohne Überschrift, Quellen und Suchangaben |
+| `zitate` | feste Zitate nach Marke (`A12`): `wortlaut`, `seite`, `bezeichnung`, `adresse`, `original_sha256` |
+| `quellen` | das nummerierte Verzeichnis, siehe unten |
+| `quellentext` | was sonst im Quellenteil steht, als Teile wie in `inhalt` |
+| `bilder` | `datei`, `typ`, `bytes`, `sha256` |
+| `hinweise` | für die Herausgeberin vor dem Hochladen; nie auf eine Seite setzen |
+
+### Teile (`inhalt`)
+
+| `art` | Felder |
+|---|---|
+| `ueberschrift` | `ebene` (2 bis 6), `inhalt` |
+| `absatz` | `inhalt` |
+| `liste` | `punkte`; mit `nummern` ist sie nummeriert |
+| `tabelle` | `kopf` (die erste Zeile benennt die Spalten), `zeilen` |
+| `bild` | `datei`, `beschreibung` |
+| `zitat` | `zitat`: Marke in `zitate` |
+| `gespraech` | `zeilen`, `name`, `datum`: Zitat aus einem eigenen Gespräch |
+
+`inhalt`, jeder Punkt, jede Zelle und jede Zeile sind Listen aus Stücken: `{"text": …}` mit `fett`, `kursiv` oder `adresse` (ein
+Link), `{"quelle": 12}` (Fußnote) oder `{"zitat": "A12"}`. **Alles ist reiner Text und muss beim Einsetzen in HTML maskiert
+werden.** Leerzeichen am Rand eines Stücks gehören dazu.
+
+### Quellen
+
+`nummer`, `bezeichnung`, `adresse`, `seite` (`"7–8"` oder `null`), `original_sha256` (wenn die Quelle in einem Fall gespeichert ist,
+sonst `null`) und `belege`: Zitate aus der Recherche mit `wortlaut`, `seite`, `datum`, `original_sha256`.
+
+- Leere `belege` heißt: In Open Intelligence ist zu dieser Fußnote kein Zitat gespeichert. Beim ersten Altersvorsorge-Beitrag
+  stehen diese Zitate auf der Belegseite der Fassung f1.
+- Ein Beleg zeigt, dass das Zitat wörtlich in der Quelle steht. Er sagt nicht, dass es den Satz stützt oder dass es stimmt.
+
+## Was Denkgut beim Einlesen tun muss
+
+1. `format` prüfen, dann jede Datei gegen `manifest.json` (`files`: Pfad, Größe, SHA-256). Fehlt eine, ist eine zu viel oder
+   stimmt eine nicht: abbrechen.
+2. Bilder nur aus der Liste übernehmen, SVG nur als Bilddatei einbinden, nicht in die Seite einsetzen.
+3. Gibt es unter `seo.adresse` schon eine Fassung, entsteht die nächste Nummer daneben. Eine veröffentlichte Fassung wird nie
+   geändert; die kurze Adresse zeigt danach auf die neue, mit Änderungshinweis.
+4. Vorschau zeigen und auf die Freigabe der Herausgeberin warten.
+5. Kurz vor dem Hochladen in Open Intelligence nachsehen, ob das Paket noch gilt (steht auf der Seite des Artikels).
+
+## Was kein Paket entstehen lässt
+
+Freigabe fehlt oder gilt nicht mehr · Quelle gesperrt oder nicht zur Weitergabe erlaubt · Zitat aus einer übernommenen Recherche
+inzwischen gesperrt · gesperrter Wortlaut im Text, in den Angaben oder in einer Zeichnung · Fußnote ohne passende Zeile im
+Quellenverzeichnis · Suchtitel, Kurzbeschreibung oder Adresse fehlt · Bild fehlt, ist zu groß (über 8 MB) oder könnte etwas starten
+oder laden · Ordner der Rechercheaufträge fehlt · Programmmarken oder Auftragsnummern im Text · Zitat ohne Beleg.
+
+Nur ein Hinweis: PDF ohne Seitenzahl, Quelle ohne gespeichertes Zitat, Bild ohne Beschreibung, weggelassener Prüfteil.
+
+## Grenzen
+
+- Quellen, die in keinem Fall gespeichert sind, prüft das Programm nicht auf Sperren und ruft sie nicht auf.
+- Ob Tatsachen noch stimmen, prüft es nicht.
+- Auftragsnummern erkennt es nur in eigener Klammer, „(Nr. 12)“, nicht in „(vgl. Nr. 12)“.
+- Ist der Ordner eines alten Pakets verschoben, werden Bilder und Quellenangaben darin nicht mehr mit neuen Sperren verglichen.

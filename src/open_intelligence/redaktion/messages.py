@@ -7,6 +7,7 @@ matched against known forms; a message that matches none is shown unchanged, nev
 
 from __future__ import annotations
 
+import math
 import re
 
 from open_intelligence.data import sqlite_busy
@@ -137,6 +138,24 @@ _FIELD_NAMES: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^the label of Verlauf finding (\d+) of claim A(\d+)$", "die Bezeichnung des Verlaufsbefunds \\1 von A\\2"),
     (r"^the Fassung of Verlauf finding (\d+) of claim A(\d+)$", "die Fassung des Verlaufsbefunds \\1 von A\\2"),
     (r"^the purpose of the share$", "der Zweck der Teilung"),
+    (r"^the title of the case$", "der Titel des Falls"),
+    (r"^the question of the case$", "die Frage des Falls"),
+    (r"^the label of member (\d+)$", "die Bezeichnung des Dokuments \\1 im Fall"),
+    (r"^the note of member (\d+)$", "die Notiz zum Dokument \\1 im Fall"),
+    (r"^the link of member (\d+)$", "der Link des Dokuments \\1 im Fall"),
+    (r"^the query of search (\d+)$", "die Suchanfrage \\1"),
+    (r"^the note of search (\d+)$", "die Notiz zur Suche \\1"),
+    (r"^the recipient$", "der Empfänger"),
+    (r"^the hosting$", "der Ort der Veröffentlichung"),
+    (r"^the reason for the full text of (\S+)$", "die Begründung für den vollen Text von \\1"),
+    (r"^the link of ([ST]\d+)$", "der Link von \\1"),
+    (r"^the text of report (\d+)$", "der Text des Berichts \\1"),
+    (r"^the file name of report (\d+)$", "der Dateiname des Berichts \\1"),
+    (r"^the file name or record id of ([ST]\d+)$", "der Dateiname oder die Kennung von \\1"),
+    (r"^the case$", "der Fall"),
+    (r"^the text of picture (\S+)$", "die Beschriftung des Bildes \\1"),
+    (r"^the text$", "der Text"),
+    (r"^(\d+) more fields$", "\\1 weitere Angaben"),
     (r"^it$", "der Text"),
 )]
 
@@ -151,7 +170,24 @@ def _field_name(name: str) -> str:
     return text[:1].upper() + text[1:]
 
 
-_ONE_FIELD = (r"(?:the title of the collection|the title|the tools entry|the purpose of the share|the purpose|"
+_ONE_FIELD = (r"(?:the title of the case|"
+              r"the question of the case|"
+              r"the label of member \d+|"
+              r"the note of member \d+|"
+              r"the link of member \d+|"
+              r"the query of search \d+|"
+              r"the note of search \d+|"
+              r"the recipient|"
+              r"the hosting|"
+              r"the reason for the full text of \S+|"
+              r"the link of [ST]\d+|"
+              r"the text of report \d+|"
+              r"the text of picture \S+|"
+              r"the file name of report \d+|the file name or record id of [ST]\d+|"
+              r"the case|"
+              r"the text|"
+              r"\d+ more fields|"
+              r"the title of the collection|the title|the tools entry|the purpose of the share|the purpose|"
               r"the label of case document \S+|"
               r"the label of the Vorschrift \[\[.+?\]\](?: \(\d+\))?|the label of Verlauf finding \d+ of claim A\d+|"
               r"the Fassung of Verlauf finding \d+ of claim A\d+)")
@@ -187,6 +223,7 @@ def _passing_on_forms() -> list[tuple[str, str]]:
     return forms
 
 
+_DISCARDED = "Der Lauf ist als fehlgeschlagen verzeichnet; kein Vorschlag wurde gespeichert."
 _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     # the one rule for the fields beside the text (Paket 9, ``articles.field_obstacles``): the field, never its wording
     (rf"^{_FIELD} holds \[\[ \(also with invisible characters between\), which a page would show as the opening "
@@ -197,6 +234,24 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
      "{field:1} wiederholt den Wortlaut der gesperrten Aussage A\\2."),
     (rf"^{_FIELD} repeats the quote of hidden evidence (\d+)$",
      "{field:1} wiederholt das Zitat des gesperrten Belegs \\2."),
+    (rf"^{_FIELD} repeats the wording of hidden claim A(\d+) of the public area$",
+     "{field:1} wiederholt den Wortlaut der gesperrten Aussage A\\2 des öffentlichen Bereichs."),
+    (rf"^{_FIELD} repeats the quote of hidden evidence (\d+) of the public area$",
+     "{field:1} wiederholt das Zitat des gesperrten Belegs \\2 des öffentlichen Bereichs."),
+    (rf"^{_FIELD} cannot be checked against wording hidden in the public area now \((\w+)\); try again later$",
+     "{field:1}: derzeit nicht auf Wortlaut prüfbar, der im öffentlichen Bereich gesperrt ist (\\2); nichts wurde "
+     "entschieden. Bitte später erneut versuchen; bleibt es dabei, zeigt „knowledge verify“ ohne --workspace "
+     "auf der Kommandozeile den Grund."),
+    (rf"^{_FIELD} cannot be checked against wording hidden in the public area: the marks of its wordings are not "
+     r"complete \(.+\)$",
+     "{field:1}: nicht auf Wortlaut prüfbar, der im öffentlichen Bereich gesperrt ist, weil die Marken der Wortlaute "
+     "dort nicht vollständig sind; nichts wurde entschieden. „knowledge migrate“ auf der Kommandozeile, ohne "
+     "--workspace, legt sie neu an."),
+    (rf"^{_FIELD} cannot be checked against wording hidden in the public area: its knowledge database is not at the "
+     r"current version \(.+\)$",
+     "{field:1}: nicht auf Wortlaut prüfbar, der im öffentlichen Bereich gesperrt ist, weil dessen Wissensdatenbank "
+     "nicht auf dem heutigen Stand ist; nichts wurde entschieden. Eine ältere bringt „knowledge migrate“ auf der "
+     "Kommandozeile, ohne --workspace, auf den heutigen Stand."),
     (rf"^{_FIELD} repeats the wording of the shared claim of share (\S+)$",
      "{field:1} wiederholt den Wortlaut der geteilten Aussage (Teilung \\2); bitte in eigenen Worten."),
     (rf"^{_FIELD} cannot be checked against hidden wording now \(the marks of the wordings are not complete\); "
@@ -257,6 +312,7 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
      "Die gespeicherten Bytes des Originals stimmen nicht mit dem aufgezeichneten SHA-256 überein."),
     # the data that says what is blocked cannot be read (``data.blocks``, fail closed): its own sentence, not the one
     # of the originals' store (#207 Paket 12)
+    (r"^store_unavailable: (the text cannot be checked against wording hidden in the public area.+)$", "{any:1}"),
     (r"^store_unavailable: the blocks (?:of .+? )?cannot be read\b.*$",
      "Die Sperrdaten (was hier gesperrt ist) sind derzeit nicht lesbar; deshalb wird nichts davon gezeigt oder "
      "weitergegeben. Auf der Kommandozeile zeigt „knowledge verify“, welche Datenbank betroffen ist."),
@@ -320,7 +376,7 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^label the passage first .*$", "Zuerst die Passage kennzeichnen ({: .tatsache} … am Ende)."),
     (r"^say what must change \(note\)$", "Bei „ändern“ bitte in der Notiz sagen, was sich ändern soll."),
     (r"^passage (\d+) is hidden \((.+)\); write a new version without it$",
-     "Passage \\1 ist gesperrt (\\2); eine neue Version ohne sie schreiben."),
+     "Passage \\1 ist gesperrt ({any:2}); eine neue Version ohne sie schreiben."),
     (r"^article (\S+) has no passage (\d+)$", "Artikel \\1 hat keine Passage \\2."),
     (r"^article (\S+) has no version (\d+)$", "Artikel \\1 hat keine Version \\2."),
     (r"^article (\S+) has no version$", "Artikel \\1 hat noch keine Version."),
@@ -632,6 +688,10 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
      "öffentliche Website; kein Verbot bekannt (Impressum und Nutzungsbedingungen nicht geprüft)"),
     (r"^the protection level can only be made stricter \((\w+) -> (\w+) refused\)$",
      "Die Schutzstufe kann nur verschärft werden („\\1“ → „\\2“ abgelehnt)."),
+    (r"^passage (\d+) cites claim A(\d+), which does not exist and may not be used in an article$",
+     "Passage \\1 zitiert A\\2; diese Aussage gibt es nicht"),
+    (r"^a line stands as \[gesperrt\]: replace or delete it$",
+     "An einer Stelle steht noch „[gesperrt]“. Bitte diese Zeile ersetzen oder löschen, dann noch einmal speichern."),
     (r"^cites claim A(\d+), which does not exist$", "zitiert A\\1, die es nicht gibt"),
     (r"^cites claim A(\d+) \((.+)\)$", "zitiert A\\1 ({any:2})"),
     (r"^rests on withdrawn or blocked evidence \(text not released\)$",
@@ -639,6 +699,59 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^permission of a source not checkable$", "Berechtigung einer Quelle derzeit nicht prüfbar"),
     (r"^repeats the wording of hidden claim A(\d+)$", "wiederholt den Wortlaut der gesperrten Aussage A\\1"),
     (r"^repeats the quote of hidden evidence (\d+)$", "wiederholt das Zitat des gesperrten Belegs \\1"),
+    (r"^repeats the wording of hidden claim A(\d+) of the public area$",
+     "wiederholt den Wortlaut der gesperrten Aussage A\\1 des öffentlichen Bereichs"),
+    (r"^repeats the quote of hidden evidence (\d+) of the public area$",
+     "wiederholt das Zitat des gesperrten Belegs \\1 des öffentlichen Bereichs"),
+    # what a passage, a cited or shared claim or a quote mark hands on (``KnowledgeStore.hands_on_hidden``)
+    (r"^passage (\d+) is hidden \((repeats .+ of the public area)\)$", "Passage \\1 {any:2} und ist gesperrt."),
+    (r"^version (\d+) cannot be restored: (.+)$", "Version \\1 lässt sich nicht wiederherstellen: {any:2}"),
+    (r"^the (comment|resolution note) (repeats .+ of the public area); write it without that wording .*$",
+     "Die Notiz {any:2}. Bitte ohne diesen Wortlaut schreiben und stattdessen die Nummer der Aussage oder des Belegs "
+     "nennen."),
+    (r"^the title of a collection stands as \[gesperrt\].*$",
+     "„[gesperrt]“ steht nur an der Stelle des Titels und wird nicht gespeichert. Der Titel ist gesperrt oder lässt "
+     "sich gerade nicht prüfen. Bitte den Titel selbst eingeben oder später noch einmal speichern."),
+    (r"^passage (\d+) (repeats .+ of the public area) and may not be used in an article$",
+     "Passage \\1 {any:2}; so wird sie nicht gespeichert. Bitte in eigenen Worten schreiben oder weglassen."),
+    (r"^the quote of hidden evidence (\d+) of the public area$", "des gesperrten Belegs \\1 des öffentlichen Bereichs"),
+    (r"^the quote of hidden evidence (\d+)$", "des gesperrten Belegs \\1"),
+    (r"^its text (cannot be checked against wording hidden in the public area.+)$", "{any:1}"),
+    (r"^its quote \(evidence (\d+)\) is, lies within or holds (the quote of hidden evidence \d+(?: of the public area)?) "
+     r"\(.+ the place cannot be compared\)$",
+     "ihr Zitat (Beleg \\1) lässt sich nicht mit der Stelle {any:2} vergleichen, dessen Wortlaut derzeit nicht lesbar ist"),
+    (r"^\[\[(.+?)\]\]: the quoted place is, lies within or holds (the quote of hidden evidence \d+(?: of the public "
+     r"area)?) \(.+ the place cannot be compared\)$",
+     "[[\\1]]: Das Zitat lässt sich nicht mit der Stelle {any:2} vergleichen, dessen Wortlaut derzeit nicht lesbar ist."),
+    # hidden only because the public area cannot be asked now (``articles.not_asked``)
+    (r"^cannot be checked against wording hidden in the public area now \((\w+)\); try again later$",
+     "derzeit nicht auf Wortlaut prüfbar, der im öffentlichen Bereich gesperrt ist (\\1); „knowledge verify“ ohne "
+     "--workspace auf der Kommandozeile zeigt den Grund"),
+    (r"^cannot be checked against wording hidden in the public area: the marks of its wordings are not complete \(.+\)$",
+     "nicht auf Wortlaut prüfbar, der im öffentlichen Bereich gesperrt ist, weil die Marken der Wortlaute dort nicht "
+     "vollständig sind; „knowledge migrate“ auf der Kommandozeile, ohne --workspace, legt sie neu an"),
+    (r"^cannot be checked against wording hidden in the public area: its knowledge database is not at the current "
+     r"version \(.+\)$",
+     "nicht auf Wortlaut prüfbar, der im öffentlichen Bereich gesperrt ist, weil dessen Wissensdatenbank nicht auf dem "
+     "heutigen Stand ist; „knowledge migrate“ auf der Kommandozeile, ohne --workspace, bringt eine ältere darauf"),
+    (r"^version (\d+) (cannot be checked against wording hidden in the public area.+?)(?:; no preview|; it cannot be "
+     r"exported)$", "Version \\1 ist {any:2}. Deshalb wird nichts ausgegeben."),
+    (r"^its text (repeats .+)$", "ihr Text {any:1}"),
+    (r"^its quote \(evidence (\d+)\) is, lies within or holds (.+)$",
+     "ihr Zitat (Beleg \\1) steht an der Stelle {any:2}"),
+    (r"^the cited claim A(\d+) hands on hidden wording: its text (cannot be checked against.+?)(?:; reword the claim or "
+     r"lift the cause of the block)?$", "Die zitierte Aussage A\\1 ist {any:2}."),
+    (r"^claim (\d+) hands on hidden wording \(its text (cannot be checked against.+)\); it is not shared$",
+     "A\\1 ist {any:2}; sie wird nicht geteilt."),
+    (r"^the cited claim A(\d+) hands on hidden wording: (.+); reword the claim or lift the cause of the block$",
+     "Die zitierte Aussage A\\1 gibt gesperrten Wortlaut weiter: {any:2}. Bitte die Aussage neu fassen oder den "
+     "Grund der Sperre beheben."),
+    (r"^the cited claim A(\d+) hands on hidden wording: (.+)$",
+     "Die zitierte Aussage A\\1 gibt gesperrten Wortlaut weiter: {any:2}."),
+    (r"^claim (\d+) hands on hidden wording \((.+)\); it is not shared$",
+     "A\\1 gibt gesperrten Wortlaut weiter ({any:2}); sie wird nicht geteilt."),
+    (r"^\[\[(.+?)\]\]: the quoted place is, lies within or holds (.+)$",
+     "[[\\1]]: Das Zitat steht an der Stelle {any:2}."),
     (r"^(\d+) passages hidden$", "\\1 Passagen gesperrt"),
     (r"^the whole version is hidden$", "die ganze Version ist gesperrt"),
     (r"^the title is hidden$", "der Titel ist gesperrt"),
@@ -672,10 +785,265 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^not reviewed$", "noch nicht geprüft"),
     (r"^no label$", "keine Kennzeichnung"),
     (r"^review lapsed .*$", "Prüfung verfallen: Text, Kontext oder Belege haben sich geändert"),
+    # a flowing text with locked quotes (ADR-082): the rules of its body, its locked quotes, its hints
+    (r"^a flowing text has exactly one title: .*$",
+     "Ein Fließtext hat genau einen Titel: eine Überschrift der Ebene 1 („# …“) mit Text."),
+    (r"^a flowing text cites a document only through a locked quote .*$",
+     "Ein Fließtext zitiert ein Dokument nur über ein gesperrtes Zitat ([[A<Nummer>]] einer wörtlichen Aussage); "
+     "eine Quellenmarke ist darin nicht möglich."),
+    (r"^a locked quote is cited as \[\[A<number>\]\] alone: .*$",
+     "Ein gesperrtes Zitat wird nur als [[A<Nummer>]] zitiert: sein Wortlaut kommt aus dem gespeicherten Original, "
+     "ein angezeigter Text ist nicht möglich."),
+    (r"^a flowing text cites no share .*$", "Ein Fließtext zitiert keine Teilung ([[G:…]])."),
+    (r"^a block quote of a flowing text is one locked quote .*$",
+     "Ein Blockzitat im Fließtext ist ein gesperrtes Zitat ([[A<Nummer>]] allein) oder ein Interviewzitat, das "
+     "nichts zitiert und dessen letzte Zeile „— Name, JJJJ-MM-TT“ lautet."),
+    # with its ending only: the bare sentence is the one of an ordinary article (``Articles._changed_since``)
+    (r"^claim A(\d+) is not usable now; a flowing text cites only locked quotes$",
+     "A\\1 ist derzeit nicht verwendbar; ein Fließtext zitiert nur gesperrte Zitate."),
+    (r"^claim A(\d+) is no verbatim claim: .*$",
+     "A\\1 ist keine wörtliche Aussage: nur ein Wort für Wort aus einem gespeicherten Original übernommenes Zitat "
+     "ist ein gesperrtes Zitat."),
+    (r"^claim A(\d+) does not rest on exactly one quote\b.*$", "A\\1 beruht nicht auf genau einem Zitat."),
+    (r"^claim A(\d+) is not verbatim: .*$",
+     "A\\1 ist nicht wörtlich belegt: das Zitat steht nicht mehr an der gespeicherten Stelle."),
+    (r"^claim A(\d+) cannot be verified now\b.*$",
+     "Das Zitat von A\\1 lässt sich jetzt nicht prüfen (Textfassung oder Original nicht lesbar, oder das Zitat "
+     "ist gesperrt)."),
+    (r"^the source of claim A(\d+) may not be passed on: (.+)$",
+     "Die Quelle von A\\1 darf nicht weitergegeben werden: {any:2}"),
+    (r"^(\d+) hints or proposals are not decided, e\.g\. (\d+); .*$",
+     "\\1 Hinweise oder Vorschläge sind noch nicht entschieden (zum Beispiel Nr. \\2); bitte jeden übernehmen "
+     "oder so lassen."),
+    (r"^hint (\d+) proposes no new wording; it can only be left as it is$",
+     "Hinweis \\1 schlägt keinen neuen Wortlaut vor; er lässt sich nur so lassen."),
+    (r"^the passage of proposal (\d+) \(version (\d+)\) is not found unchanged in version (\d+); .*$",
+     "Die Passage zu Vorschlag \\1 (Version \\2) steht in Version \\3 nicht mehr unverändert; er lässt sich "
+     "nur so lassen."),
+    (r"^(?:no review of a passage|no joint review): a flowing text .*$",
+     "Ein Fließtext hat keine Prüfung einzelner Passagen."),
+    (r"^(?:no preview: )?a flowing text \(ADR-082\) cannot be exported or previewed yet: .*$",
+     "Ein Fließtext lässt sich noch nicht exportieren oder als Vorschau zeigen: die freigegebene Seite eines "
+     "Artikels sagt, jede Passage sei einzeln geprüft, und das gilt für ihn nicht."),
+    (r"^a quote of a source of this package is hidden now or its text changed$",
+     "Ein Zitat aus einer Quelle dieses Pakets ist inzwischen gesperrt, oder sein Text hat sich geändert."),
+    (r"^what this package shows beside its text repeats hidden wording or cannot be checked now$",
+     "In den Quellenangaben oder Bildern dieses Pakets steht inzwischen gesperrter Wortlaut, oder das lässt sich gerade "
+     "nicht prüfen."),
+    (r"^what this package shows beside its text cannot be checked now$",
+     "Die Quellenangaben und Bilder dieses Pakets lassen sich gerade nicht prüfen."),
+    (r"^a source of this package is blocked now$", "Eine Quelle dieses Pakets ist inzwischen gesperrt."),
+    (r"^a quote of a source of this package cannot be checked now$",
+     "Ein Zitat aus einer Quelle dieses Pakets lässt sich gerade nicht prüfen."),
+    (r"^a flowing text \(ADR-082\) cannot be part of a collection yet: .*$",
+     "Ein Fließtext kann noch kein Teil einer Sammlung sein."),
+    (r"^this article is a flowing text; .*$",
+     "Dieser Artikel ist ein Fließtext; eine Version eines gewöhnlichen Artikels (eine importierte Datei, eine "
+     "übernommene Aussage) kann nicht folgen."),
+    (r"^this article has versions of an ordinary article; a flowing text is a new article$",
+     "Dieser Artikel hat Versionen eines gewöhnlichen Artikels; ein Fließtext ist ein neuer Artikel."),
+    # the draft of a flowing text for a model (ADR-082): what a writer or a checker reports, and why nothing was sent
+    (r"^flowing draft \((?:writer|checker|styler)\): not sent: (.+)$",
+     "Nichts wurde an das Modell gesendet: {reasons:1}"),
+    (r"^flowing draft \((?:writer|checker|styler)\): not sent$", "Nichts wurde an das Modell gesendet."),
+    # why the cost rule did not send an order (``knowledge.flowcost``), the missing key, the missing consent
+    (r"^no price per million tokens is configured for the model, so the cost of this order cannot be bounded$",
+     "Für das Modell ist kein Preis je Million Token eingerichtet; die Kosten lassen sich so nicht begrenzen. "
+     "Trage die Preise mit scripts/claude-schluessel.sh ein."),
+    (r"^an order to a model outside this machine needs an upper limit of its cost$",
+     "Ein Auftrag an ein Modell außerhalb dieses Rechners braucht eine Obergrenze für seine Kosten (im Kommando: "
+     "--hoechstens-usd BETRAG, zum Beispiel --hoechstens-usd 0,50)."),
+    (r"^the upper limit of the cost of an order is an amount above zero$",
+     "Die Obergrenze für die Kosten eines Auftrags ist ein Betrag über null (im Kommando: --hoechstens-usd "
+     "BETRAG, zum Beispiel --hoechstens-usd 0,50)."),
+    # the quotes of the order that rest on the original a refusal names (``flowroles._of_claims``)
+    (r"^claims (A\d+): (original .+)$", "Zitat \\1: {any:2}"),
+    (r"^claims (A\d+(?:, A\d+)+): (original .+)$", "Zitate \\1: {any:2}"),
+    (r"^a first draft is already proposed \(proposal (\d+)\); adopt it or reject it before another one is "
+     r"ordered$",
+     "Für diesen Text liegt schon ein erster Entwurf als Vorschlag vor (Nummer \\1). Übernimm ihn oder lehne ihn "
+     "ab; erst danach kann ein neuer bestellt werden."),
+    # what a person meets on the command line of a flowing text (``redaktion.fliesstext_cli``)
+    (r"^no proposal (\d+)$", "Es gibt keinen Vorschlag und keinen Hinweis mit der Nummer \\1."),
+    (r"^proposal (\d+) is already decided$", "Vorschlag \\1 ist schon entschieden."),
+    (r"^no claim (\d+) in .+$", "Es gibt keine Aussage A\\1 in diesem Bereich."),
+    (r"^no case (\S+) in .+$", "Es gibt keinen Fall \\1 in diesem Bereich."),
+    (r"^case (\S+) has no confirmed document (\S+)$", "Der Fall \\1 hat kein bestätigtes Dokument \\2."),
+    (r"^the quote was not found verbatim in the stored text; a verbatim claim needs a verified quote$",
+     "Das Zitat steht so nicht im gespeicherten Text. Eine wörtliche Aussage braucht ein Zitat, das Wort für "
+     "Wort stimmt."),
+    (r"^no such workspace; create it with 'workspace create'$", "Diesen Arbeitsbereich gibt es nicht."),
+    (r"^a model name is required \(--model or OI_MODEL\)$", "Der Name des Modells fehlt."),
+    (r"^no model endpoint configured \(--base-url or OI_MODEL_BASE_URL\)$", "Die Adresse des Modells fehlt."),
+    (r"^(OI_MODEL\w*) must be a number$", "\\1 ist keine Zahl."),
+    (r"^(.+): No such file or directory$", "Die Datei \\1 gibt es nicht."),
+    (r"^(.+): the instruction is no UTF-8 text$", "Die Datei \\1 ist kein Text in UTF-8."),
+    (r"^the order could cost up to (\d+)\.(\d+) USD \((\d+) requests of at most (\d+) input and (\d+) output tokens "
+     r"each\), the limit is (\d+)\.(\d+) USD$",
+     "Der Auftrag könnte bis zu \\1,\\2 US-Dollar kosten (höchstens \\3 Anfragen mit je höchstens \\4 Eingabe- und "
+     "\\5 Ausgabe-Token); deine Obergrenze ist \\6,\\7 US-Dollar."),
+    (r"^no key is configured for the model$",
+     "Für das Modell ist kein Schlüssel hinterlegt. Trage ihn mit scripts/claude-schluessel.sh ein."),
+    (r"^operator authority does not permit external-process$",
+     "Deine Erlaubnis für diesen einen Auftrag fehlt: Das Modell läuft außerhalb dieses Rechners (im Kommando: "
+     "--extern-erlauben)."),
+    (r"^model error \(([a-z_]+)\)$", "der Zugang zum Modell meldet einen Fehler (\\1)."),
+    (r"^flowing draft \((?:writer|checker|styler)\): the instruction has at most (\d+) characters$",
+     "Die Anweisung an das Modell hat höchstens \\1 Zeichen."),
+    (r"^flowing draft \((?:writer|checker|styler)\): claims are offered to the writer only$",
+     "Zitate werden nur dem schreibenden Modell angeboten."),
+    (r"^flowing draft \((?:writer|checker|styler)\): a model is named by its configuration$",
+     "Das Modell ist nicht eingerichtet."),
+    (r"^flowing draft \((?:writer|checker|styler)\): model error \(auth\)$",
+     "Der Anbieter hat den Schlüssel nicht angenommen (auth). Trage ihn mit scripts/claude-schluessel.sh neu "
+     "ein. Der Lauf ist als fehlgeschlagen verzeichnet; am Text wurde nichts geändert."),
+    (r"^flowing draft \((?:writer|checker|styler)\): model error \(not_found\)$",
+     "Der Anbieter kennt dieses Modell oder diese Adresse nicht (not_found). Prüfe den Namen des Modells mit "
+     "scripts/claude-schluessel.sh. Der Lauf ist als fehlgeschlagen verzeichnet; am Text wurde nichts geändert."),
+    (r"^flowing draft \((?:writer|checker|styler)\): model error \(truncated\)$",
+     "Das Modell hat die erlaubte Länge seiner Antwort verbraucht, bevor es Text schrieb (truncated). Der Lauf "
+     "ist als fehlgeschlagen verzeichnet; am Text wurde nichts geändert."),
+    (r"^flowing draft \((?:writer|checker|styler)\): model error \(refused\)$",
+     "Das Modell hat den Auftrag abgelehnt (refused). Der Lauf ist als fehlgeschlagen verzeichnet; am Text wurde "
+     "nichts geändert."),
+    (r"^flowing draft \((?:writer|checker|styler)\): model error \(([a-z_]+)\)$",
+     "Das Modell hat nicht geantwortet oder einen Fehler gemeldet (\\1). Der Lauf ist als fehlgeschlagen "
+     "verzeichnet; am Text wurde nichts geändert."),
+    # why an answer was discarded (``flowroles``: W1 to W4, C1 to C4): the reason in words, the rule behind it
+    (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(W1: .*\)$",
+     "Die Antwort des Modells wurde verworfen: Sie war leer oder zu lang (Regel W1). " + _DISCARDED),
+    (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(W2: .*\)$",
+     "Die Antwort des Modells wurde verworfen: Sie bricht mitten im Text ab, weil die erlaubte Länge der Antwort "
+     "erreicht war (Regel W2). " + _DISCARDED),
+    (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(W3: .*\)$",
+     "Die Antwort des Modells wurde verworfen: Sie nennt ein Zitat, das dem Modell nicht angeboten war (Regel W3). "
+     + _DISCARDED + " Du kannst es noch einmal versuchen."),
+    (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(W4: .*\)$",
+     "Die Antwort des Modells wurde verworfen: Mit ihr würde der Text die Regeln eines Fließtexts verletzen, etwa "
+     "durch eine zweite Überschrift der Ebene 1 oder durch eine Passage, die keine einzelne Passage ist "
+     "(Regel W4). " + _DISCARDED),
+    (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(C1: .*\)$",
+     "Die Antwort des Modells wurde verworfen: Sie hat nicht die verlangte Form einer Liste von Hinweisen "
+     "(Regel C1). " + _DISCARDED + " Du kannst es noch einmal versuchen."),
+    (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(C2: .*\)$",
+     "Die Antwort des Modells wurde verworfen: Sie enthält zu viele Hinweise oder einen Hinweis in falscher Form "
+     "(Regel C2). " + _DISCARDED),
+    (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(C3: .*\)$",
+     "Die Antwort des Modells wurde verworfen: Ein Hinweis nennt eine Passage, die es nicht gibt, eine unbekannte "
+     "Art oder hat keine brauchbare Erklärung (Regel C3). " + _DISCARDED + " Du kannst es noch einmal versuchen."),
+    (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(C4: .*\)$",
+     "Die Antwort des Modells wurde verworfen: Ein vorgeschlagener neuer Wortlaut ist kein Text (Regel C4). "
+     + _DISCARDED),
+    (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(S1: .*\)$",
+     "Die Antwort des Modells wurde verworfen: Es hat ein Zitat aus einem deiner Gespräche verändert oder jemandem neue "
+     "Worte zugeschrieben (Regel S1). "
+     + _DISCARDED),
+    (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(S2: .*\)$",
+     "Die Antwort des Modells wurde verworfen: Eine Stelle, die du selbst geschrieben hast, eine Tabelle oder ein Bild "
+     "fehlte darin oder stand doppelt (Regel S2). " + _DISCARDED + " Du kannst es noch einmal versuchen."),
+    (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(S3: .*\)$",
+     "Die Antwort des Modells wurde verworfen: Sie nennt eine Internetadresse, die nicht in deinem Text stand (Regel S3). "
+     + _DISCARDED),
+    (r"^(?:flowing draft \(styler\): not sent: )?every sentence of this text is the author's own .*$",
+     "Diesen Text hast du ganz selbst geschrieben. Er bleibt Wort für Wort stehen, deshalb gibt es nichts umzuschreiben."),
+    (r"^(?:flowing draft \(styler\): not sent: )?the text holds a mark that belongs to the program .*$",
+     "In deinem Text steht eine Marke wie [[E1]] oder [[Q1]]. Die braucht das Programm selbst. Nimm sie heraus."),
+    (r"^the field (.+) has at most (\d+) characters$", "Das Feld „\1“ hat höchstens \2 Zeichen."),
+    (r"^the address of a page holds small letters, digits and hyphens only$",
+     "Die Adresse der Seite besteht nur aus Kleinbuchstaben, Ziffern und Bindestrichen, zum Beispiel "
+     "altersvorsorgedepot-2027."),
+    (r"^proposal (\d+) was made from wording that is hidden now; it can only be rejected$",
+     "Die Fassung \\1 entstand aus Wortlaut, der inzwischen gesperrt ist. Du kannst sie nur verwerfen."),
+    (r"^OI_MODEL_PROVIDER must be one of: (.+)$", "Als Anbieter des Modells ist nur möglich: \\1."),
+    (r"^plain HTTP is only allowed for .*$",
+     "Die Adresse des Modells muss mit https beginnen; ohne Verschlüsselung geht es nur auf diesem Rechner."),
+    (r"^what is hidden here has changed since the question was asked, or cannot be checked now; ask again$",
+     "Inzwischen hat sich geändert, was hier gesperrt ist, oder es lässt sich gerade nicht prüfen. Stelle die Frage noch "
+     "einmal."),
+    (r"^follow-up question: stopped before a further request: (.+)$",
+     "Eine Anfrage blieb ohne Antwort und wurde nicht wiederholt: {any:1}"),
+    (r"^flowing draft \((?:writer|checker|styler)\): stopped before a further request: (.+)$",
+     "Eine Anfrage blieb ohne Antwort und wurde nicht wiederholt: {reasons:1} Am Text wurde nichts geändert."),
+    (r"^claim A(\d+)[ :,].*; only locked quotes go to a model with a draft$",
+     "Das feste Zitat A\\1 ist zurzeit nicht verwendbar, etwa weil es inzwischen gesperrt ist."),
+    (r"^claim A(\d+), which this text uses or used, may not be shown.*$",
+     "Aussage A\\1 kommt in diesem Text oder einer früheren Version vor und darf nicht mehr gezeigt werden."),
+    (r"^claim A(\d+) may not be sent: .*$", "Aussage A\\1 darf nicht gesendet werden, weil sie gesperrten Wortlaut enthält."),
+    (r"^the evidence of claim A(\d+) changed while the request was made.*$",
+     "Der Beleg von Aussage A\\1 hat sich inzwischen geändert."),
+    (r"^a share claim A(\d+) rests on may not be used here now$",
+     "Die Teilung, auf der Aussage A\\1 beruht, darf hier zurzeit nicht genutzt werden."),
+    # a short question about a result of a reading (``knowledge.lesung_frage``)
+    (r"^follow-up question: not sent: (.+)$", "Nichts wurde an das Modell gesendet: {any:1}"),
+    (r"^no entry that may be sent holds a word of the question$",
+     "Kein Eintrag, der gesendet werden darf, enthält ein Wort deiner Frage. Frage mit anderen Wörtern oder lege einen "
+     "neuen Rechercheauftrag an."),
+    (r"^follow-up question: model error \(auth\)$",
+     "Der Anbieter hat den Schlüssel nicht angenommen (auth). Trage ihn mit scripts/claude-schluessel.sh neu ein und "
+     "starte die Redaktion neu."),
+    (r"^follow-up question: model error \(truncated\)$",
+     "Das Modell hat die erlaubte Länge seiner Antwort verbraucht, bevor es etwas schrieb (truncated). Stelle eine "
+     "engere Frage."),
+    (r"^follow-up question: model error \((\w+)\)$",
+     "Das Modell hat nicht geantwortet oder einen Fehler gemeldet (\\1). Es gibt keine Antwort."),
+    (r"^follow-up question: the answer was refused \(Q1: .*\)$",
+     "Die Antwort des Modells wurde verworfen: Sie war abgebrochen oder hatte nicht die verlangte Form (Regel Q1)."),
+    (r"^follow-up question: the answer was refused \(Q2: .*\)$",
+     "Die Antwort des Modells wurde verworfen: Ein Absatz stützte sich auf keinen der gesendeten Einträge (Regel Q2)."),
+    (r"^follow-up question: the answer was refused \(Q3: .*\)$",
+     "Die Antwort des Modells wurde verworfen: Sie enthielt eigene Anführungszeichen oder Marken. Zitate setzt nur das "
+     "Programm (Regel Q3)."),
+    (r"^follow-up question: the answer could not be kept$",
+     "Das Modell hat geantwortet, aber die Antwort ließ sich nicht ablegen. Prüfe, ob auf der Festplatte Platz ist."),
+    (r"^follow-up question: the proof of the run could not be recorded; .*$",
+     "Der Nachweis der Anfrage ließ sich nicht speichern, deshalb wurde die Antwort nicht behalten. Vielleicht wurde "
+     "inzwischen ein Dokument gelöscht."),
+    (r"^the text is at version (\d+) now, the order was made for version (\d+); .*$",
+     "Der Text hat inzwischen Version \\1, der Auftrag galt Version \\2. Sieh dir den Text noch einmal an."),
+    (r"^a proposal for this text is still open \(proposal (\d+)\); .*$",
+     "Zu diesem Text ist noch ein Vorschlag offen (Nummer \\1). Übernimm ihn oder lehne ihn ab, bevor du einen "
+     "neuen bestellst."),
+    (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \((\w+): .*\)$",
+     "Die Antwort des Modells wurde verworfen (Regel \\1). " + _DISCARDED),
+    (r"^flowing draft \((?:writer|checker|styler)\): the answer could not be stored$",
+     "Die Antwort des Modells konnte nicht gespeichert werden; am Text wurde nichts geändert."),
+    (r"^flowing draft \((?:writer|checker|styler)\): the answer was not stored; the run is recorded as failed$",
+     "Die Antwort des Modells wurde nicht gespeichert (der Text wurde inzwischen geändert oder freigegeben, oder "
+     "ein Vorschlag darf nicht gespeichert werden). Der Lauf ist als fehlgeschlagen verzeichnet."),
+    (r"^flowing draft \((?:writer|checker|styler)\): whether the answer was stored is not certain; .*$",
+     "Beim Speichern der Antwort des Modells trat ein Fehler auf. Ob der Lauf und seine Vorschläge gespeichert "
+     "wurden, ist nicht sicher; bitte die Vorschläge am Text ansehen."),
+    (r"^flowing draft \((?:writer|checker|styler)\): the proof of the run could not be recorded; .*$",
+     "Der Nachweis des Modelllaufs konnte nicht geschrieben werden; von der Antwort wurde nichts behalten."),
+    (r"^version (\d+) of (\S+): only the draft of a flowing text \(ADR-082\) goes to a model for writing and "
+     r"checking$", "Nur der Entwurf eines Fließtexts geht zum Schreiben und Prüfen an ein Modell."),
+    (r"^only the draft of a flowing text \(ADR-082\) goes to a model for writing and checking$",
+     "Nur der Entwurf eines Fließtexts geht zum Schreiben und Prüfen an ein Modell."),
+    (r"^version (\d+) of (\S+) is no draft now \(.*\); only a draft goes to a model$",
+     "Version \\1 ist kein Entwurf mehr (freigegeben, zurückgezogen, oder es gibt eine neuere Version); nur ein "
+     "Entwurf geht an ein Modell."),
+    (r"^version (\d+) of (\S+) was not prepared for a request to a model$",
+     "Version \\1 wurde nicht für eine Anfrage an ein Modell vorbereitet."),
+    (r"^version (\d+) of (\S+) holds hidden wording \(.*\); nothing of it is sent to a model$",
+     "Version \\1 enthält gesperrten Wortlaut (eine Passage, der Titel oder Wortlaut über Passagen hinweg); "
+     "nichts davon wird an ein Modell gesendet."),
+    (r"^version (\d+) of (\S+) breaks the rules of a flowing text; save it anew first$",
+     "Version \\1 verletzt die Regeln eines Fließtexts; bitte zuerst neu speichern."),
+    (r"^a first draft is written for a flowing text that holds its title only; .*$",
+     "Ein erster Entwurf wird nur für einen Fließtext geschrieben, der allein aus seinem Titel besteht; bitte die "
+     "Passage nennen, die neu geschrieben werden soll."),
+    (r"^passage (\S+) is hidden or no passage of version (\d+)$",
+     "Passage \\1 ist gesperrt oder keine Passage von Version \\2."),
+    (r"^this was resolved for a request to a model; nothing of it leaves as an output$",
+     "Dieser Entwurf wurde für eine Anfrage an ein Modell bereitgestellt; er wird nicht ausgegeben."),
 )]
 STATUS = {"draft": "Entwurf", "in_review": "in fachlicher Prüfung", "approved": "freigegeben",
           "withdrawn": "zurückgezogen"}
-_SLOT = re.compile(r"\{(label|status|state|problem|any|field):(\d)\}")
+_SLOT = re.compile(r"\{(label|status|state|problem|any|reasons|field):(\d)\}")
+
+
+# Where the next reason begins in „a; b; c“ (``FlowModelSubject``; several of them hold a semicolon themselves).
+_REASONS = re.compile(r"; (?=(?:version \d+ of \S+|nothing of version \d+|(?:the evidence of |a share )?claim A\d+)[ :,])")
 
 
 def german(message: str) -> str:
@@ -694,6 +1062,9 @@ def german(message: str) -> str:
                 return STATUS.get(value, value)
             if kind == "state":
                 return _state(value)
+            if kind == "reasons":
+                return " ".join(dict.fromkeys(one if one[-1:] in ".!?" else f"{one}." for one in map(
+                    german, _REASONS.split(value))))
             if kind == "field":
                 return _field_name(value)
             return german(value)
@@ -703,3 +1074,145 @@ def german(message: str) -> str:
 
 def german_list(messages) -> list[str]:
     return [german(m) for m in messages]
+
+
+# -- the writer and the checker of a flowing text on the command line (``redaktion.fliesstext_cli``) ---------------
+
+FLOW_ROLES = {"writer": "Schreiber", "checker": "Prüfer", "styler": "Neue Fassung"}
+FLOW_ENDPOINTS = {"external": "außerhalb dieses Rechners", "administratively trusted": "als eigene Technik eingetragen",
+                  "local": "lokal"}
+FLOW_COST_UNKNOWN = "Kosten unbekannt"
+# after a failed run without counts: the request may have been answered and billed, or never have arrived
+FLOW_COST_NOT_REPORTED = (FLOW_COST_UNKNOWN + ": Zu diesem Lauf wurde kein Verbrauch gemeldet. Die Anfrage kann "
+                          "trotzdem berechnet worden sein.")
+FLOW_DECISIONS = {"adopted": "übernommen", "rejected": "abgelehnt"}
+
+
+_USAGE_FORMS = [(re.compile(p), g) for p, g in (
+    (r"^the following arguments are required: (.+)$", "Im Kommando fehlt: \\1."),
+    (r"^one of the arguments (.+) is required$", "Im Kommando fehlt eine dieser Angaben: \\1."),
+    (r"^unrecognized arguments: (.+)$", "Das gehört nicht in dieses Kommando: \\1. Jede Angabe wird ganz "
+                                        "ausgeschrieben."),
+    (r"^argument (\S+): invalid int value: '(.*)'$", "\\1 ist eine Zahl, nicht „\\2“."),
+    (r"^argument (\S+): invalid _amount value: '(.*)'$", "\\1 ist ein Betrag in US-Dollar, zum Beispiel 0,50, "
+                                                         "nicht „\\2“."),
+    (r"^argument (\S+): ein Betrag .*$", "\\1 ist ein Betrag in US-Dollar, zum Beispiel 0,50."),
+    (r"^argument (\S+): expected one argument$", "Nach \\1 fehlt die Angabe."),
+    (r"^argument (\S+): not allowed with argument (\S+)$", "\\1 und \\2 gehen nicht zusammen."),
+    (r"^argument (\S+): invalid choice: '(.*)' \(choose from (.+)\)$", "„\\2“ gibt es bei \\1 nicht; möglich "
+                                                                       "ist: \\3."),
+)]
+
+
+def flow_usage(message: str) -> str:
+    """What the command line of a flowing text says about a command it cannot read (the sentences of argparse);
+    one it does not know is said as it is, after a German lead."""
+    for pattern, wording in _USAGE_FORMS:
+        match = pattern.match(message)
+        if match:
+            return match.expand(wording)
+    return f"Das Kommando ist so nicht zu lesen ({message})."
+
+
+def flow_decision_line(done: dict) -> str:
+    """What deciding a proposal or a hint says (``Articles.decide``)."""
+    said = f"Vorschlag {done['proposal']}: {FLOW_DECISIONS.get(done['decision'], done['decision'])}"
+    return said + (". Der Text hat eine neue Version." if done.get("version") else ". Der Text bleibt, wie er ist.")
+
+
+def usd(value) -> str:
+    """An amount in US dollars with four decimals, as a German text."""
+    return f"{value:.4f}".replace(".", ",")
+
+
+def _usd_up(value) -> str:
+    """An upper bound: rounded up, never down."""
+    return usd(math.ceil(round(value * 10000, 6)) / 10000)
+
+
+def flow_estimate_lines(result: dict) -> list[str]:
+    """What an estimate of a writer's or a checker's order says (``flowroles`` with ``estimate_only``): to whom
+    what would go, the upper bounds, and whether the order would be sent."""
+    est, local = result["estimate"], result["endpoint"] == "local"
+    priced = est["usd_max"] is not None
+    one = f"höchstens {_usd_up(est['request_usd_max'])} US-Dollar" if priced else "keine Preise eingerichtet"
+    whole = f"höchstens {_usd_up(est['usd_max'])} US-Dollar" if priced else "keine Preise eingerichtet"
+    lines = [f"Schätzung ({FLOW_ROLES.get(result['role'], result['role'])}, Version {result['version']}). "
+             "Gesendet wurde nichts.",
+             f"Empfänger: {result['provider']}, Modell {result['model']}, {result['host']} "
+             f"({FLOW_ENDPOINTS.get(result['endpoint'], result['endpoint'])}).",
+             f"Inhalt: {result['quotes']} Zitate, {est['chars']} Zeichen (Auftragstext, Entwurf, Anweisung und "
+             "Zitate).",
+             f"Eine Anfrage: höchstens {est['input_tokens_max']} Eingabe- und {est['output_tokens_max']} "
+             f"Ausgabe-Token, {one}.",
+             f"Der ganze Auftrag: höchstens {est['requests_max']} Anfragen (nach einem Verbindungsfehler wird "
+             f"wiederholt), {whole}."]
+    if result["refusal"] and result["limit_usd"] is None and priced:
+        # an estimate without a limit is the usual first step, not a failure: say what the order needs
+        lines.append(f"Zum Senden nennst du eine Obergrenze, die mindestens so hoch ist wie {_usd_up(est['usd_max'])} "
+                     "US-Dollar (im Kommando: --hoechstens-usd BETRAG statt --schaetzen).")
+    elif result["refusal"]:
+        lines.append("Der Auftrag würde nicht gesendet: " + german(result["refusal"]))
+    elif local:
+        lines.append("Das Modell läuft auf diesem Rechner; der Auftrag braucht keine Obergrenze und würde gesendet.")
+    else:
+        lines.append(f"Deine Obergrenze: {usd(result['limit_usd'])} US-Dollar. Der Auftrag würde gesendet.")
+    return lines
+
+
+def flow_cost_line(tokens: dict, cost_usd, estimate: dict | None = None) -> str:
+    """What a run counted and cost; a count the endpoint did not report is said as unknown."""
+    def count(value):
+        return "unbekannt viele" if value is None else str(value)
+    cost = FLOW_COST_UNKNOWN if cost_usd is None else f"Kosten {usd(cost_usd)} US-Dollar"
+    if cost_usd is not None and estimate and estimate.get("usd_max") is not None:
+        cost += f" (geschätzt waren höchstens {_usd_up(estimate['usd_max'])})"
+    return f"Verbrauch: {count(tokens.get('input'))} Eingabe-Token, {count(tokens.get('output'))} Ausgabe-Token; {cost}."
+
+
+def flow_run_lines(result: dict) -> list[str]:
+    """What a run of a writer or a checker that stored its answer says."""
+    made = result["proposals"]
+    numbers = ", ".join(str(n) for n in made)
+    if not made:
+        first = f"Lauf {result['run']}: kein Hinweis."
+    elif len(made) == 1:
+        first = f"Lauf {result['run']}: 1 Vorschlag gespeichert (Nummer {numbers}). Am Text wurde nichts geändert."
+    else:
+        first = (f"Lauf {result['run']}: {len(made)} Vorschläge gespeichert (Nummern {numbers}). Am Text wurde "
+                 "nichts geändert.")
+    lines = [first, flow_cost_line(result["tokens"], result["cost_usd"], result["estimate"])]
+    if result["unanswered"]:
+        lines.append(f"{result['unanswered']} Anfrage(n) blieben ohne Antwort; sie können zusätzlich berechnet "
+                     "worden sein.")
+    counted = result["tokens"].get("input")
+    if type(counted) is int and counted > result["estimate"]["input_tokens_max"]:
+        lines.append("Achtung: Das Modell hat mehr Eingabe-Token gezählt als geschätzt.")
+    return lines
+
+
+FLOW_DECIDED = {"adopted": "übernommen", "rejected": "abgelehnt", None: "offen"}
+FLOW_HINT_KINDS = {"abweichung": "Abweichung vom Zitat", "ohne_beleg": "ohne Beleg",
+                   "rechtschreibung": "Rechtschreibung", "kritik": "Kritik"}
+
+
+def flow_proposal_lines(proposals: list[dict], hints: list[dict]) -> list[str]:
+    """The proposals and hints of a flowing text, each with its number, its passage and its decision. A hidden
+    wording is not shown."""
+    by_id = {h["id"]: h for h in hints}
+    lines = []
+    for row in proposals:
+        state = FLOW_DECIDED.get(row.get("decision"), row.get("decision"))
+        head = f"{row['id']} (Version {row['number']}, Passage {row['position']}, {state})"
+        hint = by_id.get(row["id"])
+        if row["hidden"]:
+            lines.append(f"{'Hinweis' if hint else 'Vorschlag'} {head}: [gesperrt]")
+        elif hint:
+            lines.append(f"Hinweis {head}: {FLOW_HINT_KINDS.get(hint['kind'], hint['kind'])}: {hint['explanation']}")
+            if (hint["replacement"] or "").strip():
+                lines += ["  Neuer Wortlaut:"] + [f"  | {line}" for line in hint["replacement"].splitlines()]
+            else:
+                lines.append("  Ohne neuen Wortlaut: lässt sich nur ablehnen (so lassen).")
+        else:
+            lines += [f"Vorschlag {head}:"] + [f"  | {line}" for line in (row["text"] or "").splitlines()]
+    return lines or ["Keine Vorschläge und keine Hinweise."]

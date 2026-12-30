@@ -48,7 +48,7 @@ Important distinction from the communication:
 
 Implementation requirement: implement a **separate policy layer** for source provenance, attachment content class and allowed actions. Existing `public_restrictions()` / `Operation.EXTERNAL_PROCESS` is too broad for this purpose when blindly applied to all Lobbyregister material. **Do not change it to a different one-size-fits-all blanket policy without reviewing migration and legitimate uses.** Source permissions must be combined with permission checks at retrieval, processing, external processing, publishing and export time.
 
-Initial conservative defaults to propose to the owner/legal reviewer:
+Initial conservative defaults to propose to the owner:
 - Structured register fields: eligible for local research subject to documented personal-data/legal-basis review, source attribution and currency checks; never assumed independently verified.
 - Third-party PDFs (especially `statement`, `annual-report`, `code-of-conduct`, perhaps `registerentry-pdf`): **not automatically redistributable** to GitHub or to third parties; local processing and external AI calls must be separately classified for purpose/rights/privacy. Prefer link + metadata + narrow lawful excerpt only when independently assessed.
 - No embedding vectors, extracted full texts, original PDF bytes or private personal data in automatic GitHub experiment export, even if the repository is private. No automatic third-party training.
@@ -77,7 +77,7 @@ Design a separate, **bounded and auditably complete reconciliation workflow**:
 4. On confirmed removed/restricted status, enforce immediate **non-disclosure / no new processing / no automatic export** of affected protected content while determining required retention or deletion. Propagate through FTS, chunks, all embedding profiles, caches, entity graph references, derived reports, Streamlit pages, local experiments and future GitHub artifacts where removal is feasible. Record affected outputs in a dependency-based revocation plan. Never allow a remaining vector or excerpt to bypass restrictions.
 5. Decide disposition explicitly: erase, redact, quarantine restricted local originals, or retain under **a separately justified, documented lawful basis**. Protect permitted provenance/audit metadata while honoring data protection/deletion requirements. Do not silently erase historical gold records or misrepresent an old quote as a live source; mark `historical / no longer publicly verifiable` with the legally permissible metadata.
 6. Where documents are licensed/retained for private archival research, **do not equate archival permission with public re-disclosure**. Backups, Git history/releases and exported artifacts need separate revocation rules and cannot guarantee physical erasure once distributed. Block public Git publication of such content by default.
-7. Replacement-vs-append: the source's point-in-time **public mirror** should be updated by complete replacement/reconciliation to reflect current visibility; the research/audit history must be handled separately subject to rights. Avoid physically deleting all original provenance by default, or retaining it indefinitely without legal review.
+7. Replacement-vs-append: the source's point-in-time **public mirror** should be updated by complete replacement/reconciliation to reflect current visibility; the research/audit history must be handled separately subject to rights. Avoid physically deleting all original provenance by default, or retaining it indefinitely without an owner decision.
 
 ### Reconciliation test cases
 - Complete snapshot A has R1/R2; complete B has R2 only → R1 is `not_currently_public_confirmed`, blocked from search/publication (disposition pending).
@@ -143,7 +143,7 @@ Design a separate, **bounded and auditably complete reconciliation workflow**:
 - Source owner/site removal is recorded with visibility status, separate from retention legality and evidence provenance.
 - Any commercial report with Register-based input links to the **free** underlying source.
 - No GitHub export/publication or external AI call can bypass unknown rights/private-data/source-withdrawal gates.
-- **Owner/legal review required:** (i) GDPR purpose/legal basis and retention, (ii) third-party statement PDF reuse/citation limits, (iii) lawful history retention on later withdrawal, (iv) whether any approval is needed for commercial output. This communication does **not** decide those issues.
+- **Owner decision required:** (i) GDPR purpose/legal basis and retention, (ii) third-party statement PDF reuse/citation limits, (iii) lawful history retention on later withdrawal, (iv) whether any approval is needed for commercial output. This communication does **not** decide those issues.
 
 ## 10. References
 

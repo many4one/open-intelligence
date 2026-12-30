@@ -13,8 +13,8 @@ Protection for the local case:
   every request without that cookie is refused;
 - every form carries a CSRF token derived from the session, and every POST must come from the same
   origin;
-- every page is escaped (Jinja2 autoescape) and sent with a strict Content-Security-Policy, no
-  caching and no referrer to other sites.
+- every page is escaped (Jinja2 autoescape) and sent with a strict Content-Security-Policy (no script; the
+  editor of a flowing text: one local file, ``EDITOR_CSP``), no caching and no referrer to other sites.
 
 Every request builds its own scope context and knowledge store (``_stores``); nothing is kept between
 requests. Who decides is the operator given at start (``--actor``), never a form field. Later users,
@@ -26,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import os
 import re
 import secrets
 import sqlite3
@@ -61,6 +62,7 @@ from open_intelligence.knowledge.labels import (deletion_notes, passing_on_note,
                                                superseded_now, ways_text)
 from open_intelligence.knowledge.store import (CLAIM_KINDS, PERSON_RENDERINGS, READ_OPERATIONS, REASONS, FassungChanged,
                                               KnowledgeError, KnowledgeStore)
+from open_intelligence.knowledge.lesung_ablage import beside
 from open_intelligence.redaktion.jobs import Jobs
 from open_intelligence.redaktion.messages import TEXT_JOB, busy_text, german, problem_text, today_text
 
@@ -71,6 +73,9 @@ PROTECTION_NAMES = {"standard": "Standard (externe KI nur, wo jede Quelle sie er
                     "keine_externe_ki": "keine externe KI (unabhängig von den Quellen)"}
 CSP = ("default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; "
        "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+# The editor of a flowing text alone runs a script: the one local file of ``redaktion/skript`` (ADR-082, point 10).
+# No script inside a page, none from elsewhere; it asks this Redaktion only.
+EDITOR_CSP = f"{CSP}; script-src 'self'; connect-src 'self'"
 # The browser protection every answer carries, error pages and static files too (``Headers``, B-26).
 # Referrer-Policy same-origin: no referrer to other sites, but the browser keeps sending the page's own Origin with
 # a form (with no-referrer it would send "Origin: null" and every form would be refused).
@@ -104,10 +109,11 @@ MAX_FIELD_BYTES = 12_000_000
 # planned for phase C and shown as such, never as working links.
 NAV = (("Übersicht", "/", ("/",)), ("Fälle", "/faelle", ("/faelle", "/fall/", "/aussage/", "/textfassung/")),
        ("Quellen", "/quellen", ("/quellen", "/quelle/")), ("Themen", "/themen", ("/themen", "/eintrag/")),
-       ("Recherche", "/recherche", ("/recherche",)), ("Geteiltes Wissen", "/geteilt", ("/geteilt",)),
+       ("Recherche", "/recherche", ("/recherche",)),
+       ("Rechercheaufträge", "/auftraege", ("/auftraege",)), ("Geteiltes Wissen", "/geteilt", ("/geteilt",)),
        ("Wissensbibliothek", None, "Phase C"),
        ("Organisationen", None, "Phase C"),
-       ("Offene Prüfungen", "/pruefungen", ("/pruefungen",)), ("Artikel", "/artikel", ("/artikel",)),
+       ("Offene Prüfungen", "/pruefungen", ("/pruefungen",)), ("Artikel", "/artikel", ("/artikel", "/fliesstext/")),
        ("Dossiers", "/dossiers", ("/dossiers",)), ("Sammlungen", "/sammlungen", ("/sammlungen", "/sammlung/")),
        ("Buchprojekte", None, "Phase C"),
        ("Exporte", "/exporte", ("/exporte",)))
@@ -133,7 +139,8 @@ class Config:
     again (for example from the shell history or the browser history)."""
 
     def __init__(self, store: str, workspace: str | None, actor: str, token: str, export_dir: str | None = None,
-                 manage_releases: bool = False):
+                 manage_releases: bool = False, order_dir: str | None = None,
+                 model_settings: str | None = None, model_key: str | None = None):
         if not actor.strip():
             raise ValueError("the Redaktion needs the operator's name (--actor)")
         if len(token) < 32:
@@ -145,6 +152,13 @@ class Config:
         self.manage_releases = bool(manage_releases)
         # Released exports go only into folders below this one, chosen at start (never a path from a form).
         self.export_dir = Path(export_dir).resolve() if export_dir else Path(store).resolve().parent / "exporte"
+        # The tray of research orders for a Claude session (ADR-083), where ``lesung_cli`` looks for them too.
+        self.order_dir = Path(order_dir).resolve() if order_dir else beside(store)
+        # The model of the two buttons that ask one (``redaktion.asking``): its settings file, read anew for each order,
+        # and the key as it was given at the start (never printed, in no page).
+        self.model_settings = model_settings or os.environ.get("OI_MODEL_SETTINGS") \
+            or str(Path.home() / ".config/open-intelligence/modell.conf")
+        self.model_key = model_key
         self.session = secrets.token_urlsafe(32)
         self.started = False  # the start token was used
         self.csrf = hmac.new(self.session.encode(), b"csrf", hashlib.sha256).hexdigest()
@@ -158,15 +172,17 @@ def page_number(value) -> int:
     return int(value) if isinstance(value, str) and re.fullmatch(r"[0-9]{1,9}", value) else 1
 
 
-def _stores(config: Config, *, reference: bool = False):
+def _stores(config: Config, *, reference: bool = False, external: bool = False):
     """The scope context, case store and knowledge store of one request or job, built anew. ``reference``
-    adds the permission to pass excerpts on (for preflight, export and the list of exports only).
+    adds the permission to pass excerpts on (for preflight, export and the list of exports only); ``external`` the
+    operator's consent to a model outside this machine (``redaktion.asking`` only, for one order).
 
     The knowledge store gains no text on the spot (``gain_text`` false; K3a, #198 4.9): a request or job that
     needs the text of an original reads its stored text version, and without one it ends with a message that
     names the job „Text gewinnen“ (``sources._start``), which alone makes text versions here."""
     ctx = cli_common.context(config.store, config.workspace)
-    operations = set(READ_OPERATIONS) | ({Operation.REFERENCE} if reference else set())
+    operations = set(READ_OPERATIONS) | ({Operation.REFERENCE} if reference else set()) \
+        | ({Operation.EXTERNAL_PROCESS} if external else set())
     authority = cli_common.operator_authority(config.actor, operations)
     return ctx, CaseStore(ctx), KnowledgeStore(ctx, authority, gain_text=False)
 
@@ -290,7 +306,7 @@ def _way_to_text_job(request: Request, message: str) -> dict | None:
 
 # Free text a refused form carried, shown again on the error page so that nothing typed is lost.
 KEPT_FIELDS = {"body": "Text", "text": "Text", "note": "Notiz oder Begründung", "quote": "Zitat",
-               "purpose": "Zweck", "vorschrift": "Vorschrift"}
+               "purpose": "Zweck", "vorschrift": "Vorschrift", "frage": "Frage", "wunsch": "Wunsch"}
 
 
 def _back_path(request: Request) -> str | None:
@@ -309,7 +325,8 @@ async def _refused(request: Request, text: str, code: int = 400, *, way: dict | 
             form = await request.form()  # already read by the handler; Starlette keeps it
         except Exception:  # noqa: BLE001 - an unreadable form keeps nothing
             form = {}
-        for name, label in KEPT_FIELDS.items():
+        parts = {name: f"Text {int(name[5:]) + 1}" for name in form if re.fullmatch(r"text_[0-9]{1,4}", name)}
+        for name, label in (KEPT_FIELDS | parts).items():      # text_0 …: the texts between locked quotes
             value = form.get(name)
             if isinstance(value, str) and value.strip():
                 kept.append({"label": label, "value": value[:200_000]})
@@ -585,9 +602,11 @@ async def text_page(request: Request):
 
 # -- forms ------------------------------------------------------------------------------------------
 
-def _back(path: str, message: str) -> Response:
+def _back(path: str, message: str, place: str = "") -> Response:
+    """``place``: the id of an element of the page to go to."""
     from urllib.parse import quote
-    return _secure(RedirectResponse(f"{path}?ok={quote(message)}&z={_message_mark(message)}", status_code=303))
+    return _secure(RedirectResponse(f"{path}{'&' if '?' in path else '?'}ok={quote(message)}&z={_message_mark(message)}"
+                                    + (f"#{place}" if place else ""), status_code=303))
 
 
 @_guarded
@@ -863,6 +882,9 @@ def create_app(config: Config) -> Starlette:
     from open_intelligence.redaktion.research import routes as research_routes
     from open_intelligence.redaktion.sharing import routes as sharing_routes
     from open_intelligence.redaktion.collections import routes as collection_routes
+    from open_intelligence.redaktion.asking import Offers, routes as asking_routes
+    from open_intelligence.redaktion.editor import routes as editor_routes
+    from open_intelligence.redaktion.orders import routes as order_routes
     from open_intelligence.redaktion.writing import routes as writing_routes
     # Uploads stay in memory up to the limit, never in a temporary file outside the workspace (C1.0c).
     MultiPartParser.spool_max_size = MAX_BODY_BYTES
@@ -877,11 +899,14 @@ def create_app(config: Config) -> Starlette:
               Route("/aussage/{id:nr}/verlauf", add_history, methods=["POST"]),
               Route("/aussage/{id:nr}/freigeben", release_text, methods=["POST"]),
               Route("/aussage/{id:nr}/ersetzung-beenden", end_supersession, methods=["POST"]), *source_routes(),
-              Route("/textfassung/{id:nr}", text_page), *writing_routes(), *topic_routes(), *research_routes(), *sharing_routes(), *collection_routes(),
+              Route("/textfassung/{id:nr}", text_page), *writing_routes(), *topic_routes(), *research_routes(), *sharing_routes(), *collection_routes(), *order_routes(),
+              *asking_routes(), *editor_routes(),
+              Mount("/skript", app=StaticFiles(directory=Path(__file__).parent / "skript"), name="skript"),
               Mount("/kern", app=StaticFiles(directory=pages.KERN_DIR), name="kern")]
     app = _App(routes=routes, middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS),
                                                      www_redirect=False),
                                           Middleware(Guard, config=config)])
     app.state.config = config
     app.state.jobs = Jobs()
+    app.state.offers = Offers()
     return app

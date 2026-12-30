@@ -34,11 +34,28 @@ from open_intelligence.data.original_store import StoreError
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 
 
-class ModelError(Exception):
-    """kind: config | auth | not_found | rate_limited | unavailable | bad_request | invalid_response"""
+# The protocols an adapter exists for. The provider says how a request is written and an answer read, never
+# where it may go: that stays with the class of the endpoint (protection.endpoint_class), so the hosted
+# Anthropic API is an external endpoint like any other.
+PROVIDERS = ("openai", "anthropic")
+ANTHROPIC_VERSION = "2026-10-21"
+ANTHROPIC_MAX_OUTPUT_TOKENS = 128_000
 
-    def __init__(self, kind: str, message: str):
+
+class UnansweredRequest(ConnectionError):
+    """The connection broke after the request was written, or while it was: it may have arrived."""
+
+
+class ModelError(Exception):
+    """kind: config | auth | not_found | rate_limited | unavailable | bad_request | invalid_response | refused | truncated
+
+    ``prompt_tokens`` and ``completion_tokens`` (named as in ``ModelReply``): what the endpoint counted for an
+    answer that came and was not usable (it declined, was cut off before any text, held no text), else None.
+    Such a request was answered and is billed; the counts are the endpoint's, unchecked."""
+
+    def __init__(self, kind: str, message: str, *, prompt_tokens=None, completion_tokens=None):
         self.kind = kind
+        self.prompt_tokens, self.completion_tokens = prompt_tokens, completion_tokens
         super().__init__(message)
 
 
@@ -91,8 +108,11 @@ class ModelConfig:
     price_input_per_mtok: float | None = None   # USD per million input tokens, if known
     price_output_per_mtok: float | None = None
     trusted_endpoints: tuple[str, ...] = ()     # explicit operator list, see is_trusted
+    provider: str = "openai"                    # the protocol spoken at base_url, one of PROVIDERS
 
     def __post_init__(self):
+        if self.provider not in PROVIDERS:
+            raise ModelError("config", "OI_MODEL_PROVIDER must be one of: " + ", ".join(PROVIDERS))
         scheme, host = _origin(self.base_url)[:2]
         try:
             on_this_machine = ipaddress.ip_address(host.strip("[]")).is_loopback   # a literal address, never a name
@@ -101,6 +121,12 @@ class ModelConfig:
         if scheme == "http" and not self.is_trusted and not on_this_machine:
             raise ModelError("config", "plain HTTP is only allowed for an endpoint listed in "
                                        "OI_TRUSTED_MODEL_ENDPOINTS or at a literal loopback address")
+        if self.api_key is not None and (not self.api_key.isprintable() or self.api_key != self.api_key.strip()):
+            # A key with a line break or other control character would be refused by the HTTP layer with an
+            # error that repeats the key. It is refused here, without being named.
+            raise ModelError("config", "OI_MODEL_API_KEY contains white space at its ends or a control character")
+        if self.provider == "anthropic" and self.max_output_tokens > ANTHROPIC_MAX_OUTPUT_TOKENS:
+            raise ModelError("config", f"the Anthropic API takes at most {ANTHROPIC_MAX_OUTPUT_TOKENS} output tokens")
         if not (self.model or "").strip() or len(self.model) > 200:
             raise ModelError("config", "a model name is required (--model or OI_MODEL)")
         if self.timeout <= 0 or not 1 <= self.max_output_tokens <= 200_000:
@@ -125,8 +151,11 @@ class ModelConfig:
 
     def describe(self) -> dict:
         """Safe description for reports (no key)."""
-        return {"endpoint_host": self.host, "base_url": self.base_url.rstrip("/"), "model": self.model,
-                "max_output_tokens": self.max_output_tokens, "temperature": self.temperature,
+        return {"provider": self.provider,
+                "endpoint_host": self.host, "base_url": self.base_url.rstrip("/"), "model": self.model,
+                "max_output_tokens": self.max_output_tokens,
+                # what is sent: the Anthropic adapter sends no sampling parameter
+                "temperature": None if self.provider == "anthropic" else self.temperature,
                 "timeout_seconds": self.timeout, "authenticated": bool(self.api_key),
                 "endpoint_trusted": self.is_trusted,
                 "price_usd_per_mtok": None if self.price_input_per_mtok is None else
@@ -142,12 +171,13 @@ class ModelConfig:
                 raise ModelError("config", f"{name} must be a number") from None
         values = dict(base_url=base_url or env.get("OI_MODEL_BASE_URL", ""),
                       model=model or env.get("OI_MODEL", ""),
-                      api_key=env.get("OI_MODEL_API_KEY") or None,
+                      api_key=(env.get("OI_MODEL_API_KEY") or "").strip() or None,
                       timeout=number("OI_MODEL_TIMEOUT") or 120.0,
                       max_output_tokens=number("OI_MODEL_MAX_OUTPUT_TOKENS", int) or 8000,
                       price_input_per_mtok=number("OI_MODEL_PRICE_INPUT_PER_MTOK"),
                       price_output_per_mtok=number("OI_MODEL_PRICE_OUTPUT_PER_MTOK"),
-                      trusted_endpoints=parse_trusted_endpoints(env.get("OI_TRUSTED_MODEL_ENDPOINTS")))
+                      trusted_endpoints=parse_trusted_endpoints(env.get("OI_TRUSTED_MODEL_ENDPOINTS")),
+                      provider=(env.get("OI_MODEL_PROVIDER") or "openai").strip().lower())
         if not values["base_url"]:
             raise ModelError("config", "no model endpoint configured (--base-url or OI_MODEL_BASE_URL)")
         values.update({k: v for k, v in overrides.items() if v is not None})
@@ -299,15 +329,16 @@ class ModelGuard:
     A refusal is a ``ModelError`` of kind ``config`` that begins "not sent:" and carries the reason of the
     decision. It never carries the body of a request or a key."""
 
-    def __init__(self, ctx, authority, subject, *, since, purpose: str = "model processing", env=None):
+    def __init__(self, ctx, authority, subject, *, since, purpose: str = "model processing", env=None, still=None):
         """``since`` (required): the identity of the deletion identifier, taken before the first read of what
         goes into this run (``output.begin``; E-1 point 4). The proof is recorded only if nothing was deleted
-        since."""
+        since. ``still``: asked before every single request, also a repeated one; it raises ``StoreError`` if what
+        the body holds may not be shown here any more (for content whose subject names its originals only)."""
         if not (isinstance(since, tuple) and len(since) == 3):
             raise ModelError("config", "not sent: a model run needs the deletion identity taken before its first "
                                        "read (output.begin)")
         self.ctx, self.authority, self.subject, self.purpose, self._env = ctx, authority, subject, purpose, env
-        self.since = since
+        self.since, self._still = since, still
         self.run = uuid.uuid4().hex
         self._sent: list[dict] = []
         self._checked = None     # (address, port, registered name, process id) of the last passed process check
@@ -340,9 +371,14 @@ class ModelGuard:
             entry = {"permit": permit, "transmission": protection.UNKNOWN_TRANSMISSION, "response_sha256": None,
                      "answer_sha256": None}
             self._sent.append(entry)
-            answer = connection.request("POST", path, body, headers)      # the very bytes that were decided
+            try:
+                answer = connection.request("POST", path, body, headers)      # the very bytes that were decided
+            except TimeoutError:
+                raise
+            except (OSError, http.client.HTTPException) as error:
+                raise UnansweredRequest(type(error).__name__) from error
             entry.update(transmission=protection.ANSWERED, response_sha256=hashlib.sha256(answer[2]).hexdigest(),
-                         answer_sha256=_answer_digest(answer[2]))
+                         answer_sha256=_answer_digest(answer[2], path))
             changed = self._process_changed()
             if changed:
                 # The request is out and cannot be called back. Its answer is not used, and the run says that
@@ -375,6 +411,8 @@ class ModelGuard:
                                         timeout)
         operation = uuid.uuid4().hex
         digest = hashlib.sha256(body).hexdigest()
+        if self._still is not None:
+            self._still()
         permit = protection.decide_model_request(self.ctx, self.authority, self.subject, endpoint, digest,
                                                  operation=operation, purpose=self.purpose, checks=checks,
                                                  env=self._env, checked_against=registration)
@@ -409,7 +447,9 @@ class ModelGuard:
         registered = registration.get("model")
         if not isinstance(asked, str) or asked != registered:
             return name, "failed", "the request asks for another model than the registered one"
-        listing = path[:-len("/chat/completions")] + "/models" if path.endswith("/chat/completions") else None
+        # Both protocols list their models beside the route a request goes to (``…/models``, entries with ``id``).
+        route = next((r for r in ("/chat/completions", "/messages") if path.endswith(r)), None)
+        listing = path[:-len(route)] + "/models" if route else None
         try:
             if listing is None:
                 raise ValueError("no listing")
@@ -486,13 +526,34 @@ class ModelGuard:
                 "unknown": states.count(protection.UNKNOWN_TRANSMISSION)}
 
 
-def _answer_digest(data: bytes) -> str | None:
-    """SHA-256 of the text the model answered (``choices[0].message.content``), if the answer has one: what a
-    result that is taken over later is compared with."""
-    try:
-        text = json.loads(data)["choices"][0]["message"]["content"]
-    except (ValueError, KeyError, IndexError, TypeError):
+def _anthropic_text(parsed) -> str | None:
+    """The text of an Anthropic message: its ``text`` blocks in order, joined without a separator. None if the
+    answer is no message or has no text block (thinking blocks and others carry no answer text)."""
+    if not isinstance(parsed, dict) or parsed.get("type") != "message" or not isinstance(parsed.get("content"), list):
         return None
+    parts = [block.get("text") for block in parsed["content"]
+             if isinstance(block, dict) and block.get("type") == "text"]
+    if not parts or not all(isinstance(part, str) for part in parts):
+        return None
+    return "".join(parts)
+
+
+def _answer_digest(data: bytes, path: str = "/chat/completions") -> str | None:
+    """SHA-256 of the text the model answered, if the answer has one: what a result that is taken over later
+    is compared with. The text is the one the adapter of that route returns, read in that adapter's shape only:
+    the joined text blocks of an Anthropic message for a request to ``…/messages``, and
+    ``choices[0].message.content`` of a chat completion otherwise."""
+    try:
+        parsed = json.loads(data)
+    except ValueError:
+        return None
+    if path.endswith("/messages"):
+        text = _anthropic_text(parsed)
+    else:
+        try:
+            text = parsed["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError):
+            text = None
     return hashlib.sha256(text.encode("utf-8")).hexdigest() if isinstance(text, str) else None
 
 
@@ -544,7 +605,8 @@ def guarded(config: "ModelConfig", guard: ModelGuard, factory=None):
     """The model of a run: the adapter sending through ``guard``, or (``factory``, tests) a substitute whose
     requests the guard decides."""
     if factory is None:
-        return OpenAICompatibleModel(config, post=guard.post)
+        adapter = AnthropicModel if config.provider == "anthropic" else OpenAICompatibleModel
+        return adapter(config, post=guard.post)
     return SubstituteModel(factory(config), guard)
 
 
@@ -640,3 +702,95 @@ class OpenAICompatibleModel:
             raise ModelError("invalid_response", "model returned no text content")
         return ModelReply(text, usage.get("prompt_tokens"), usage.get("completion_tokens"),
                           parsed.get("model"), choice.get("finish_reason"), hashlib.sha256(data).hexdigest())
+
+
+class AnthropicModel:
+    """The Anthropic Messages API over HTTP (``POST {base_url}/messages``; the base URL carries the version
+    segment, ``https://api.anthropic.com/v1``, as it does for the other adapter), with the same shape as
+    ``OpenAICompatibleModel``: ``post`` is the guard's, and without one nothing is sent. It writes the request
+    itself and uses no client library, so that every request and every retry is decided and sent by the guard
+    on the guard's own connection (ADR-079).
+
+    Messages with the role ``system`` become the request's ``system`` text. No sampling parameter is sent (the
+    API version in use refuses them) and none for thinking (the model's default applies). A request the model
+    declines (``stop_reason`` ``refusal``) raises ``ModelError("refused")``; one cut off at the token limit
+    returns its text with ``finish_reason`` ``max_tokens``, for the caller to judge, and raises
+    ``ModelError("truncated")`` if the limit was used up before any text (thinking counts against it).
+
+    A request that was written and not answered, in time or at all, is not sent again: the model may still be
+    writing, and each repetition would be a further paid request. Only a connection that could not be opened and a busy endpoint are
+    retried, and a busy endpoint not when it says ``x-should-retry: false``."""
+
+    def __init__(self, config: ModelConfig, *, post=_no_guard, sleep=time.sleep):
+        self.config, self._post, self._sleep = config, post, sleep
+
+    def _body(self, messages):
+        system = "\n\n".join(m["content"] for m in messages if m.get("role") == "system")
+        body = {"model": self.config.model, "max_tokens": self.config.max_output_tokens,
+                "messages": [{"role": m["role"], "content": m["content"]}
+                             for m in messages if m.get("role") != "system"]}
+        if system:
+            body["system"] = system
+        return json.dumps(body).encode()
+
+    def complete(self, messages: list[dict]) -> ModelReply:
+        if not self.config.api_key:
+            raise ModelError("config", "the Anthropic API needs a key (OI_MODEL_API_KEY)")
+        url = self.config.base_url.rstrip("/") + "/messages"
+        headers = {"Content-Type": "application/json", "Accept": "application/json",
+                   "User-Agent": "OpenIntelligence/0.1", "anthropic-version": ANTHROPIC_VERSION,
+                   "Authorization": "Bearer " + self.config.api_key}
+        retries = 0
+        while True:
+            try:
+                status, response_headers, data = self._post(url, self._body(messages), headers, self.config.timeout)
+            except TimeoutError:        # socket.timeout is this class
+                raise ModelError("unavailable", f"no answer from {self.config.host} within "
+                                                f"{self.config.timeout:g} s; not sent again (OI_MODEL_TIMEOUT)") from None
+            except UnansweredRequest as error:
+                raise ModelError("unavailable", f"the connection to {self.config.host} broke after the request was sent "
+                                                f"({error}); not sent again") from None
+            except (urllib.error.URLError, ConnectionError, OSError, http.client.HTTPException) as error:
+                if retries < 2:
+                    retries += 1
+                    self._sleep(2 * retries)
+                    continue
+                raise ModelError("unavailable", f"model endpoint {self.config.host} unreachable "
+                                                f"({type(error).__name__})") from None
+            if status == 200:
+                break
+            again = str(response_headers.get("x-should-retry", "")).strip().lower() != "false"
+            if status in (401, 403):
+                raise ModelError("auth", f"model endpoint refused the credentials (HTTP {status})")
+            if status == 404:
+                raise ModelError("not_found", "model or endpoint not found (HTTP 404)")
+            if status in (429, 500, 502, 503, 504, 529) and retries < 2 and again:
+                retries += 1
+                wait = response_headers.get("retry-after", "")
+                self._sleep(min(30.0, float(wait)) if wait.replace(".", "", 1).isdigit() else 5.0 * retries)
+                continue
+            if status == 429:
+                raise ModelError("rate_limited", "model endpoint rate-limited the request (HTTP 429)")
+            if status >= 500:
+                raise ModelError("unavailable", f"model endpoint error (HTTP {status})")
+            raise ModelError("bad_request", f"model endpoint rejected the request (HTTP {status})")
+        if len(data) > MAX_RESPONSE_BYTES:
+            raise ModelError("invalid_response", "model response too large")
+        try:
+            parsed = json.loads(data)
+        except ValueError:
+            raise ModelError("invalid_response", "model endpoint returned no message") from None
+        usage = parsed.get("usage") if isinstance(parsed, dict) and isinstance(parsed.get("usage"), dict) else {}
+        # an answer that came and is not usable was billed all the same: its counts go with the error
+        counted = {"prompt_tokens": usage.get("input_tokens"), "completion_tokens": usage.get("output_tokens")}
+        if isinstance(parsed, dict) and parsed.get("stop_reason") == "refusal":
+            raise ModelError("refused", "the model declined the request", **counted)
+        text = _anthropic_text(parsed)
+        if text is None and isinstance(parsed, dict) and parsed.get("type") == "message" \
+                and parsed.get("stop_reason") == "max_tokens":
+            raise ModelError("truncated", "the output-token limit was used up before any text "
+                                          "(OI_MODEL_MAX_OUTPUT_TOKENS)", **counted)
+        if text is None:
+            raise ModelError("invalid_response", "model endpoint returned no message with text", **counted)
+        return ModelReply(text, usage.get("input_tokens"), usage.get("output_tokens"),
+                          parsed.get("model"), parsed.get("stop_reason"), hashlib.sha256(data).hexdigest())

@@ -15,6 +15,9 @@ What goes in follows from the provider of each stored original:
   permission (``full_text={"S3": "Erlaubnis …"}``) such a document gets its full text page and
   its text as a ``.txt`` file; the stored register entry itself is never copied.
 
+Wording that is hidden at its place in a document (a blocked quote) is in none of these files: the package is
+made from texts without it (``_Texts``), and an original such a quote rests on is not copied.
+
 The local view of ``case compare`` is not affected.
 """
 
@@ -25,10 +28,11 @@ import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 
 from open_intelligence import cli_common
 from open_intelligence.cases import coverage, report as report_mod, versions
-from open_intelligence.cases.store import CANDIDATE_SUFFIX
+from open_intelligence.cases.store import CANDIDATE_SUFFIX, link_forms, read_forms
 from open_intelligence.comparison import pages, run as comparison
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data import output
@@ -37,6 +41,12 @@ from open_intelligence.data.protection import Output
 from open_intelligence.documents import source_text
 
 FORMAT = "open-intelligence/package-release/v1"
+# What a package says of a document of which wording is hidden here (``_Texts``): that it is so, never what or why.
+WITHHELD = ", ohne gesperrte Stellen"
+WITHHELD_NOTE = ("Gesperrte Stellen sind ausgelassen („[gesperrt]“, bei kurzen Stellen abgeschnitten oder nur eine Lücke) "
+                 "und werden nicht weitergegeben; ein Dokument mit solchen Stellen liegt nicht als Original bei. Die Vergleiche "
+                 "sind ohne diese Stellen berechnet: Dort können Angaben wie „neu“, „geändert“ oder „gleich“ vom "
+                 "Original abweichen.")
 NOINDEX = '<meta name="robots" content="noindex,nofollow">'
 
 
@@ -63,6 +73,43 @@ def _software() -> str:
         return "open-intelligence (version unknown)"
 
 
+class _Texts:
+    """Where the comparison of a package takes its texts from (``comparison.run``, ``text``): the text of the stored
+    original without the wording that is hidden at its place (``CaseStore.hidden_places``). Everything the package
+    prints or counts is made from these texts: excerpts, pairs, full texts, Verlauf, ``ergebnis.json``, the check of
+    the quotes of a report and so its pages, print versions and PDFs. ``read`` keeps what was hidden when, for the
+    decision (``CaseSubject.made_from``)."""
+
+    def __init__(self, store, authority, order: dict):
+        self._store, self._authority, self._order = store, authority, order
+        self.read: list[tuple] = []         # (SHA-256, representation, stored text, hidden places), in order
+
+    def _named(self, sha256: str, pointer: str, *, whole: bool) -> str:
+        """The key (S1, T1) of the document in the package and its member number, for ``case remove``; never its
+        label. ``whole``: of every field of the record in the case, not only the one read."""
+        def same(found, field):
+            return found == sha256 and (whole or (field or "/text") == (pointer or "/text"))
+        keys = [f"{prefix}{number}" for role, prefix in (("sources", "S"), ("targets", "T"))
+                for number, item in enumerate(self._order[role], 1) if same(item["sha256"], item.get("json_pointer"))]
+        members = [str(m.id) for m in self._store.compared(self._order["case"]) if same(m.sha256, m.pointer)]
+        return f"{', '.join(keys)} (member {', '.join(members)})"
+
+    def __call__(self, retrieval, content: bytes, pointer: str | None) -> tuple[str, str]:
+        from open_intelligence.knowledge.store import KnowledgeError, without_places
+        text, representation = source_text.text_of(retrieval, content, pointer)
+        try:
+            hidden = self._store.hidden_places(self._authority, retrieval.sha256, text, representation)
+        except (KnowledgeError, sqlite3.Error) as error:
+            said = str(error) if isinstance(error, KnowledgeError) else type(error).__name__
+            if "schema version" in said:
+                said += " ('knowledge migrate' brings it up to date)"
+            named = self._named(retrieval.sha256, pointer or "", whole="was not found in its original" in said)
+            raise PackageError("what is hidden of the documents of this case cannot be told now, so no package is "
+                               f"made: {named}: {said}") from None
+        self.read.append((retrieval.sha256, representation, text, hidden))
+        return without_places(text, hidden.ranges), representation
+
+
 def _original(ctx, authority, doc: dict) -> tuple[bytes, str]:
     """The stored original of ``doc``, read through the store and checked against its SHA-256."""
     holder, retrieval = source_text.find_by_sha(ctx, authority, doc["sha256"])
@@ -76,11 +123,13 @@ def _sources_page(record: dict, entries: list[dict]) -> str:
     rows = []
     for entry in entries:
         doc = entry["doc"]
-        where = (f'<a href="{pages._e(entry["file"])}">Original im Paket</a>' if entry.get("file") else "nicht im Paket")
+        named = "Text ohne gesperrte Stellen" if entry.get("passages_withheld") else "Original im Paket"
+        where = (f'<a href="{pages._e(entry["file"])}">{named}</a>' if entry.get("file") else "nicht im Paket")
         rows.append(f"<tr><td>{pages._e(doc['key'])}</td><td>{pages._e(doc['label'])}</td>"
                     f"<td>{pages._e(doc.get('date') or '')}</td>"
                     f"<td>{pages._link(doc.get('link'), 'Quelle')}</td>"
                     f"<td>{pages._e(entry['included'])}"
+                    f"{WITHHELD if entry.get('passages_withheld') else ''}"
                     f"{' (' + pages._e(entry['permission']) + ')' if entry.get('permission') else ''}</td>"
                     f"<td>{where}</td><td><code>{pages._e(doc['sha256'])}</code></td></tr>")
     body = ('<p><a href="index.html">← Übersicht</a> · <a href="freigabe.html">Freigabevermerk</a></p>'
@@ -89,6 +138,7 @@ def _sources_page(record: dict, entries: list[dict]) -> str:
             "urheberrechtlich geschützt sein können, sind nur als Ausschnitte enthalten; vollständig stehen sie "
             "in der verlinkten Quelle. Die Prüfsumme (SHA-256) gehört zum gespeicherten Original; wer das "
             "Dokument aus der Quelle lädt, kann sie vergleichen.</p>"
+            + (f"<p>{WITHHELD_NOTE}</p>" if any(entry.get("passages_withheld") for entry in entries) else "") +
             '<div class="scroll"><table><tr><th>Kürzel</th><th>Dokument</th><th>Datum</th><th>Quelle</th>'
             "<th>Im Paket</th><th>Datei</th><th>SHA-256</th></tr>" + "".join(rows) + "</table></div>")
     return pages._page("Quellen", body)
@@ -97,6 +147,7 @@ def _sources_page(record: dict, entries: list[dict]) -> str:
 def _release_page(note: dict) -> str:
     e = pages._e
     docs = "".join(f"<li>{e(d['key'])} {e(d['label'])}: {e(d['included'])}"
+                   f"{WITHHELD if d.get('passages_withheld') else ''}"
                    f"{' – Erlaubnis: ' + e(d['permission']) if d.get('permission') else ''}</li>"
                    for d in note["documents"])
     body = ('<p><a href="index.html">← Übersicht</a> · <a href="quellen.html">Quellen</a></p>'
@@ -116,6 +167,7 @@ def _release_page(note: dict) -> str:
                 + (f' · <a href="{e(r["pdf"])}">PDF</a>' if r["pdf"] else "") + "</li>"
                 for r in note["reports"]) + "</ul>" if note.get("reports") else "")
             + f"<h2>Enthaltene Dokumente</h2><ul>{docs}</ul>"
+            + (f"<p>{WITHHELD_NOTE}</p>" if any(d.get("passages_withheld") for d in note["documents"]) else "")
             + ("<h2>Neuere Fassungen der Quellen</h2><ul>" + "".join(
                 f"<li>{e(n['label'])}: " + (
                     f"Die neueste gespeicherte Fassung der Quelle (abgerufen am {e(n['retrieved_at'])}) enthält "
@@ -136,7 +188,8 @@ def _closing(note: dict, entries: list[dict], marks, facts: dict) -> str:
     return ("<ul>"
             f"<li><strong>Grundlage:</strong> der Fall „{e(note['title'])}“ mit {len(entries)} Dokumenten, gespeichert "
             "über die amtlichen Schnittstellen (DIP, Lobbyregister) und von den Seiten der Ministerien; "
-            f"{full} davon liegen der Webfassung vollständig bei, die übrigen als Ausschnitte.</li>"
+            f"{full} davon liegen der Webfassung vollständig bei, die übrigen als Ausschnitte."
+            f"{' ' + WITHHELD_NOTE if any(x.get('passages_withheld') for x in entries) else ''}</li>"
             f"<li><strong>Werkzeug:</strong> {e(note['software'])}, Textvergleich {e(note['method'])}, ohne "
             "Sprachmodell. Er findet gemeinsamen Wortlaut und liest die Änderungen der Fassungen.</li>"
             f"<li><strong>Hilfsmittel beim Schreiben:</strong> {e(facts['Hilfsmittel'])}.</li>"
@@ -199,11 +252,16 @@ def _write_reports(out: Path, reports, marks: dict, record: dict, entries: list[
     return done
 
 
-def _noindex(path: Path) -> None:
-    text = path.read_text(encoding="utf-8")
-    if NOINDEX not in text:
-        path.write_text(text.replace('<meta charset="utf-8">', '<meta charset="utf-8">' + NOINDEX, 1),
-                        encoding="utf-8")
+def _finish(path: Path, note: str = "") -> None:
+    """What every page of the package carries: the hint to search engines, and ``note`` where the page does not say
+    it yet."""
+    text = done = path.read_text(encoding="utf-8")
+    if NOINDEX not in done:
+        done = done.replace('<meta charset="utf-8">', '<meta charset="utf-8">' + NOINDEX, 1)
+    if note not in done:
+        done = done.replace("<main>", f'<main><p class="note">{note}</p>', 1)
+    if done != text:
+        path.write_text(done, encoding="utf-8")
 
 
 def build(store, name: str, out: Path, *, recipient: str, purpose: str, actor: str, store_root: str,
@@ -267,14 +325,14 @@ def build(store, name: str, out: Path, *, recipient: str, purpose: str, actor: s
         # made from the subject's reading of the case only (``CaseSubject.store``, Paket 9, owner decision 3)
         order_bytes = (json.dumps(subject.store.order(name, workspace=workspace), indent=1, ensure_ascii=False)
                        + "\n").encode()
-        note, full, permitted = _build(subject.store, name, stage.path, order_bytes, recipient=recipient, purpose=purpose,
-                                       actor=actor, store_root=store_root, workspace=workspace, full_text=full_text,
-                                       hosting=hosting, reports=parsed, pdf=pdf, previous=previous,
-                                       confirmation={"by": actor, "statement": REPORT_CONFIRMATION} if parsed
-                                       else None)
+        note, full, permitted, texts, carried = _build(
+            subject.store, name, stage.path, order_bytes, recipient=recipient, purpose=purpose, actor=actor,
+            store_root=store_root, workspace=workspace, full_text=full_text, hosting=hosting, reports=parsed, pdf=pdf,
+            previous=previous, confirmation={"by": actor, "statement": REPORT_CONFIRMATION} if parsed else None)
         # every member counts (the coverage page reads them all); every document that goes out in full is named
         # so, with the permission the operator recorded where the source itself does not allow it
-        subject.made_from(full_text=full, permissions=permitted, fields=fields)
+        subject.made_from(full_text=full, permissions=permitted, fields=fields, texts=texts,
+                          carried=carried)
         if parsed:
             # Checked once more, right before the decision: what was blocked, withdrawn or shared while the
             # package was built counts (the same check as before the build, on the bytes that were built in).
@@ -303,6 +361,26 @@ def package_fields(recipient: str, purpose: str, hosting: str, full_text: dict[s
             **{f"the reason for the full text of {key}": reason for key, reason in full_text.items()}}
 
 
+def _carried(documents: list[dict], reports) -> dict[str, str]:
+    """What a package holds that nobody typed as a field, by the name a message gives it: the address of each
+    document (of a member without a link the one it was fetched from), its record id (the file name of an original
+    imported by hand), and each report as written and as its page shows it, with its file name (the
+    Kurzname stands in the text)."""
+    from open_intelligence.knowledge.articles import APART       # the knowledge layer imports cases
+    return {**{f"the link of {d['key']}": link_forms(d["link"]) for d in documents if d.get("link")},
+            **{f"the file name or record id of {d['key']}": _name_forms(d["record_id"]) for d in documents
+               if d.get("record_id")},
+            **{f"the text of report {n}": APART.join([r.raw.decode("utf-8"), *r.shown])
+               for n, r in enumerate(reports, 1)},
+            **{f"the file name of report {n}": _name_forms(r.source) for n, r in enumerate(reports, 1)}}
+
+
+def _name_forms(name: str) -> str:
+    """A file name as it is written, without its ending, and with its words told apart (``read_forms``)."""
+    from open_intelligence.knowledge.articles import APART       # the knowledge layer imports cases
+    return APART.join(form for given in (name, Path(name).stem) for form in read_forms(given))
+
+
 def _refuse_fields(store, name: str, authority, fields: dict) -> None:
     refusal = store.fields_refusal(name, authority, fields, "package")
     if refusal:
@@ -327,6 +405,9 @@ def _report_bytes(ctx, authority, path: Path) -> bytes:
     The limit: what a person wrote in their own words about protected content is not recognized."""
     if output.in_store(path, ctx.root):     # also another spelling of the store (#207 Paket 13)
         raise PackageError(f"--report {path.name}: a file inside the store is no report")
+    # the release note names the file; a refusal must not repeat the name
+    if _foreign(ctx, authority, _name_forms(path.name)):
+        raise PackageError("the file name of a report repeats hidden or shared wording, or cannot be checked now")
     raw = path.read_bytes()
     try:
         text = raw.decode("utf-8")
@@ -343,13 +424,17 @@ def _report_obstacles(ctx, authority, name: str, text: str) -> None:
     **What this does not recognize:** content of another workspace that was never shared with this one (this
     workspace cannot read it, so it cannot compare), a paraphrase, a translation, a summary, numbers or names
     taken from protected content. That is why the operator confirms the origin of every report."""
-    from open_intelligence.knowledge.articles import foreign_text_obstacles   # the knowledge layer imports cases
-    from open_intelligence.knowledge.store import READ_OPERATIONS
-    reader = cli_common.operator_authority(authority.actor, set(READ_OPERATIONS) | {Operation.REFERENCE})
-    obstacles = foreign_text_obstacles(ctx, reader, text)
+    obstacles = _foreign(ctx, authority, text)
     if obstacles:
         raise PackageError(f"--report {name}: {obstacles[0]}"
                            + (f" (and {len(obstacles) - 1} more)" if len(obstacles) > 1 else ""))
+
+
+def _foreign(ctx, authority, text: str) -> list[str]:
+    from open_intelligence.knowledge.articles import foreign_text_obstacles   # the knowledge layer imports cases
+    from open_intelligence.knowledge.store import READ_OPERATIONS
+    reader = cli_common.operator_authority(authority.actor, set(READ_OPERATIONS) | {Operation.REFERENCE})
+    return foreign_text_obstacles(ctx, reader, text)
 
 
 def _earlier_names(path: Path) -> dict:
@@ -466,16 +551,19 @@ def _write_moved_pages(out: Path, record: dict, moved: dict) -> None:
 
 
 def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_root, workspace, full_text,
-           hosting, reports, pdf, previous=None, confirmation=None) -> tuple[dict, list[str], dict[str, str]]:
+           hosting, reports, pdf, previous=None, confirmation=None) -> tuple[dict, list[str], dict[str, str], list[tuple],
+                                                                                dict[str, str]]:
     """Write the package into the staging ``out``; (release note, SHA-256 of every document that goes out in
-    full, and for those among them that go out on a recorded permission: SHA-256 -> the permission)."""
+    full, for those among them that go out on a recorded permission: SHA-256 -> the permission, the stored
+    texts it was made from with what was hidden of them: ``_Texts.read``, and what else it holds: ``_carried``)."""
     (out / "auftrag.json").write_bytes(order_bytes)
     order = comparison.load_order(out / "auftrag.json")
     # the context is the case store's, handed in by the adapter (B-16), not one made here from names
     ctx = store.ctx
     reader = cli_common.operator_authority(actor, {Operation.READ, Operation.PROCESS})
+    texts = _Texts(store, reader, order)
     try:
-        result = comparison.run(order, actor=actor, ctx=ctx, authority=reader)
+        result = comparison.run(order, actor=actor, ctx=ctx, authority=reader, text=texts)
     except (source_text.OriginalError, StoreError, OSError) as error:
         # what a message may say of it is ``comparison.refusal``'s rule, as for ``compare``: an original that may not
         # be shown here now is named by its key (S1, T1) and its state alone (Paket 8); the kind of error stays
@@ -486,6 +574,11 @@ def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_ro
             raise StoreError(error.code, said) from None
         raise (source_text.OriginalError if isinstance(error, source_text.OriginalError) else OSError)(said) from None
     record, documents = result.record, result.documents
+    withheld = set()                        # keys of the documents a hidden quote rests on
+    for doc, (*_, hidden) in zip(documents, texts.read, strict=True):
+        doc["hidden_ranges"] = hidden.ranges        # of the documents with their text, not of the record
+        if hidden.quotes:
+            withheld.add(doc["key"])
     keys = {d["key"] for d in documents}
     unknown = sorted(set(full_text) - keys)
     if unknown:
@@ -521,6 +614,9 @@ def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_ro
         entry = {"doc": doc}
         if doc["key"] in excerpts:
             entry["included"] = "Ausschnitte"
+        elif disclosure[doc["key"]].full and doc["key"] in withheld:
+            # the page shows the text without the hidden places; the file cannot be given without them
+            entry["included"] = "vollständig"
         elif disclosure[doc["key"]].full:
             content, content_type = _original(ctx, authority, doc)
             entry |= {"included": "vollständig",
@@ -532,6 +628,8 @@ def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_ro
                       "file": f"originale/{doc['key']}-{doc['sha256'][:12]}.txt"}
             (out / entry["file"]).parent.mkdir(exist_ok=True)
             (out / entry["file"]).write_text(doc["text"], encoding="utf-8")
+        if doc["key"] in withheld:
+            entry["passages_withheld"] = True
         entries.append(entry)
     (out / "quellen.html").write_text(_sources_page(record, entries), encoding="utf-8")
     cov = coverage.build(store, name, authority)
@@ -546,7 +644,8 @@ def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_ro
             "documents": [{"key": e["doc"]["key"], "label": e["doc"]["label"], "provider": e["doc"]["provider"],
                            "sha256": e["doc"]["sha256"], "link": e["doc"].get("link"), "included": e["included"],
                            **({"file": e["file"]} if e.get("file") else {}),
-                           **({"permission": e["permission"]} if e.get("permission") else {})}
+                           **({"permission": e["permission"]} if e.get("permission") else {}),
+                           **({"passages_withheld": True} if e.get("passages_withheld") else {})}
                           for e in entries]}
     index = out / "index.html"
     index.write_text(index.read_text(encoding="utf-8").replace(
@@ -568,14 +667,16 @@ def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_ro
         note["reports"] = _write_reports(out, reports, marks, record, entries, note, pdf)
     (out / "freigabe.html").write_text(_release_page(note), encoding="utf-8")
     for page in out.glob("*.html"):
-        _noindex(page)
+        # comparisons are made from texts without the hidden places, so every page says it
+        _finish(page, WITHHELD_NOTE if withheld else "")
     files = sorted(p for p in out.rglob("*") if p.is_file())
     note["files"] = [{"path": p.relative_to(out).as_posix(), "sha256": _sha(p.read_bytes())} for p in files]
     note["manifest_sha256"] = _sha(json.dumps(note["files"], sort_keys=True).encode())
     (out / "freigabe.json").write_text(json.dumps(note, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     whole = [e for e in entries if e["included"] == "vollständig"]
     return (note, [e["doc"]["sha256"] for e in whole],
-            {e["doc"]["sha256"]: e["permission"] for e in whole if e.get("permission")})
+            {e["doc"]["sha256"]: e["permission"] for e in whole if e.get("permission")}, texts.read,
+            _carried(documents, reports))
 
 
 def put_out_order(store, name: str, out, *, workspace: str | None, authority) -> dict:

@@ -1,0 +1,183 @@
+# ADR-082: Flowing Text With Locked Quotes and One Release
+
+Status: Accepted
+
+Decision context: the owner tried the Redaktion on a practice store on 22 December 2026 and rejected its
+working model (claims made by hand, every passage reviewed one by one). She tried a throwaway click prototype
+of a flowing-text editor the same day and accepted the format derived from it with the words „Ja, freigeben“,
+including the weaker check named below.
+
+Historical relationship: adds a second kind of text beside the articles of
+[ADR-068](0068-knowledge-layer-and-editorial-workplace.md) and, for that kind only, replaces its rule „release
+requires every passage reviewed“. Amends [ADR-069](0069-editorial-interface-jinja2-htmx.md): the editor page
+ships its own script. Leaves ADR-067, ADR-071, ADR-072, ADR-079, ADR-080 and ADR-081 unchanged.
+
+## Context
+
+The owner writes for readers. She expects an AI to draft a text from the stored sources, a second AI to check
+it, and herself to read, change and release it as one text. Reviewing each heading, paragraph and table row
+and labelling each as fact, opinion or hypothesis cost her more than writing alone. What must not be lost is
+what the machine can prove: that a quoted wording stands in the stored original.
+
+## Decision
+
+1. **A new kind of text, „Fließtext“, beside articles.** Existing articles, their passage review, their
+   labels and their tests stay as they are. Nothing is migrated. Whether the old kind is removed later is a
+   separate owner decision.
+2. **Three kinds of content.** A *document quote* is a locked block: wording, original (SHA-256), text version
+   and position; it can be kept or removed, never edited. An *interview quote* is an editable block with a
+   name and a date and no link; its source is the author's own conversation. Everything else is *free text*,
+   by the author or by a model; each paragraph of a version records which.
+3. **Checks the program enforces on every save and again before release and export, without exception:**
+   every document quote stands verbatim in the stored text version (`documents/source_text.py`); no quote
+   comes from a source that is blocked or withdrawn now; the share rules of each source hold; the text has
+   exactly one title; an opinion form (Kommentar, Kolumne, Glosse) carries a visible opinion line; a workspace
+   with `keine_externe_ki` and a source that does not permit it are never sent to an external model.
+4. **Hints instead of mandatory review.** A checker model reads each sentence beside its quote and reports
+   hints (the sentence says more or other than the quote, an assertion without evidence, spelling,
+   criticism). A hint is a proposal. Release requires that every open hint has been decided by a person
+   (adopt the correction, or leave as it is); the decision is recorded with actor and time.
+5. **One release** for the whole text, by a person, for a stated purpose and one version (SHA-256).
+6. **The three checks stay separate in what is recorded and shown.** Quote verification: by the machine, per
+   quote. Semantic support: *not confirmed per sentence by a person*; recorded as assessed by the named
+   checker model, with the hints and their decisions, and covered only by the author's release of the whole
+   text. Independent corroboration: unassessed. A released text states this, for example „Zitate wörtlich
+   geprüft. Inhalt von der Autorin freigegeben. Erstellt mit KI-Unterstützung.“
+7. **Versions.** A model never overwrites: each of its changes is a new version. It changes the author's own
+   paragraphs only when asked.
+8. **One text, two renderings.** Web: each document quote links its source. Print: no links in the running
+   text, footnotes with a short citation, a list of sources at the end.
+9. **Writer, checker and research roles go through the existing replaceable model adapter**; provider, model
+   and configuration are recorded per run (ADR-068, ADR-079). The research role reports finds, gaps and
+   missing sources with a proposal; it never adds a connector itself.
+10. **Script in the Redaktion.** The editor page ships one local script file; nothing is loaded from the
+    network, and the server never trusts what the script sends: it parses the submitted text into the three
+    kinds of content and runs the checks of point 3 itself.
+
+## Consequences
+
+- **Weaker than before, by the owner's decision:** whether a sentence follows from its quote is judged first by
+  a model. If the model and the author both miss an error, it is released. A factual assertion dressed as
+  opinion is a hint, no longer a refusal.
+- **Unchanged:** verbatim proof of every quote, blocks, withdrawals, share rules, protection levels,
+  provenance, and the rules for external models.
+- A measurement on real documents of how many such errors pass belongs to the acceptance of the checker.
+- Open, each an owner decision: the citation style for print, a second checker from another provider,
+  fetching from arbitrary addresses and web search, figures from statistics and calculations made from them.
+
+## Implementation: store layer (22.12.2026)
+
+Built without a schema step, as a second reading of articles (`knowledge/flowtext.py`, `knowledge/articles.py`):
+
+- A Fließtext is an article whose versions carry `fliesstext-v1/<form>` in `article_versions.parser`. An article
+  never holds both kinds. The form is part of the version; the opinion line is derived from it.
+- A document quote is a verbatim claim cited as `[[A<number>]]` alone, resting on exactly one quote. Its place
+  is read again at every save, in `problems()` and inside the release. Source marks, shown texts and shares are
+  refused in a Fließtext. Blocking, withdrawal and erasure act on it as on every claim and article.
+- An interview quote is a block quote that cites nothing and whose last line is `— Name, JJJJ-MM-TT`.
+- A hint is a text proposal with an encoded first line (kind, explanation) and an optional replacement. The
+  release is refused while any hint or proposal of any version of the article is undecided.
+- Fail closed until built: export, preview, collections and every released output refuse a Fließtext.
+- Not built yet: which paragraph is by the author and which by a model (point 2), pages and export, the editor,
+  the research role (point 9).
+
+## Implementation: the draft to a model (22.12.2026)
+
+Built without a schema step and without a new kind of subject (`data/protection.py`, `knowledge/subjects.py`,
+`knowledge/articles.py`, `knowledge/store.py`, `knowledge/flowroles.py`):
+
+- **The rule.** A flowing text that is a draft (the latest version, `draft` or `in_review`) may go to a model
+  for writing and checking, together with the wording of its locked quotes. It goes into no output
+  (`Facts.model_only`). Every claim the text ever *used* must be usable now, and every original behind those
+  claims must permit the request for the class of the endpoint. A claim is used if any version cites or cited
+  it, if it was offered to the writer (now, or in an earlier run whose proposals are stored: the inputs of that
+  run count), or if the draft, its title, the instruction or the wording of a sent quote repeats its text or one
+  of its quotes word for word. The originals counted are those of all evidence of a used claim, active or not.
+- **Refused, nothing masked and sent:** an ordinary article; a version that is released, withdrawn or no longer
+  the latest; a draft with hidden wording or a stored body that breaks the flow rules; a sent claim that is no
+  locked quote now or whose wording is that of a hidden quote; any used claim that is hidden or whose basis does
+  not hold; an earlier run that was not stored with its proof by this way; an instruction that repeats hidden
+  wording. The decision itself (ADR-079) then asks, unchanged, for the level, the operator's consent for an
+  external run and the rules and blocks of every stored copy of every original.
+- **An interview quote** goes with the draft, also to an external model (the owner's decision of 22.12.2026),
+  under the same rules as the rest of the draft: the level, the operator's consent for an external run, and the
+  rules and blocks of the originals behind the claims the text used. It brings no level and no rule of its own.
+- **Writer and checker** (`flowroles.write_draft`, `check_draft`) take a model configuration and make one
+  request through the guard of the adapter. The writer writes the first draft of a text that holds its title
+  only, or one passage; the checker returns hints as one JSON object. An answer that is cut off, cites a claim
+  that was not offered, breaks the flow rules or is not the asked form is refused whole. What holds is stored
+  as proposals a person decides (`Articles.store_model_result`): the run and its proposals in one transaction,
+  with the proof of the run, only while the version is still the draft the requests were decided for. A model
+  changes no text and releases nothing.
+- **Recorded per run** in `model_runs`: provider, model, whether it was external (from the proof), the
+  originals the requests were decided for, the SHA-256 of the role's prompt, and in the configuration the marker
+  `flow` (role, article, version and its SHA-256, passage, offered claims, number of proposals, length and
+  SHA-256 of the instruction, the proof). No wording, no key, no text of the endpoint. A failed run is recorded
+  with a code sentence; a refusal before sending leaves nothing. If the database fails at or after the commit,
+  the result says that whether the run and its proposals were stored is not certain (never "not stored"); if
+  it cannot be written at all, nothing is stored, no run is recorded and the proof stays unused.
+- **Limits.** Not recognised: a paraphrase of a source the text never cited, wording under 20 characters, text
+  of a stored original that is no claim or quote, and the lineage of a body copied into a new text. Wording is
+  compared as the check for hidden wording compares it (Markdown and composed characters only, Paket 2c), so a
+  stored quote is also not recognised when only a part of it is repeated, when an inline HTML tag or a character
+  entity (`&#32;`) interrupts it, or when it is split over two list items; such a draft can reach an external
+  endpoint although the quote's original forbids it. No rule of a source is stored for an interview
+  (no original, no restriction, no block), so nothing here keeps a single interview from an external endpoint:
+  the level `keine_externe_ki` of the workspace is the only way to keep one local, and it holds for every text
+  of that workspace. The SHA-256 of the instruction is not salted
+  and stays in the run after an original was erased, so wording an instruction repeated can still be confirmed
+  by guessing it (open: the owner's decision whether to keep the digest). A common
+  phrase that equals a stored quote binds the draft to that source. No hint text is sent, so a repeated check
+  can repeat a hint. The marker `flow` is a convention of the code, not of the schema. Whether a proposal is
+  what the answer held is checked by `flowroles`, not by the store. The commands of
+  `scripts/fliesstext.sh` start writer and checker; the page „Anderer Stil“ starts the role `styler` (ADR-083, point 7).
+  No run with a real model was made: that needs the owner's go.
+
+## Implementation note: the page of an article (28.12.2026)
+
+The owner rejected a first editor with hint cards and accepted this page with „Ja, umbauen“.
+
+- **Whose words (point 2)** is stored nowhere and asked of nobody: a sentence that first appears in a version a person saved
+  is the author's (`knowledge/flowown.py`, `Articles.own_text`). Point 2 speaks of paragraphs; the unit is finer. A sentence of
+  a model that a person changed counts as the author's. A sentence is recognised by its punctuation: an unusual
+  abbreviation can split one, both parts stay the author's.
+- **Word for word (point 7):** before a model or a session gets the text, the author's words, tables, pictures, the list of
+  sources and the numbered notes are taken out and stand as marks (`[[E1]]`, `[[Q1]]`). Code puts the stored words back.
+  An answer in which a mark is missing, doubled or unknown is refused (S2), as is a new web address (S3). The model reads
+  the words behind the marks, so that it can write around them.
+  The words stay the author's when a footnote is put beside them or a sentence is written on around them; words shorter
+  than three may not be joined to others. A quote or a footnote may be left out; the page says so before the decision.
+- **No hint cards on the page.** Hints of a checker (point 4) stay in the store and still have to be decided before a
+  release; the page starts no checker.
+- **Release (point 5)** by one click, for the version on the page, through `Articles.set_status` with every rule of an
+  approval. Export of a flowing text is still refused (until the addendum of 29.12.2026 below).
+- **Search title, description and address** are the last part of the text (`## Angaben für Suchmaschinen`), so no schema step.
+- **Script (point 10):** `redaktion/editor.py` with `redaktion/skript/fliesstext.js`. Only this page has
+  `script-src 'self'; connect-src 'self'` (`EDITOR_CSP`). The script fills the fields of the plain form; `orders.flow_save`
+  takes the quotes between the texts from the stored version, and `Articles.save` checks every new or moved one.
+- A quote taken from a research result becomes a verbatim claim of its case at once; if the text is never saved, the claim
+  stays in the case.
+- The printed view (point 8) is a working view with a proposed form of the notes.
+- The script has no automated browser test (that would need a new dependency); it is tried by hand.
+
+## Addendum of 29.12.2026: the package for the public site
+
+The owner approved it with „Export bauen“. It replaces "fail closed until built" for one way only: a released flowing text
+leaves as a package (`knowledge/flowexport.py`, format in [docs/denkgut-paket.md](../../denkgut-paket.md)). The HTML export,
+the preview and collections go on refusing a flowing text.
+
+- **Content, no page.** The public site (another repository) makes page, PDF and preview from it and numbers its own
+  editions. The package is no publication and nothing uploads it.
+- **One path.** `Packages` is an `Exporter`: same preflight, staging, decision, record and later re-check. The subject of the
+  output (`Articles.package_subject`) names every original behind a note, so the decision covers them.
+- **Notes.** A note must lead to its line in the list of sources. Quotes come from the research results taken into the
+  article and are read again in the stored original. A source without a stored quote goes out marked as such; this is a
+  notice, no obstacle. The program does not say that a quote supports the sentence.
+- **Blocks.** A blocked or forbidden source, or a hidden quote behind a taken research result, stops the package; one that is
+  blocked later makes it „gilt nicht mehr“. A block of another passage of the same document does not, as for articles.
+- **Pictures.** An SVG goes out only with elements of a fixed list and nothing that runs or loads; its words are checked
+  against hidden wording. The words in other pictures cannot be read; the package says so.
+  The release binds each picture by its SHA-256: one exchanged afterwards stops the package until the text is released
+  again.
+- **Limits.** Sources outside every case are not checked against blocks. No schema step; `paket.json` has a format name with a
+  version, and a change of meaning gets a new one.

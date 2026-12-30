@@ -1,7 +1,7 @@
 # Plan: Wissensplattform und Monitoring öffentlicher Quellen
 
-Stand: 30.11.2026 (C1 mit C1.1 bis C1.4 abgeschlossen: [c1-plan.md](c1-plan.md); C2 in vier Schritten,
-C2.1 bis C2.3 abgeschlossen: [c2-plan.md](c2-plan.md); C2.4 gesperrt, bis die Korrekturschritte K0 bis K3a aus dem [Architektur- und Codeaudit II](audits/architecture-audit-after-c2-3.md) umgesetzt und abgenommen sind: [Korrekturplan](audits/korrekturplan-vor-c2-4.md), K0 abgeschlossen (PR #186, lokale Mac-Abnahme ausstehend), **K1 abgeschlossen** (PR #190, Merge-Commit `3d3cc43` vom 30.11.2026; ADR-079 umgesetzt und aktiv; persönliche MacBook-Abnahme auf `03957db`), **K2 abgeschlossen** (PR #195, Merge-Commit `06cbc81` vom 5.12.2026, Auftrag #192; ADR-080 umgesetzt und aktiv; MacBook-Abnahme am 5.12.2026, [Protokoll](audits/k2-abnahme-macbook.md)); **K3a abgeschlossen** (Auftrag #198, PR #200, Merge-Commit `81644eb` vom 11.12.2026; Abnahme am Stand `5bd2351` mit benannten Ausnahmen, [Protokoll](audits/k3a-zurueckgestellt.md#abnahme-von-k3a-am-11122026); mit K3a sind die eingefrorenen Bausteine entfernt, K8c); **Umbau der verborgenen Wortlaute abgeschlossen** (Auftrag #204, PR #205, Merge-Commit `9a264ee` vom 12.12.2026; ADR-081, Schemaschritt 17; die benannte Ausnahme „Artikelseiten“ aus K3a ist damit erledigt, [Protokoll](audits/k3a-zurueckgestellt.md#umbau-der-verborgenen-wortlaute-abgeschlossen-am-12122026)); **Vereinfachungsaudit abgeschlossen** (Auftrag #207, [Bericht](audits/vereinfachungsaudit-nach-k3a.md), [Vereinfachungsplan](audits/vereinfachungsplan.md)); am 17.12.2026 hat die Eigentümerin die Entscheidungen 1 bis 4 und 8 angenommen, **Abschnitt A (Pakete 1 bis 4) in Arbeit**. Über die übrigen Pakete und die Freigabe von C2.4 entscheidet die Eigentümerin. Diese Zeile ist die einzige Stelle mit dem Projektstand; andere Dokumente verweisen hierher.
+Stand: 29.12.2026 (C1 mit C1.1 bis C1.4 abgeschlossen: [c1-plan.md](c1-plan.md); C2 in vier Schritten,
+C2.1 bis C2.3 abgeschlossen: [c2-plan.md](c2-plan.md); C2.4 gesperrt, bis die Korrekturschritte K0 bis K3a aus dem [Architektur- und Codeaudit II](audits/architecture-audit-after-c2-3.md) umgesetzt und abgenommen sind: [Korrekturplan](audits/korrekturplan-vor-c2-4.md), K0 abgeschlossen (PR #186, lokale Mac-Abnahme ausstehend), **K1 abgeschlossen** (PR #190, Merge-Commit `3d3cc43` vom 30.11.2026; ADR-079 umgesetzt und aktiv; persönliche MacBook-Abnahme auf `03957db`), **K2 abgeschlossen** (PR #195, Merge-Commit `06cbc81` vom 5.12.2026, Auftrag #192; ADR-080 umgesetzt und aktiv; MacBook-Abnahme am 5.12.2026, [Protokoll](audits/k2-abnahme-macbook.md)); **K3a abgeschlossen** (Auftrag #198, PR #200, Merge-Commit `81644eb` vom 11.12.2026; Abnahme am Stand `5bd2351` mit benannten Ausnahmen, [Protokoll](audits/k3a-zurueckgestellt.md#abnahme-von-k3a-am-11122026); mit K3a sind die eingefrorenen Bausteine entfernt, K8c); **Umbau der verborgenen Wortlaute abgeschlossen** (Auftrag #204, PR #205, Merge-Commit `9a264ee` vom 12.12.2026; ADR-081, Schemaschritt 17; die benannte Ausnahme „Artikelseiten“ aus K3a ist damit erledigt, [Protokoll](audits/k3a-zurueckgestellt.md#umbau-der-verborgenen-wortlaute-abgeschlossen-am-12122026)); **Vereinfachungsaudit abgeschlossen** (Auftrag #207, [Bericht](audits/vereinfachungsaudit-nach-k3a.md), [Vereinfachungsplan](audits/vereinfachungsplan.md)); am 17.12.2026 hat die Eigentümerin die Entscheidungen 1 bis 4 und 8 angenommen, **Abschnitte A und B (Pakete 1 bis 13) abgeschlossen** (PR #209, `879f32c`, und PR #210, `237043a`). Seit dem 26.12.2026 gilt der [Entwicklungsplan](#entwicklungsplan-seit-dem-26122026) unten: zuerst ein veröffentlichter Beitrag. Über die übrigen Pakete und die Freigabe von C2.4 entscheidet die Eigentümerin. Diese Zeile ist die einzige Stelle mit dem Projektstand; andere Dokumente verweisen hierher.
 26.11.2026 Rechercheplaner angenommen, Strang R unten; 25.11.2026 Architektur-Audit vor C1.1: C1.0e,
 Einstufung der Bausteine, Architekturentscheidungen unten; zuvor 24.11.2026 Wissensplattform ergänzt, [ADR-068](architecture/decisions/0068-knowledge-layer-and-editorial-workplace.md),
 Zielbild [wissensplattform.md](wissensplattform.md)). Ersetzt den Sanierungsplan vom 25.10.2026
@@ -22,7 +22,7 @@ Darauf baut die **Wissensplattform** (Entscheidung vom 24.11.2026): Aus den Fäl
 überprüfbares Wissen (Aussagen mit Belegständen und Prüfvermerken, Wissenseinträge), das in einer
 gemeinsamen privaten Bibliothek fallübergreifend zusammengeführt und in der lokalen **Redaktion**
 geschrieben, geprüft und als Export ausgegeben wird. Öffentlich wird nur, was ausdrücklich freigegeben
-und nach rechtlicher Prüfung und Lobbyregister-Compliance veröffentlicht wird. Gesetzgebung und
+und nach Lobbyregister-Compliance veröffentlicht wird. Gesetzgebung und
 Finanzlobby sind die ersten Anwendungsfälle, keine Grenzen. Begriffe: [CONTEXT.md](../CONTEXT.md),
 Abschnitt „Wissen und Redaktion“.
 
@@ -67,6 +67,67 @@ Stück davon wird nur übernommen, wenn ein aktiver Baustein es braucht; dann wi
 eingestuft.
 
 ## Reihenfolge
+
+### Entwicklungsplan seit dem 26.12.2026
+
+Der erste veröffentlichte Beitrag kommt vor dem weiteren Ausbau. Das ändert die Reihenfolge vom 22.12.2026. Wo
+Abschnitte weiter unten eine andere Reihenfolge nennen, gilt diese. Begründung und Einzelheiten:
+[Vorschlag Demokratie-Recherche](vorschlag-demokratie-recherche.md).
+
+| # | Schritt | Stand |
+| --- | --- | --- |
+| 1 | **Erster Beitrag zur Altersvorsorge:** drei bis fünf Seiten, zwei Bilder, jede Aussage mit Quelle, dazu eine Seite mit den Belegen | veröffentlicht am 28.12.2026 als Fassung 1: https://denkgut.eu/altersvorsorgedepot-2027/f1/; seit dem 29.12.2026 auch Fassung 2 aus dem Paket der Redaktion: https://denkgut.eu/altersvorsorgedepot-2027/f2/ |
+| 2 | **Arbeit sichern:** Branch `recherche/lesegaenge` hochladen und abnehmen (Starter und Übungsbestand, Fließtext und Modellanschluss nach ADR-082, Sperren im öffentlichen Bereich, Lesung, Rechercheaufträge, Nachfragen und Zitatknopf nach ADR-083) | wartet auf die Freigabe der Eigentümerin (Hochladen, bezahlte Prüfläufe) |
+| 3 | **Einfach veröffentlichen:** eine schlichte statische Seite unter denkgut.eu, von der Eigentümerin selbst hochgeladen | umgesetzt am 28.12.2026, Freigabe und Hochladen durch die Eigentümerin; Ausnahme von ADR-068/069 (siehe unten) |
+| 4 | **Beitrag erweitern:** Vergleich mit früheren Reformen und anderen Ländern, dafür neue amtliche Quellen lesen | nach Schritt 1 |
+| 5 | **Artikelseite („Editor“) und Ausgabe für Fließtexte** | gebaut am 28. und 29.12.2026, wird mit Schritt 2 abgenommen; was fertig ist und was offen bleibt: [Plan für den Editor](#plan-für-den-editor) |
+| 6 | **Aufräumpaket, Pakete 14 bis 17, Abschlussabnahme K4** | danach; jedes Paket erst nach eigener Freigabe |
+| 7 | **Zweites, ungesehenes Gesetz** auswerten, dann Akteure über beide Fälle (G3) | nicht freigegeben |
+| 8 | **Bürgerrat Ernährung** als kleiner Fall, später Zahlenreihen und Kirchen | Vorschlag, nicht freigegeben |
+
+- Der erste Beitrag entsteht außerhalb der Redaktion als einfache Webseite. Er ersetzt weder Freigabe noch Export der
+  Redaktion. Veröffentlicht wird er erst nach ausdrücklicher Freigabe.
+- Entschieden am 28.12.2026: Nach ADR-068 und ADR-069 (Punkt 11) erscheint unter denkgut.eu nur ein freigegebener
+  Export der Redaktion. Für den ersten, von Hand gebauten Beitrag und seine korrigierten Fassungen gilt eine einmalige
+  Ausnahme (Nachtrag in beiden ADRs). Die Bedingung eines Lobbyregister-Nachweises aus ADR-068 gilt dafür nicht.
+  Jede neue Fassung braucht die Freigabe der Eigentümerin.
+- Form für weitere Themen: kurzer Text, ein oder zwei Bilder, Belegseite. Die lange Auswertung bleibt privates
+  Nachschlagewerk. Themen und Beteiligte werden vor dem Zeichnen gezählt, und die Seite erklärt die Auswahl.
+- Übereinstimmung zwischen Forderung und Gesetz ist kein Nachweis einer Wirkung; Erfolgsquoten gibt es nicht.
+- Noch zu entscheiden: ob Lesefunde mit verschwinden, wenn ein Dokument gelöscht wird (Entscheidung D im Vorschlag).
+
+### Plan für den Editor
+
+Stand: 29.12.2026. Grundlage: [ADR-082](architecture/decisions/0082-flowing-text-with-locked-quotes.md), Bedienung:
+[redaktion-editor.md](redaktion-editor.md). Ziel: Die Autorin bekommt einen fertigen Artikel, liest ihn, schreibt selbst
+hinein und gibt ihn einmal frei. Zwei frühere Pläne gelten nicht mehr: die acht Editorschritte vom 19.12.2026 (Absatz für
+Absatz in Markdown) und der Editor mit Hinweiskarten, den die Eigentümerin am 28.12.2026 abgelehnt hat („Ja, umbauen“).
+
+**Fertig, noch nicht abgenommen**
+
+- Artikelseite mit dem fertigen Text: direkt hineinschreiben, Überschriften, Fett, Kursiv, Listen und Links; Zitate sind
+  gesperrt, Interview-Zitate änderbar; Tabellen und Bilder stehen als Ganzes im Text.
+- Was die Autorin selbst schreibt, bleibt bei neuem Stil und Nachrecherche Wort für Wort stehen.
+- Nachrecherche vom Artikel aus; das Ergebnis kommt als neue Fassung an seiner Stelle zurück.
+- „Kurz nachfragen“, „Anderer Stil“ und „In meinen Text übernehmen“ für einzelne Zitate.
+- Angaben für Suchmaschinen, frühere Fassungen, eine Freigabe für den ganzen Text, Druckansicht als Arbeitsansicht.
+- Ausgabe als Paket für denkgut.eu ([denkgut-paket.md](denkgut-paket.md)). Denkgut hat am 29.12.2026 das erste Paket
+  aufgenommen; es ist dort als Fassung 2 des Beitrags zur Altersvorsorge veröffentlicht.
+
+**Offen; jeder Punkt beginnt erst mit einer eigenen Freigabe**
+
+| Punkt | Was fehlt |
+| --- | --- |
+| Wünsche aus dem Schreiben | Erfahrungen der Autorin mit der Artikelseite sammeln; sie bestimmen, was als Nächstes kommt |
+| Druck und Bücher | Form der Fußnoten und des Quellenverzeichnisses festlegen, danach eine endgültige Druckausgabe |
+| Rechercheagent, Stufe 2 | öffentliche Dokumente von einer Internetadresse einsammeln, Websuche, fehlende Quellen als Liste; braucht ein ADR |
+| Textformate | Format je Artikel (kompakt, Analyse, Dossier, Sachbuch) und eine Längenanzeige zur Orientierung |
+| Eigene Recherche | Interviews mit Freigabestand und eigene Fotos neben den amtlichen Quellen |
+| Belege im Text | „sinngemäß übernommen“ und Verlaufsbefunde als eigene Bausteine; Zahlen und Berechnungen mit Quelle |
+| Prüfer | ein zweiter KI-Prüfer; er läuft heute nur über die Kommandozeile, nicht auf der Artikelseite |
+| Skript der Seite | wird im Browser nur von Hand geprüft; ein automatischer Test bräuchte eine neue Abhängigkeit |
+
+### Bisherige Reihenfolge
 
 G1 und G1b sind abgeschlossen. Seit dem 24.11.2026 zuerst der Strang **Wissensplattform** bis zum
 abgenommenen Prototyp (B1–B7), dann Schritt C; G2 und G3 gehen in Schritt C auf, das Monitoring folgt
@@ -144,9 +205,25 @@ Kennungen, Prüfaufwand nach Art der Wiedergabe), Plan in [c1-plan.md](c1-plan.m
   Buchprojekte, Exporte), in der Mitte der aktive Arbeitsbereich, rechts der Kontext (Belege,
   Originaltext, Prüfentscheidungen, KI-Textvorschläge); noch nicht gebaute Bereiche sind in der
   Navigation als „Phase C“ gekennzeichnet.
+- **Lesung eines Falls durch eine Claude-Sitzung** (Entscheidung der Eigentümerin vom 25.12.2026,
+  [ADR-083](architecture/decisions/0083-reading-by-a-claude-session.md)): aktiver Baustein. Drei Lesegänge und ein
+  Prüfer liefern Einträge mit wörtlichen Zitaten; daraus entstehen Lesefassung und Detailauswertung. Freigegeben und gebaut
+  sind geschütztes Lesen, Prüfung der Einträge, beide Berichte und die Seite „Rechercheaufträge“ der Redaktion (Auftrag
+  ablegen, Stand, Ergebnis, Lesefassung als Fließtext weiterschreiben), dazu die Knöpfe „Kurz nachfragen“ und „Anderer
+  Stil“ über die API („Kurz nachfragen“ am 26.12.2026 von der Eigentümerin mit
+  einem echten Modell benutzt). Noch nicht freigegeben: Abnahme an einem ungesehenen Gesetz. Die semantische Stützung liest nur eine KI.
+- **Fließtext mit unveränderbaren Zitaten** (Entscheidung der Eigentümerin vom 22.12.2026,
+  [ADR-082](architecture/decisions/0082-flowing-text-with-locked-quotes.md)): aktiver Baustein, zweite Textart
+  neben den Artikeln. Ein Modell schreibt den Entwurf, ein zweites kann Hinweise melden, die Autorin ändert auf der
+  Artikelseite und gibt den ganzen Text einmal frei. Der wörtliche Abgleich jedes Dokument-Zitats, Sperren und
+  Weitergaberegeln bleiben erzwungen. Die Hinweise des prüfenden Modells sind Vorschläge und kein
+  automatisches Urteil über semantische Stützung; dieses Ziel bleibt aufgegeben, und ein freigegebener Text
+  weist die Stützung als nicht einzeln von einer Person bestätigt aus. Die Artikel mit
+  Passagenprüfung bleiben unverändert. Was gebaut und was offen ist, steht im [Plan für den Editor](#plan-für-den-editor).
+  Schreiber und Prüfer lassen sich außerdem über `scripts/fliesstext.sh` am Übungsbestand starten, mit Kostenschätzung vor
+  dem Senden und einer Obergrenze je Auftrag ([Kurzanleitung](redaktion-kurzanleitung.md)).
 - Aus der bisherigen Planung: G2 als Vorschlagsquelle, G3 als Akteursübersicht (Organisationen),
-  Monitoring-Anschluss, öffentliche Bibliothek und Upload erst nach Lobbyregister-Compliance und
-  rechtlicher Prüfung.
+  Monitoring-Anschluss, öffentliche Bibliothek und Upload erst nach Lobbyregister-Compliance.
 - **Vorkehrungen für D–F schon in Phase C** (siehe „Langfristiges Betriebsziel“), ohne PostgreSQL-Migration,
   öffentlichen Server oder vollständige Mandantenverwaltung zu bauen: neue Einträge (Themen,
   Beziehungen, importierte Dokumente) erhalten stabile Kennungen, die nicht von Pfad, Rechner oder
@@ -467,8 +544,7 @@ Kein Goldstandard, sondern Nutzen für die prüfende Person:
 - Ein Register meldet Selbstangaben; ein Dokument berichtet; beides ist keine Feststellung.
 - Treffen mit der Bundesregierung sind in Deutschland nicht systematisch veröffentlicht;
   Zählungen aus Kleinen Anfragen sind Untergrenzen.
-- Personenbezogene Daten: Zweck festhalten, auf Organisationen konzentrieren, nichts
-  veröffentlichen ohne eigene rechtliche Prüfung. Ein Abgleich von Personen aus dem Register
+- Personenbezogene Daten: Zweck festhalten, auf Organisationen konzentrieren. Ein Abgleich von Personen aus dem Register
   mit dem Entitätsspeicher ist nicht Teil von G1–G3.
 - Eine Übereinstimmung zeigt, dass eine Forderung vor einer passenden Änderung stand, nicht
   wer die Änderung veranlasst hat. Gespräche, Ressortabstimmung und Änderungsanträge sind nicht

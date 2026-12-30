@@ -8,7 +8,7 @@
 <tr><th>Artikel</th><th>Art</th><th>Version</th><th>Status</th></tr>
 {% for a in articles %}
 <tr><td><a href="/artikel/{{ a.slug }}">{{ a.title }}</a><br><span class="muted">{{ a.slug }}</span>{% if a.protected %} <span class="status status-nein">Teile gesperrt</span>{% endif %}</td><td>{{ a.kind }}</td>
-<td>{{ a.latest.number if a.latest else "–" }}</td><td>{% if not a.latest %}noch kein Text{% elif a.latest.status == "approved" and not a.latest.holds %}<span class="status status-nein">Freigabe gilt nicht mehr</span><br><span class="muted">vermerkt als freigegeben; eine Passage oder Aussage ist betroffen</span>{% else %}{{ status_names[a.latest.status] }}{% endif %}</td></tr>
+<td>{{ a.latest.number if a.latest else "–" }}</td><td>{% if not a.latest %}noch kein Text{% elif a.latest.unasked %}<span class="status status-offen">Freigabe gerade nicht prüfbar</span><br><span class="muted">der öffentliche Bereich lässt sich nicht nach gesperrtem Wortlaut fragen; ob die Freigabe noch gilt, zeigt sich erst danach</span>{% elif a.latest.status == "approved" and not a.latest.holds %}<span class="status status-nein">Freigabe gilt nicht mehr</span><br><span class="muted">vermerkt als freigegeben; eine Passage oder Aussage ist betroffen</span>{% else %}{{ status_names[a.latest.status] }}{% endif %}</td></tr>
 {% endfor %}
 </table>
 {% if pages > 1 %}<p>{% if page > 1 %}<a href="{{ address }}?seite={{ page - 1 }}">vorige Seite</a> {% endif %}{% if page < pages %}<a href="{{ address }}?seite={{ page + 1 }}">nächste Seite</a>{% endif %}</p>{% endif %}

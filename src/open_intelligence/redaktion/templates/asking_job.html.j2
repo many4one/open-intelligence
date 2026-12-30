@@ -1,0 +1,8 @@
+{% extends "base.html.j2" %}
+{% block title %}Claude antwortet{% endblock %}
+{% block refresh %}<meta http-equiv="refresh" content="3">{% endblock %}
+{% block body %}
+<h1>{{ "Claude beantwortet deine Frage" if job.kind == "nachfrage" else "Claude schreibt die neue Fassung" }}</h1>
+<p class="meldung" role="status">seit {{ job.seconds }} s</p>
+<p class="muted">{{ "Das dauert meist unter einer Minute." if job.kind == "nachfrage" else "Das kann einige Minuten dauern." }} Diese Seite lädt sich alle drei Sekunden neu. Lass die Redaktion so lange offen.</p>
+{% endblock %}

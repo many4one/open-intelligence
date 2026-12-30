@@ -28,7 +28,7 @@ freigegeben am 24.11.2026; diese Fassung arbeitet die Entscheidungen aus der Dur
    unbelegter Tatsachenbehauptungen (Abschnitt 4).
 6. **Vorschau, freigegebener Export und öffentliche Veröffentlichung** sind getrennte Zustände; ein
    lokaler Export gilt nie als veröffentlicht. Der Prototyp bleibt lokal, kein öffentlicher Upload.
-   Rechtliche Prüfung und Lobbyregister-Compliance bleiben Voraussetzung für den Upload.
+   Lobbyregister-Compliance bleibt Voraussetzung für den Upload.
 7. **Name:** die Arbeitsoberfläche heißt „Redaktion“, Befehl `open-intelligence redaktion`; die
    Plattform heißt weiter Open Intelligence.
 
@@ -216,7 +216,7 @@ angelegt oder hinein freigegeben wurde.
 | **Artikelstatus** | Entwurf → fachliche Prüfung → freigegeben | je Version: Status, wer, wann, Begründung |
 | **Modelllauf** | Herkunft eines KI-Vorschlags | Anbieter, Modell, Version, Konfiguration, extern ja/nein, Prüfsummen der Eingaben und der Anweisung, ok/fehlgeschlagen |
 | **Export** | lokal erzeugte Ausgabe einer freigegebenen Version | Version, Ordner, Manifest-SHA-256, Vorprüfungsergebnis, wer, wann |
-| **Veröffentlichung** | tatsächlich öffentlich bereitgestellter Export | Export, Ziel (Adresse), rechtliche Prüfung und Compliance-Nachweis, wer, wann; Aktualisierung und Rückzug als eigene Einträge |
+| **Veröffentlichung** | tatsächlich öffentlich bereitgestellter Export | Export, Ziel (Adresse), Compliance-Nachweis, wer, wann; Aktualisierung und Rückzug als eigene Einträge |
 | **Sperrung / Löschung** | rechtlich nötige Entfernung | Ziel, Grund, wer, wann; Inhalt entfernt, Grabstein ohne geschützten Inhalt (3.7) |
 
 ### 3.3 Arten von Aussagen
@@ -385,7 +385,7 @@ die Prüfung (Schritt C).
 | --- | --- | --- |
 | **Vorschau** | die Seite, wie sie entstehen würde, nur in der Redaktion angezeigt, nicht gespeichert | nein |
 | **Freigegebener Export** | statische Seiten einer freigegebenen Version in einem lokalen Ordner außerhalb des Speichers, mit Manifest (Prüfsumme jeder Datei, Belegliste mit SHA-256, Quelle, Abrufdatum), Ergebnis der Vorprüfung, Eintrag in `exports` | **nein** |
-| **Öffentliche Veröffentlichung** | ein Export, der tatsächlich öffentlich bereitgestellt wurde (später z. B. Cloudflare Pages), mit Ziel, rechtlicher Prüfung, Lobbyregister-Compliance, wer und wann; Eintrag in `publications` | ja |
+| **Öffentliche Veröffentlichung** | ein Export, der tatsächlich öffentlich bereitgestellt wurde (später z. B. Cloudflare Pages), mit Ziel, Lobbyregister-Compliance, wer und wann; Eintrag in `publications` | ja |
 | **Aktualisierung** | neue Veröffentlichung einer neueren Version mit Verweis auf die alte | ja |
 | **Rückzug** | Veröffentlichung wird zurückgenommen; Rückzugsseite mit Datum; eigener Eintrag | nicht mehr |
 
@@ -395,8 +395,8 @@ interne Notizen, Kommentare, offene oder verworfene Aussagen und Textvorschläge
 Bearbeiterinnen außer der Autorin, private Fallangaben (Suchen, Prüfvermerke zu Mitgliedern).
 
 Der Prototyp erzeugt nur Vorschau und Export. Einen Befehl für den öffentlichen Upload gibt es erst, wenn
-Monitoring-Schritt 4 (Lobbyregister-Compliance) und die rechtliche Prüfung abgeschlossen sind; er verlangt
-dann Nachweise beider und läuft getrennt vom Export.
+Monitoring-Schritt 4 (Lobbyregister-Compliance) abgeschlossen ist; er verlangt
+dann den Nachweis und läuft getrennt vom Export.
 
 ## 6. Oberfläche: Starlette, Jinja2, KERN
 
@@ -432,7 +432,7 @@ einziges allgemeines Skript für Teilaktualisierungen ab Phase C, lokal eingebun
 - Eine lokale Oberfläche ist **keine sichere Mehrbenutzeranwendung**. Nicht abgedeckt: andere Benutzer
   desselben Rechners, Betrieb im Netz. Mehrbenutzerbetrieb ist ein eigener späterer Schritt (ADR-060).
 - Die Redaktion schreibt Exporte in einen Ausgabeordner außerhalb des Speichers und des Repositorys
-  (Vorschlag: `~/open-intelligence-data/exporte/`). Der Server liefert keine Dateien aus dem
+  (`--export-dir`, ohne Angabe `exporte` neben dem Speicher; für Denkgut: `~/denkgut-exporte`). Der Server liefert keine Dateien aus dem
   Speicherverzeichnis außer über die geprüften Lesewege.
 
 ### Ansichten des Prototyps
@@ -473,7 +473,7 @@ B2 und B5 lassen sich nach B1 teilweise parallel bauen; B4 kann vor B5 fertig se
 **Schritt C** (erst nach der Abnahme): gemeinsame private Bibliothek mit Teilung (3.5) und Formular „Fall
 anlegen“; Suche und Navigation über Wissenseinträge; KI-Überarbeitung von Abschnitten und KI-Hinweise auf
 unbelegte Tatsachen; G2 als Vorschlagsquelle; Akteursübersicht G3; Monitoring-Anschluss; Sammlungen
-(Dossiers, Bücher); öffentliche Bibliothek und Upload nach Compliance und rechtlicher Prüfung; ggf.
+(Dossiers, Bücher); öffentliche Bibliothek und Upload nach Compliance; ggf.
 Mehrbenutzerbetrieb.
 
 ## 8. Abnahmekriterien für den Prototyp (B7)

@@ -1,0 +1,68 @@
+# Dein Artikel in der Redaktion
+
+Du findest ihn unter **Artikel**. Der Artikel steht fertig da. Du liest ihn, änderst, was dir nicht gefällt, und gibst
+ihn einmal frei.
+
+## Selbst schreiben
+
+- Klicke in den Text und schreibe. Oben stehen Knöpfe für Überschriften, Fett, Kursiv, Listen und Links.
+- **Speichern** oder Cmd + S legt eine neue Fassung an. Die alte bleibt unter **Frühere Fassungen**; „Zurückholen“ bringt
+  sie wieder.
+- Das Programm merkt sich, was du selbst geschrieben oder geändert hast. Rechts steht es unter **Von dir geschrieben**.
+  Bei einem neuen Stil und bei einer Nachrecherche bleiben diese Stellen Wort für Wort stehen.
+- Gemerkt wird satzweise. Änderst du ein Wort in einem Satz, gehört danach der ganze Satz dir.
+- Wird das Speichern abgelehnt, steht der Grund oben, und dein Text bleibt auf der Seite.
+
+## Nachrecherchieren
+
+1. Schreibe rechts unter **Hier fehlt etwas?**, was du brauchst, zum Beispiel „Erkläre, wie die Kosten berechnet sind“.
+2. Sage in der Claude-Sitzung: „Hol die Aufträge ab.“ Von selbst startet nichts.
+3. Oben am Artikel steht danach **Neue Fassung ansehen**. Die Ergänzung steht schon an ihrer Stelle und hat einen blauen
+   Rand. **Übernehmen** oder **Nicht übernehmen** gilt für das Ganze.
+
+Fehlt in der neuen Fassung ein Zitat oder eine Quellenangabe, steht das über den Knöpfen.
+
+Hast du inzwischen weitergeschrieben, wartet der Auftrag wieder. Sage noch einmal „Hol die Aufträge ab“, dann kommt die
+Ergänzung in deine neueste Fassung. Brauchst du sie nicht mehr, klicke auf **Ergänzung nicht mehr nötig**.
+
+Rechercheaufträge und Bilder liegen neben dem Bestand, in den Ordnern `rechercheauftraege` und `bilder`. Lege eine Kopie
+des Bestands deshalb in einen eigenen Ordner und kopiere beide mit. Im selben Ordner würden sich Original und Kopie die
+Aufträge und Bilder teilen.
+
+## Kurz nachfragen und anderer Stil
+
+- **Kurz nachfragen** beantwortet eine Frage aus einer fertigen Recherche und bringt Zitate mit. „In meinen Text
+  übernehmen“ setzt ein Zitat an die Stelle, die du aussuchst.
+- **Anderer Stil** schreibt den Artikel neu, zum Beispiel als Bericht oder Feuilleton.
+- Beides kostet Geld. Der erste Klick schätzt nur die Kosten. Erst der zweite sendet.
+
+## Zitate, Tabellen und Bilder
+
+- Ein festes Zitat steht wörtlich in einem gespeicherten Dokument. Du kannst es verschieben oder herausnehmen, aber nicht
+  ändern. **Im Original** zeigt die Stelle.
+- Ein **Interview-Zitat** braucht Wortlaut, Name und Datum.
+- Tabellen und Bilder stehen als Ganzes im Text. Ein neuer Stil ändert sie nicht.
+
+## Suchmaschinen (SEO)
+
+Unter dem Artikel stehen Suchtitel, Kurzbeschreibung und Adresse. Sie werden mit dem Artikel gespeichert.
+
+## Freigeben
+
+**Gefällt mir – freigeben** gilt für die Fassung, die du gerade siehst. Schreibst du danach weiter, brauchst du eine neue
+Freigabe. Das gilt auch, wenn du ein Bild austauschst: Die Freigabe gehört zu genau den Bildern, die du gesehen hast. Im
+Internet steht damit noch nichts.
+
+## Für Denkgut ausgeben
+
+Nach der Freigabe steht unten auf der Seite der Knopf **Für Denkgut ausgeben**. Das Programm prüft Zitate, Quellen und
+Bilder noch einmal und legt den Artikel als Paket in einen Ordner auf deinem Rechner; die Seite nennt ihn. Hochgeladen wird
+nichts. Fehlt etwas oder ist etwas gesperrt, entsteht kein Paket, und die Seite sagt, woran es liegt. Wird später eine
+Quelle gesperrt, steht beim Paket: Es gilt nicht mehr. Was im Paket liegt: [denkgut-paket.md](denkgut-paket.md).
+
+## Nach einer Änderung am Skript von Hand prüfen
+
+Die automatischen Tests prüfen den Server, nicht das Skript im Browser. An einem Übungsbestand prüfen: öffnen und ohne
+Änderung speichern (es darf keine neue Fassung entstehen), tippen, Überschrift, Liste, Fett, Link, Tabelle, Bild, Zitat
+einfügen, verschieben und herausnehmen, Interview-Zitat, Ausschneiden und Einfügen über ein Zitat hinweg, Rückgängig,
+abgelehntes Speichern, einen Auftrag mit ungespeichertem Text ablegen.

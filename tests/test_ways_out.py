@@ -37,12 +37,15 @@ INSIDE = {
                                 "(/usr/lib/libproc.dylib), used only to ask locally how much memory the child holds "
                                 "(proc_pid_rusage); no content of a document is passed on",
     "graph/store.py": "the graph database, inside the store",
+    "knowledge/lesung_ablage.py": "the tray of research orders beside the store (ADR-083): orders and results of a "
+                                  "reading, places and the session's words, no quote",
     "knowledge/store.py": "text versions and the knowledge database, inside the store",
     "knowledge/texts.py": "asks pdftotext for its version",
     "redaktion/app.py": "pages for the operator's own browser (no-store); the display of an original is noted "
                         "in appendix D as a responsibility of the operator's browser",
     "redaktion/cli.py": "serves the Redaktion on the loopback address only (uvicorn), probes a local port and "
                         "opens the operator's browser at that address",
+    "redaktion/editor.py": "shows a picture of an article, from the folder beside the store, to the operator's own browser",
     "redaktion/sources.py": "redirects after an upload",
     "reports/store.py": "report records in the workspace's own directory",
 }
@@ -71,12 +74,15 @@ INVENTORY = {
     "graph/cli.py": {"write": 2},
     "graph/store.py": {"database": 1, "write": 1},
     "knowledge/articles.py": {"write": 1},
+    "knowledge/lesung_ablage.py": {"write": 6},
     "knowledge/collections.py": {"write": 4},
     "knowledge/export.py": {"write": 5},
+    "knowledge/flowexport.py": {"write": 4},
     "knowledge/store.py": {"database": 2, "write": 6},
     "knowledge/texts.py": {"process": 1},
     "redaktion/app.py": {"response": 12},
     "redaktion/cli.py": {"network": 3},
+    "redaktion/editor.py": {"response": 1},
     "redaktion/sources.py": {"response": 2},
     "redaktion/writing.py": {"response": 3},
     "reports/store.py": {"write": 2},

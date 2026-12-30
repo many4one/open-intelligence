@@ -40,6 +40,11 @@ WAYS = {"place": "die gesperrte Stelle selbst (Anzeige, Artikel, Exporte, Teilun
         "external_model": "Anfragen mit dem Dokument an Modelle außerhalb dieses Rechners",
         "own_use": "das Dokument für den eigenen Gebrauch und für Modelle auf diesem Rechner",
         "rest_of_document": "die übrigen Stellen desselben Dokuments in anderen Aussagen und Artikeln"}
+# Said of a way that stays open, whatever was blocked: what a package leaves out, what refuses it
+# (``store.hidden_places``) and what it still shows.
+PACKAGE_LIMITS = ("gesperrte Zitate sind darin ausgelassen; ein gesperrtes Zitat, das im Original nicht gefunden wurde, "
+                  "verhindert das Paket; bei einem Verlaufsbefund bleibt der Wortlaut des Gesetzes lesbar")
+WAY_LIMITS = {"case_package": f" ({PACKAGE_LIMITS})"}
 WAY_HINTS = {"block_text_version": "Soll das ganze Dokument nicht mehr hinausgehen, seine Textfassung sperren."}
 
 
@@ -48,7 +53,8 @@ def ways_text(ways: dict) -> str:
     closed = "; ".join(WAYS.get(code, code) for code in ways.get("blocked", []))
     text = f"Gesperrt: {closed or '–'}."
     if ways.get("open"):
-        text += " Weiter offen: " + "; ".join(WAYS.get(code, code) for code in ways["open"]) + "."
+        text += (" Weiter offen: "
+                 + "; ".join(WAYS.get(code, code) + WAY_LIMITS.get(code, "") for code in ways["open"]) + ".")
     if ways.get("unread"):
         text += (" Nicht feststellbar, weil die Sperrdaten gerade nicht lesbar sind (bis dahin verweigert): "
                  + "; ".join(WAYS.get(code, code) for code in ways["unread"]) + ".")
@@ -89,7 +95,8 @@ def passing_on_note(reasons: dict, barring) -> str:
     kept = [name for code, name in reasons.items() if code not in barring]
     whole = ", ".join(WAYS[code] for code in ("case_package", "third_party_copy", "external_model"))
     return (f"Mit den Gründen {', '.join(barred)} geht auch das ganze Dokument nicht mehr hinaus ({whole}). "
-            f"Mit {', '.join(kept)} bleiben diese Wege offen; dafür die Textfassung sperren.")
+            f"Mit {', '.join(kept)} bleiben diese Wege offen; für Fallpakete gilt dabei: {PACKAGE_LIMITS}. "
+            "Soll das ganze Dokument nicht mehr hinausgehen, dafür die Textfassung sperren.")
 
 
 # A corrected version („korrigierte Fassung“, ``KnowledgeStore.add_claim(supersedes=…)``) replaces the claim it

@@ -33,6 +33,8 @@ Trust (review of #147):
 
 from __future__ import annotations
 
+from bisect import bisect_left
+from collections import Counter
 import contextlib
 import contextvars
 import hashlib
@@ -44,6 +46,7 @@ from pathlib import Path
 import re
 import sqlite3
 import subprocess
+from typing import NamedTuple
 import unicodedata
 import uuid
 
@@ -1282,6 +1285,139 @@ def _masked(text: str, ranges) -> str:
     return text
 
 
+class HiddenPlaces(NamedTuple):
+    """The hidden quotes that rest on one original, for an output made of its text (``hidden_places``)."""
+    quotes: tuple[tuple[str, int], ...]     # (scope, evidence id) of every hidden quote, also one of another text of it
+    ranges: tuple[tuple[int, int], ...]     # where they stand in the text asked about; in order, joined where they meet
+
+
+# How many letters on one side of a place tell it from the same words elsewhere (``_places_read_again``).
+_BESIDE = 30
+
+
+def _letters(text: str) -> tuple[str, list[int]]:
+    """The letters and digits of ``text`` without accents and letter case, and where each stands: what two readings
+    of one text share, whatever they make of lines, hyphens, invisible characters, marks and composed letters."""
+    plain = {c: "".join(d for d in unicodedata.normalize("NFKD", c) if d.isalnum()).casefold() for c in set(text)}
+    return "".join(plain[c] for c in text), [i for i, c in enumerate(text) for _ in plain[c]]
+
+
+def _places_read_again(before: str, there: tuple[str, list[int]], start: int, end: int, text: str,
+                       here: tuple[str, list[int]]) -> list[tuple[int, int]] | None:
+    """Every place in ``text`` with the letters of the place ``start`` to ``end`` of ``before``, another reading of it,
+    however it is written here (``there``, ``here``: the ``_letters`` of the two). None where the place meant may not
+    be among them: not each place with these letters in the other reading is found again here, with the same letters
+    before and after it."""
+    def places(letters: str) -> list[int]:
+        return [m.start() for m in re.finditer(f"(?={re.escape(wanted)})", letters)]
+
+    def beside(letters: str, found: list[int]) -> Counter:
+        return Counter((letters[max(0, at - _BESIDE):at], letters[at + len(wanted):at + len(wanted) + _BESIDE])
+                       for at in found)
+    first, last = bisect_left(there[1], start), bisect_left(there[1], end)
+    wanted = there[0][first:last]
+    if not wanted:
+        return None
+    found = places(here[0])
+    if beside(there[0], places(there[0])) - beside(here[0], found):
+        return None
+    marks = before[start:there[1][first]].strip(), before[there[1][last - 1] + 1:end].strip()
+    ranges = []
+    for at in found:
+        left, right = here[1][at], here[1][at + len(wanted) - 1] + 1
+        while right < len(text) and unicodedata.combining(text[right]):     # the accent of a decomposed letter
+            right += 1
+        # marks at the ends of the place (a ticked box) may be others here: up to the next letter
+        if marks[0]:
+            gap = text[here[1][at - 1] + 1 if at else 0:left]
+            left -= len(gap.lstrip())
+        if marks[1]:
+            after = at + len(wanted)
+            right += len(text[right:here[1][after] if after < len(here[1]) else len(text)].rstrip())
+        ranges.append((left, right))
+    return ranges
+
+
+def hidden_places(ctx, authority, original_sha256: str, text: str, representation: str = "") -> HiddenPlaces:
+    """The hidden quotes of an original as ``KnowledgeStore.hidden_ranges`` finds them in ``text``, for a page of the
+    text that leaves (a case package): those of the workspace and, for a workspace, those of the public area, whose
+    blocks count there too. ``representation``: which text of the original it is, as ``source_text.text_of`` says.
+    A quote taken from another reading of this text is left out wherever its letters stand here
+    (``_places_read_again``). Reads only. What cannot be read now raises: it is never "nothing hidden". So does a
+    hidden quote whose place cannot be told: one that was never found in its original (the text may spell it
+    otherwise; the wording found somewhere, in capitals in a heading, is no proof of the place that was meant), and
+    one whose place in another reading is not found for certain here."""
+    scopes_read = [ctx] + ([scopes.ScopeContext.public(ctx.root, rules=ctx.rules, public_providers=ctx.public_providers)]
+                           if ctx.is_private else [])
+    text_sha256, quotes, ranges = hashlib.sha256(text.encode("utf-8")).hexdigest(), [], []
+    here = None                             # the letters of ``text``, once they are needed
+    for scope in scopes_read:
+        knowledge = KnowledgeStore(scope, authority, read_only=True)
+        if not knowledge.path.exists() and not knowledge.path.is_symlink():
+            continue                        # nothing was ever hidden there
+        with knowledge._db() as db:
+            rows = knowledge._hidden_quotes(db, original_sha256)
+            quotes += [(scope.scope, row["id"]) for row in rows]
+            ranges += knowledge.hidden_ranges(db, original_sha256, text_sha256, text)
+            read: dict[int, tuple] = {}     # text version -> its text and the letters of it
+            for row in rows:
+                named = f"hidden evidence {row['id']}" + ("" if scope.scope == ctx.scope else " of the public area")
+                if row["char_start"] is None:
+                    raise KnowledgeError(f"{named} was not found in its original, so its place cannot be left out; "
+                                         "a package can only be made without this document")
+                if row["text_sha256"] == text_sha256:
+                    continue                # found by its place
+                of = db.execute("SELECT representation FROM text_versions WHERE id = ?",
+                                (row["text_version"],)).fetchone()["representation"]
+                fields = [name.startswith("JSON field ") for name in (of, representation)]
+                if all(fields) and of != representation:
+                    continue                # two fields of a record are two texts
+                places = None               # the whole file writes a field otherwise (line ends, quotation marks)
+                if all(fields) or not any(fields):
+                    if row["text_version"] not in read:
+                        before = knowledge.read_text(row["text_version"])
+                        read[row["text_version"]] = before, _letters(before)
+                    here = here or _letters(text)
+                    places = _places_read_again(*read[row["text_version"]], row["char_start"], row["char_end"], text, here)
+                if places is None:
+                    raise KnowledgeError(f"the place of {named} is not found for certain in the text as it is read "
+                                         "today, so it cannot be left out; a package can only be made without this "
+                                         "document")
+                ranges += places
+    joined: list[list[int]] = []
+    for start, end in sorted(ranges):
+        if joined and start <= joined[-1][1]:
+            joined[-1][1] = max(joined[-1][1], end)
+        else:
+            joined.append([start, end])
+    return HiddenPlaces(tuple(quotes), tuple((start, end) for start, end in joined))
+
+
+# What stands in place of a hidden character, by the bytes it takes in UTF-8: white space, or a character no one sees.
+_BLANK = {1: " ", 2: "\u00a0", 3: "\u2003", 4: "\U000e0020"}
+
+
+def without_places(text: str, ranges) -> str:
+    """``text`` without the wording of ``ranges`` (in order, not overlapping): ``[gesperrt]`` once per place, the rest
+    blank. As ``_masked``, and besides the line and page breaks stay, and every place outside keeps its byte offset
+    as well as its character offset, so a location computed from the result is right in the original text."""
+    out, at = [], 0
+    for start, end in ranges:
+        out.append(text[at:start])
+        lines = re.split(r"([\n\r\f])", text[start:end])
+        one_byte = [sum(c.isascii() for c in line if c not in "\n\r\f") for line in lines]
+        marked = next((i for i, count in enumerate(one_byte) if count >= len("[gesperrt]")), one_byte.index(max(one_byte)))
+        for i, line in enumerate(lines):
+            if line in ("\n", "\r", "\f"):
+                out.append(line)
+                continue
+            mark = "[gesperrt]"[:one_byte[i]] if i == marked else ""
+            widths = sorted(len(c.encode("utf-8")) for c in line)
+            out.append(mark + "".join(_BLANK[width] for width in widths[len(mark):]))
+        at = end
+    return "".join(out) + text[at:]
+
+
 def _shown_ref(row: dict, hidden) -> dict:
     """A stored history reference as every reader gets it (``history_ref``, the rows of a status). While
     ``hidden`` (why, or None), nothing names its Vorschrift or its Fassungen (#207, Paket 8, neue-fehler-6; owner
@@ -1949,6 +2085,30 @@ class KnowledgeStore:
                                 "hidden": hidden}
         return found
 
+    def sources_ever(self, claims) -> dict[int, list[str] | None]:
+        """Per claim the SHA-256 of every original any of its evidence rests or rested on: active, replaced,
+        changed or withdrawn, of every direction (``_sources`` of every row of the claim, by the index
+        ``evidence_claim``). ``None`` for a claim one of whose rows names no original that can be read from this
+        database (a text version or a Verlauf reference that is gone, an entry that is no SHA-256): what cannot be
+        established is never counted as nothing. Reads only (ADR-082: the draft of a flowing text for a model)."""
+        found: dict[int, list[str] | None] = {}
+        with self._db() as db:
+            for claim in sorted({int(c) for c in claims}):
+                named: set[str] = set()
+                try:
+                    for row in db.execute("SELECT id, kind, text_version, history_ref FROM evidence WHERE claim = ? "
+                                          "ORDER BY id", (claim,)).fetchall():
+                        sources = self._sources(db, row)
+                        if not sources or any(not isinstance(sha, str) or not re.fullmatch("[0-9a-f]{64}", sha)
+                                              for sha in sources):
+                            raise ValueError("no original")
+                        named |= set(sources)
+                except (TypeError, ValueError, KeyError, IndexError):
+                    found[claim] = None
+                    continue
+                found[claim] = sorted(named)
+        return found
+
     def output_subject(self, claims):
         """The subject for claims that are to leave this scope (ADR-079): made here, asked by the decision."""
         from open_intelligence.knowledge import subjects
@@ -2479,7 +2639,7 @@ class KnowledgeStore:
             return claim["text"] == f"{claim['attribution']}: {history_refs.describe(ref)}."
         return False
 
-    def propose(self, run: dict, proposals: list[dict], *, actor: str, since: tuple) -> dict:
+    def propose(self, run: dict, proposals: list[dict], *, actor: str, since: tuple, also=None) -> dict:
         """Store the outcome of one model run: the run itself and, if it succeeded, its proposals as
         claims of origin ``model`` with their quote evidence. Proposals are never confirmed. If the
         run failed, or storing any proposal fails, no proposal is stored and the run is recorded as
@@ -2498,8 +2658,15 @@ class KnowledgeStore:
         ``since`` (required, P3-R3): the identity of the deletion identifier the run took before its first read
         (``output.begin``). A run with a proof is also compared with the identifier its proof recorded. If an
         original was deleted since either, or a deletion is open, nothing of the caller is stored: the run is
-        recorded as failed with values of the code only (``DISCARDED_RUN``)."""
+        recorded as failed with values of the code only (``DISCARDED_RUN``).
+
+        ``also`` (ADR-082; ``Articles.store_model_result``): a function ``also(db, run_id, proof)`` called inside
+        the write transaction, after the run and its claims are written and before the proof is marked as used.
+        ``proof`` is the proof of the run as it was read under the lock (None for a run without one). What it
+        writes is stored with the run or not at all: an error in it rolls everything back like any other, the run
+        is recorded as failed and the proof stays unused."""
         marked: list = []
+        proof = None            # the proof of the run as read under the lock below; handed to ``also``
         seen, early = {}, None
         received = len(proposals)
         # Why a run is not taken over, as its record keeps it (``TAKEOVER``): codes and numbers only.
@@ -2570,6 +2737,8 @@ class KnowledgeStore:
                                                    actor, None)
                             claims.append(claim)
                         position = None
+                        if also is not None:
+                            also(db, run_id, proof)
                         # Last step, with everything written and only the commit left: the proof of the run is
                         # marked as used, once and for good (``protection.use_run``). An error before this point
                         # rolls back and sets no mark; from here on the proof stays used whatever happens.
@@ -2988,6 +3157,15 @@ class KnowledgeStore:
                     "needs the explicit decision that the stricter level goes with the claim")
             return level, stricter
         levels()  # refused early, before anything else is read
+        # A hidden wording without its mark would be overlooked below: here, as before an approval, and in the public
+        # area. Not asked at the readings of a share (``knowledge verify`` finds it).
+        from open_intelligence.knowledge.articles import public_marks_obstacles   # it imports this module
+        with self._db() as db:
+            wanting = marks_wanting(db)
+        if wanting:
+            raise StoreError("store_unavailable", wanting)
+        if found := public_marks_obstacles(self.ctx, self.authority, "the text"):
+            raise KnowledgeError(f"nothing shared: {found[0]}")
         usable = {c["id"]: c for c in self.usable_claims(ids)}  # brings their evidence up to date first
         for claim in ids:
             if claim not in usable:
@@ -3095,7 +3273,8 @@ class KnowledgeStore:
         typed beside the content (Paket 9; hidden is hidden everywhere, Paket 8)."""
         if records:                                      # a share always has a purpose (``share``)
             from open_intelligence.knowledge.articles import Articles   # it imports this module
-            articles = Articles(self)
+            # asked by a store that is only read, as the workspace it is shared with asks: both show the same
+            articles = Articles(KnowledgeStore(self.ctx, self.authority, read_only=True))
             texts = articles._hidden_texts(record=False)
             records = [{**r, "purpose": articles.shown_field(r["purpose"], texts),
                         "revoked_reason": articles.shown_field(r.get("revoked_reason"), texts)} for r in records]
@@ -3149,9 +3328,10 @@ class KnowledgeStore:
         # Nothing hidden of this workspace goes out with the claim (#207, Paket 2d; r3-wege-3): read only, nothing
         # is written into this workspace for the reader. Marks not computed, or made another way, give nothing
         # (``HiddenWordings.look_up`` refuses); a mark row missing as a whole is found by ``knowledge verify``.
-        from open_intelligence.knowledge.articles import HiddenWordings
+        from open_intelligence.knowledge.articles import Articles, HiddenWordings
+        texts = HiddenWordings(self, False)
         try:
-            if self.hands_on_hidden(claim["id"], HiddenWordings(self, False)):
+            if self.hands_on_hidden(claim["id"], texts):
                 return {"status": "unavailable"}
         except StoreError:
             return {"status": "unavailable"}
@@ -3166,6 +3346,10 @@ class KnowledgeStore:
             elif item["kind"] == "history" and item.get("ref") and item["ref"]["snapshot"] is not None:
                 evidence.append({"kind": "history", "direction": item["direction"], "quote": None, "page": None,
                                  "title": item.get("title") or "", "status": "history"})
+        # The name of a document or a Fassung is a field beside the evidence: ``[gesperrt]`` while it repeats hidden
+        # wording or cannot be checked now, as the purpose of the share is.
+        for item, title in zip(evidence, Articles(self).shown_fields([i["title"] for i in evidence], texts), strict=True):
+            item["title"] = title
         sources = self.claim_sources(claim["id"])
         state = claim["status"]
         # Read last, and nothing is read after it: only what is still shared now is given out.
@@ -4482,8 +4666,11 @@ class KnowledgeStore:
         Paket 2a; owner decision 1: also when the same sentence comes from another, permitted source), or a quote
         of its evidence that is shown is the place of a hidden quote of the same original, lies within it or holds
         it whole (``hidden_place``; Paket 2d: for quotes the place counts, not the same words elsewhere). ``texts``: the ``articles.HiddenWordings`` of the call; ``text``: the
-        claim's text as the caller read it (else read here). Raises ``StoreError`` where the marks of this
-        workspace cannot be relied on. Names identifiers, never the wording."""
+        claim's text as the caller read it (else read here). What is hidden in the public area counts for the claims
+        of a workspace too, the text and the places; where it cannot be asked now, that is the answer (never None).
+        Raises ``StoreError`` where the marks of this workspace cannot be relied on. Names identifiers, never the
+        wording."""
+        from open_intelligence.knowledge.articles import PublicUnchecked   # it imports this module
         own = f"the wording of hidden claim A{claim_id}"
         with self._db() as db:
             if text is None:
@@ -4501,12 +4688,25 @@ class KnowledgeStore:
                                                    (row["char_start"], row["char_end"])
                                                    if row["char_start"] is not None else None,
                                                    row["quote"], skip=row["id"]) for row in quotes}
-        found = next((what for what, _ in texts.within(text_norm(text or "")) if what != own), None)
+        try:
+            found = next((what for what, _ in texts.within(text_norm(text or "")) if what != own), None)
+        except PublicUnchecked as error:
+            return f"its text {error.reason}"
         if found:
             return f"its text repeats {found}"
         for row in quotes:
             if places[row["id"]]:
                 return f"its quote (evidence {row['id']}) is, lies within or holds {places[row['id']]}"
+        try:
+            there = texts.places_there(
+                (row["original_sha256"], row["text_sha256"],
+                 (row["char_start"], row["char_end"]) if row["char_start"] is not None else None, row["quote"])
+                for row in quotes)
+        except PublicUnchecked as error:
+            return f"its text {error.reason}"
+        for row, place in zip(quotes, there, strict=True):
+            if place:
+                return f"its quote (evidence {row['id']}) is, lies within or holds {place}"
         return None
 
     def _hidden_evidence(self, db, row: dict) -> str | None:
