@@ -10,7 +10,7 @@
 {% for o in mine if o.angeboten %}<p class="meldung">Die Nachrecherche ist fertig: „{{ o.frage|truncate(120) }}“ <a href="/fliesstext/{{ slug }}/nachtrag/{{ o.id }}">Neue Fassung ansehen</a></p>{% endfor %}
 <p class="muted ohne-skript">Du änderst den Text zwischen den Zitaten. Die Zitate selbst bleiben, wie sie im Original stehen; du kannst sie nur ganz herausnehmen. Speichern legt eine neue Fassung an.</p>
 {% if version.protected %}<p class="fehler">{{ version.protected|de }}. An gesperrten Stellen steht „{{ hidden }}“. Ersetze oder lösche diese Zeilen, sonst wird das Speichern abgelehnt.</p>{% endif %}
-<form id="fliesstext" method="post" autocomplete="off" action="/fliesstext/{{ slug }}/speichern" data-adresse="/fliesstext/{{ slug }}" data-geaendert="{{ "ja" if refused else "" }}" data-fall="{{ case }}">
+<form id="fliesstext" method="post" autocomplete="off" action="/fliesstext/{{ slug }}/speichern" data-adresse="/fliesstext/{{ slug }}" data-geaendert="{{ "ja" if refused else "" }}" data-fall="{{ case }}" data-belege="{{ noted }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}"><input type="hidden" name="zitate" value="{{ order }}">
 <div id="felder">
 {% for part in parts %}

@@ -15,7 +15,7 @@ from starlette.routing import Route
 
 from open_intelligence.data import protection
 from open_intelligence.data.original_store import StoreError
-from open_intelligence.knowledge import flowblocks, flowtext
+from open_intelligence.knowledge import flowblocks, flowown, flowtext
 from open_intelligence.knowledge.articles import HIDDEN, Articles, quote_places
 from open_intelligence.knowledge.lesung import ReadingError
 from open_intelligence.knowledge.lesung_ablage import MAX_QUESTION, STEPS, Orders
@@ -66,9 +66,9 @@ def _table(block: flowblocks.Block, inline) -> Markup:
     return Markup('<div class="tabelle"><table>{}</table></div>').format(Markup("").join(out))
 
 
-def as_html(text: str, inline=_inline) -> Markup:
+def as_html(text: str, inline=_inline, numbered=None) -> Markup:
     """The simple Markdown of a text (``flowblocks``) as HTML; everything it does not know, tags included, is shown as
-    the characters it is."""
+    the characters it is. ``numbered(number, line)``: how an item of a numbered list is shown, if not as ``inline``."""
     out = []
     for block in flowblocks.blocks(text):
         if block.kind == "table":
@@ -82,7 +82,7 @@ def as_html(text: str, inline=_inline) -> Markup:
         else:
             body = Markup("").join(Markup("<li>{}</li>").format(inline(line)) for line in block.lines) \
                 if block.kind == "list" else \
-                Markup("").join(Markup('<li value="{}">{}</li>').format(value, inline(line))
+                Markup("").join(Markup('<li value="{}">{}</li>').format(value, numbered(value, line) if numbered else inline(line))
                                 for value, line in zip(block.values, block.lines)) if block.kind == "numbers" else \
                 Markup("<br>" if block.kind == "quote" else " ").join(inline(line) for line in block.lines)
             out.append(Markup({"list": "<ul>{}</ul>", "numbers": "<ol>{}</ol>",
@@ -211,9 +211,11 @@ async def choose_place(request: Request):
         else:
             waiting = bool(store.open_drafts(chosen))
             found = quote_places(body)
-            wording = _quotes(store, [c for p in found for c in p["claims"]])
+            first, last = flowown.sources(body)
+            wording = _quotes(store, [c for p in found for c in p["claims"] if not first <= p["start"] < last])
             for p in found:
-                said = _CLAIM.sub(lambda m: wording[int(m[1])]["text"] or HIDDEN, p["text"]).replace("**", "")
+                said = _CLAIM.sub("" if first <= p["start"] < last else (lambda m: wording[int(m[1])]["text"] or HIDDEN),
+                                  p["text"]).replace("**", "").rstrip()
                 places.append({"position": p["position"], "kind": p["kind"],
                                "text": said if len(said) <= 110 else f"{said[:55].rstrip()} … {said[-50:].lstrip()}"})
     return _page(request, "take_quote.html.j2", row=view.row(entry), texts=texts, chosen=chosen, version=version,
@@ -237,16 +239,21 @@ async def take_quote(request: Request):
 # -- a flowing text ---------------------------------------------------------------------------------------
 
 def _flow(request: Request) -> tuple[Config, Articles, dict, str]:
-    """The latest version of a flowing text and its body as it may be shown now, without the fields for search engines:
-    these are ``version["seo"]``."""
+    """The latest version of a flowing text and its body as it may be shown now, without the fields for search engines
+    (these are ``version["seo"]``) and without the quotes that hang on its list of sources: ``version["hanging"]`` is the
+    body with them, ``version["noted"]`` says which claims hang on the source of a number."""
     config: Config = request.app.state.config
     articles = Articles(_stores(config)[2])
     slug = request.path_params["slug"]
     version, _, body = articles.editable(slug)
     if version is None or flowtext.form_of(version["parser"]) is None:
         raise InputError("dieser Artikel ist kein Fließtext")
-    body, seo = flowtext.split_seo(body)
-    return config, articles, {**version, "seo": seo}, body
+    hanging, seo = flowtext.split_seo(body)
+    noted: dict[int, list[int]] = {}
+    for line in flowown.source_lines(hanging):
+        if line.claims:
+            noted.setdefault(line.number, []).extend(line.claims)
+    return config, articles, {**version, "seo": seo, "hanging": hanging, "noted": noted}, flowown.without_quotes(hanging)
 
 
 def _parts(body: str) -> tuple[list[str], list[int]]:
@@ -291,6 +298,32 @@ def _with_claims(text: str) -> Markup:
         for words, address in _linked(text)).replace("</sup><sup>", Markup('</sup><sup class="auch">'))
 
 
+def _with_notes(slug: str, version: dict, body: str):
+    """As ``_with_claims``, for the page that only shows: a note with quotes leads to them, and its line in the list of
+    sources says how many there are."""
+    noted = version["noted"]
+    listed = {(line.number, f"[{line.label}]({line.address})") for line in flowown.source_lines(body)}
+
+    def to(number: int) -> Markup:
+        return Markup("/fliesstext/{}/zitat/{}?fussnote=seite").format(slug, number)
+
+    def inline(text: str) -> Markup:
+        return Markup(re.sub(r'(<sup(?: class="auch")?>)<a href="[^"]*" rel="noreferrer noopener" target="_blank">(\d+)</a>',
+                             lambda m: f'{m[1]}<a href="{to(int(m[2]))}">{m[2]}</a>' if int(m[2]) in noted else m[0],
+                             str(_with_claims(text))))
+
+    def numbered(number: int, text: str) -> Markup:
+        if (number, text.strip()) not in listed:
+            return inline(text)
+        return _with_claims(text) + (Markup(' <a class="belege" href="{}">{}</a>').format(
+            to(number), counted(len(noted[number]))) if number in noted else "")
+    return inline, numbered
+
+
+def counted(quotes: int) -> str:
+    return "1 Zitat" if quotes == 1 else f"{quotes} Zitate"
+
+
 @_page_of
 async def flow_page(request: Request):
     """The article: finished to read, and to write in at once. ``ansicht``: ``lesen`` (nothing around it) or ``druck``."""
@@ -304,8 +337,9 @@ async def flow_page(request: Request):
     texts[0] = re.sub(r"\A\s*#[ \t][^\n]*\n?", "", texts[0])     # the title is the heading of the page
     if which == "druck":
         return printed(request, articles, version, texts, [shown[q] for q in quotes])
+    inline, numbered = _with_notes(request.path_params["slug"], version, body)
     return _page(request, "flow.html.j2", version=version, slug=request.path_params["slug"],
-                 parts=[as_html(text, _with_claims) for text in texts], quotes=[shown[q] for q in quotes], hidden=HIDDEN,
+                 parts=[as_html(text, inline, numbered) for text in texts], quotes=[shown[q] for q in quotes], hidden=HIDDEN,
                  opinion=flowtext.opinion_line(flowtext.form_of(version["parser"])))
 
 
@@ -331,15 +365,19 @@ async def flow_save(request: Request):
     if typed == texts and kept == quotes and kind == before and {k: v for k, v in seo.items() if v} == version["seo"]:
         return _back(back, "Es gab nichts zu speichern.")
     try:
-        saved = articles.save(slug, flowtext.with_seo(_whole(typed, kept), seo), actor=config.actor, basis=basis, flow=kind)
+        whole, gone = flowown.with_quotes(version["hanging"], _whole(typed, kept))
+        saved = articles.save(slug, flowtext.with_seo(whole, seo), actor=config.actor, basis=basis, flow=kind)
     except KnowledgeError as error:
         from open_intelligence.redaktion.editor import edit_page
         now, _, body = articles.editable(slug)
         if now["number"] != basis or _parts(flowtext.split_seo(body)[0])[1] != quotes:
             raise       # nothing typed here can be saved on this basis any more
-        return edit_page(request, articles, {**now, "seo": seo}, typed, quotes, form=kind, refused=german(str(error)),
+        return edit_page(request, articles, {**now, "seo": seo, "noted": version["noted"]}, typed, quotes, form=kind, refused=german(str(error)),
                          out={i for i, number in enumerate(kept) if number is None})
-    return _back(back, f"Gespeichert als Fassung {saved['number']}.")
+    lost = sum(len(line.claims) for line in gone)
+    return _back(back, f"Gespeichert als Fassung {saved['number']}." + (
+        f" Mit {'der entfernten Quelle' if len(gone) == 1 else f'{len(gone)} entfernten Quellen'} "
+        f"{'ist auch 1 Zitat' if lost == 1 else f'sind auch {lost} Zitate'} weg; die bisherige Fassung hat sie noch." if gone else ""))
 
 
 def routes() -> list[Route]:

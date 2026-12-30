@@ -8,10 +8,10 @@ It is made by ``Exporter`` with its checks, its staging, its decision and its re
 
 - **the notes.** A numbered note leads to a line of the list of sources, of the same number and address. Each source is
   given with the document of a case it comes from, and with the quotes that a research order rested the sentence on
-  (``lesung_ablage``), read again in the stored original. A source without such a quote is said to have none; it is no
-  proof that somebody compared the sentence with it;
-- **what is blocked** also counts for these: nothing goes out while a document behind a note is blocked or a quote
-  behind a sentence is hidden, though no claim of the text names it;
+  (``lesung_ablage``) or that hang on its line (``flownotes``), read again in the stored original. A source without such a
+  quote is said to have none; it is no proof that somebody compared the sentence with it;
+- **what is blocked** also counts for these: nothing goes out while a document stored under the address of a note is
+  blocked, in a case or in none, or a quote behind a sentence is hidden, though no claim of the text names it;
 - **the pictures**: read from the folder of the workspace, only as they were when the text was released (the approval
   binds their SHA-256), an SVG only if nothing in it can run or load anything, and
   its words are examined like a field of the text.
@@ -30,11 +30,11 @@ import sqlite3
 from lxml import etree
 
 from open_intelligence.cases.store import CaseError, CaseStore
-from open_intelligence.data import output
+from open_intelligence.data import addresses as web, output
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.xml_safe import _safe_parser
 from open_intelligence.core.foundation import digest
-from open_intelligence.knowledge import flowblocks, flowown, flowtext, lesung_ablage, marks as marks_module
+from open_intelligence.knowledge import flowblocks, flownotes, flowown, flowtext, lesung_ablage, marks as marks_module
 from open_intelligence.knowledge.articles import claim_mark, field_obstacles
 from open_intelligence.knowledge.export import ExportError, Exporter
 from open_intelligence.knowledge.lesung import LABEL_COVERED, QUOTED, Dated, ReadingError, _hidden
@@ -48,8 +48,8 @@ PICTURES = "bilder"         # the folder beside the store with the pictures of t
 PICTURE_TYPES = {"svg": "image/svg+xml", "png": "image/png", "jpg": "image/jpeg", "webp": "image/webp"}
 MAX_PICTURE = 8 * 1024 * 1024
 _CLAIM = re.compile(r"\[\[A(\d{1,12})\]\]")
-_LINE = re.compile(r"(\d{1,4})\. \[([^\[\]\n]+)\]\((https?://[^\s()<>\"]+)\)")
 _PAGE = re.compile(r"Seite\s(\d+(?:\s?[–-]\s?\d+)?)")
+_OTHERS = -1                    # stands for the addresses of the text that are on no line of a source
 _ADDED = re.compile(r", PDF-Seite \d+(?:\s?[–-]\s?\d+)?$")
 _LEFT = re.compile(r"\[\[|\]\]|\{\{|\}\}")
 _ENTRY = re.compile(r"\(Nr\. \d+(?:, \d+)*\)")
@@ -310,16 +310,25 @@ class Packages(Exporter):
         noted = {note["quelle"] for note in _notes(content)}
         for note in _notes(content):
             del note["ziel"]
-        research = self._research(slug, raw["number"], rows)
+        others = [address for _, address in flowown.other_addresses(text)]
+        research = self._research(slug, raw["number"], rows, others)
         obstacles += research["obstacles"]
+        hanging = self._hanging(text, check, research["dates"], research["sent"])
         for number, row in rows.items():
-            row["belege"] = research["quotes"].get(number, [])
-            if research["documents"].get(number):
-                row["original_sha256"] = research["documents"][number]
+            by_place = {}
+            for place, quote in (*hanging.get(number, ()), *research["quotes"].get(number, ())):
+                by_place.setdefault(place, quote)       # one quote from a mark and from research is one
+            row["belege"] = []
+            for quote in by_place.values():
+                if quote not in row["belege"]:          # the same words twice on one page
+                    row["belege"].append(quote)
+            proven = {quote["original_sha256"] for quote in row["belege"]}
+            row["original_sha256"] = next(iter(proven)) if len(proven) == 1 else research["documents"].get(number)
         used: dict[str, list[str]] = {}
         for number, shas in research["rests"].items():
             for sha in shas:
-                used.setdefault(sha, []).append(f"Fußnote {number}" if number else "Quelle ohne Webadresse")
+                used.setdefault(sha, []).append("Internetadresse im Text" if number == _OTHERS
+                                                else f"Fußnote {number}" if number else "Quelle ohne Webadresse")
         without_page = [n for n in sorted(noted & set(rows)) if rows[n]["seite"] is None and ".pdf" in rows[n]["adresse"]]
         without_quote = [n for n in sorted(noted & set(rows)) if not rows[n]["belege"]]
         if without_page:
@@ -342,19 +351,35 @@ class Packages(Exporter):
                 obstacles.append(f"{what} steht ein Link oder eine Fußnote; dort geht nur einfacher Text")
         cited = {found["zitat"] for found in _all([content, more], "zitat")}
         check["package"] = {"content": content, "seo": seo, "rows": rows, "more": more, "quotes": {mark: quote for mark, quote in self._quotes(check).items() if mark in cited},
-                            "pictures": pictures, "research": research, "originals": sorted(used)}
+                            "pictures": pictures, "research": research, "originals": sorted(used), "others": others}
         return {"fields": fields, "used": used, "labels": research["labels"]}
+
+    def _hanging(self, text: str, check: dict, dates: dict[tuple[str, str], str | None], sent: frozenset[str]) -> dict[int, list[tuple]]:
+        """Per number of a source the quotes that hang on its line, each with its place in its original."""
+        evidence, found = {claim["id"]: claim["evidence"] for claim in check["claims"]}, {}
+        for line in flowown.source_lines(text):
+            for claim in line.claims:
+                row = self.articles._quote_evidence(claim) if claim in evidence else None
+                pointer = self.k.text_version(row["text_version"])["pointer"] if row else ""
+                for item in evidence.get(claim, ()):
+                    if item["kind"] == "quote":
+                        sha = item["original_sha256"]
+                        place = f"{sha[:12]}-{item['text_sha256'][:12]}", *item["chars"]
+                        found.setdefault(line.number, []).append((place, {
+                            "wortlaut": " ".join(item["quote"].split()), "seite": item["page"],
+                            "datum": None if sha in sent or _sent(line.address) else dates.get((sha, pointer)), "original_sha256": sha}))
+        return found
 
     @staticmethod
     def _listed(text: str, obstacles: list[str]) -> tuple[dict[int, dict], list[dict]]:
         """(the numbered sources of the list by number, what else stands there in parts)."""
         rows, rest = {}, []
         for line in text.split("\n"):
-            found = _LINE.fullmatch(line.strip())
+            found = flowown.source_line(line)
             if not found:
                 rest.append(line)
                 continue
-            number, label, address = int(found[1]), found[2], found[3]
+            number, label, address = found.number, found.label, found.address
             if number in rows:
                 obstacles.append(f"die Nummer {number} steht zweimal im Quellenverzeichnis")
             page = _PAGE.search(label)
@@ -369,16 +394,24 @@ class Packages(Exporter):
 
     # -- the sources and what research found there ------------------------------------------------------------------
 
-    def _research(self, slug: str, number: int, rows: dict[int, dict]) -> dict:
+    def _research(self, slug: str, number: int, rows: dict[int, dict], others: list[str]) -> dict:
         """What the numbered sources rest on, read now: ``quotes`` and ``places`` per number, ``documents`` (the original of
-        a case with this address), ``rests`` (every original behind a number), ``labels`` and ``obstacles``."""
-        obstacles, quotes, places, documents, rests, labels = [], {}, [], {}, {}, {}
+        a case with this address, else the only one stored under it), ``rests`` (every original behind a number, in a
+        case or in none; ``_OTHERS``: behind ``others``, the addresses on no line of a source), ``dates`` (of the documents of
+        the cases, by SHA-256 and field), ``sent`` (papers of the register of lobbyists: their day is the one they were sent, so none is
+        given), ``labels`` and ``obstacles``."""
+        obstacles, quotes, places, documents, rests, labels, dates, sent = [], {}, [], {}, {}, {}, {}, set()
         by_link: dict[str, set[str]] = {}
         by_sha: dict[str, str] = {}
         cases = CaseStore(self.k.ctx)
         try:
             for case in cases.list():
                 for member in marks_module.documents(self.k.ctx, case["name"]).values():
+                    if _sent(member.get("link")):
+                        sent.add(member["sha256"])
+                    if member.get("date"):          # cases that disagree about the day name none
+                        document = member["sha256"], member.get("json_pointer") or ""
+                        dates[document] = member["date"] if dates.get(document, member["date"]) == member["date"] else None
                     link = _base(str(member.get("link") or ""))
                     if link:
                         by_link.setdefault(link, set()).add(member["sha256"])
@@ -386,11 +419,18 @@ class Packages(Exporter):
                         labels.setdefault(member["sha256"], member["label"])
         except (CaseError, StoreError) as error:
             obstacles.append(f"die Dokumente der Fälle sind gerade nicht lesbar: {error}")
+        try:
+            stored = flownotes.held(self.k, [*(row["adresse"] for row in rows.values()), *others])
+        except (CaseError, StoreError, OSError, sqlite3.Error) as error:
+            stored = {}
+            obstacles.append(f"die Dokumente hinter den Fußnoten sind gerade nicht lesbar: {error}")
         for at, row in rows.items():
             shas = by_link.get(_base(row["adresse"]), set())
-            rests[at] = set(shas)
-            if len(shas) == 1:
-                documents[at] = next(iter(shas))
+            under = {d.sha256 for d in stored.get(row["adresse"], ())}
+            rests[at] = shas | under
+            if len(shas or under) == 1:
+                documents[at] = next(iter(shas or under))
+        rests[_OTHERS] = {d.sha256 for address in others for d in stored.get(address, ())}
         orders = lesung_ablage.Orders(self.k, self.beside / lesung_ablage.FOLDER)
         taken, lost = orders.taken(slug, number)
         if lost:
@@ -440,16 +480,24 @@ class Packages(Exporter):
                 if view.label(d.kennung) == LABEL_COVERED:
                     obstacles.append(f"die Bezeichnung der Quelle {at} enthält gesperrten Wortlaut")
                     continue
-                quote = {"wortlaut": view.quote(entry), "seite": d.page(entry["start"]), "datum": d.date or None,
-                         "original_sha256": d.sha256}
-                if quote not in quotes.setdefault(at, []):
-                    quotes[at].append(quote)
+                quote = {"wortlaut": view.quote(entry), "seite": d.page(entry["start"]),
+                         "datum": None if _sent(address) else d.date or None, "original_sha256": d.sha256}
+                found = ((d.kennung, entry["start"], entry["ende"]), quote)
+                if found not in quotes.setdefault(at, []):
+                    quotes[at].append(found)
                     places.append(self._place(view, entry, d))
                 rests.setdefault(at, set()).add(d.sha256)
                 labels.setdefault(d.sha256, d.label)
-        return {"quotes": quotes, "places": places, "documents": documents,
+        try:
+            sent |= flownotes.from_register(self.k, {sha for shas in rests.values() for sha in shas})
+        except (StoreError, OSError, sqlite3.Error) as error:
+            obstacles.append(f"die Herkunft der Dokumente ist gerade nicht lesbar: {error}")
+        for _, quote in (one for found in quotes.values() for one in found):
+            if quote["original_sha256"] in sent:
+                quote["datum"] = None
+        return {"quotes": quotes, "places": places, "sent": sent, "documents": documents,
                 "rests": {at: sorted(shas) for at, shas in rests.items() if shas}, "labels": labels,
-                "obstacles": list(dict.fromkeys(obstacles))}
+                "dates": dates, "obstacles": list(dict.fromkeys(obstacles))}
 
     @staticmethod
     def _place(view: View, entry: dict, d) -> dict:
@@ -532,17 +580,23 @@ class Packages(Exporter):
             "every locked quote verified again in its stored text",
             "every numbered note leads to its line in the list of sources",
             "every quote kept from research read again in the stored original, nothing of it hidden",
-            "every document of a case behind a note stored, permitted to be read and referenced now, no internal upload"]
+            "every document stored under the address of a note, and every document of a case behind one, permitted to be read and referenced now, no internal upload"]
         found["places"], found["hints"] = check["package"]["research"]["places"], check["hints"]
         return found
 
     def _final_check(self, check: dict, slug: str, recorded: str | None) -> None:
         """Also the sources, read once more: a block set while the package was made stops it."""
         super()._final_check(check, slug, recorded)
-        now = self._research(slug, check["version"]["number"], check["package"]["rows"])
+        now = self._research(slug, check["version"]["number"], check["package"]["rows"],
+                             check["package"]["others"])
         if now["obstacles"] or now != check["package"]["research"]:
             raise ExportError(now["obstacles"] or ["die Quellen haben sich geändert, während das Paket entstand; gib es "
                                                    "noch einmal aus"])
+
+
+def _sent(address) -> bool:
+    """Whether a document comes from the register of lobbyists: the day given there is the one it was sent."""
+    return (web.address_key(address) or "").startswith(flownotes.REGISTER)
 
 
 def _some(numbers: list[int]) -> str:

@@ -58,8 +58,11 @@ werden.** Leerzeichen am Rand eines Stücks gehören dazu.
 
 ### Quellen
 
-`nummer`, `bezeichnung`, `adresse`, `seite` (`"7–8"` oder `null`), `original_sha256` (wenn die Quelle in einem Fall gespeichert ist,
-sonst `null`) und `belege`: Zitate aus der Recherche mit `wortlaut`, `seite`, `datum`, `original_sha256`.
+`nummer`, `bezeichnung`, `adresse`, `seite` (`"7–8"` oder `null`), `original_sha256` (das Dokument der `belege`, wenn sie alle
+aus einem stammen; sonst das eine gespeicherte Dokument unter dieser Adresse, zuerst das eines Falls; sonst `null`) und
+`belege`: Zitate mit `wortlaut`, `seite`, `datum`, `original_sha256`. Sie hängen an der Zeile der Quelle oder kommen aus einem
+übernommenen Rechercheergebnis; derselbe Wortlaut auf derselben Seite steht einmal da. `datum` ist der Tag des Dokuments, wie ihn der Fall nennt. Bei Papieren, die im
+Lobbyregister abgerufen oder dort verlinkt sind, ist er immer `null`: Das Register nennt den Tag, an dem ein Papier dort eingereicht wurde.
 
 - Leere `belege` heißt: In Open Intelligence ist zu dieser Fußnote kein Zitat gespeichert. Beim ersten Altersvorsorge-Beitrag
   stehen diese Zitate auf der Belegseite der Fassung f1.
@@ -86,7 +89,8 @@ Nur ein Hinweis: PDF ohne Seitenzahl, Quelle ohne gespeichertes Zitat, Bild ohne
 
 ## Grenzen
 
-- Quellen, die in keinem Fall gespeichert sind, prüft das Programm nicht auf Sperren und ruft sie nicht auf.
+- Jedes gespeicherte Dokument unter einer Internetadresse des Textes wird auf Sperren und Weitergabe geprüft, auch wenn es zu keinem Fall
+  gehört. Eine Quelle, die gar nicht gespeichert ist, kann das Programm nicht prüfen und ruft sie nicht auf.
 - Ob Tatsachen noch stimmen, prüft es nicht.
 - Auftragsnummern erkennt es nur in eigener Klammer, „(Nr. 12)“, nicht in „(vgl. Nr. 12)“.
 - Ist der Ordner eines alten Pakets verschoben, werden Bilder und Quellenangaben darin nicht mehr mit neuen Sperren verglichen.

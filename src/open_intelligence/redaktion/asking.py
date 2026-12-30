@@ -26,7 +26,7 @@ from starlette.routing import Route
 
 from open_intelligence.ai.model import ModelConfig, ModelError
 from open_intelligence.data.original_store import StoreError
-from open_intelligence.knowledge import flowroles, flowtext, lesung_frage
+from open_intelligence.knowledge import flowown, flowroles, flowtext, lesung_frage
 from open_intelligence.knowledge.articles import HIDDEN, Articles
 from open_intelligence.knowledge.flowown import own_places
 from open_intelligence.knowledge.lesung import ReadingError
@@ -294,7 +294,7 @@ async def rewrite_page(request: Request):
     values = dict(row=row, slug=slug, version=version, hidden=HIDDEN, found=None, cost=_cost(
         spent["tokens"], spent["cost_usd"], "external" if run["external"] else "local"))
     if found:
-        texts, quotes = _parts(found["body"])
+        texts, quotes = _parts(flowown.without_quotes(found["body"]))
         before = articles.shown(slug, row["number"])[0]["body"]
         changed = flowtext.compare_rewrite(before, found["body"]) if before is not None else None
         shown = _quotes(articles, quotes + (changed["left_out"] if changed else []))

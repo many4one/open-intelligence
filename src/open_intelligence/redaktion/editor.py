@@ -24,6 +24,7 @@ from open_intelligence.knowledge.articles import HIDDEN, Articles
 from open_intelligence.knowledge.export import Exporter
 from open_intelligence.knowledge.flowexport import (MAX_PICTURE, PICTURE_TYPES, changed_pictures, picture_folder,
                                                     picture_sums, read_picture)
+from open_intelligence.knowledge.flownotes import from_register
 from open_intelligence.knowledge.flowown import own_places
 from open_intelligence.knowledge.lesung import QUOTED, ReadingError
 from open_intelligence.knowledge.lesung_ablage import MAX_QUESTION
@@ -71,7 +72,8 @@ def edit_page(request: Request, articles: Articles, version: dict, texts: list[s
                  others=sum(not p["rewrite"] for p in waiting), waiting=[p for p in waiting if p["rewrite"] and p["number"] == version["number"]],
                  outdated=sum(p["rewrite"] and p["number"] != version["number"] for p in waiting),
                  seo=version["seo"], seo_fields=flowtext.SEO_FIELDS, seo_limits=flowtext.SEO_LIMITS, versions=articles.versions(slug),
-                 own=own_places(stored, articles.own_text(slug, version["number"])),
+                 own=own_places(flowown.without_quotes(stored), articles.own_text(slug, version["number"])),
+                 noted=" ".join(f"{note}:{len(claims)}" for note, claims in version["noted"].items()),
                  holds=holds, pictures=pictures, broken=broken, seen=_as_seen(seen), packages=packages, purpose=PURPOSE,
                  folder=f"{slug}-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}",
                  draft=version["status"] in ("draft", "in_review"), states=STATES,
@@ -154,12 +156,21 @@ def _day(date: str) -> str:
 
 @_page_of
 async def quote_place(request: Request):
-    """The window „im Original“: what stands before and after a quote."""
-    _, articles, _, _ = _flow(request)
-    claim = int(request.path_params["nr"])
-    wording = _quotes(articles, [claim])[claim]
-    source = _source(articles, claim, context=CONTEXT_CHARS) if wording["text"] is not None else None
-    return _page(request, "flow_place.html.j2", quote=wording, source=source, hidden=HIDDEN)
+    """The window „im Original“: what stands before and after a quote. With ``fussnote`` the number is that of a note, and
+    all quotes on its line in the list of sources are shown: in the window of the editor, or as a page (``seite``)."""
+    _, articles, version, body = _flow(request)
+    number, note = int(request.path_params["nr"]), request.query_params.get("fussnote")
+    claims = version["noted"].get(number, []) if note else [number]
+    wording = _quotes(articles, claims)
+    rows = [{"quote": wording[claim], "source": _source(articles, claim, context=CONTEXT_CHARS)
+             if wording[claim]["text"] is not None else None} for claim in dict.fromkeys(claims)]
+    line = next((line for line in flowown.source_lines(body) if line.number == number), None) if note else None
+    if line:            # the day given in the register of lobbyists is the one a paper was sent, not the one it bears
+        sent = from_register(articles.k, [row["source"]["sha256"] for row in rows if row["source"]], line.address)
+        rows = [{**row, "source": {**row["source"], "date": ""}} if row["source"] and row["source"]["sha256"] in sent
+                else row for row in rows]
+    return _page(request, "flow_note.html.j2" if note == "seite" else "flow_place.html.j2", rows=rows, note=note, line=line,
+                 number=number, slug=request.path_params["slug"], version=version, hidden=HIDDEN)
 
 
 # -- quotes to put in ----------------------------------------------------------------------------------------
@@ -278,7 +289,8 @@ async def delivered_page(request: Request):
     old = packed.unpack(packed.text)
     gone = {**flowtext.compare_rewrite(old, body), "notes": flowtext.notes_left_out(old, body),
             "words": flowown.left_out(old, body, packed.hers)}
-    before = {" ".join(block.split()) for block in re.split(r"\n{2,}", packed.unpack(packed.text))}
+    before = {" ".join(block.split()) for block in re.split(r"\n{2,}", flowown.without_quotes(old))}
+    body = flowown.without_quotes(body)         # what hangs on the list of sources is counted there, not shown
     blocks, wording = [], _quotes(articles, [*map(int, _CLAIM.findall(body)), *gone["left_out"]])
     for block in _apart(re.split(r"\n{2,}", body.strip("\n")), before):
         new = " ".join(block.split()) not in before

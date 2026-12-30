@@ -2513,11 +2513,21 @@ class KnowledgeStore:
         """The only text a verbatim claim may have: the system's source reference and the quote."""
         return f"{attribution}: „{quote}“"
 
+    def verbatim_at(self, version: int, start: int, end: int, *, case: str = "") -> list[int]:
+        """The verbatim claims of ``case`` ('': of none) made from the quote at exactly this place of a text version, by
+        id. What is recorded, hidden or not: whoever cites one asks ``status`` first."""
+        with self._db() as db:
+            return [row[0] for row in db.execute(
+                "SELECT DISTINCT c.id FROM evidence e JOIN claims c ON c.id = e.claim WHERE e.kind = 'quote' AND "
+                "e.text_version = ? AND e.char_start = ? AND e.char_end = ? AND c.rendering = 'woertlich' AND "
+                "COALESCE(c.case_name, '') = ? ORDER BY c.id", (version, start, end, case))]
+
     def add_verbatim_claim(self, *, sha256: str, quote: str, actor: str, pointer: str = "", case: str = "",
-                           kind: str = "quellenaussage") -> dict:
+                           kind: str = "quellenaussage", page: int | None = None) -> dict:
         """A verbatim claim: the source says these words. Made only from a quote verified now in the stored
         text version; its text is generated (source reference + quote) and adds nothing, so it needs no
-        human review of its wording. It is a source statement (or a register value), never a fact."""
+        human review of its wording. It is a source statement (or a register value), never a fact. ``page``: the page
+        the quote stands on, for one that stands on several (None: the first place counts)."""
         if kind not in ("quellenaussage", "registerangabe"):
             raise KnowledgeError("a verbatim claim is a source statement or a register value, never a fact")
         seen = self._seen(case)
@@ -2526,7 +2536,8 @@ class KnowledgeStore:
             if retrieval.provider not in REGISTER_PROVIDERS:
                 raise KnowledgeError(f"a register value comes from a register ({', '.join(sorted(REGISTER_PROVIDERS))}), "
                                      f"not from {retrieval.provider}; take it as a source statement")
-        version, check = self._prepare_quote({"sha256": sha256, "pointer": pointer, "quote": quote}, actor=actor)
+        version, check = self._prepare_quote({"sha256": sha256, "pointer": pointer, "quote": quote}, actor=actor,
+                                             page=page)
         self.check_case_document(case, version["original_sha256"], pointer)
         if check["status"] != "verified":
             raise KnowledgeError("the quote was not found verbatim in the stored text; a verbatim claim needs a "
@@ -4332,11 +4343,13 @@ class KnowledgeStore:
     # -- evidence -------------------------------------------------------------------------------
 
     @staticmethod
-    def _check_quote(text: str, quote: str, representation: str = "") -> dict:
+    def _check_quote(text: str, quote: str, representation: str = "", page: int | None = None) -> dict:
+        """``page``: only a place that begins on this page counts (None: the first place of the text)."""
         quote = " ".join((quote or "").split())
         if len(quote) < 3:
             raise KnowledgeError("a quote needs at least three characters")
-        found = list(source_text.quote_pattern(quote, representation).finditer(text))
+        found = [m for m in source_text.quote_pattern(quote, representation).finditer(text)
+                 if page is None or texts.page_of(text, m.start()) == page]
         if not found:
             return {"quote": quote, "status": "not_found", "method": "not found in the text version"}
         start, end = found[0].span()
@@ -4346,7 +4359,7 @@ class KnowledgeStore:
                 "method": f"found in the text version ({tolerated})"
                           + (f"; first of {len(found)} occurrences" if len(found) > 1 else "")}
 
-    def _prepare_quote(self, item: dict, *, actor: str) -> tuple[dict, dict]:
+    def _prepare_quote(self, item: dict, *, actor: str, page: int | None = None) -> tuple[dict, dict]:
         """(text version, check) of a newly entered quote: evidence of a claim, the quote of a verbatim claim,
         evidence a model run proposes. Only here a quote has an upper length (``MAX_QUOTE_CHARS``), refused
         before anything is read or stored. The quote is looked up in the stored text version of the original
@@ -4357,7 +4370,7 @@ class KnowledgeStore:
             raise KnowledgeError(f"a new quote may have at most {MAX_QUOTE_CHARS} characters; this one has {length}")
         version, text = self.stored_text(_text(item.get("sha256", ""), "sha256"), item.get("pointer", ""),
                                          TEXT_QUOTE, actor=actor)
-        check = self._check_quote(text, item.get("quote", ""), version["representation"])
+        check = self._check_quote(text, item.get("quote", ""), version["representation"], page)
         if check["status"] == "verified":
             check["byte_start"] = len(text[:check["start"]].encode("utf-8"))
             check["byte_end"] = len(text[:check["end"]].encode("utf-8"))

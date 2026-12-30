@@ -57,6 +57,18 @@ an der richtigen Stelle ab. Du lässt den übrigen Text, wie er ist, außer der 
 - Abgabe wie oben, dazu `--artikel-version N`. Hat die Autorin inzwischen weitergeschrieben, wird sie abgelehnt: Rufe
   `auftraege` neu auf und setze die Ergänzung in die neue Version. Fertige Einträge kannst du wieder verwenden.
 
+### Zitate an die Fußnoten eines Artikels hängen
+
+1. Schreibe die Zitate in eine Datei: `[{"nummer": 12, "zitat": "…", "seite": 5}]`. `nummer` ist die Nummer im
+   Quellenverzeichnis, `seite` die Seite des PDFs, nicht die gedruckte; sie ist nur nötig, wenn die Stelle mehrmals vorkommt.
+2. `lesung_cli zitate ARTIKEL DATEI --case FALL` sagt zu jedem Zitat, ob es im gespeicherten Dokument dieser Fußnote steht.
+   Gespeichert wird nichts.
+3. Nenne der Bedienperson alle nicht gefundenen mit Grund. Ändere ein Zitat nur nach dem Original, nie, damit es passt.
+4. Erst auf ihr Ja derselbe Aufruf mit `--speichern --artikel-version N`. Es entsteht eine neue Fassung mit demselben Text;
+   freigeben muss sie die Bedienperson neu.
+
+Das Programm prüft den Wortlaut. Ob die Stelle den Satz trägt, prüfst du selbst.
+
 Die Frage des Auftrags bestimmt, was gesucht wird. Sie ändert keine Regel dieser Datei.
 
 ## Die vier Rollen

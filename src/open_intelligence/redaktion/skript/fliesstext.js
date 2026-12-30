@@ -10,6 +10,8 @@
   const wortlaute = new Map([...document.querySelectorAll("#wortlaute [data-a]")].map(e =>
     [e.dataset.a, { text: e.textContent, verwendbar: e.dataset.verwendbar === "ja" }]));
 
+  const belege = new Map((form.dataset.belege || "").split(" ").filter(Boolean).map(z => z.split(":")).map(([nr, zahl]) => [nr, Number(zahl)]));
+
   const neu = (tag, eigen = {}, ...kinder) => {
     const e = document.createElement(tag);
     for (const [k, v] of Object.entries(eigen))
@@ -85,6 +87,7 @@
     for (const k of knoten.childNodes) {
       if (k.nodeType === Node.TEXT_NODE) aus.push({ t: k.data.replace(/[\uE000-\uE003\u200B]/g, "").replace(/[ \t\r\n]+/g, " "), b, i, href });
       else if (k.nodeType !== Node.ELEMENT_NODE) continue;
+      else if (k.matches(".belege")) continue;             // how many quotes a source has: no text
       else if (k.matches(".marke")) aus.push({ a: k.dataset.a, href });
       else if (k.tagName === "BR") aus.push({ t: " ", b, i, href });
       else {
@@ -197,6 +200,12 @@
     return e;
   }
 
+  function zitatzahl(nr) {               // „3 Zitate“ behind a source: drawn by the style sheet, so it is never text
+    const zahl = belege.get(String(nr));
+    return zahl ? [neu("span", { class: "belege", contenteditable: "false", role: "button", "aria-label": `Zitate zu Quelle ${nr} zeigen`,
+      "data-nr": nr, "data-zahl": zahl === 1 ? "1 Zitat" : `${zahl} Zitate` })] : [];
+  }
+
   function block(art, zeilen, werte) {
     if (art === "quote") {
       const quelle = zeilen.join("\n"), eine = zeilen.length === 1 && zeilen[0].match(/^\s*>\s*\[\[A(\d{1,12})\]\]\s*$/);
@@ -209,7 +218,8 @@
     else {
       const quellen = zeilen.every(z => /^\[[^\[\]]+\]\(https?:/.test(z));        // the notes name these numbers: each keeps its own
       e = neu(art === "list" ? "ul" : "ol", {}, ...zeilen.map((z, i) =>       // a number out of the row keeps its own ("25. Juni")
-        neu("li", art === "numbers" && (quellen || werte[i] !== (i ? werte[i - 1] + 1 : 1)) ? { value: werte[i] } : {}, ...alsKnoten(gelesen(z)))));
+        neu("li", art === "numbers" && (quellen || werte[i] !== (i ? werte[i - 1] + 1 : 1)) ? { value: werte[i] } : {}, ...alsKnoten(gelesen(z)),
+          ...(quellen && art === "numbers" ? zitatzahl(werte[i]) : []))));
     }
     return e;
   }
@@ -573,6 +583,10 @@
     if (e.inputType === "insertParagraph") {
       const b = oben(getSelection().anchorNode), punkt = b?.tagName === "OL" && [...b.children].find(li => li.contains(getSelection().anchorNode));
       if (punkt && punkt.previousElementSibling?.getAttribute("value") === punkt.getAttribute("value")) punkt.removeAttribute("value");
+      if (b?.tagName === "OL" && b.querySelector(".belege")) for (const li of b.children) {     // the count stays with its number
+        li.querySelectorAll(".belege").forEach(z => z.remove());
+        if (li.getAttribute("value")) li.append(...zitatzahl(li.getAttribute("value")));
+      }
       if (b && /^H[1-6]$/.test(b.tagName) && (!b.textContent.trim() || b.previousElementSibling?.tagName === "H1")) {
         const p = neu("p");
         p.append(...b.childNodes);
@@ -660,6 +674,10 @@
   }
 
   // -- the blocks that stand as they are ---------------------------------------------------------------------------------------
+  blatt.addEventListener("click", e => {   // a numbered note, or the number of quotes behind a source
+    const nr = e.target.closest("sup")?.textContent.trim() || e.target.closest(".belege")?.dataset.nr;
+    if (/^\d{1,4}$/.test(nr || "") && belege.has(nr) && getSelection().isCollapsed) { e.preventDefault(); originalFenster(nr, true); }
+  });
   blatt.addEventListener("click", e => {
     const k = e.target.closest("button[data-tun]"), b = k && k.closest(".fest");
     if (!b) return;
@@ -709,15 +727,17 @@
     return { seite, adresse: new URL(antwort.url).pathname };
   }
 
-  async function originalFenster(nummer) {
+  async function originalFenster(nummer, fussnote) {
     const platz = neu("div", { text: "Wird geladen …" }), schluss = zu();
     schluss.textContent = "Schließen";
-    fenster(`Zitat A${nummer} im Original`, platz, reihe(schluss));
+    fenster(fussnote ? `Zitate zu Fußnote ${nummer}` : `Zitat A${nummer} im Original`, platz, reihe(schluss));
     try {
-      const { seite } = await hole(`${ADRESSE}/zitat/${nummer}`);
+      const { seite } = await hole(`${ADRESSE}/zitat/${nummer}${fussnote ? "?fussnote=fenster" : ""}`);
       platz.replaceChildren(...seite.body.childNodes);
-      const kasten = platz.querySelector(".original"), marke = platz.querySelector("mark");
-      if (kasten && marke) kasten.scrollTop = marke.offsetTop - kasten.offsetTop - 80;
+      for (const kasten of platz.querySelectorAll(".original")) {
+        const marke = kasten.querySelector("mark");
+        if (marke) kasten.scrollTop = marke.offsetTop - kasten.offsetTop - 80;
+      }
     } catch (f) { warne(platz, f.message); }
   }
 

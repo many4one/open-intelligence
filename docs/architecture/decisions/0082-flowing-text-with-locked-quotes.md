@@ -181,3 +181,26 @@ the preview and collections go on refusing a flowing text.
   again.
 - **Limits.** Sources outside every case are not checked against blocks. No schema step; `paket.json` has a format name with a
   version, and a change of meaning gets a new one.
+
+## Addendum of 30.12.2026: quotes at the notes
+
+The owner approved stage 1 of [the plan](../../plan-zitate-an-fussnoten.md) with „Ja, Stufe 1 bauen“. A quote can hang on a
+line of the list of sources as the mark of a verbatim claim: `12. [Name](https://…) [[A340]]`. No schema step.
+
+- **Rule.** Such a quote comes from a document stored under the address of its line, or that a case holds with this address
+  (`knowledge/flownotes.py`). Saving, release and package refuse another one. Every rule of a locked quote applies as before.
+- **Blocks.** Every document stored under the address of a source, in a case or in none, is now asked for blocks and share
+  rules at release and package. This replaces the limit of 29.12.2026 that sources outside every case are not checked. A
+  document that is not stored cannot be checked. So is every other web address of the text: of a note, of a link, or on a line of
+  the list that is not written as a source.
+- **Who hangs them.** A Claude session names quotes; `lesung_cli zitate` finds them word for word, says which are missing and
+  why, and stores them only when told, as one new version with unchanged text. The release of the version before does not
+  carry over.
+- **Writing.** The marks are taken out before a person sees or edits the text and put back when it is saved: by the
+  address with its page, then by the number if only the page of the document changed. A line that cannot be assigned any
+  more is refused; a source taken out is reported with its quotes. Two lines with the same name and address are told apart by
+  their number alone.
+- **Not said.** The window beside a note states that the passage stands in the original and that the program does not check
+  whether it supports the sentence.
+- **Limits.** Text behind elements that open on a click (FAQ pages) is not in the stored text. The addresses are read in one
+  pass over the store, about 0.3 s for 100,000 documents.

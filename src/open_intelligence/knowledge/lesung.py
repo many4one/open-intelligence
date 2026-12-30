@@ -83,27 +83,50 @@ class Document:
         return self.text.count("\f", 0, at) + 1 if "\f" in self.text else None
 
 
+@contextmanager
+def stores_of(k: KnowledgeStore):
+    """(store, open database) of this workspace and of the public area, whose blocks count here too."""
+    ctx, stores = k.ctx, [k]
+    if ctx.is_private:
+        public = ScopeContext.public(ctx.root, rules=ctx.rules, public_providers=ctx.public_providers)
+        shared = KnowledgeStore(public, k.authority, read_only=True)
+        if shared.path.exists() or shared.path.is_symlink():
+            stores.append(shared)
+    with ExitStack() as stack:
+        yield [(store, stack.enter_context(store._db())) for store in stores]
+
+
+def handed_out(k: KnowledgeStore, text: str, originals, *, since: tuple, unchanged) -> str:
+    """``text``, which says something of ``originals``, for a Claude session: decided, recorded, then returned. Raises
+    and returns nothing if it is refused, if ``unchanged(stores)`` says that what is hidden changed since the reading
+    began (``since``), or if the proof cannot be recorded."""
+    ctx, authority = k.ctx, k.authority
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    endpoint, operation = protection.ModelEndpoint(PROVIDER_URL), uuid.uuid4().hex
+    permit = protection.decide_model_request(ctx, authority, protection.originals_subject(sorted(originals)), endpoint,
+                                             digest, operation=operation, purpose=PURPOSE, env={})
+    try:
+        protection.redeem(permit, ctx=ctx, authority=authority, way=permit.way, operation=operation,
+                          content_sha256=digest, endpoint=endpoint)
+    finally:
+        protection.withdraw(permit)
+    with stores_of(k) as stores:
+        if not unchanged(stores):
+            raise ReadingError("what is hidden here has changed since this reading began; start again")
+    protection.record_run(ctx, authority, uuid.uuid4().hex,
+                          [{"permit": permit, "transmission": protection.UNKNOWN_TRANSMISSION,
+                            "response_sha256": None, "answer_sha256": None}], since=since)
+    return text
+
+
 class Dated:
     """What the dates of the documents say about entries, the same for a session and for the pages of a person."""
 
     documents: dict[str, Document]
     k: KnowledgeStore
 
-    def _public(self) -> ScopeContext | None:
-        ctx = self.k.ctx
-        return ScopeContext.public(ctx.root, rules=ctx.rules, public_providers=ctx.public_providers) \
-            if ctx.is_private else None
-
-    @contextmanager
     def _stores(self):
-        """(store, open database) of this workspace and of the public area, whose blocks count here too."""
-        stores, public = [self.k], self._public()
-        if public:
-            shared = KnowledgeStore(public, self.k.authority, read_only=True)
-            if shared.path.exists() or shared.path.is_symlink():
-                stores.append(shared)
-        with ExitStack() as stack:
-            yield [(store, stack.enter_context(store._db())) for store in stores]
+        return stores_of(self.k)
 
     def _wordings(self, originals) -> list[re.Pattern]:
         """Every wording hidden here or in the public area of these originals, of any length (the rule for fields
@@ -289,27 +312,12 @@ class Reading(Dated):
         documents = list(documents) or list(self.documents.values())
         if not documents:
             return text         # no document may be read: only how many there are
-        originals = sorted({d.sha256 for d in documents} | set(also))
-        ctx, authority = self.k.ctx, self.k.authority
-        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-        endpoint, operation = protection.ModelEndpoint(PROVIDER_URL), uuid.uuid4().hex
-        permit = protection.decide_model_request(ctx, authority, protection.originals_subject(originals), endpoint,
-                                                 digest, operation=operation, purpose=PURPOSE, env={})
-        try:
-            protection.redeem(permit, ctx=ctx, authority=authority, way=permit.way, operation=operation,
-                              content_sha256=digest, endpoint=endpoint)
-        finally:
-            protection.withdraw(permit)
-        labels = self._labels({d.key: self._labelled[d.key] for d in documents})
-        with self._stores() as stores:
-            for d in documents:
-                version, stored, hidden = self._read[d.kennung]
-                if labels[d.key] != d.label or _hidden(stores, d.sha256, version, stored) != hidden:
-                    raise ReadingError("what is hidden here has changed since this reading began; start again")
-        protection.record_run(ctx, authority, uuid.uuid4().hex,
-                              [{"permit": permit, "transmission": protection.UNKNOWN_TRANSMISSION,
-                                "response_sha256": None, "answer_sha256": None}], since=self.since)
-        return text
+
+        def unchanged(stores) -> bool:
+            labels = self._labels({d.key: self._labelled[d.key] for d in documents})
+            return all(labels[d.key] == d.label and _hidden(stores, d.sha256, version, stored) == hidden
+                       for d in documents for version, stored, hidden in (self._read[d.kennung],))
+        return handed_out(self.k, text, {d.sha256 for d in documents} | set(also), since=self.since, unchanged=unchanged)
 
     def listing(self) -> str:
         """The documents that may be read, and how many may not."""

@@ -66,6 +66,36 @@ def addresses_of(retrieval) -> tuple[str, ...]:
     return tuple(dict.fromkeys(key for key in found if key))
 
 
+_ODD = re.compile(r"/\.|%2|%(?![0-9A-Fa-f]{2})|[\x00-\x1f]")         # an address only its key can tell apart
+
+
+def _rest(url: str) -> str:
+    """What an address names behind its host, decoded: two addresses with one ``address_key`` never differ in it, unless
+    one of them is ``_ODD``. So most are told apart without the key."""
+    return urllib.parse.unquote(re.sub(r"^[^/?]*/?", "", url.strip().partition("#")[0].partition("://")[2])).rstrip("?")
+
+
+def stored_under(ctx, urls, *, authority) -> dict[str, list[tuple[str, str | None, str]]]:
+    """Per web address of ``urls`` the originals stored under it where ``ctx`` reads, in whatever case or in none:
+    (SHA-256, content type, when retrieved last). A stored reservation (``RESERVATION``) is no document of its address.
+    Reads each partition once, however many addresses are asked for."""
+    keys = {url: address_key(url) for url in urls}
+    wanted, rests = {key for key in keys.values() if key}, {_rest(key) for key in keys.values() if key}
+    found: dict[str, dict[str, tuple[str, str | None, str]]] = {}
+    for store in ctx.readable() if wanted else ():
+        if not store.exists():
+            continue
+        for sha, provider, kind, content_type, at, trail in store.stored_addresses(authority=authority):
+            if provider == PROVIDER and kind != DOCUMENT:
+                continue
+            for url in trail:
+                if (_ODD.search(url) or _rest(url) in rests) and (key := address_key(url)) in wanted:
+                    known = found.setdefault(key, {}).get(sha)
+                    if known is None or known[2] < at:
+                        found[key][sha] = (sha, content_type, at)
+    return {url: list(found.get(key, {}).values()) for url, key in keys.items()}
+
+
 def reserved(ctx, retrieval, *, authority, claude: bool = False) -> str | None:
     """The address of ``retrieval`` for which a reservation is stored where ``ctx`` reads, or None. ``claude``: the
     text would go to Claude itself, so a reservation against other services only (``OTHERS_ONLY``) does not count.

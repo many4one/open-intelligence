@@ -818,6 +818,25 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
      "ist gesperrt)."),
     (r"^the source of claim A(\d+) may not be passed on: (.+)$",
      "Die Quelle von A\\1 darf nicht weitergegeben werden: {any:2}"),
+    # the list of sources and the quotes that hang on it (``knowledge.flownotes``, ``flowown.with_quotes``)
+    (r"^claim A(\d+) is no quote from the document that source (\d+) names$",
+     "Ein Zitat an der Quelle \\2 (A\\1) stammt nicht aus dem Dokument, zu dem diese Quelle führt."),
+    (r"^the document of source (\d+) is blocked$",
+     "Das Dokument hinter der Quelle \\1 ist gesperrt. Nimm die Quelle aus dem Text oder hebe die Sperre auf."),
+    (r"^the document of source (\d+) may not be passed on: (.+)$",
+     "Das Dokument hinter der Quelle \\1 darf nicht weitergegeben werden: {any:2}"),
+    (r"^the document of the address (\S+) in the text is blocked$",
+     "Im Text steht eine Internetadresse, deren Dokument gesperrt ist (\\1). Nimm sie heraus oder hebe die Sperre auf."),
+    (r"^the document of the address (\S+) in the text may not be passed on: (.+)$",
+     "Im Text steht eine Internetadresse, deren Dokument nicht weitergegeben werden darf (\\1): {any:2}"),
+    (r"^the documents this text leads to cannot be checked now$",
+     "Die Dokumente, auf die der Text verweist, lassen sich gerade nicht prüfen."),
+    (r"^the line of source (\d+) holds (\d+) quotes and was changed so that they cannot be put back$",
+     "An der Quelle \\1 hängen Zitate (\\2). Ihre Zeile ist so geändert, dass sie sich nicht mehr sicher zuordnen lassen. Lass "
+     "Nummer und Adresse der Zeile stehen, oder nimm die Zeile ganz heraus."),
+    (r"^the line of source (\d+) holds (\d+) quotes and stands outside the list of sources now$",
+     "An der Quelle \\1 hängen Zitate (\\2), aber ihre Zeile steht nicht mehr im Quellenverzeichnis. Nach „## Quellen“ darf "
+     "vor ihr keine andere Überschrift stehen."),
     (r"^(\d+) hints or proposals are not decided, e\.g\. (\d+); .*$",
      "\\1 Hinweise oder Vorschläge sind noch nicht entschieden (zum Beispiel Nr. \\2); bitte jeden übernehmen "
      "oder so lassen."),

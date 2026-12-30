@@ -546,6 +546,19 @@ class OriginalStore:
                 "AND r.record_kind = kind AND r.record_id = :record WHERE r.scope = :scope",
                 {"provider": provider, "record": record_id, "scope": self.scope})]
 
+    def stored_addresses(self, *, authority: OperatorAuthority):
+        """(sha256, provider, record kind, content type, retrieved at, its web addresses as stored: requested, served
+        from, the official one a source names, passed through) of every retrieval of this partition. Reads the whole
+        partition once: there is no index on an address."""
+        authority.require(Operation.READ)
+        with self._db() as db:
+            for *row, one, two, official, passed in db.execute(
+                    "SELECT sha256, provider, record_kind, content_type, retrieved_at, source_url, final_url, "
+                    "json_extract(metadata, '$.official_link'), json_extract(metadata, '$.redirects') FROM retrievals "
+                    "WHERE scope = ?", (self.scope,)):
+                trail = json.loads(passed) if isinstance(passed, str) and passed.startswith("[") else ()
+                yield (*row, tuple(url for url in dict.fromkeys((one, two, official, *trail)) if isinstance(url, str)))
+
     def copies_of(self, sha256s, *, authority: OperatorAuthority) -> dict[str, list[StoredRetrieval]]:
         """Per SHA-256 its retrievals in this partition (``list`` for many, over one connection, by the index)."""
         authority.require(Operation.READ)

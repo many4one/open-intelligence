@@ -1715,6 +1715,9 @@ class Articles:
             problem = self._locked_quote(claim)
             if problem:
                 raise KnowledgeError(f"{problem['problem']}; a flowing text cites only locked quotes")
+        from open_intelligence.knowledge import flownotes      # it imports this module
+        for problem in flownotes.origin_problems(self, body):
+            raise KnowledgeError(problem["problem"])
 
     def _save(self, slug: str, body: str, *, actor: str, title: str | None = None, origin: str = "written",
               tools: str | None = None, source_name: str = "", source_sha256: str = "",
@@ -2028,6 +2031,10 @@ class Articles:
             for claim in cited:
                 problem = self._locked_quote(claim, recorded=True) or self._not_passable(claim)
                 if problem:
+                    return problem["problem"]
+            from open_intelligence.knowledge import flownotes      # it imports this module
+            for check in (flownotes.origin_problems, flownotes.source_problems):
+                for problem in check(self, version["body"]):
                     return problem["problem"]
             return None
         now = self._valid_reviews(version, recorded=True)
@@ -2542,7 +2549,8 @@ class Articles:
         own: the rules of its body (``flow_problems``: ``title_rule``, ``flow_source_mark``, ``flow_shown_text``,
         ``flow_share``, ``flow_block_quote``), and for every cited claim ``quote_not_verbatim`` or
         ``quote_unverifiable`` (``_locked_quote``: its place read again now) and ``source_not_passable``
-        (``_not_passable``). Open hints are no problem of a version: they stop the release (``set_status``)."""
+        (``_not_passable``); for its list of sources ``quote_other_source``, ``note_source_blocked``,
+        ``note_source_not_passable`` and ``note_source_unchecked`` (``flownotes``). Open hints are no problem of a version: they stop the release (``set_status``)."""
         version = self._raw_version(slug, number)
         if version is None:
             return [{"position": None, "code": "no_version", "problem": "no version"}]
@@ -2649,6 +2657,13 @@ class Articles:
                 found.append({"position": where, "code": "change_requested", "finding": review["finding"],
                               "problem": "change requested"
                               + (f": {review['finding']}" if review["finding"] else "")})
+        if flowing:
+            from open_intelligence.knowledge import flownotes      # it imports this module
+            for check in (flownotes.origin_problems, flownotes.source_problems):
+                for problem in check(self, version["body"]):
+                    at = problem.pop("at")
+                    found.append({"position": next((p["position"] for p in passages if p["start"] <= at < p["end"]
+                                                    or at <= p["start"] < at + 6), None), **problem})
         return found
 
     def notices(self, slug: str, number: int | None = None, *, texts=None) -> list[dict]:

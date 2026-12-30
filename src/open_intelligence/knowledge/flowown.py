@@ -10,6 +10,10 @@ session delivered, or in a new wording she adopted, is not. A sentence of the mo
 its words, and an answer without one of the marks is refused. Tables and pictures go the same way, whoever made them,
 and so do the numbered notes (``[12](https://…)`` as ``[[Q3]]``), so no web address passes through a model.
 
+**The quotes of a note** stand as marks behind its line in the list of sources (``12. [Name](https://…) [[A340]]``;
+``source_lines`` reads them). ``without_quotes`` takes them out before a person sees or edits the text, ``with_quotes``
+puts them back when it is saved.
+
 Pure functions on text; the versions are read by ``Articles.own_text``."""
 
 from __future__ import annotations
@@ -38,6 +42,10 @@ _WHOLE = re.compile(r"[ \t]*(?:>|\||!\[)|#{1,6}[ \t]")      # a line that is tak
 
 class PackError(KnowledgeError):
     """A text that does not hold the marks it was given as it should."""
+
+
+class SourceChanged(KnowledgeError):
+    """A line of the list of sources that holds quotes was changed so that they cannot be put back safely."""
 
 
 @dataclass(frozen=True)
@@ -189,6 +197,148 @@ def sources(body: str) -> tuple[int, int]:
     heads = [(m.start(), m[0].strip()) for m in re.finditer(r"(?m)^#{1,6}[ \t].*$", body)] + [(len(body), "")]
     return next(((at, heads[n + 1][0]) for n, (at, words) in reversed([*enumerate(heads)]) if words == SOURCES),
                 (len(body), len(body)))
+
+
+@dataclass(frozen=True)
+class SourceLine:
+    """A line of the list of sources: its number, name and web address, and the claims whose quotes hang on it."""
+    number: int
+    label: str
+    address: str
+    claims: tuple[int, ...]
+    start: int              # where the line begins and ends in the body, without the line break
+    end: int
+
+
+_SOURCE_LINE = re.compile(r"[^\S\n]*(\d{1,4})\. \[([^\[\]\n]+)\]\((https?://[^\s()<>\"]+)\)((?:[^\S\n]*\[\[A\d{1,12}\]\])*)[^\S\n]*")
+_HANGING = re.compile(r"[^\S\n]*\[\[A(\d{1,12})\]\]")
+
+
+def source_line(line: str, start: int = 0) -> SourceLine | None:
+    """``line`` read as a line of the list of sources, or None: the one reader for the pages, the checks, the package
+    and the command that hangs quotes on it."""
+    found = _SOURCE_LINE.fullmatch(line)
+    return SourceLine(int(found[1]), found[2], found[3], tuple(map(int, _HANGING.findall(found[4]))), start,
+                      start + len(line)) if found else None
+
+
+def _raw_source_lines(body: str) -> list[tuple[int, str]]:
+    first, last = sources(body)
+    found, at = [], first
+    for line in body[first:last].split("\n"):
+        found.append((at, line))
+        at += len(line) + 1
+    return found
+
+
+def source_lines(body: str) -> list[SourceLine]:
+    return [found for at, line in _raw_source_lines(body) if (found := source_line(line, at))]
+
+
+_WEB = re.compile(r"(?i)https?://|(?<![\w./-])www\.")
+_LINKED = re.compile(r"\]\((https?://[^\s()<>\"]+)\)")          # a link or a note, as ``flowblocks.LINK`` reads it
+_ENDS = re.compile(r"[^\w.~/?#@:&=+%-]|(?i:https?://)")
+
+
+def _addresses_in(line: str) -> list[str]:
+    """Every web address in a line, however it stands there: that of a link or a note as it is. Where any other ends is not
+    sure, so each way to read it is given: whole, up to each sign that is rare in an address and up to the next address in
+    it, with and without the punctuation behind it. ``www.`` alone counts as an address."""
+    found = dict.fromkeys(_LINKED.findall(line))
+    line = _LINKED.sub("] ", line)
+    for m in _WEB.finditer(line):
+        raw = re.match(r"[^\s<>\"]*", line[m.start():])[0]
+        raw = raw if raw[:4].casefold() == "http" else "https://" + raw
+        for one in (raw, *(raw[:cut.start()] for cut in _ENDS.finditer(raw, 8))):
+            found |= {one: None, re.sub(r"[^\w/=&+%-]+$", "", one): None}
+    return list(found)
+
+
+def other_addresses(body: str) -> list[tuple[int, str]]:
+    """(where its line begins, address) of every web address of a text that stands on no line of a source: those of the
+    numbered notes, of links in the text, and of lines in the list of sources that are written in another way."""
+    listed, found, at = {line.start for line in source_lines(body)}, {}, 0
+    for line in body.split("\n"):
+        if at not in listed:
+            found |= {(at, address): None for address in _addresses_in(line)}
+        at += len(line) + 1
+    return list(found)
+
+
+def base_of(address: str) -> str:
+    """A web address without the place in the document (``#page=5``)."""
+    return address.partition("#")[0]
+
+
+def without_quotes(body: str) -> str:
+    """``body`` without the marks on the lines of its list of sources."""
+    for line in reversed(source_lines(body)):
+        if line.claims:
+            body = body[:line.start] + _HANGING.sub("", body[line.start:line.end]).rstrip() + body[line.end:]
+    return body
+
+
+def hung(body: str, claims: dict[int, list[int]]) -> str:
+    """``body`` with these claims (by the place where a line begins) on its source lines, each once and behind those
+    that hang there."""
+    for line in reversed(source_lines(body)):
+        added = [c for c in dict.fromkeys(claims.get(line.start, ())) if c not in line.claims]
+        if added:
+            body = body[:line.end].rstrip() + "".join(f" [[A{c}]]" for c in added) + body[line.end:]
+    return body
+
+
+def _pairs(before: list[SourceLine], now: list[SourceLine]) -> list[tuple[SourceLine, SourceLine]]:
+    """Which line of ``now`` a line of ``before`` is, from the surest sign to the weakest; a line nothing tells apart from
+    another has no pair. The page in an address (``#page=5``) belongs to it: several sources can name one document."""
+    pairs, old, new = [], list(before), list(now)
+
+    def alone(lines, key, value):
+        return sum(key(line) == value for line in lines) == 1
+
+    def by(key, may=lambda line, other: True):
+        for line in list(old):
+            other = next((n for n in new if key(n) == key(line)), None)
+            if other and alone(before, key, key(line)) and alone(now, key, key(line)) and may(line, other):
+                pairs.append((line, other))
+                old.remove(line)
+                new.remove(other)
+    by(lambda n: (n.number, n.address, n.label))
+    by(lambda n: (n.address, n.label))
+    by(lambda n: n.address)
+    # one of several with this address got another name
+    by(lambda n: (n.number, n.address), lambda line, other: sum(n.address == line.address for n in old) == 1
+       and sum(n.address == line.address for n in new) == 1)
+    # another page at the same number and name (the name may give the page): only if neither address is that of another line, and no line of the document is open
+    known, there = {n.address for n in before}, {n.address for n in now}
+
+    def rest(lines, line):
+        return sum(base_of(n.address) == base_of(line.address) for n in lines)
+    by(lambda n: (n.number, base_of(n.address), re.sub(r"\d+", "", n.label)), lambda line, other: line.address not in there
+       and other.address not in known and rest(old, line) == rest(new, line) == 1)
+    return pairs
+
+
+def with_quotes(old: str, new: str) -> tuple[str, list[SourceLine]]:
+    """(``new`` with the quotes of the source lines of ``old`` back on their lines, the lines that are gone with their
+    quotes). Which line is which: ``_pairs``. Refuses where a line was changed so that nobody can tell: a quote is never
+    lost or moved to another source unnoticed."""
+    before, now = source_lines(old), source_lines(new)
+    pairs = _pairs(before, now)
+    matched, known = {other.start for _, other in pairs}, {line.start for line, _ in pairs}
+    gone = [line for line in before if line.claims and line.start not in known]
+    first, last = sources(new)
+    rest = [text for at, text in _raw_source_lines(new) if at not in matched] if first < last else []
+    outside = {base_of(found.address) for text in (new[:first] + "\n" + new[last:]).split("\n") if (found := source_line(text))}
+    for line in gone:
+        if any(re.match(rf"\s*{line.number}[.)]\s", text) or base_of(line.address) in map(base_of, _addresses_in(text))
+               for text in rest):
+            raise SourceChanged(f"the line of source {line.number} holds {len(line.claims)} quotes and was changed so that "
+                                "they cannot be put back")
+        if base_of(line.address) in outside:        # the list ends at the next heading, whatever its level
+            raise SourceChanged(f"the line of source {line.number} holds {len(line.claims)} quotes and stands outside the "
+                                "list of sources now")
+    return hung(new, {other.start: list(line.claims) for line, other in pairs}), gone
 
 
 def left_out(old: str, new: str, own: frozenset[str]) -> list[str]:

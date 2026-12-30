@@ -581,6 +581,14 @@ class CaseStore:
         with self._db() as db:
             return {row[0] for row in db.execute("SELECT DISTINCT sha256 FROM members")}
 
+    def linked(self) -> list[tuple[str, str, str]]:
+        """(web address, SHA-256, field) of every member of a case here that has an address, whatever was decided on
+        it."""
+        if not self.path.exists():
+            return []
+        with self._db() as db:
+            return [tuple(row) for row in db.execute("SELECT DISTINCT link, sha256, pointer FROM members WHERE link != ''")]
+
     def public_originals(self, *, authority) -> dict[str, list]:
         """Per SHA-256 the public area's copies of the originals of this workspace's cases that the workspace does not
         store itself: what its connectors fetched (``cases.destination``). None for the public area's own cases."""
