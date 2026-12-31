@@ -37,13 +37,13 @@ from open_intelligence.redaktion.orders import (_CLAIM, STATES, _flow, _inline, 
 
 OFFERED = 30            # quotes on one page of the list
 CONTEXT_CHARS = 700     # what stands before and after a quote in the window that shows its place
-PURPOSE = "Veröffentlichung auf denkgut.eu"
+PURPOSE = flowtext.PUBLIC_PURPOSE
 
 
 # -- the page ---------------------------------------------------------------------------------------------
 
 def edit_page(request: Request, articles: Articles, version: dict, texts: list[str], quotes: list[int], *,
-              form: str | None = None, refused: str = "", out: frozenset | set = frozenset()) -> Response:
+              form: str | None = None, licence: str | None = None, refused: str = "", out: frozenset | set = frozenset()) -> Response:
     """The article: ``texts`` between the locked ``quotes`` of ``version``, to read and to write in, and beside it what
     a person can have done with it. ``refused``: why what was typed was not saved; ``out``: the quotes (by place) the
     person took out."""
@@ -55,7 +55,7 @@ def edit_page(request: Request, articles: Articles, version: dict, texts: list[s
     level = articles.protection(slug, version["number"])
     waiting = [p for p in articles.proposals(slug) if p["decision"] is None]
     stored = articles.shown(slug, version["number"])[0]["body"] or ""
-    holds, packages, pictures = False, [], []
+    holds, packages, pictures, bound, public = False, [], [], None, False
     seen, broken = _pictures(request, stored)
     if version["status"] == "approved":
         released = Articles(_stores(request.app.state.config, reference=True)[2])
@@ -63,7 +63,10 @@ def edit_page(request: Request, articles: Articles, version: dict, texts: list[s
         holds = approval["holds"]
         granted = next((a for a in approval["approvals"] if a["purpose"] == PURPOSE), None)
         pictures = changed_pictures(seen, granted["binding"]) if granted else []
-        packages = [e for e in Exporter(released).exports(slug) if e["number"] == version["number"]]
+        bound = granted["binding"].get("licence") if granted else None
+        public = granted is not None
+        under = Exporter(released).releases(slug)
+        packages = [{**e, "licence": _licence_of(under.get(e["id"]), version["events"])} for e in Exporter(released).exports(slug) if e["number"] == version["number"]]
     page = _page(request, "flow_edit.html.j2", code=400 if refused else 200, version=version, slug=slug, parts=texts,
                  quotes=[shown[q] for q in quotes], wording=list(shown.values()), hidden=HIDDEN,
                  order=",".join(map(str, quotes)), refused=refused, out=out, forms=FORM_NAMES,
@@ -74,7 +77,8 @@ def edit_page(request: Request, articles: Articles, version: dict, texts: list[s
                  seo=version["seo"], seo_fields=flowtext.SEO_FIELDS, seo_limits=flowtext.SEO_LIMITS, versions=articles.versions(slug),
                  own=own_places(flowown.without_quotes(stored), articles.own_text(slug, version["number"])),
                  noted=" ".join(f"{note}:{len(claims)}" for note, claims in version["noted"].items()),
-                 holds=holds, pictures=pictures, broken=broken, seen=_as_seen(seen), packages=packages, purpose=PURPOSE,
+                 holds=holds, bound=bound, public=public, stored_licence=articles.licence(slug) or "", licence=licence or articles.licence(slug) or "", licences=flowtext.LICENCES,
+                 free=flowtext.FREE_LICENCES, free_note=flowtext.FREE_LICENCE_NOTE, pictures=pictures, broken=broken, seen=_as_seen(seen), packages=packages, purpose=PURPOSE,
                  folder=f"{slug}-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}",
                  draft=version["status"] in ("draft", "in_review"), states=STATES,
                  mine=[o for o in orders.for_article(slug) if o["stand"] != "zurueckgezogen"],
@@ -93,6 +97,15 @@ def _pictures(request: Request, body: str) -> tuple[dict[str, str], str]:
         return picture_sums(body, picture_folder(config.order_dir.parent, ctx)), ""
     except ValueError as error:
         return {}, str(error)
+
+
+def _licence_of(release: str | None, events: list[dict]) -> str | None:
+    """The name of the licence of the approval ``release``; "" if it had none, None if it cannot be told."""
+    binding = next((e["binding"] for e in events if release and e["uid"] == release), None)
+    if binding is None:
+        return None
+    licence = binding.get("licence")
+    return flowtext.licence_name(licence) if licence in flowtext.LICENCES else ""
 
 
 def _as_seen(pictures: dict[str, str]) -> str:
@@ -337,6 +350,12 @@ async def release(request: Request):
     if not broken and _as_seen(seen) != str(form.get("bilder", "")):
         raise InputError("ein Bild des Artikels wurde geändert, seit du die Seite geöffnet hast; lade sie neu und sieh dir "
                          "das Bild an, bevor du freigibst")
+    licence = str(form.get("lizenz", ""))
+    stored = articles.licence(slug) or ""
+    if licence != stored and str(form.get("lizenz_vorher", stored)) != stored:
+        raise InputError("die Lizenz wurde inzwischen in einem anderen Fenster geändert; Seite neu laden und noch einmal wählen")
+    if not broken:
+        flowtext.licence_to_bind(licence, PURPOSE)      # refused before anything is decided or moved
     if version["number"] == basis:
         for proposal in articles.proposals(slug):       # another style of an earlier version can only be left; the page says so
             if proposal["rewrite"] and proposal["decision"] is None and proposal["number"] != basis:
@@ -345,7 +364,7 @@ async def release(request: Request):
         articles.set_status(slug, "in_review", actor=config.actor, basis=basis)
     try:
         articles.set_status(slug, "approved", actor=config.actor, purpose=PURPOSE, basis=basis,
-                            beside=config.order_dir.parent)
+                            beside=config.order_dir.parent, licence=licence)
     except (KnowledgeError, StoreError):
         if version["status"] == "draft" and articles.version(slug)["number"] == basis:
             articles.set_status(slug, "draft", actor=config.actor, basis=basis)      # nothing was released: as it was

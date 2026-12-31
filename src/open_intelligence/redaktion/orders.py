@@ -16,7 +16,7 @@ from starlette.routing import Route
 from open_intelligence.data import protection
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.knowledge import flowblocks, flowown, flowtext
-from open_intelligence.knowledge.articles import HIDDEN, Articles, quote_places
+from open_intelligence.knowledge.articles import FLOW_DRAFT_STATUSES, HIDDEN, Articles, quote_places
 from open_intelligence.knowledge.lesung import ReadingError
 from open_intelligence.knowledge.lesung_ablage import MAX_QUESTION, STEPS, Orders
 from open_intelligence.knowledge.lesung_ansicht import VIEWS, View
@@ -388,18 +388,33 @@ async def flow_save(request: Request):
     back = f"/fliesstext/{slug}"
     seo = {name: " ".join(str(form.get(f"seo_{name}", version["seo"].get(name, ""))).split()) for name in flowtext.SEO_FIELDS}
     out = _taken_out(form.getlist("heraus"))
+    stored = articles.licence(slug) or ""
+    # chosen beside the text and kept with the draft; only what a person changed on this page counts as a choice
+    loaded = str(form.get("lizenz_vorher", stored))
+    licence = str(form.get("lizenz", loaded))
+    if licence in (loaded, stored):
+        licence = stored
+    elif loaded != stored:
+        raise InputError("die Lizenz wurde inzwischen in einem anderen Fenster geändert; Seite neu laden und noch einmal wählen")
+    if licence and licence not in flowtext.LICENCES:
+        raise InputError("diese Lizenz gibt es nicht")
     if not out and typed == texts and kept == quotes and kind == before and {k: v for k, v in seo.items() if v} == version["seo"]:
-        return _back(back, "Es gab nichts zu speichern.")
+        if licence == stored or not licence:
+            return _back(back, "Es gab nichts zu speichern.")
+        articles.choose_licence(slug, licence, actor=config.actor, basis=basis)
+        return _back(back, f"Lizenz gespeichert: {flowtext.LICENCES[licence]}")
     try:
         whole, gone = flowown.with_quotes(flowown.unhung(version["hanging"], out), _whole(typed, kept))
         saved = articles.save(slug, flowtext.with_seo(whole, seo), actor=config.actor, basis=basis, flow=kind)
+        if licence and licence != stored and saved["status"] in FLOW_DRAFT_STATUSES:
+            articles.choose_licence(slug, licence, actor=config.actor, basis=saved["number"])
     except KnowledgeError as error:
         from open_intelligence.redaktion.editor import edit_page
         now, _, body = articles.editable(slug)
         if now["number"] != basis or _parts(flowtext.split_seo(body)[0])[1] != quotes:
             raise       # nothing typed here can be saved on this basis any more
         return edit_page(request, articles, {**now, "seo": seo, "noted": version["noted"], "barred": version["barred"]},
-                         typed, quotes, form=kind, refused=_refusal(error),
+                         typed, quotes, form=kind, licence=licence, refused=_refusal(error),
                          out={i for i, number in enumerate(kept) if number is None})
     lost = sum(len(line.claims) for line in gone)
     taken = sum(map(len, out.values()))

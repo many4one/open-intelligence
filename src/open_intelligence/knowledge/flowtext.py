@@ -23,6 +23,14 @@ FORMS = ("bericht", "analyse", "kurzfassung", "feature", "reportage", "portraet"
          "kolumne", "glosse")
 OPINION_FORMS = frozenset({"kommentar", "kolumne", "glosse"})
 OPINION_LINE = "Meinung der Autorin"
+PUBLIC_PURPOSE = "Veröffentlichung auf denkgut.eu"
+# What others may do with a published text: the values as the package names them, the words a person chooses by. None is
+# ever assumed.
+LICENCES = {"alle-rechte": "Alle Rechte vorbehalten. Andere dürfen nur zitieren.",
+            "cc-by-nc": "CC BY-NC 4.0. Übernehmen erlaubt, aber nicht gewerblich.",
+            "cc-by": "CC BY 4.0. Übernehmen erlaubt, auch gewerblich."}
+FREE_LICENCES = frozenset({"cc-by-nc", "cc-by"})
+FREE_LICENCE_NOTE = "Eine einmal veröffentlichte freie Lizenz lässt sich nicht zurücknehmen."
 HINT_KINDS = ("abweichung", "ohne_beleg", "rechtschreibung", "kritik")
 SEPARATOR = "---"
 _HINT = re.compile(r"Hinweis \(([a-z_]+)\): (.+)")
@@ -50,6 +58,22 @@ def form_of(parser: str | None) -> str | None:
     any other value is an ordinary article, which keeps the stricter rule (every passage reviewed)."""
     prefix, _, form = (parser or "").partition("/")
     return form if prefix == FLOW and form in FORMS else None
+
+
+def licence_name(licence: str) -> str:
+    """The name of a licence without what it allows, e.g. „CC BY 4.0“."""
+    return LICENCES[licence].partition(". ")[0]
+
+
+def licence_to_bind(given: str | None, purpose: str) -> str | None:
+    """The licence a release for ``purpose`` binds: the one named with it. An earlier choice never stands in for it, so
+    nobody releases under a licence they were not shown."""
+    if given and given not in LICENCES:
+        raise KnowledgeError("cannot approve: diese Lizenz gibt es nicht")
+    if not given and purpose == PUBLIC_PURPOSE:
+        raise KnowledgeError("cannot approve: Es ist noch keine Lizenz gewählt. Wähle auf der Seite des Artikels unter "
+                             "„Fertig?“, was andere mit dem Text tun dürfen")
+    return given or None
 
 
 def opinion_line(form: str | None) -> str | None:

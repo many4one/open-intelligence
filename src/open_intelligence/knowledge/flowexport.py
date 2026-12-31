@@ -12,6 +12,7 @@ It is made by ``Exporter`` with its checks, its staging, its decision and its re
   quote is said to have none; it is no proof that somebody compared the sentence with it;
 - **what is blocked** also counts for these: nothing goes out while a document stored under the address of a note is
   blocked, in a case or in none, or a quote behind a sentence is hidden, though no claim of the text names it;
+- **the licence** a person chose for the article, as it was when the text was released (``LICENCE_IN_PACKAGE``);
 - **the pictures**: read from the folder of the workspace, only as they were when the text was released (the approval
   binds their SHA-256), an SVG only if nothing in it can run or load anything, and
   its words are examined like a field of the text.
@@ -44,6 +45,9 @@ from open_intelligence.knowledge.store import TEXT_CHECK, KnowledgeError
 from open_intelligence.documents import source_text
 
 FORMAT = "open-intelligence/denkgut-paket/v1"
+# Whether ``paket.json`` names the licence (``lizenz``). Off until denkgut.eu reads the field: a reader that does not know it
+# would publish the text under another licence. Turned on only when the owner says so.
+LICENCE_IN_PACKAGE = False
 PICTURES = "bilder"         # the folder beside the store with the pictures of the texts, one folder in it per workspace
 PICTURE_TYPES = {"svg": "image/svg+xml", "png": "image/png", "jpg": "image/jpeg", "webp": "image/webp"}
 MAX_PICTURE = 8 * 1024 * 1024
@@ -236,13 +240,15 @@ def _base(address: str) -> str:
 
 class Packages(Exporter):
     """The released packages of the flowing texts of a workspace. ``beside``: the folder with the trays of the orders and
-    the pictures (the folder of the store if not given)."""
+    the pictures (the folder of the store if not given). ``licence``: the one a person sees chosen when they ask for the
+    package, else the one chosen last; it must be the one of the release."""
 
     flowing = True
 
-    def __init__(self, articles, beside: Path | None = None):
+    def __init__(self, articles, beside: Path | None = None, *, licence: str | None = None):
         super().__init__(articles)
         self.beside = Path(beside) if beside else lesung_ablage.beside(self.k.ctx.root).parent
+        self.licence = licence
 
     def _subject(self, slug: str, number: int, purpose: str, check: dict):
         return self.articles.package_subject(slug, number, purpose=purpose,
@@ -341,6 +347,14 @@ class Packages(Exporter):
         if check["approval"]:       # without one the package is refused already
             obstacles += [f"Bild {name} wurde nach der Freigabe geändert oder gehört noch nicht zu ihr; gib den Artikel neu frei"
                           for name in changed_pictures(sums, check["approval"].get("binding") or {})]
+            bound = (check["approval"].get("binding") or {}).get("licence")
+            if bound not in flowtext.LICENCES:
+                obstacles.append("der Artikel ist ohne Lizenz freigegeben; wähle eine Lizenz und gib ihn neu frei")
+            elif bound != (self.articles.licence(slug) if self.licence is None else self.licence):
+                obstacles.append("die Lizenz wurde nach der Freigabe geändert; gib den Artikel mit der neuen Lizenz neu frei")
+            elif not LICENCE_IN_PACKAGE:
+                hints.append(f"Lizenz dieses Artikels: {flowtext.LICENCES[bound]} Sie steht noch nicht im Paket. Prüfe vor dem "
+                             "Veröffentlichen, dass Denkgut dieselbe verwendet.")
         # these go out as they are typed: a mark of the program or of a note would stand on the page
         for what, words in (("im Titel", raw["title"] or ""), *((f"in den Angaben für Suchmaschinen ({label})", seo.get(name) or "")
                                                                for name, label in flowtext.SEO_FIELDS.items()),
@@ -559,6 +573,7 @@ class Packages(Exporter):
             "fassung": {"nummer": raw["number"], "uid": raw["uid"], "sha256": raw["sha256"],
                         "gespeichert_am": raw["created_at"]},
             "freigabe": {"zweck": approval["purpose"], "am": approval["at"], "uid": approval["uid"]},
+            **({"lizenz": approval["binding"]["licence"]} if LICENCE_IN_PACKAGE else {}),
             "titel": _plain(shown["title"]), "form": form, "meinung": flowtext.opinion_line(form), "seo": package["seo"],
             "inhalt": package["content"], "zitate": package["quotes"],
             "quellen": [package["rows"][number] for number in sorted(package["rows"])], "quellentext": package["more"],
@@ -587,6 +602,10 @@ class Packages(Exporter):
     def _final_check(self, check: dict, slug: str, recorded: str | None) -> None:
         """Also the sources, read once more: a block set while the package was made stops it."""
         super()._final_check(check, slug, recorded)
+        # released again since the check began: its pictures and its licence may be others now
+        approvals = self.articles._raw_version(slug, check["version"]["number"])["approvals"]
+        if check["approval"]["uid"] not in {approval["uid"] for approval in approvals}:
+            raise ExportError(["der Artikel wurde neu freigegeben, während das Paket entstand; gib es noch einmal aus"])
         now = self._research(slug, check["version"]["number"], check["package"]["rows"],
                              check["package"]["others"])
         if now["obstacles"] or now != check["package"]["research"]:

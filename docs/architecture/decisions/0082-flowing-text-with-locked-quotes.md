@@ -251,3 +251,14 @@ The owner approved stage 3 with „Gleich Stufe 3 bauen“ (30.12.2026).
 - **Origin.** The version is stored as imported, with the tools of the session, so none of its sentences counts as the author's.
 - **Limits.** The names of the other sources are the session's words and are not compared with the document. Of a paper whose PDF
   is not stored, the text of the register is read; its notes name no page.
+
+### The licence (31.12.2026)
+
+The owner asked for a licence per article (31.12.2026).
+
+- **A choice of a person**, one of `alle-rechte`, `cc-by-nc`, `cc-by`. None is assumed; a release for denkgut.eu is refused without one.
+- **Bound by the release**, as the pictures are (`binding`, no schema step). Another licence is a new release of the same version. A
+  choice for a draft is an event of its version that leaves the status as it is; the last choice is shown for the next
+  version and must be named again with its release, so a way that does not show it cannot release for denkgut.eu.
+- **In the package** as `lizenz`, behind `LICENCE_IN_PACKAGE`, which stays off until denkgut.eu reads the field and the owner agrees.
+- **What was released or handed out before** stays valid; only a new package asks for a licence.

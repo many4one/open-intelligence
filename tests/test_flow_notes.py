@@ -559,7 +559,7 @@ def test_n3_a_source_changed_beyond_telling_is_refused_and_the_words_stay(h):
 def release(n):
     articles = Articles(KnowledgeStore(n["ctx"], AUTH))
     articles.set_status("kosten", "in_review", actor="jutta")
-    articles.set_status("kosten", "approved", actor="jutta", purpose=PURPOSE)
+    articles.set_status("kosten", "approved", actor="jutta", purpose=PURPOSE, licence="cc-by")
     return articles
 
 

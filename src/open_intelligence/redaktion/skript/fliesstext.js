@@ -311,7 +311,7 @@
   const anfang = abschnitte(), anfangsform = form.elements.form.value;
   const vorher = texte.map(f => f.value.replace(/\r\n/g, "\n"));
   const seofelder = [...document.querySelectorAll("#seo input, #seo textarea")], anfangseo = seofelder.map(f => f.value);
-  let gesendet = false, sendet = false, beiseite = false;
+  let gesendet = false, lizenzGesendet = false, sendet = false, beiseite = false;
 
   function geaendert() {
     return form.dataset.geaendert === "ja" || form.elements.form.value !== anfangsform || seofelder.some((f, i) => f.value !== anfangseo[i]) ||
@@ -359,17 +359,21 @@
     location.assign(fertig.ziel);
   });
   for (const daneben of document.querySelectorAll("form.sichern")) daneben.addEventListener("submit", async e => {
-    if (!geaendert()) return;            // what was written goes into the store first, then the form is sent for that version
+    if (!geaendert()) { if (daneben.querySelector(".lizenz")) lizenzGesendet = true; return; }            // what was written goes into the store first, then the form is sent for that version
     e.preventDefault();
     const fertig = await sichern(), stand = fertig?.seite.querySelector("#fliesstext [name=basis_version]")?.value;
     if (!fertig) return;
     if (!stand) return location.assign(fertig.ziel);
+    if (e.submitter?.hasAttribute("formaction")) daneben.action = e.submitter.formAction;
     if (daneben.elements.basis_version) daneben.elements.basis_version.value = stand;
     beiseite = true;
     daneben.submit();
   });
-  addEventListener("pageshow", e => { if (e.persisted && beiseite) location.reload(); else if (e.persisted) gesendet = false; });
-  addEventListener("beforeunload", e => { if (!gesendet && geaendert()) { e.preventDefault(); e.returnValue = ""; } });
+  for (const wahl of document.querySelectorAll(".lizenz input")) wahl.addEventListener("change", () => {
+    form.elements.lizenz.value = wahl.value;         // „Speichern“ keeps the choice too
+  });
+  addEventListener("pageshow", e => { if (e.persisted && beiseite) location.reload(); else if (e.persisted) gesendet = lizenzGesendet = false; });
+  addEventListener("beforeunload", e => { if (!gesendet && (geaendert() || !lizenzGesendet && form.elements.lizenz.value !== form.elements.lizenz_vorher.value)) { e.preventDefault(); e.returnValue = ""; } });
 
   // -- order in the blocks -------------------------------------------------------------------------------------------
   function ordne() {                     // only blocks at the top, and a line to write in beside every quote

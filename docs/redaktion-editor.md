@@ -56,6 +56,25 @@ Unter dem Artikel stehen Suchtitel, Kurzbeschreibung und Adresse. Sie werden mit
 Freigabe. Das gilt auch, wenn du ein Bild austauschst: Die Freigabe gehört zu genau den Bildern, die du gesehen hast. Im
 Internet steht damit noch nichts.
 
+**Lizenz.** Vor dem Knopf wählst du, was andere mit dem Artikel tun dürfen:
+
+| Auswahl | Bedeutung |
+|---|---|
+| Alle Rechte vorbehalten | Andere dürfen nur zitieren. |
+| CC BY-NC 4.0 | Übernehmen erlaubt, aber nicht gewerblich. |
+| CC BY 4.0 | Übernehmen erlaubt, auch gewerblich. |
+
+- Beim ersten Mal ist nichts vorausgewählt, und ohne Auswahl gibt es keine Freigabe. Eine neue Fassung übernimmt deine letzte
+  Auswahl und zeigt sie an.
+- Eine einmal veröffentlichte freie Lizenz (CC BY oder CC BY-NC) lässt sich nicht zurücknehmen.
+- Die Freigabe gilt für genau diese Lizenz. Willst du sie danach ändern, wähle die andere und drücke **Freigabe mit
+  geänderter Lizenz erneuern**. Vorher wird nichts ausgegeben.
+- **Speichern** merkt sich die Auswahl auch bei einem Entwurf. Ohne Skript im Browser geht das nur mit der Freigabe.
+- Bei jedem ausgegebenen Paket steht, mit welcher Lizenz es freigegeben war.
+- Freigeben für denkgut.eu geht nur hier auf der Seite des Artikels, wo du die Lizenz siehst.
+- Was du früher ohne Lizenz freigegeben oder ausgegeben hast, bleibt gültig. Erst für ein neues Paket wählst du eine Lizenz und
+  gibst noch einmal frei.
+
 ## Für Denkgut ausgeben
 
 Nach der Freigabe steht unten auf der Seite der Knopf **Für Denkgut ausgeben**. Das Programm prüft Zitate, Quellen und

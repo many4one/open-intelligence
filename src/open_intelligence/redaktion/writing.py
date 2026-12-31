@@ -441,10 +441,11 @@ async def export_page(request: Request):
     return await _export_view(request)
 
 
-def _exporter(config: Config, slug: str) -> Exporter:
-    """What puts this article out: the package for denkgut.eu for a flowing text (ADR-082), else the page."""
+def _exporter(config: Config, slug: str, licence: str | None = None) -> Exporter:
+    """What puts this article out: the package for denkgut.eu for a flowing text (ADR-082), else the page. ``licence``: the
+    one chosen on the page of a flowing text."""
     articles = _articles_of(config, reference=True)
-    return Packages(articles, config.order_dir.parent) if articles.flow_form(slug) else Exporter(articles)
+    return Packages(articles, config.order_dir.parent, licence=licence) if articles.flow_form(slug) else Exporter(articles)
 
 
 def _check(found: dict, number: int) -> dict:
@@ -478,6 +479,7 @@ async def release(request: Request):
     form = await request.form()
     number = _current(articles, slug, form)["number"]
     purpose = str(form.get("purpose", ""))
+    licence = str(form["lizenz"]) if "lizenz" in form else None
     folder = str(form.get("folder", "")).strip()
     if not _FOLDER.fullmatch(folder):
         raise InputError("Ordnername: Buchstaben, Ziffern, Punkt, Bindestrich, Unterstrich")
@@ -487,7 +489,7 @@ async def release(request: Request):
         raise InputError("der Ordner muss unmittelbar im Exportordner liegen (kein symbolischer Link nach außen)")
 
     def work(progress):
-        return _exporter(config, slug).export(
+        return _exporter(config, slug, licence).export(
             slug, target, purpose=purpose, actor=config.actor, number=number, progress=progress)
     return _start(request, "export", slug, purpose, number, work)
 

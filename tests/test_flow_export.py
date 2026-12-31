@@ -86,7 +86,7 @@ def change(t, how, *, seo=None) -> None:
 def released(t) -> None:
     articles = Articles(KnowledgeStore(t["ctx"], AUTH))
     articles.set_status("kosten", "in_review", actor="jutta")
-    articles.set_status("kosten", "approved", actor="jutta", purpose=PURPOSE)
+    articles.set_status("kosten", "approved", actor="jutta", purpose=PURPOSE, licence="cc-by")
 
 
 def seen(page: str) -> str:
@@ -171,7 +171,7 @@ def test_p1_an_interview_and_her_opinion_are_named_as_such(t, tmp_path):  # noqa
                            "\n\n- Suchtitel: Rede\n- Kurzbeschreibung: Eine Rede.\n- Adresse: rede\n")
     articles = Articles(KnowledgeStore(t["ctx"], AUTH))
     articles.set_status("rede", "in_review", actor="jutta")
-    articles.set_status("rede", "approved", actor="jutta", purpose=PURPOSE)
+    articles.set_status("rede", "approved", actor="jutta", purpose=PURPOSE, licence="cc-by")
     Packages(articles).export("rede", tmp_path / "rede", purpose=PURPOSE, actor="jutta")
     found = json.loads((tmp_path / "rede" / "paket.json").read_text())
     assert found["inhalt"][1] == {"art": "gespraech", "zeilen": [[{"text": "Das ist zu teuer."}]], "name": "Kim Muster",
@@ -524,7 +524,7 @@ def test_p5_a_picture_changed_after_the_release_does_not_go_out(p, tmp_path):
     page = p["c"].get(HERE).text
     assert "nicht das, mit dem du diese Fassung freigegeben hast" in page and "Für Denkgut ausgeben" not in page
     number = str(p["texts"].version("kosten")["number"])
-    assert post(p["c"], f"{HERE}/freigeben", page, basis_version=number, bilder=seen(page)).status_code == 303
+    assert post(p["c"], f"{HERE}/freigeben", page, basis_version=number, bilder=seen(page), lizenz="cc-by").status_code == 303
     assert "Für Denkgut ausgeben" in p["c"].get(HERE).text and str(p["texts"].version("kosten")["number"]) == number
     export(p, tmp_path)
     assert "Ein anderer Weg" in (tmp_path / "paket" / "bilder" / "weg.svg").read_text()
@@ -555,16 +555,16 @@ def test_p5_a_missing_or_unusable_picture_costs_no_release(p, tmp_path):
         assert Exporter(articles).exports("kosten")[0]["holds"]
     drawing.write_text(SVG.replace("Der Weg", "Neuer Weg"))
     page = p["c"].get(HERE).text
-    assert post(p["c"], f"{HERE}/freigeben", page, basis_version=number, bilder=seen(page)).status_code == 303
+    assert post(p["c"], f"{HERE}/freigeben", page, basis_version=number, bilder=seen(page), lizenz="cc-by").status_code == 303
     assert sorted(a["purpose"] for a in p["texts"].version("kosten")["approvals"]) == sorted(["Weitergabe", PURPOSE])
     with pytest.raises(KnowledgeError, match="already approved"):
-        articles.set_status("kosten", "approved", actor="jutta", purpose=PURPOSE)
+        articles.set_status("kosten", "approved", actor="jutta", purpose=PURPOSE, licence="cc-by")
 
 
 def test_p5_a_picture_changed_since_she_opened_the_page_is_not_released(p):
     page, number = p["c"].get(HERE).text, str(p["texts"].version("kosten")["number"])
     (p["folder"] / "weg.svg").write_text(SVG.replace("Der Weg", "Ein anderer Weg"))
-    answer = post(p["c"], f"{HERE}/freigeben", page, basis_version=number, bilder=seen(page))
+    answer = post(p["c"], f"{HERE}/freigeben", page, basis_version=number, bilder=seen(page), lizenz="cc-by")
     assert answer.status_code == 400 and "seit du die Seite geöffnet hast" in answer.text
     assert p["texts"].version("kosten")["status"] == "draft"
 
@@ -594,7 +594,7 @@ def test_p7_the_button_puts_the_package_into_a_folder_and_says_that_nothing_is_p
     assert "Für Denkgut ausgeben" not in p["c"].get(HERE).text
     page = p["c"].get(HERE).text
     number = str(p["texts"].version("kosten")["number"])
-    assert post(p["c"], f"{HERE}/freigeben", page, basis_version=number, bilder=seen(page)).status_code == 303
+    assert post(p["c"], f"{HERE}/freigeben", page, basis_version=number, bilder=seen(page), lizenz="cc-by").status_code == 303
     page = p["c"].get(HERE).text
     form = re.search(r'<form[^>]*action="/artikel/kosten/export".*?</form>', page, re.S)[0]
     fields = dict(re.findall(r'name="(purpose|folder|basis_version)" value="([^"]*)"', form))

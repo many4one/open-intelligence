@@ -2904,13 +2904,15 @@ class Articles:
 
     @_together
     def set_status(self, slug: str, status: str, *, actor: str, note: str = "", purpose: str = "",
-                   case: str | None = None, basis: int | None = None, beside: Path | None = None) -> dict:
+                   case: str | None = None, basis: int | None = None, beside: Path | None = None,
+                   licence: str | None = None) -> dict:
         """Move the latest version to ``status``. Approval needs a version without problems and states
         its purpose; a further approval of an approved version adds a purpose. An approval binds the
         source marks to the case (``case``, else the case of the cited claims) as they resolve now. A
         withdrawal needs a note. A new version always starts as draft. The approval of a flowing text also
         binds the pictures it shows by their SHA-256; ``beside``: the folder their folder lies in, if not the one
-        of the store."""
+        of the store. It binds the ``licence`` named with it (``flowtext.licence_to_bind``); a release for denkgut.eu is
+        refused without one."""
         if status not in ARTICLE_STATUSES:
             raise KnowledgeError(f"status must be one of {', '.join(ARTICLE_STATUSES)}")
         version = self._raw_version(slug)
@@ -2933,9 +2935,10 @@ class Articles:
                 raise KnowledgeError("an approval states its purpose, e.g. 'Weitergabe an …' or 'Veröffentlichung'")
             flowing = flowtext.form_of(version["parser"]) is not None
             pictures = self._pictures_now(version["body"], beside) if flowing else {}
-            # the same purpose again only for a text whose pictures are not the ones it was approved with
+            licence = flowtext.licence_to_bind(licence, purpose.strip()) if flowing else None
+            # the same purpose again only for a text whose pictures or licence are not the ones it was approved with
             if any(a["purpose"] == purpose.strip() and (a["binding"].get("pictures") or {}) == pictures
-                   for a in version["approvals"]):
+                   and a["binding"].get("licence") == licence for a in version["approvals"]):
                 raise KnowledgeError(f"this version is already approved for {purpose.strip()!r}")
             # Every wording has its mark (#207 Paket 12, owner decision 8 of 19.12.2026): a text without one would
             # be overlooked by every look for hidden wording below, so nothing is approved while one is missing.
@@ -2977,6 +2980,8 @@ class Articles:
                            "marks": resolved}
             if pictures:
                 binding["pictures"] = pictures
+            if licence:
+                binding["licence"] = licence
         elif purpose.strip() or case:
             raise KnowledgeError("only an approval states a purpose or a case")
         with self.k._transaction() as db:
@@ -3005,6 +3010,37 @@ class Articles:
                                                                                          else {}, sort_keys=True),
                                                            _now(), actor))
         return self.version(slug)
+
+    def licence(self, slug: str) -> str | None:
+        """The licence a person chose last for this article (``flowtext.LICENCES``), at a release or before one
+        (``choose_licence``), of whatever version: a new version takes it over. None if none was ever chosen."""
+        article = self.article(slug)
+        with self.k._db() as db:
+            for (binding,) in db.execute("SELECT e.binding FROM article_events e JOIN article_versions v ON v.id = e.version "
+                                         "WHERE v.article = ? ORDER BY e.id DESC", (article["id"],)):
+                if (chosen := json.loads(binding or "{}").get("licence")) in flowtext.LICENCES:
+                    return chosen
+        return None
+
+    def choose_licence(self, slug: str, licence: str, *, actor: str, basis: int) -> None:
+        """Keep the licence a person chose for a draft, as an event of its latest version that leaves the status as
+        it is. A released version keeps the licence it was released with: another one is a new release."""
+        if licence not in flowtext.LICENCES:
+            raise KnowledgeError("diese Lizenz gibt es nicht")
+        version = self._raw_version(slug)
+        if version is None or not flowtext.form_of(version["parser"]):
+            raise KnowledgeError("nur ein Fließtext hat eine Lizenz")
+        if version["status"] not in FLOW_DRAFT_STATUSES:
+            raise KnowledgeError("eine andere Lizenz gilt erst mit einer neuen Freigabe")
+        with self.k._transaction() as db:
+            self._hold(db, version["article"], basis)
+            events = db.execute("SELECT COUNT(*) FROM article_events WHERE version = ?", (version["id"],)).fetchone()[0]
+            if version["number"] != basis or events != len(version["events"]):
+                raise VersionConflict(f"the status of version {version['number']} changed meanwhile; look at it again")
+            db.execute("INSERT INTO article_events (version, status, note, purpose, version_sha256, binding, at, actor) "
+                       "VALUES (?, ?, ?, '', ?, ?, ?, ?)",
+                       (version["id"], version["status"], f"Lizenz gewählt: {flowtext.licence_name(licence)}", version["sha256"],
+                        json.dumps({"licence": licence}), _now(), actor))
 
     def _pictures_now(self, body: str, beside: Path | None) -> dict[str, str]:
         from open_intelligence.knowledge import flowexport, lesung_ablage      # they import this module

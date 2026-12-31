@@ -882,6 +882,12 @@ class Exporter:
         return {"rows": self._checked(None, limit=size, offset=(page - 1) * size), "total": total, "page": page,
                 "pages": pages}
 
+    def releases(self, slug: str) -> dict[int, str | None]:
+        """{recorded export of an article: uid of the approval it was made under}, as its manifest in the store says."""
+        with self.k._db() as db:
+            return {number: (json.loads(manifest).get("approval") or {}).get("uid") for number, manifest in db.execute(
+                "SELECT e.id, e.manifest FROM exports e JOIN articles a ON a.id = e.article WHERE a.slug = ?", (slug,))}
+
     def _checked(self, slug: str | None, *, limit: int = -1, offset: int = 0) -> list[dict]:
         with self.k._db() as db:
             rows = [dict(r) for r in db.execute(

@@ -860,7 +860,7 @@ def requests_of_the_tray(case: str, quote: str) -> list[tuple]:
                                       actor="jutta")["claim"]
         Articles(k).create("oeffentlich", title="Kosten", actor="jutta", flow="feuilleton", tools="Claude",
                                      body=f"# Kosten\n\nDas steht dort.\n\n> [[A{public}]]\n")
-        return "/fliesstext/oeffentlich/freigeben", {"basis_version": "1"}
+        return "/fliesstext/oeffentlich/freigeben", {"basis_version": "1", "lizenz": "cc-by"}
 
     def saved(w):
         address = flowing(w)
