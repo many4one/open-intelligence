@@ -1,7 +1,7 @@
 # C1: Dokumentenimport, Bibliothek, Themen und fallübergreifende Suche
 
 Stand 25.11.2026, nach der Abnahme von B7 (#155). Dies ist der Architektur- und Umsetzungsplan für den
-ersten Abschnitt von Phase C ([plan.md](plan.md#phase-c-allgemeine-recherche--wissens--und-publikationsplattform)).
+ersten Abschnitt von Phase C ([plan.md](archive/2026-12-plan/plan-bis-2026-12-31.md#phase-c-allgemeine-recherche--wissens--und-publikationsplattform)).
 
 - Er baut auf dem Bestand auf und schreibt nichts um.
 - Er berücksichtigt das langfristige Betriebsziel (Schritte D–F) und ADR-069.
@@ -149,7 +149,7 @@ einen Dokumentenspeicher möglich.
   - Fall `concerns` Thema;
   - Original `part_of` Fall, **abgefragt aus den Fallmitgliedern** (`CaseStore`), nie als eigene Zeile in
     `links` gespeichert: Die Fallmitgliedschaft hat genau eine maßgebliche Quelle (Entscheidung vom
-    25.11.2026, [plan.md](plan.md#architekturentscheidungen-aus-dem-audit-vom-25112026));
+    25.11.2026, [plan.md](archive/2026-12-plan/plan-bis-2026-12-31.md#architekturentscheidungen-aus-dem-audit-vom-25112026));
   - Aussage `contradicts` Aussage.
 - Dasselbe Thema in mehreren Bereichen wird nur in der autorisierten Rechercheansicht über die gleiche
   Identität zusammengeführt.
@@ -311,7 +311,7 @@ bleibt auch ohne JavaScript bedienbar.
   - Exportordner unter Kontrolle der Installation;
   - geschützter Wortlaut in Aussagen, Passagen, Kommentaren und Notizen.
 
-  Grenzen bei Sicherungen und Datenträgern bleiben im Sicherheitsstrang ([plan.md](plan.md)).
+  Grenzen bei Sicherungen und Datenträgern bleiben im Sicherheitsstrang ([schutzziele.md](schutzziele.md)).
 - **Bereichsgrenzen:** Nichts wird bereichsübergreifend gespeichert. Interne Uploads verlassen ihren
   Bereich nicht und werden nie im Volltext exportiert.
 - **Keine Modellaufrufe in C1,** weder extern noch lokal. Ausnahme seit C1.4: Die semantische Suche der

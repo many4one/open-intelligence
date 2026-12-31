@@ -147,8 +147,8 @@ python scripts/lobby_pilot.py examples/pilot-lobby-registers.json STORE OUT
 - **Docker** setup with a mounted data directory: [docs/deployment.md](docs/deployment.md).
 - Safe XML processing, provenance records and replaceable model adapters.
 
-Not yet built: monitoring orders, incremental runs, digests and the Lobbyregister compliance layer (after phase C);
-server operation, tenants and publication (steps D–F). See [docs/plan.md](docs/plan.md).
+Not built, and not planned now: monitoring orders, incremental runs, digests and the Lobbyregister compliance layer (they wait until
+needed); server operation and tenants (dropped on 2026-12-31). See [docs/plan.md](docs/plan.md).
 
 
 ## Quick start
@@ -268,7 +268,7 @@ uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
      **Not deleted:** claims a person wrote in their own words on this source stay. Any quoted wording
      in them is replaced, and they are hidden until a person releases their text (`claim release`),
      but a paraphrase or summary of the source is still stored. Deleting such claims too is planned in
-     the security strand (`docs/plan.md`). The cleanup is therefore not a complete deletion of
+     the security strand (`docs/schutzziele.md`). The cleanup is therefore not a complete deletion of
      everything that was ever said about the source.
      **Identifiers are never erased:** the short names of articles and collections (slugs) and the names of
      cases consist only of lowercase letters, digits and hyphens and are keys of links, addresses, exports and
@@ -517,9 +517,9 @@ Once a file lies in its target, the system cannot take it back; what you do with
 
 ### What is sent to a model (ADR-079)
 
-No command of the repository sends text to a chat model today (`analyze-original` and `report`, which did,
-were removed on 2026-12-11); the adapter and its guard stay for the local AI proposals planned in
-[docs/plan.md](docs/plan.md). Every single request through the adapter, also a repeated one, is
+No `open-intelligence` command sends text to a chat model (`analyze-original` and `report`, which did,
+were removed on 2026-12-11). Writer and checker of a flowing text (`scripts/fliesstext.sh`) and the buttons „Kurz
+nachfragen“ and „Anderer Stil“ of the Redaktion do, through the adapter and its guard. Every single request through the adapter, also a repeated one, is
 decided right before it is sent, for exactly its bytes and the address it goes to; the connection is made
 directly (no proxy, no redirect followed). Where a model runs decides what it may get:
 
@@ -538,7 +538,7 @@ A registration is your statement. "Local" says that the endpoint is registered a
 machine; it is **not** proof that the runtime sends nothing on, and network isolation is not enforced: keep
 the runtime without network access while it serves protected content. **Enforced network isolation is an
 open requirement: it has to be implemented and accepted before this is used productively with confidential
-documents** (`docs/plan.md`). A listing in
+documents** (`docs/schutzziele.md`). A listing in
 `OI_TRUSTED_MODEL_ENDPOINTS` never makes an endpoint local. Every run leaves a proof in the workspace
 (`modell-laeufe/`): which requests were decided and sent, to which class of endpoint, with which checks; it
 holds digests, no text. Error messages and logs hold neither the text of a request nor a key.
@@ -2150,7 +2150,7 @@ original that is not UTF-8 (for example windows-1252) with its umlauts, in the c
 or else as windows-1252 (a `charset=` written inside a plain text is not taken); the stored bytes are unchanged
 (#207, Paket 5). Every request builds its own store
 for the one workspace chosen at start. It is **not** a multi-user application and does not protect
-against other users of the same machine; users, roles and tenants are a later layer (docs/plan.md).
+against other users of the same machine; users, roles and tenants are a later layer (docs/schutzziele.md).
 The start address works once: it opens a session with a token of its own, and using the address
 again (from the shell or browser history) is refused; restart the Redaktion for a new one. A document
 chosen as evidence is bound to its original (SHA-256 and text field), not to its number S1/T3, so a
@@ -2238,6 +2238,7 @@ fixtures/      test inputs (retrieved originals, recorded source responses)
 tests/         automated tests
 docs/
   plan.md        current goal and order
+  schutzziele.md protection goals and known limits (security strand)
   c1-plan.md     phase C, first section (import, library, topics, search)
   wissensplattform.md  target picture of the knowledge platform
   eingefroren.md removed components, parts without an active user, archive tags
@@ -2251,7 +2252,7 @@ docs/
 
 - [Plan](docs/plan.md): current goal, building blocks and order; [C1 plan](docs/c1-plan.md);
   [knowledge platform](docs/wissensplattform.md) (target picture); [terms](CONTEXT.md);
-  [research planner](docs/rechercheplaner.md) (architecture accepted, ADR-073–075; not implemented yet).
+  [research planner](docs/rechercheplaner.md) (architecture accepted, ADR-073–075; deferred on 2026-12-31, not implemented).
 - [Removed components, parts without an active user, archive tags](docs/eingefroren.md).
 - [Lobbying registers](docs/lobby-registers.md) and the
   [Lobbyregister source-use requirements](docs/compliance/lobbyregister-source-use-and-reconciliation.md).

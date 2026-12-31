@@ -4,6 +4,9 @@
 
 Ergänzt am 26.11.2026 um ADR-073 bis ADR-075 (Rechercheplaner, angenommen, nicht umgesetzt). Die Überschrift behält ihr Datum, weil andere Dokumente auf sie verweisen.
 
+**Geändert am 31.12.2026** mit dem gekürzten [Plan](../../plan.md): Der Rechercheplaner (Strang R) und die Schritte D bis F sind gestrichen. Wo die Tabelle
+dafür oder für die Beobachtung (ADR-063) „geplant“ sagt, gilt jetzt **zurückgestellt**: nicht widersprechen, nicht vorab bauen. Was als „aktiv“ gilt, bleibt aktiv.
+
 **Diese Tabelle ist maßgeblich dafür, welche Entscheidung heute gilt.** Alle ADR-Dateien behalten ihren
 ursprünglichen Text und ihr historisches „Status: Accepted“; die folgenden Abschnitte dieser Datei sind die
 historischen Indizes der Architekturrevisionen v0.1–v0.10 und bleiben unverändert. „Accepted“ heißt dort

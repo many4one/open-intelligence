@@ -1,5 +1,8 @@
 # Rechercheplaner: Konzept
 
+> **Zurückgestellt am 31.12.2026.** Die Recherche läuft in einer Claude-Sitzung (ADR-083). Nichts hiervon wird gebaut, außer die
+> Eigentümerin nimmt es wieder in den [Plan](plan.md) auf.
+
 > **Stand K1 (29.11.2026, ADR-079):** `authorize`, `Way` und `GuardedModel` gibt es nicht mehr. An ihrer Stelle
 > entscheidet `data/protection.py` jeden Weg nach außen (`decide_output`, `decide_model_request`), und der Wächter
 > des Modelladapters (`ai/model.py: ModelGuard`) fragt vor jeder einzelnen Anfrage. Wo dieses Konzept die alten
@@ -10,7 +13,7 @@ PR #170: [ADR-073](architecture/decisions/0073-research-projects-and-approval-ga
 [ADR-074](architecture/decisions/0074-bounded-adaptive-research-execution.md),
 [ADR-075](architecture/decisions/0075-connector-catalogue-and-outbound-search-queries.md), Entscheidungen
 F1–F12, V1–V8 und E1–E5. **Nichts davon ist implementiert.** Das Dokument beschreibt die verbindliche
-Zielarchitektur für die Schritte R0–R10 ([plan.md](plan.md#strang-rechercheplaner)); was heute gebaut ist,
+Zielarchitektur für die Schritte R0–R10 ([früherer Plan](archive/2026-12-plan/plan-bis-2026-12-31.md#strang-rechercheplaner)); was heute gebaut ist,
 steht in Abschnitt 2 und in [plan.md](plan.md#bausteine). Beginn erst nach Abschluss von C1, Behebung der
 bekannten Fehler und zuverlässig grüner CI.
 
