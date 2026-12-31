@@ -48,11 +48,11 @@ from open_intelligence.knowledge.store import TEXT_CHECK, KnowledgeError
 from open_intelligence.documents import source_text
 
 FORMAT = "open-intelligence/denkgut-paket/v1"
-# Whether ``paket.json`` names the licence (``lizenz``). Off until denkgut.eu reads the field: a reader that does not know it
-# would publish the text under another licence. Turned on only when the owner says so.
-LICENCE_IN_PACKAGE = False
-# Whether it names the series and the topic a person chose (``reihe``, ``thema``; ``knowledge.filing``). Off in the same way.
-FILING_IN_PACKAGE = False
+# Whether ``paket.json`` names the licence (``lizenz``). On since denkgut.eu reads the field (31.12.2026): a reader that does not
+# know it would publish the text under another licence. Off, a hint names it instead. Changed only when the owner says so.
+LICENCE_IN_PACKAGE = True
+# Whether it names the series and the topic a person chose (``reihe``, ``thema``; ``knowledge.filing``). In the same way.
+FILING_IN_PACKAGE = True
 PICTURES = "bilder"         # the folder beside the store with the pictures of the texts, one folder in it per workspace
 PICTURE_TYPES = {"svg": "image/svg+xml", "png": "image/png", "jpg": "image/jpeg", "webp": "image/webp"}
 MAX_PICTURE = 8 * 1024 * 1024

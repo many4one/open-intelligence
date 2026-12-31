@@ -261,7 +261,7 @@ The owner asked for a licence per article (31.12.2026).
 - **Bound by the release**, as the pictures are (`binding`, no schema step). Another licence is a new release of the same version. A
   choice for a draft is an event of its version that leaves the status as it is; the last choice is shown for the next
   version and must be named again with its release, so a way that does not show it cannot release for denkgut.eu.
-- **In the package** as `lizenz`, behind `LICENCE_IN_PACKAGE`, which stays off until denkgut.eu reads the field and the owner agrees.
+- **In the package** as `lizenz`, behind `LICENCE_IN_PACKAGE`; on since denkgut.eu reads the field (31.12.2026).
 - **What was released or handed out before** stays valid; only a new package asks for a licence.
 
 ### Series and topic (31.12.2026)
@@ -277,6 +277,7 @@ The owner asked to choose the series and the topic of an article in the Redaktio
   affected. The comparison starts at 20 characters, as for every field. Another workspace does not know that block: it offers the
   name and hands it out, as it would if it were typed by hand. After a deletion nothing is left to compare with, so the name is
   offered and goes out until a person chooses another.
-- **One list.** A name that differs only in case, signs, the order of its words or „und“ is refused, and the one there is named.
+- **One list.** A name that differs only in case, signs, the order of its words or „und“ is refused, and the one there is named. So is
+  the name of a form of the public site (Brief, Kompakt, Analyse, Dossier, Sachbuch), which would refuse the package.
 - **Not required.** What is missing is a hint of the package, never an obstacle.
-- **In the package** as `reihe` and `thema`, behind `FILING_IN_PACKAGE`, off until denkgut.eu reads them and the owner agrees.
+- **In the package** as `reihe` and `thema`, behind `FILING_IN_PACKAGE`; on since denkgut.eu reads them (31.12.2026).

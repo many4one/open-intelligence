@@ -31,9 +31,9 @@ ausgegebene Pakete nicht verschieben: Der Speicher merkt sich ihren Ort und meld
 | `artikel` | `kennung`, `uid`: bleibt über alle Fassungen gleich |
 | `fassung` | `nummer`, `uid`, `sha256`, `gespeichert_am` in Open Intelligence. **Nicht** die Fassung auf denkgut.eu (`f1`, `f2` …); die vergibt Denkgut |
 | `freigabe` | `zweck`, `am`, `uid` |
-| `lizenz` | was andere mit dem Artikel tun dürfen: genau `alle-rechte`, `cc-by-nc` (CC BY-NC 4.0) oder `cc-by` (CC BY 4.0). **Noch ausgeschaltet**, siehe unten |
-| `reihe` | `kompakt`, `analyse` oder `dossier`; fehlt, wenn nichts gewählt ist. **Noch ausgeschaltet** |
-| `thema` | der Name des Themas, reiner Text, 2 bis 40 Zeichen; fehlt, wenn nichts gewählt ist. **Noch ausgeschaltet** |
+| `lizenz` | was andere mit dem Artikel tun dürfen: genau `alle-rechte`, `cc-by-nc` (CC BY-NC 4.0) oder `cc-by` (CC BY 4.0), siehe unten |
+| `reihe` | `kompakt`, `analyse` oder `dossier`; fehlt, wenn nichts gewählt ist |
+| `thema` | der Name des Themas, reiner Text, 2 bis 40 Zeichen; fehlt, wenn nichts gewählt ist |
 | `titel`, `form`, `meinung` | Überschrift; Textform, z. B. `feuilleton`; Kennzeichnung als Meinung oder `null` |
 | `seo` | `titel`, `beschreibung`, `adresse` (der Teil hinter denkgut.eu/) |
 | `inhalt` | die Teile des Artikels in ihrer Reihenfolge, ohne Überschrift, Quellen und Suchangaben |
@@ -45,9 +45,8 @@ ausgegebene Pakete nicht verschieben: Der Speicher merkt sich ihren Ort und meld
 
 ### Lizenz
 
-Die Autorin wählt sie vor der Freigabe; die Freigabe gilt nur für diese Lizenz. Das Feld steht erst in Paketen, wenn Denkgut es
-lesen kann und die Eigentümerin zugestimmt hat. Dann wird `LICENCE_IN_PACKAGE` in `flowexport.py` eingeschaltet. Bis dahin
-nennt ein Hinweis in `hinweise` die gewählte Lizenz, und die Herausgeberin vergleicht sie mit der Einstellung in Denkgut.
+Die Autorin wählt sie vor der Freigabe; die Freigabe gilt nur für diese Lizenz. Das Feld steht seit dem
+31. Dezember 2026 in jedem neuen Paket (`LICENCE_IN_PACKAGE` in `flowexport.py`). Denkgut veröffentlicht unter genau dieser Lizenz.
 
 - Das Format bleibt `v1`. Pakete ohne das Feld sind älter oder vor dem Einschalten entstanden und bleiben gültig.
 - Fehlt das Feld, darf Denkgut keine freie Lizenz annehmen, ohne die Herausgeberin zu fragen. Einen anderen Wert ablehnen.
@@ -56,8 +55,8 @@ nennt ein Hinweis in `hinweise` die gewählte Lizenz, und die Herausgeberin verg
 ### Format und Thema
 
 `reihe` und `thema` sortieren den Artikel ein. Sie gehören nicht zur Freigabe: Es zählt, was beim Ausgeben gewählt ist. Beide
-Felder stehen erst in Paketen, wenn Denkgut sie lesen kann und die Eigentümerin zugestimmt hat (`FILING_IN_PACKAGE` in
-`flowexport.py`). Bis dahin nennt ein Hinweis in `hinweise` die Auswahl. Fehlt eine Angabe, sagt das ebenfalls ein Hinweis.
+Felder stehen seit dem 31. Dezember 2026 in neuen Paketen (`FILING_IN_PACKAGE` in `flowexport.py`). Fehlt eine Angabe, sagt das ein
+Hinweis in `hinweise`, und in Denkgut gilt, was dort eingetragen ist.
 
 ### Teile (`inhalt`)
 

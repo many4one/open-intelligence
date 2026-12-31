@@ -34,6 +34,7 @@ SERIES_WORDS = {"kompakt": "Kompakt (3 bis 8 Seiten, eine enge Frage)", "analyse
 TOPICS = ("Geld und Vorsorge", "Digitales und Daten", "Steuern und Wirtschaft", "Energie und Klima")     # those of denkgut.eu
 MAX_TOPIC = 40
 LOCKED = "?"            # stands for the chosen topic where its name may not be shown; no topic can be called that
+_FORMS = ("Brief", "Kompakt", "Analyse", "Dossier", "Sachbuch")        # of denkgut.eu, which takes none of them as a topic
 _FILLERS = frozenset({"und"})
 
 
@@ -124,6 +125,8 @@ class Filing:
         key = _key(name)
         if not key:
             raise KnowledgeError("ein Thema braucht ein Wort, das es von anderen unterscheidet")
+        if set(key.split()) - {"denkgut"} in [{_key(form)} for form in _FORMS]:      # „Denkgut Analyse“ is one there as well
+            raise KnowledgeError("so heißt schon ein Format; nimm für das Thema einen anderen Namen")
         if there := next((t for t in self.topics() if _key(t) == key), None):
             raise KnowledgeError(f"dieses Thema gibt es schon: „{there}“. Wähle es in der Liste aus")
         if self._topic_file(name).exists():

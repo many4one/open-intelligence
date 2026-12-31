@@ -205,14 +205,22 @@ def test_f4_the_package_names_both_as_they_are_when_it_is_made(z, tmp_path, monk
     assert not any("gewählt" in hint.lower() for hint in found["hinweise"])
 
 
-def test_f4_until_the_public_site_reads_them_the_package_only_tells_a_person(z, tmp_path):
-    assert TURNED_ON is False           # only when the owner says so
+def test_f4_turned_off_the_package_only_tells_a_person(z, tmp_path, monkeypatch):
+    assert TURNED_ON is True            # since the public site reads them (31.12.2026)
+    monkeypatch.setattr(flowexport, "FILING_IN_PACKAGE", False)
     filed(z).choose("kosten", reihe="dossier", thema="Energie und Klima", actor="jutta")
     released(z)
     found = export(z, tmp_path / "paket")
     assert "reihe" not in found and "thema" not in found
     assert any("Format Dossier, Thema Energie und Klima" in hint and "steht noch nicht im Paket" in hint
                for hint in found["hinweise"])
+
+
+@pytest.mark.parametrize("name", ["Kompakt", "dossier", "Sachbuch", "Denkgut Analyse"])
+def test_f4_a_topic_is_not_called_like_a_form_which_the_public_site_would_refuse(z, name):
+    answer = choose(z, thema="+", neu=name, anlegen="ja")
+    assert answer.status_code == 400 and "so heißt schon ein Format" in answer.text
+    assert filed(z).topics() == list(TOPICS)
 
 
 # -- F5 -----------------------------------------------------------------------------------------------------------------

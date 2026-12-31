@@ -61,7 +61,7 @@ Beides sortiert den Artikel auf denkgut.eu ein. Eine Auswahl wird sofort gespeic
 | Dossier | Teil einer Reihe zusammengehöriger Artikel |
 
 - **Neues Thema anlegen …** zeigt dir erst die vorhandenen Themen und fragt einmal nach. Gibt es fast denselben Namen schon,
-  nennt das Programm ihn. „Klima und Energie“ gilt als „Energie und Klima“.
+  nennt das Programm ihn. „Klima und Energie“ gilt als „Energie und Klima“. Namen von Formaten wie „Dossier“ gehen nicht.
 - Ein neues Thema sehen alle Arbeitsbereiche dieses Bestands. Löschen geht in der Redaktion nicht.
 - Du kannst beides jederzeit ändern. Eine Freigabe bleibt gültig.
 - Fehlt etwas, steht das über dem Knopf **Für Denkgut ausgeben** und beim fertigen Paket. Es hält dich nicht auf.
@@ -69,7 +69,7 @@ Beides sortiert den Artikel auf denkgut.eu ein. Eine Auswahl wird sofort gespeic
   Thema ausgeben. Das Programm vergleicht erst ab 20 Zeichen; kürzere Namen erkennt es nicht. Andere Arbeitsbereiche kennen die
   Sperre nicht: Dort wird der Name weiter angeboten und ausgegeben.
 - Hast du den Wortlaut **gelöscht**, kann das Programm nicht mehr vergleichen. Wähle dann selbst ein anderes Thema.
-- Im Paket stehen Format und Thema erst, wenn Denkgut sie lesen kann. Bis dahin nennt ein Hinweis beim Paket deine Auswahl.
+- Beides steht im Paket, so wie es beim Ausgeben gewählt ist. Bei einem neuen Thema fragt Denkgut vor dem Aufnehmen noch einmal nach.
 
 ## Freigeben
 
@@ -91,7 +91,7 @@ Internet steht damit noch nichts.
 - Die Freigabe gilt für genau diese Lizenz. Willst du sie danach ändern, wähle die andere und drücke **Freigabe mit
   geänderter Lizenz erneuern**. Vorher wird nichts ausgegeben.
 - **Speichern** merkt sich die Auswahl auch bei einem Entwurf. Ohne Skript im Browser geht das nur mit der Freigabe.
-- Bei jedem ausgegebenen Paket steht, mit welcher Lizenz es freigegeben war.
+- Die Lizenz steht im Paket, und Denkgut übernimmt sie. Bei jedem ausgegebenen Paket siehst du, mit welcher es freigegeben war.
 - Freigeben für denkgut.eu geht nur hier auf der Seite des Artikels, wo du die Lizenz siehst.
 - Was du früher ohne Lizenz freigegeben oder ausgegeben hast, bleibt gültig. Erst für ein neues Paket wählst du eine Lizenz und
   gibst noch einmal frei.

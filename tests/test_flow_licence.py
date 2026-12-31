@@ -311,8 +311,18 @@ def test_z5_the_package_names_the_licence_and_neither_text_nor_search_fields_do(
     assert LICENCES[licence] not in z["texts"].version("kosten")["body"]
 
 
-def test_z5_until_the_public_site_reads_it_the_package_is_as_before_and_a_person_is_told(z, tmp_path, monkeypatch):
-    assert TURNED_ON is False           # only when the owner says so
+def test_z5_the_package_names_the_licence_of_the_release_not_one_chosen_for_a_later_draft(z, tmp_path):
+    assert release(z, "cc-by").status_code == 303
+    before = int(number(z))
+    change(z, lambda body: body + "\n\nNoch ein Satz.\n")
+    assert saved(z, lizenz="alle-rechte").status_code == 303
+    assert z["texts"].licence("kosten") == "alle-rechte" and int(number(z)) > before
+    Packages(articles(z), licence="cc-by").export("kosten", tmp_path / "paket", purpose=PURPOSE, actor="jutta", number=before)
+    assert json.loads((tmp_path / "paket" / "paket.json").read_text())["lizenz"] == "cc-by"
+
+
+def test_z5_turned_off_the_package_is_as_before_and_a_person_is_told(z, tmp_path, monkeypatch):
+    assert TURNED_ON is True            # since the public site reads it (31.12.2026)
     monkeypatch.setattr(flowexport, "LICENCE_IN_PACKAGE", False)
     assert release(z, "alle-rechte").status_code == 303
     found = export(z, tmp_path / "paket")
