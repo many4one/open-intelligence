@@ -1,6 +1,6 @@
-"""The licence of an article for the public site: chosen by a person, never assumed, bound by the release.
+"""The licence of an article for the public site: chosen by a person, a free one never assumed, bound by the release.
 
-Z1 no release without a choice, and nothing is chosen beforehand; Z2 a new version takes the choice over; Z3 a release
+Z1 no release without a licence, and only the strictest is chosen beforehand; Z2 a new version takes the choice over; Z3 a release
 holds for its licence only; Z4 releases and packages from before stay as they are; Z5 the package names it once the public
 site can read it, and nothing else does."""
 
@@ -86,9 +86,9 @@ def chosen(page: str) -> list[str]:
 
 # -- Z1 ----------------------------------------------------------------------------------------------------------------
 
-def test_z1_nothing_is_chosen_beforehand_and_the_choice_stands_before_the_button(z):
+def test_z1_only_the_strictest_is_chosen_beforehand_and_the_choice_stands_before_the_button(z):
     page = z["c"].get(HERE).text
-    assert chosen(page) == [] and z["texts"].licence("kosten") is None
+    assert chosen(page) == ["alle-rechte"] and z["texts"].licence("kosten") is None
     words = html.unescape(page)
     assert all(text in words for text in LICENCES.values()) and words.count(FREE_LICENCE_NOTE) == 2
     assert page.index('name="lizenz" value="cc-by"') < page.index("Gefällt mir – freigeben")
@@ -99,6 +99,21 @@ def test_z1_without_one_of_the_three_nothing_is_released(z, licence):
     answer = release(z, licence)
     assert answer.status_code == 400 and status(z) == "draft" and z["texts"].version("kosten")["events"] == []
     assert ("keine Lizenz gewählt" if not licence else "diese Lizenz gibt es nicht") in answer.text
+
+
+def test_z1_what_is_chosen_beforehand_is_released_as_shown_and_saving_makes_no_choice_of_it(z):
+    page = z["c"].get(HERE).text
+    assert page.count('name="lizenz_vorher" value="alle-rechte"') == 2
+    assert "nichts%20zu%20speichern" in saved(z).headers["location"] and z["texts"].licence("kosten") is None
+    assert post(z["c"], f"{HERE}/freigeben", page, basis_version=number(z), bilder="", lizenz=chosen(page)[0],
+                lizenz_vorher="alle-rechte").status_code == 303
+    assert z["texts"].version("kosten")["approvals"][0]["binding"]["licence"] == "alle-rechte"
+
+
+def test_z1_a_free_licence_is_released_when_chosen_on_the_page_as_it_came(z):
+    assert post(z["c"], f"{HERE}/freigeben", z["c"].get(HERE).text, basis_version=number(z), bilder="", lizenz="cc-by",
+                lizenz_vorher="alle-rechte").status_code == 303
+    assert z["texts"].licence("kosten") == "cc-by"
 
 
 def test_z1_the_store_holds_to_it_whoever_asks(z):
@@ -153,8 +168,8 @@ def saved(z, **fields):
 
 def test_z2_a_choice_for_a_draft_is_kept_when_it_is_saved(z):
     body, before = z["texts"].version("kosten")["body"], number(z)
-    assert saved(z, lizenz="alle-rechte").status_code == 303
-    assert (number(z), status(z), chosen(z["c"].get(HERE).text)) == (before, "draft", ["alle-rechte"])
+    assert saved(z, lizenz="cc-by-nc").status_code == 303
+    assert (number(z), status(z), chosen(z["c"].get(HERE).text)) == (before, "draft", ["cc-by-nc"])
     assert z["texts"].version("kosten")["body"] == body
     assert saved(z, seo_titel="Neuer Titel", lizenz="cc-by").status_code == 303
     assert number(z) != before and chosen(z["c"].get(HERE).text) == ["cc-by"]
@@ -210,10 +225,10 @@ def test_z3_a_page_opened_before_does_not_release_under_the_earlier_choice(z):
 
 
 def test_z3_a_choice_saved_with_the_text_just_before_is_no_change_in_another_window(z):
-    """The page opened without a licence; „freigeben“ with unsaved words saves words and choice first."""
+    """The page opened before any choice; „freigeben“ with unsaved words saves words and choice first."""
     assert saved(z, seo_titel="Neu", lizenz="cc-by").status_code == 303
     answer = post(z["c"], f"{HERE}/freigeben", z["c"].get(HERE).text, basis_version=number(z), bilder="", lizenz="cc-by",
-                  lizenz_vorher="")
+                  lizenz_vorher="alle-rechte")
     assert answer.status_code == 303 and status(z) == "approved"
 
 
@@ -275,7 +290,7 @@ def test_z4_a_release_and_a_package_from_before_stay_valid_and_only_a_new_packag
     assert exporter.exports("kosten")[0]["holds"] and articles(z).approval("kosten")["holds"]
     page = z["c"].get(HERE).text
     assert "ohne Lizenz freigegeben" not in page and "Paket vom" in page and "Es gilt nicht mehr" not in page and "Für Denkgut ausgeben</button>" not in page
-    assert "Mit dieser Lizenz freigeben" in page and chosen(page) == []
+    assert "Mit dieser Lizenz freigeben" in page and chosen(page) == ["alle-rechte"]
     assert "ohne Lizenz freigegeben" in refused(z, tmp_path / "neu")
     assert release(z, "cc-by-nc").status_code == 303
     assert export(z, tmp_path / "neu")["lizenz"] == "cc-by-nc"

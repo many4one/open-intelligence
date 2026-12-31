@@ -24,11 +24,12 @@ FORMS = ("bericht", "analyse", "kurzfassung", "feature", "reportage", "portraet"
 OPINION_FORMS = frozenset({"kommentar", "kolumne", "glosse"})
 OPINION_LINE = "Meinung der Autorin"
 PUBLIC_PURPOSE = "Veröffentlichung auf denkgut.eu"
-# What others may do with a published text: the values as the package names them, the words a person chooses by. None is
-# ever assumed.
+# What others may do with a published text: the values as the package names them, the words a person chooses by. The page
+# shows the strictest one as chosen until a person chooses (the owner, 31.12.2026); a free one is never assumed.
 LICENCES = {"alle-rechte": "Alle Rechte vorbehalten. Andere dürfen nur zitieren.",
             "cc-by-nc": "CC BY-NC 4.0. Übernehmen erlaubt, aber nicht gewerblich.",
             "cc-by": "CC BY 4.0. Übernehmen erlaubt, auch gewerblich."}
+DEFAULT_LICENCE = "alle-rechte"
 FREE_LICENCES = frozenset({"cc-by-nc", "cc-by"})
 FREE_LICENCE_NOTE = "Eine einmal veröffentlichte freie Lizenz lässt sich nicht zurücknehmen."
 HINT_KINDS = ("abweichung", "ohne_beleg", "rechtschreibung", "kritik")

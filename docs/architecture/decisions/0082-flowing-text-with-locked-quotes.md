@@ -256,7 +256,8 @@ The owner approved stage 3 with „Gleich Stufe 3 bauen“ (30.12.2026).
 
 The owner asked for a licence per article (31.12.2026).
 
-- **A choice of a person**, one of `alle-rechte`, `cc-by-nc`, `cc-by`. None is assumed; a release for denkgut.eu is refused without one.
+- **A choice of a person**, one of `alle-rechte`, `cc-by-nc`, `cc-by`. The page shows `alle-rechte` as chosen until she
+  chooses another (her wish of the same day); a free licence is never assumed. A release for denkgut.eu that names none is refused.
 - **Bound by the release**, as the pictures are (`binding`, no schema step). Another licence is a new release of the same version. A
   choice for a draft is an event of its version that leaves the status as it is; the last choice is shown for the next
   version and must be named again with its release, so a way that does not show it cannot release for denkgut.eu.

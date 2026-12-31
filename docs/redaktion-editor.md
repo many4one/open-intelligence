@@ -64,8 +64,8 @@ Internet steht damit noch nichts.
 | CC BY-NC 4.0 | Übernehmen erlaubt, aber nicht gewerblich. |
 | CC BY 4.0 | Übernehmen erlaubt, auch gewerblich. |
 
-- Beim ersten Mal ist nichts vorausgewählt, und ohne Auswahl gibt es keine Freigabe. Eine neue Fassung übernimmt deine letzte
-  Auswahl und zeigt sie an.
+- Beim ersten Mal ist „Alle Rechte vorbehalten“ vorausgewählt. Eine freie Lizenz gilt nur, wenn du sie selbst wählst. Eine
+  neue Fassung übernimmt deine letzte Auswahl und zeigt sie an.
 - Eine einmal veröffentlichte freie Lizenz (CC BY oder CC BY-NC) lässt sich nicht zurücknehmen.
 - Die Freigabe gilt für genau diese Lizenz. Willst du sie danach ändern, wähle die andere und drücke **Freigabe mit
   geänderter Lizenz erneuern**. Vorher wird nichts ausgegeben.

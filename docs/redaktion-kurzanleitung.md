@@ -69,7 +69,7 @@ Die wörtliche Aussage nennt im Übungsbestand den Dateinamen („Laut 02-stellu
 
 5. Neben jedem Zitat steht **In meinen Text übernehmen**, auch unter der Antwort auf eine Nachfrage. Du wählst deinen Text und die Stelle, dann **Zitat einfügen**. Es entsteht eine neue Version mit dem Zitat, die bisherige bleibt erhalten. Zwischen zwei Punkten einer Liste und im Teil „Was geprüft ist und was nicht“ kann kein Zitat stehen.
 
-Die Auswertung ist die Deutung einer KI. Das Programm prüft nur, dass jedes Zitat wörtlich im Original steht. Ein freigegebener Text geht als Paket für denkgut.eu hinaus; wie das geht, steht in [redaktion-editor.md](redaktion-editor.md). Vor der Freigabe wählst du die Lizenz: alle Rechte vorbehalten, CC BY-NC oder CC BY. Ohne Auswahl gibt es keine Freigabe, und eine einmal veröffentlichte freie Lizenz lässt sich nicht zurücknehmen.
+Die Auswertung ist die Deutung einer KI. Das Programm prüft nur, dass jedes Zitat wörtlich im Original steht. Ein freigegebener Text geht als Paket für denkgut.eu hinaus; wie das geht, steht in [redaktion-editor.md](redaktion-editor.md). Vor der Freigabe wählst du die Lizenz: alle Rechte vorbehalten, CC BY-NC oder CC BY. Vorausgewählt ist „Alle Rechte vorbehalten“. Eine einmal veröffentlichte freie Lizenz lässt sich nicht zurücknehmen.
 
 ## Kurz nachfragen und den Stil ändern
 

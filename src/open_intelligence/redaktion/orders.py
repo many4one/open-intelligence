@@ -388,7 +388,7 @@ async def flow_save(request: Request):
     back = f"/fliesstext/{slug}"
     seo = {name: " ".join(str(form.get(f"seo_{name}", version["seo"].get(name, ""))).split()) for name in flowtext.SEO_FIELDS}
     out = _taken_out(form.getlist("heraus"))
-    stored = articles.licence(slug) or ""
+    stored = articles.licence(slug) or flowtext.DEFAULT_LICENCE
     # chosen beside the text and kept with the draft; only what a person changed on this page counts as a choice
     loaded = str(form.get("lizenz_vorher", stored))
     licence = str(form.get("lizenz", loaded))

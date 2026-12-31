@@ -77,7 +77,7 @@ def edit_page(request: Request, articles: Articles, version: dict, texts: list[s
                  seo=version["seo"], seo_fields=flowtext.SEO_FIELDS, seo_limits=flowtext.SEO_LIMITS, versions=articles.versions(slug),
                  own=own_places(flowown.without_quotes(stored), articles.own_text(slug, version["number"])),
                  noted=" ".join(f"{note}:{len(claims)}" for note, claims in version["noted"].items()),
-                 holds=holds, bound=bound, public=public, stored_licence=articles.licence(slug) or "", licence=licence or articles.licence(slug) or "", licences=flowtext.LICENCES,
+                 holds=holds, bound=bound, public=public, stored_licence=articles.licence(slug) or flowtext.DEFAULT_LICENCE, licence=licence or articles.licence(slug) or flowtext.DEFAULT_LICENCE, licences=flowtext.LICENCES,
                  free=flowtext.FREE_LICENCES, free_note=flowtext.FREE_LICENCE_NOTE, pictures=pictures, broken=broken, seen=_as_seen(seen), packages=packages, purpose=PURPOSE,
                  folder=f"{slug}-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}",
                  draft=version["status"] in ("draft", "in_review"), states=STATES,
@@ -351,7 +351,7 @@ async def release(request: Request):
         raise InputError("ein Bild des Artikels wurde geändert, seit du die Seite geöffnet hast; lade sie neu und sieh dir "
                          "das Bild an, bevor du freigibst")
     licence = str(form.get("lizenz", ""))
-    stored = articles.licence(slug) or ""
+    stored = articles.licence(slug) or flowtext.DEFAULT_LICENCE
     if licence != stored and str(form.get("lizenz_vorher", stored)) != stored:
         raise InputError("die Lizenz wurde inzwischen in einem anderen Fenster geändert; Seite neu laden und noch einmal wählen")
     if not broken:
