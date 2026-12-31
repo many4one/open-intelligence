@@ -13,6 +13,8 @@ It is made by ``Exporter`` with its checks, its staging, its decision and its re
 - **what is blocked** also counts for these: nothing goes out while a document stored under the address of a note is
   blocked, in a case or in none, or a quote behind a sentence is hidden, though no claim of the text names it;
 - **the licence** a person chose for the article, as it was when the text was released (``LICENCE_IN_PACKAGE``);
+- **the series and the topic** a person chose, as they are when the package is made; no release binds them
+  (``FILING_IN_PACKAGE``);
 - **the pictures**: read from the folder of the workspace, only as they were when the text was released (the approval
   binds their SHA-256), an SVG only if nothing in it can run or load anything, and
   its words are examined like a field of the text.
@@ -38,6 +40,7 @@ from open_intelligence.core.foundation import digest
 from open_intelligence.knowledge import flowblocks, flownotes, flowown, flowtext, lesung_ablage, marks as marks_module
 from open_intelligence.knowledge.articles import claim_mark, field_obstacles
 from open_intelligence.knowledge.export import ExportError, Exporter
+from open_intelligence.knowledge.filing import SERIES, Filing
 from open_intelligence.knowledge.lesung import LABEL_COVERED, QUOTED, Dated, ReadingError, _hidden
 from open_intelligence.knowledge.lesung_ansicht import View
 from open_intelligence.knowledge.lesung_bericht import LINK
@@ -48,6 +51,8 @@ FORMAT = "open-intelligence/denkgut-paket/v1"
 # Whether ``paket.json`` names the licence (``lizenz``). Off until denkgut.eu reads the field: a reader that does not know it
 # would publish the text under another licence. Turned on only when the owner says so.
 LICENCE_IN_PACKAGE = False
+# Whether it names the series and the topic a person chose (``reihe``, ``thema``; ``knowledge.filing``). Off in the same way.
+FILING_IN_PACKAGE = False
 PICTURES = "bilder"         # the folder beside the store with the pictures of the texts, one folder in it per workspace
 PICTURE_TYPES = {"svg": "image/svg+xml", "png": "image/png", "jpg": "image/jpeg", "webp": "image/webp"}
 MAX_PICTURE = 8 * 1024 * 1024
@@ -355,6 +360,15 @@ class Packages(Exporter):
             elif not LICENCE_IN_PACKAGE:
                 hints.append(f"Lizenz dieses Artikels: {flowtext.LICENCES[bound]} Sie steht noch nicht im Paket. Prüfe vor dem "
                              "Veröffentlichen, dass Denkgut dieselbe verwendet.")
+        filed = Filing(self.articles, self.beside).of(slug)
+        if missing := [label for name, label in (("reihe", "Format"), ("thema", "Thema")) if name not in filed]:
+            hints.append(f"Noch nicht gewählt: {' und '.join(missing)}. Das geht auf der Seite des Artikels unter „Format und Thema“.")
+        if filed and not FILING_IN_PACKAGE:
+            words = [f"Format {SERIES[filed['reihe']]}"] if "reihe" in filed else []
+            words += [f"Thema {filed['thema']}"] if "thema" in filed else []
+            hints.append(f"Gewählt: {', '.join(words)}. Das steht noch nicht im Paket. Trage es vor dem Veröffentlichen in Denkgut ein.")
+        if "thema" in filed:
+            fields["the topic"] = filed["thema"]
         # these go out as they are typed: a mark of the program or of a note would stand on the page
         for what, words in (("im Titel", raw["title"] or ""), *((f"in den Angaben für Suchmaschinen ({label})", seo.get(name) or "")
                                                                for name, label in flowtext.SEO_FIELDS.items()),
@@ -364,7 +378,7 @@ class Packages(Exporter):
             elif any(address is not None for _, address in flowblocks.linked(words)):
                 obstacles.append(f"{what} steht ein Link oder eine Fußnote; dort geht nur einfacher Text")
         cited = {found["zitat"] for found in _all([content, more], "zitat")}
-        check["package"] = {"content": content, "seo": seo, "rows": rows, "more": more, "quotes": {mark: quote for mark, quote in self._quotes(check).items() if mark in cited},
+        check["package"] = {"content": content, "seo": seo, "filed": filed, "rows": rows, "more": more, "quotes": {mark: quote for mark, quote in self._quotes(check).items() if mark in cited},
                             "pictures": pictures, "research": research, "originals": sorted(used), "others": others}
         return {"fields": fields, "used": used, "labels": research["labels"]}
 
@@ -574,6 +588,7 @@ class Packages(Exporter):
                         "gespeichert_am": raw["created_at"]},
             "freigabe": {"zweck": approval["purpose"], "am": approval["at"], "uid": approval["uid"]},
             **({"lizenz": approval["binding"]["licence"]} if LICENCE_IN_PACKAGE else {}),
+            **(package["filed"] if FILING_IN_PACKAGE else {}),
             "titel": _plain(shown["title"]), "form": form, "meinung": flowtext.opinion_line(form), "seo": package["seo"],
             "inhalt": package["content"], "zitate": package["quotes"],
             "quellen": [package["rows"][number] for number in sorted(package["rows"])], "quellentext": package["more"],
@@ -667,13 +682,15 @@ def package_affected(knowledge, manifest: dict) -> list[str]:
 
 
 def content_affected(articles, folder: Path) -> list[str]:
-    """Whether what a package shows beside the text (names and quotes of its sources, words in its drawings) repeats
-    wording hidden since, wherever that was hidden. Reads the folder, whose files were just compared with the manifest."""
+    """Whether what a package shows beside the text (names and quotes of its sources, words in its drawings, its
+    topic and the hints to the person who publishes it) repeats wording hidden since, wherever that was hidden. Reads the folder, whose files were just compared with the manifest."""
     try:
         content = json.loads((folder / "paket.json").read_text(encoding="utf-8"))
         words = [text for row in content["quellen"] for text in (row["bezeichnung"], *(q["wortlaut"] for q in row["belege"]))]
         words += [text for quote in content["zitate"].values() for text in (quote["bezeichnung"], quote["wortlaut"])]
         fields = {f"the text of source {at}": text for at, text in enumerate(words, 1)}
+        fields["the topic"] = content.get("thema") or ""
+        fields |= {f"hint {at}": text for at, text in enumerate(content["hinweise"], 1)}      # one of them names the topic
         for picture in content["bilder"]:
             name = picture["datei"].rpartition("/")[2]
             fields[f"the text of picture {name}"] = picture_words(name, read_picture(folder / PICTURES, name)) or ""

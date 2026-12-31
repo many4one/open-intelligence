@@ -32,6 +32,8 @@ ausgegebene Pakete nicht verschieben: Der Speicher merkt sich ihren Ort und meld
 | `fassung` | `nummer`, `uid`, `sha256`, `gespeichert_am` in Open Intelligence. **Nicht** die Fassung auf denkgut.eu (`f1`, `f2` …); die vergibt Denkgut |
 | `freigabe` | `zweck`, `am`, `uid` |
 | `lizenz` | was andere mit dem Artikel tun dürfen: genau `alle-rechte`, `cc-by-nc` (CC BY-NC 4.0) oder `cc-by` (CC BY 4.0). **Noch ausgeschaltet**, siehe unten |
+| `reihe` | `kompakt`, `analyse` oder `dossier`; fehlt, wenn nichts gewählt ist. **Noch ausgeschaltet** |
+| `thema` | der Name des Themas, reiner Text, 2 bis 40 Zeichen; fehlt, wenn nichts gewählt ist. **Noch ausgeschaltet** |
 | `titel`, `form`, `meinung` | Überschrift; Textform, z. B. `feuilleton`; Kennzeichnung als Meinung oder `null` |
 | `seo` | `titel`, `beschreibung`, `adresse` (der Teil hinter denkgut.eu/) |
 | `inhalt` | die Teile des Artikels in ihrer Reihenfolge, ohne Überschrift, Quellen und Suchangaben |
@@ -50,6 +52,12 @@ nennt ein Hinweis in `hinweise` die gewählte Lizenz, und die Herausgeberin verg
 - Das Format bleibt `v1`. Pakete ohne das Feld sind älter oder vor dem Einschalten entstanden und bleiben gültig.
 - Fehlt das Feld, darf Denkgut keine freie Lizenz annehmen, ohne die Herausgeberin zu fragen. Einen anderen Wert ablehnen.
 - Die Lizenz steht nicht im Text und nicht unter `seo`.
+
+### Format und Thema
+
+`reihe` und `thema` sortieren den Artikel ein. Sie gehören nicht zur Freigabe: Es zählt, was beim Ausgeben gewählt ist. Beide
+Felder stehen erst in Paketen, wenn Denkgut sie lesen kann und die Eigentümerin zugestimmt hat (`FILING_IN_PACKAGE` in
+`flowexport.py`). Bis dahin nennt ein Hinweis in `hinweise` die Auswahl. Fehlt eine Angabe, sagt das ebenfalls ein Hinweis.
 
 ### Teile (`inhalt`)
 

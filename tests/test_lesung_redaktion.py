@@ -961,5 +961,7 @@ def requests_of_the_tray(case: str, quote: str) -> list[tuple]:
         ("GET /fliesstext/{slug}/nachtrag/{id}", lambda w: (delivered(w), None)),
         ("POST /fliesstext/{slug}/nachtrag/{id}/{decision}", lambda w: (f"{delivered(w)}/uebernehmen", {"ergebnis": "1"})),
         ("POST /fliesstext/{slug}/freigeben", releasable),
+        ("POST /fliesstext/{slug}/einordnung", lambda w: (f"{flowing(w)}/einordnung", {
+            "reihe": "analyse", "thema": "+", "neu": "Wohnen und Miete", "anlegen": "ja"})),
         ("GET /bild/{name}", pictured),
         ("POST /fliesstext/{slug}/speichern", saved))]

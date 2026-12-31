@@ -24,6 +24,7 @@ from open_intelligence.knowledge.articles import HIDDEN, Articles
 from open_intelligence.knowledge.export import Exporter
 from open_intelligence.knowledge.flowexport import (MAX_PICTURE, PICTURE_TYPES, changed_pictures, picture_folder,
                                                     picture_sums, read_picture)
+from open_intelligence.knowledge.filing import LOCKED, MAX_TOPIC, SERIES_WORDS, Filing, topic_name
 from open_intelligence.knowledge.flownotes import from_register
 from open_intelligence.knowledge.flowown import own_places
 from open_intelligence.knowledge.lesung import QUOTED, ReadingError
@@ -56,6 +57,10 @@ def edit_page(request: Request, articles: Articles, version: dict, texts: list[s
     waiting = [p for p in articles.proposals(slug) if p["decision"] is None]
     stored = articles.shown(slug, version["number"])[0]["body"] or ""
     holds, packages, pictures, bound, public = False, [], [], None, False
+    filing = Filing(articles, request.app.state.config.order_dir.parent)
+    filed, topics = filing.shown(slug), filing.topics()
+    if filed.get("thema", LOCKED) not in (LOCKED, *topics):
+        topics.append(filed["thema"])
     seen, broken = _pictures(request, stored)
     if version["status"] == "approved":
         released = Articles(_stores(request.app.state.config, reference=True)[2])
@@ -78,6 +83,7 @@ def edit_page(request: Request, articles: Articles, version: dict, texts: list[s
                  own=own_places(flowown.without_quotes(stored), articles.own_text(slug, version["number"])),
                  noted=" ".join(f"{note}:{len(claims)}" for note, claims in version["noted"].items()),
                  holds=holds, bound=bound, public=public, stored_licence=articles.licence(slug) or flowtext.DEFAULT_LICENCE, licence=licence or articles.licence(slug) or flowtext.DEFAULT_LICENCE, licences=flowtext.LICENCES,
+                 filed=filed, topics=topics, locked=LOCKED, series=SERIES_WORDS, topic_limit=MAX_TOPIC,
                  free=flowtext.FREE_LICENCES, free_note=flowtext.FREE_LICENCE_NOTE, pictures=pictures, broken=broken, seen=_as_seen(seen), packages=packages, purpose=PURPOSE,
                  folder=f"{slug}-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}",
                  draft=version["status"] in ("draft", "in_review"), states=STATES,
@@ -373,6 +379,33 @@ async def release(request: Request):
 
 
 @_page_of
+async def file_article(request: Request):
+    """The series and the topic of the article (``knowledge.filing``): no part of a version, so neither text nor release
+    changes. A new topic is shown once more beside those there are before it is added."""
+    config, _, _, _ = _flow(request)
+    form, slug = await request.form(), request.path_params["slug"]
+    # a new name is compared with the wording of received shares, which needs the authority to refer to them
+    filing = Filing(Articles(_stores(config, reference=True)[2]), config.order_dir.parent)
+    reihe, thema = str(form.get("reihe", "")), str(form.get("thema", ""))
+    before, now = {name: str(form.get(f"{name}_vorher", "")) for name in ("reihe", "thema")}, filing.shown(slug)
+    done = _back(f"/fliesstext/{slug}", "Format und Thema sind gespeichert.", "einordnung")
+    if form.get("anlegen") == "ja" and now.get("thema") == topic_name(form.get("neu")) and now.get("reihe", "") == reihe:
+        return done         # the button was pressed twice
+    if any(before[name] != now.get(name, "") for name in before):       # a page left open would undo the later choice
+        raise InputError("Format oder Thema wurde inzwischen in einem anderen Fenster geändert; lade die Seite neu und wähle noch einmal")
+    filing.check_series(reihe)              # before a topic is added that nobody can take away
+    if thema == "+":
+        if not str(form.get("neu", "")).strip():
+            raise InputError("schreibe den Namen des neuen Themas in das Feld darunter")
+        if form.get("anlegen") != "ja":
+            return _page(request, "flow_topic.html.j2", slug=slug, reihe=reihe, before=before, topic=filing.new_topic(form["neu"]),
+                         topics=filing.topics())
+        thema = filing.add_topic(form["neu"], actor=config.actor)
+    filing.choose(slug, reihe=reihe, thema=thema, actor=config.actor)
+    return done
+
+
+@_page_of
 async def picture(request: Request):
     """A picture of a text, from the folder of this workspace beside the store. The page shows it as an image, where
     nothing in it runs; opened alone, the policy of every answer forbids scripts too."""
@@ -451,4 +484,5 @@ def routes() -> list[Route]:
             Route("/fliesstext/{slug}/zitat-holen", fetch_quote, methods=["POST"]),
             Route("/fliesstext/{slug}/nachtrag/{id}", delivered_page),
             Route("/fliesstext/{slug}/nachtrag/{id}/{decision}", decide_delivered, methods=["POST"]),
+            Route("/fliesstext/{slug}/einordnung", file_article, methods=["POST"]),
             Route("/fliesstext/{slug}/freigeben", release, methods=["POST"]), Route("/bild/{name}", picture)]

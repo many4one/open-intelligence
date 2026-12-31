@@ -263,3 +263,20 @@ The owner asked for a licence per article (31.12.2026).
   version and must be named again with its release, so a way that does not show it cannot release for denkgut.eu.
 - **In the package** as `lizenz`, behind `LICENCE_IN_PACKAGE`, which stays off until denkgut.eu reads the field and the owner agrees.
 - **What was released or handed out before** stays valid; only a new package asks for a licence.
+
+### Series and topic (31.12.2026)
+
+The owner asked to choose the series and the topic of an article in the Redaktion, and to add topics herself.
+
+- **No part of a version, and no release binds them.** They sort an article in on the public site and say nothing about its use, so
+  they can change after a release. The package takes what is chosen when it is made.
+- **Beside the store**, in `einordnung`, like the pictures: one small file per article, one per added topic. No schema step. The
+  added topics are offered in every workspace of the store; a name that repeats wording hidden in the workspace is refused.
+- **A later block or deletion does not reach these files.** While wording is blocked (in the workspace, or everywhere if
+  it is public), a name that repeats it is not offered or shown there and stops the package, and a package handed out is named as
+  affected. The comparison starts at 20 characters, as for every field. Another workspace does not know that block: it offers the
+  name and hands it out, as it would if it were typed by hand. After a deletion nothing is left to compare with, so the name is
+  offered and goes out until a person chooses another.
+- **One list.** A name that differs only in case, signs, the order of its words or „und“ is refused, and the one there is named.
+- **Not required.** What is missing is a hint of the package, never an obstacle.
+- **In the package** as `reihe` and `thema`, behind `FILING_IN_PACKAGE`, off until denkgut.eu reads them and the owner agrees.

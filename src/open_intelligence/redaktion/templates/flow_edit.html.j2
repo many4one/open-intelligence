@@ -70,6 +70,13 @@
 <p class="muted">Dabei wird noch nichts gesendet. Was du selbst geschrieben hast, bleibt Wort für Wort stehen, die festen Zitate auch.</p></form>{% endif %}
 {% endif %}
 {% if own %}<details><summary>Von dir geschrieben: {{ own|length }} {{ "Stelle" if own|length == 1 else "Stellen" }}</summary>{% for words in own %}<p class="passage">{{ words }}</p>{% endfor %}</details>{% endif %}
+<h2 id="einordnung">Format und Thema</h2>
+<form id="einordnen" class="karte sichern" method="post" action="/fliesstext/{{ slug }}/einordnung" autocomplete="off"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="reihe_vorher" value="{{ filed.reihe or '' }}"><input type="hidden" name="thema_vorher" value="{{ filed.thema or '' }}">
+<label for="reihe">Format</label><select id="reihe" name="reihe"><option value="">noch nicht gewählt</option>{% for key, words in series.items() %}<option value="{{ key }}"{% if key == filed.reihe %} selected{% endif %}>{{ words }}</option>{% endfor %}</select>
+<label for="thema">Thema</label><select id="thema" name="thema"><option value="">noch nicht gewählt</option>{% if filed.thema == locked %}<option value="{{ locked }}" selected>[gesperrt]</option>{% endif %}{% for name in topics %}<option value="{{ name }}"{% if name == filed.thema %} selected{% endif %}>{{ name }}</option>{% endfor %}<option value="+">Neues Thema anlegen …</option></select>
+<div id="neuesthema"><label for="neu">Name des neuen Themas</label><input type="text" id="neu" name="neu" maxlength="{{ topic_limit }}" placeholder="nur bei „Neues Thema anlegen“"></div>
+<button type="submit">Speichern</button> <span id="einordnungsstand" class="muted" role="status" aria-live="polite"></span>
+<p class="muted">Sortiert den Artikel auf denkgut.eu ein. Du kannst beides jederzeit ändern; eine Freigabe bleibt gültig.</p></form>
 <h2 id="freigeben">Fertig?</h2>
 {% if draft %}{% if others %}<p>{{ "Ein Vorschlag ist" if others == 1 else others ~ " Vorschläge sind" }} noch offen: <a href="/artikel/{{ slug }}">ansehen und entscheiden</a></p>{% endif %}
 {% for p in waiting %}<p>Eine Fassung in anderem Stil wartet noch auf dich: <a href="/fliesstext/{{ slug }}/fassung/{{ p.id }}">Ansehen und entscheiden</a></p>{% endfor %}
@@ -83,7 +90,7 @@
 {{ pakete() }}<form class="sichern" method="post" action="/fliesstext/{{ slug }}/freigeben"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}"><input type="hidden" name="bilder" value="{{ seen }}">{{ lizenzwahl() }}<button type="submit" class="haupt">Mit dieser Lizenz freigeben</button></form>
 {% elif holds %}<p>Diese Fassung ist freigegeben. Auf denkgut.eu steht sie damit noch nicht. Änderst du etwas, entsteht eine neue Fassung; diese bleibt erhalten.</p>
 {{ pakete() }}
-<form class="sichern" method="post" action="/artikel/{{ slug }}/export"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}"><input type="hidden" name="purpose" value="{{ purpose }}"><input type="hidden" name="folder" value="{{ folder }}"><input type="hidden" name="bilder" value="{{ seen }}">{{ lizenzwahl() }}<button type="submit" class="haupt">Für Denkgut ausgeben</button>
+<form class="sichern" method="post" action="/artikel/{{ slug }}/export"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}"><input type="hidden" name="purpose" value="{{ purpose }}"><input type="hidden" name="folder" value="{{ folder }}"><input type="hidden" name="bilder" value="{{ seen }}">{{ lizenzwahl() }}<p id="einordnungfehlt" class="muted"{% if filed.reihe and filed.thema %} hidden{% endif %}>Format oder Thema fehlt noch. Ausgeben geht trotzdem.</p><button type="submit" class="haupt">Für Denkgut ausgeben</button>
 <p class="muted">Prüft alle Zitate, Quellen und Bilder noch einmal und legt den Artikel als Paket in einen Ordner auf deinem Rechner. Im Internet steht er damit noch nicht.</p>
 <p class="muted">Die Freigabe gilt für diese Lizenz. Wählst du eine andere, erneuere zuerst die Freigabe.</p>
 <button type="submit" formaction="/fliesstext/{{ slug }}/freigeben">Freigabe mit geänderter Lizenz erneuern</button></form>

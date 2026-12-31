@@ -369,11 +369,49 @@
     beiseite = true;
     daneben.submit();
   });
+  const einordnen = document.getElementById("einordnen");
+  let offen = 0;                         // choices the server has not answered yet
+  if (einordnen) {                       // a choice is kept at once; only a new topic has a button and a page of its own
+    const { reihe, thema, neu, reihe_vorher, thema_vorher } = einordnen.elements, knopf = einordnen.querySelector("button");
+    const stand = document.getElementById("einordnungsstand"), fehlt = document.getElementById("einordnungfehlt");
+    let vorige = Promise.resolve();
+    const zeige = () => {
+      const anlegen = thema.value === "+";
+      document.getElementById("neuesthema").hidden = knopf.hidden = !anlegen;
+      neu.required = anlegen;
+      return anlegen;
+    };
+    knopf.textContent = "Weiter";
+    zeige();
+    addEventListener("pageshow", zeige);
+    for (const wahl of [reihe, thema]) wahl.addEventListener("change", () => {
+      const anlegen = zeige();
+      if (anlegen && wahl === thema) { neu.focus(); return; }
+      const format = reihe.value, gewaehlt = anlegen ? null : thema.value;      // a topic not added yet changes nothing
+      offen += 1;
+      knopf.disabled = true;             // „Weiter“ says what was chosen before: not while that is on its way
+      stand.textContent = "Wird gespeichert …";
+      vorige = vorige.then(async () => {  // one after the other: the last choice is the one that stays
+        const daten = new URLSearchParams(new FormData(einordnen)), name = gewaehlt ?? thema_vorher.value;
+        daten.set("reihe", format);
+        daten.set("thema", name);
+        let gut = false;
+        try {                             // a redirect is the yes; the page behind it is not needed
+          gut = (await fetch(einordnen.action, { method: "POST", body: daten, credentials: "same-origin", keepalive: true, redirect: "manual" })).type === "opaqueredirect";
+        } catch { /* no answer */ }
+        if (gut) [reihe_vorher.value, thema_vorher.value] = [format, name];
+        if (fehlt) fehlt.hidden = !!(reihe_vorher.value && thema_vorher.value);
+        offen -= 1;
+        knopf.disabled = offen > 0;
+        if (!offen) stand.textContent = gut ? "Gespeichert." : "Nicht gespeichert. Lade die Seite neu und wähle noch einmal.";
+      });
+    });
+  }
   for (const wahl of document.querySelectorAll(".lizenz input")) wahl.addEventListener("change", () => {
     form.elements.lizenz.value = wahl.value;         // „Speichern“ keeps the choice too
   });
   addEventListener("pageshow", e => { if (e.persisted && beiseite) location.reload(); else if (e.persisted) gesendet = lizenzGesendet = false; });
-  addEventListener("beforeunload", e => { if (!gesendet && (geaendert() || !lizenzGesendet && form.elements.lizenz.value !== form.elements.lizenz_vorher.value)) { e.preventDefault(); e.returnValue = ""; } });
+  addEventListener("beforeunload", e => { if (offen || !gesendet && (geaendert() || !lizenzGesendet && form.elements.lizenz.value !== form.elements.lizenz_vorher.value)) { e.preventDefault(); e.returnValue = ""; } });
 
   // -- order in the blocks -------------------------------------------------------------------------------------------
   function ordne() {                     // only blocks at the top, and a line to write in beside every quote

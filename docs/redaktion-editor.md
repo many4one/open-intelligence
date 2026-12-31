@@ -25,9 +25,9 @@ Fehlt in der neuen Fassung ein Zitat oder eine Quellenangabe, steht das über de
 Hast du inzwischen weitergeschrieben, wartet der Auftrag wieder. Sage noch einmal „Hol die Aufträge ab“, dann kommt die
 Ergänzung in deine neueste Fassung. Brauchst du sie nicht mehr, klicke auf **Ergänzung nicht mehr nötig**.
 
-Rechercheaufträge und Bilder liegen neben dem Bestand, in den Ordnern `rechercheauftraege` und `bilder`. Lege eine Kopie
-des Bestands deshalb in einen eigenen Ordner und kopiere beide mit. Im selben Ordner würden sich Original und Kopie die
-Aufträge und Bilder teilen.
+Rechercheaufträge, Bilder sowie Format und Thema liegen neben dem Bestand, in den Ordnern `rechercheauftraege`, `bilder` und
+`einordnung`. Lege eine Kopie des Bestands deshalb in einen eigenen Ordner und kopiere alle drei mit. Im selben Ordner würden
+sich Original und Kopie diese Ordner teilen.
 
 ## Kurz nachfragen und anderer Stil
 
@@ -49,6 +49,27 @@ Aufträge und Bilder teilen.
 ## Suchmaschinen (SEO)
 
 Unter dem Artikel stehen Suchtitel, Kurzbeschreibung und Adresse. Sie werden mit dem Artikel gespeichert.
+
+## Format und Thema
+
+Beides sortiert den Artikel auf denkgut.eu ein. Eine Auswahl wird sofort gespeichert.
+
+| Format | Gedacht für |
+|---|---|
+| Kompakt | 3 bis 8 Seiten, eine enge Frage |
+| Analyse | 10 bis 25 Seiten, vertieft |
+| Dossier | Teil einer Reihe zusammengehöriger Artikel |
+
+- **Neues Thema anlegen …** zeigt dir erst die vorhandenen Themen und fragt einmal nach. Gibt es fast denselben Namen schon,
+  nennt das Programm ihn. „Klima und Energie“ gilt als „Energie und Klima“.
+- Ein neues Thema sehen alle Arbeitsbereiche dieses Bestands. Löschen geht in der Redaktion nicht.
+- Du kannst beides jederzeit ändern. Eine Freigabe bleibt gültig.
+- Fehlt etwas, steht das über dem Knopf **Für Denkgut ausgeben** und beim fertigen Paket. Es hält dich nicht auf.
+- Wird der Wortlaut eines Themas später gesperrt, steht dort „[gesperrt]“, und der Artikel lässt sich erst mit einem anderen
+  Thema ausgeben. Das Programm vergleicht erst ab 20 Zeichen; kürzere Namen erkennt es nicht. Andere Arbeitsbereiche kennen die
+  Sperre nicht: Dort wird der Name weiter angeboten und ausgegeben.
+- Hast du den Wortlaut **gelöscht**, kann das Programm nicht mehr vergleichen. Wähle dann selbst ein anderes Thema.
+- Im Paket stehen Format und Thema erst, wenn Denkgut sie lesen kann. Bis dahin nennt ein Hinweis beim Paket deine Auswahl.
 
 ## Freigeben
 

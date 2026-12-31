@@ -154,6 +154,7 @@ _FIELD_NAMES: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^the file name or record id of ([ST]\d+)$", "der Dateiname oder die Kennung von \\1"),
     (r"^the case$", "der Fall"),
     (r"^the text of picture (\S+)$", "die Beschriftung des Bildes \\1"),
+    (r"^the topic$", "das Thema"),
     (r"^the text$", "der Text"),
     (r"^(\d+) more fields$", "\\1 weitere Angaben"),
     (r"^it$", "der Text"),
@@ -183,6 +184,7 @@ _ONE_FIELD = (r"(?:the title of the case|"
               r"the link of [ST]\d+|"
               r"the text of report \d+|"
               r"the text of picture \S+|"
+              r"the topic|"
               r"the file name of report \d+|the file name or record id of [ST]\d+|"
               r"the case|"
               r"the text|"

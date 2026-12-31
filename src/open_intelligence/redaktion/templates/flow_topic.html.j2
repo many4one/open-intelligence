@@ -1,0 +1,10 @@
+{% extends "base.html.j2" %}
+{% block title %}Neues Thema{% endblock %}
+{% block body %}
+<h1 class="klein">Neues Thema „{{ topic }}“ anlegen?</h1>
+<p>Es gibt schon:</p>
+<ul>{% for name in topics %}<li>{{ name }}</li>{% endfor %}</ul>
+<p>Prüfe die Schreibweise. Auf denkgut.eu steht das Thema über dem Titel und im Filter der Startseite. In der Redaktion lässt es sich nicht wieder löschen, und alle Arbeitsbereiche dieses Bestands sehen den Namen.</p>
+<form method="post" action="/fliesstext/{{ slug }}/einordnung"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="reihe" value="{{ reihe }}"><input type="hidden" name="thema" value="+"><input type="hidden" name="neu" value="{{ topic }}"><input type="hidden" name="reihe_vorher" value="{{ before.reihe }}"><input type="hidden" name="thema_vorher" value="{{ before.thema }}"><input type="hidden" name="anlegen" value="ja"><button type="submit" class="haupt">Anlegen und auswählen</button></form>
+<p><a href="/fliesstext/{{ slug }}">Zurück, ohne es anzulegen</a></p>
+{% endblock %}
