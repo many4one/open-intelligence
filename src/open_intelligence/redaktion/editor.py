@@ -19,12 +19,13 @@ from starlette.routing import Route
 
 from open_intelligence.data import protection
 from open_intelligence.data.original_store import StoreError
-from open_intelligence.knowledge import flowown, flowtext, library
+from open_intelligence.knowledge import flowexport, flowown, flowtext, library
 from open_intelligence.knowledge.articles import HIDDEN, Articles
 from open_intelligence.knowledge.export import Exporter
 from open_intelligence.knowledge.flowexport import (MAX_PICTURE, PICTURE_TYPES, changed_pictures, picture_folder,
                                                     picture_sums, read_picture)
-from open_intelligence.knowledge.filing import LOCKED, MAX_TOPIC, SERIES_WORDS, Filing, topic_name
+from open_intelligence.knowledge.filing import (LOCKED, MAX_ADDRESS, MAX_INTRODUCTION, MAX_PART, MAX_TITLE, MAX_TOPIC, SERIES_WORDS,
+                                                Filing, topic_name)
 from open_intelligence.knowledge.flownotes import from_register
 from open_intelligence.knowledge.flowown import own_places
 from open_intelligence.knowledge.lesung import QUOTED, ReadingError
@@ -83,7 +84,7 @@ def edit_page(request: Request, articles: Articles, version: dict, texts: list[s
                  own=own_places(flowown.without_quotes(stored), articles.own_text(slug, version["number"])),
                  noted=" ".join(f"{note}:{len(claims)}" for note, claims in version["noted"].items()),
                  holds=holds, bound=bound, public=public, stored_licence=articles.licence(slug) or flowtext.DEFAULT_LICENCE, licence=licence or articles.licence(slug) or flowtext.DEFAULT_LICENCE, licences=flowtext.LICENCES,
-                 filed=filed, topics=topics, locked=LOCKED, series=SERIES_WORDS, topic_limit=MAX_TOPIC,
+                 filed=filed, part=filing.shown_part(slug, aside=True), topics=topics, locked=LOCKED, series=SERIES_WORDS, topic_limit=MAX_TOPIC,
                  free=flowtext.FREE_LICENCES, free_note=flowtext.FREE_LICENCE_NOTE, pictures=pictures, broken=broken, seen=_as_seen(seen), packages=packages, purpose=PURPOSE,
                  folder=f"{slug}-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}",
                  draft=version["status"] in ("draft", "in_review"), states=STATES,
@@ -406,6 +407,56 @@ async def file_article(request: Request):
 
 
 @_page_of
+async def dossier_page(request: Request):
+    """Which dossier the article is a part of, and what that is called (``knowledge.filing``). A new one is shown once more
+    before it is kept, because its link stays for good."""
+    config, _, _, _ = _flow(request)
+    slug = request.path_params["slug"]
+    filing = Filing(Articles(_stores(config, reference=True)[2]), config.order_dir.parent)
+    part = filing.shown_part(slug)
+    now = {"reihe": filing.of(slug).get("reihe", ""), "dossier": part["adresse"] if part else "", "teil": str(part["teil"]) if part else ""}
+
+    def page(asked=None):
+        taken = filing.taken(but=slug)
+        return _page(request, "flow_dossier.html.j2", slug=slug, part=part, before=now, asked=asked, locked=LOCKED,
+                     dossiers=[] if asked else [{**d, "vergeben": taken.get(d["adresse"])} for d in filing.dossiers()],
+                     packed=flowexport.DOSSIER_IN_PACKAGE,
+                     limits={"titel": MAX_TITLE, "adresse": MAX_ADDRESS, "einleitung": MAX_INTRODUCTION, "teil": MAX_PART})
+    if request.method != "POST":
+        return page()
+    form = await request.form()
+    given = {name: str(form.get(name, "")) for name in ("was", "titel", "adresse", "einleitung", "teil")}
+    done = _back(f"/fliesstext/{slug}", "Das Dossier ist gespeichert.", "dossier")
+    words = part and all(given[name].split() == part[name].split() for name in ("titel", "einleitung"))
+    same = {"waehlen": bool(part) and (now["dossier"], now["teil"]) == (str(form.get("dossier", "")), given["teil"]),
+            "keines": now["reihe"] == "dossier" and not part, "aendern": words,
+            "anlegen": words and form.get("bestaetigt") == "ja" and (now["dossier"], now["teil"]) == (given["adresse"], given["teil"])}
+    if same.get(given["was"]):
+        if given["was"] == "keines":        # written all the same: a choice whose dossier cannot be read is none here, but kept
+            filing.choose_dossier(slug, "", None, actor=config.actor)
+        return done         # it is so already: the button was pressed twice
+    if any(str(form.get(f"{name}_vorher", "")) != now[name] for name in now):
+        raise InputError("Format oder Dossier wurde inzwischen in einem anderen Fenster gewählt; lade die Seite neu und wähle noch einmal")
+    if given["was"] == "waehlen":
+        filing.choose_dossier(slug, str(form.get("dossier", "")) or LOCKED, given["teil"], actor=config.actor)
+    elif given["was"] == "keines":
+        filing.choose_dossier(slug, "", None, actor=config.actor)
+    elif given["was"] == "aendern" and part:
+        if any(str(form.get(f"{name}_vorher", "")).split() != part[name].split() for name in ("titel", "einleitung")):
+            raise InputError("Das Dossier wurde inzwischen in einem anderen Fenster geändert; lade die Seite neu")
+        filing.change_dossier(part["adresse"], titel=given["titel"], einleitung=given["einleitung"], actor=config.actor)
+    elif given["was"] == "anlegen":
+        number = filing.check_part(given["teil"])       # before a dossier is added that nobody can take away
+        if form.get("bestaetigt") != "ja":
+            return page({**filing.new_dossier(given["titel"], given["adresse"], given["einleitung"]), "teil": number})
+        filing.choose_dossier(slug, filing.add_dossier(given["titel"], given["adresse"], given["einleitung"], actor=config.actor),
+                              number, actor=config.actor)
+    else:
+        raise InputError("das geht hier nicht")
+    return done
+
+
+@_page_of
 async def picture(request: Request):
     """A picture of a text, from the folder of this workspace beside the store. The page shows it as an image, where
     nothing in it runs; opened alone, the policy of every answer forbids scripts too."""
@@ -485,4 +536,5 @@ def routes() -> list[Route]:
             Route("/fliesstext/{slug}/nachtrag/{id}", delivered_page),
             Route("/fliesstext/{slug}/nachtrag/{id}/{decision}", decide_delivered, methods=["POST"]),
             Route("/fliesstext/{slug}/einordnung", file_article, methods=["POST"]),
+            Route("/fliesstext/{slug}/dossier", dossier_page, methods=["GET", "POST"]),
             Route("/fliesstext/{slug}/freigeben", release, methods=["POST"]), Route("/bild/{name}", picture)]

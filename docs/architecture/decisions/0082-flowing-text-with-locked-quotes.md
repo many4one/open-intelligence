@@ -281,3 +281,17 @@ The owner asked to choose the series and the topic of an article in the Redaktio
   the name of a form of the public site (Brief, Kompakt, Analyse, Dossier, Sachbuch), which would refuse the package.
 - **Not required.** What is missing is a hint of the package, never an obstacle.
 - **In the package** as `reihe` and `thema`, behind `FILING_IN_PACKAGE`; on since denkgut.eu reads them (31.12.2026).
+
+### The dossier an article is a part of (31.12.2026)
+
+The owner asked to enter the title, the link and the introduction of a dossier in the Redaktion instead of a file of the public site.
+
+- **Kept once**, in `einordnung/dossiers/<address>.json` beside the store, offered in every workspace like the topics. The article
+  keeps only the address and its number. No schema step; no release binds them.
+- **The link never changes**, because released parts point to it; so a new dossier is shown once more before it is kept. Title,
+  introduction and number can change, and a package takes them as they are when it is made.
+- **Only in the series „Dossier“.** Another series sets the choice aside without losing it.
+- **Hidden wording** is treated as for a topic, in the title, the introduction and the link (also read as words), with the same limits.
+  A link has no umlaut, „ß“, accent, punctuation or hyphen of its own; wording with one of these inside is not recognised in it.
+- **Not required.** A missing dossier or a number given twice in the workspace is a hint of the package, never an obstacle.
+- **In the package** as `dossier`, behind `DOSSIER_IN_PACKAGE`; on since denkgut.eu reads the field (31.12.2026).

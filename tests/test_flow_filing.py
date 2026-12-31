@@ -31,6 +31,7 @@ from test_redaktion import post
 
 TURNED_ON = flowexport.FILING_IN_PACKAGE         # as the program comes, before a test changes it
 TO = f"{HERE}/einordnung"
+NO_DOSSIER = "Noch nicht gewählt: zu welchem Dossier der Artikel gehört. Das geht auf der Seite des Artikels unter „Dossier“."
 
 
 @pytest.fixture
@@ -202,7 +203,7 @@ def test_f4_the_package_names_both_as_they_are_when_it_is_made(z, tmp_path, monk
     found = export(z, tmp_path / "paket")
     assert (found["reihe"], found["thema"]) == ("dossier", "Energie und Klima")
     assert found["format"] == flowexport.FORMAT
-    assert not any("gewählt" in hint.lower() for hint in found["hinweise"])
+    assert [hint for hint in found["hinweise"] if "gewählt" in hint.lower()] == [NO_DOSSIER]
 
 
 def test_f4_turned_off_the_package_only_tells_a_person(z, tmp_path, monkeypatch):

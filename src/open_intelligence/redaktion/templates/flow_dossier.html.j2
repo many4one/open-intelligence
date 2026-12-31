@@ -1,0 +1,35 @@
+{% extends "base.html.j2" %}
+{% macro start(was) %}<form class="karte" method="post" action="/fliesstext/{{ slug }}/dossier" autocomplete="off"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="was" value="{{ was }}"><input type="hidden" name="reihe_vorher" value="{{ before.reihe }}"><input type="hidden" name="dossier_vorher" value="{{ before.dossier }}"><input type="hidden" name="teil_vorher" value="{{ before.teil }}">{% endmacro %}
+{% macro number(id, value) %}<label for="{{ id }}">Der wievielte Teil ist dieser Artikel?</label><input type="number" id="{{ id }}" name="teil" min="1" max="{{ limits.teil }}" required value="{{ value }}">{% endmacro %}
+{% macro words(id, titel, einleitung) %}<label for="{{ id }}titel">Titel des Dossiers</label><input type="text" id="{{ id }}titel" name="titel" maxlength="{{ limits.titel }}" required value="{{ titel }}">
+<label for="{{ id }}einleitung">Beschreibung (ein bis zwei Sätze)</label><textarea id="{{ id }}einleitung" name="einleitung" rows="3" maxlength="{{ limits.einleitung }}" required>{{ einleitung }}</textarea>{% endmacro %}
+{% block title %}Dossier{% endblock %}
+{% block body %}
+<p class="kopfzeile"><a href="/fliesstext/{{ slug }}#dossier">Zurück zum Artikel</a></p>
+{% if asked %}
+<h1 class="klein">Dossier „{{ asked.titel }}“ anlegen?</h1>
+<p>Link: <strong>denkgut.eu/dossiers/{{ asked.adresse }}/</strong></p>
+<p>{{ asked.einleitung }}</p>
+<p>Dieser Artikel wird Teil {{ asked.teil }}.</p>
+<p>Prüfe den Link genau: Er lässt sich danach nicht mehr ändern. Gibt es das Dossier auf denkgut.eu schon, muss hier derselbe Link stehen. Titel und Beschreibung kannst du später ändern. Löschen geht in der Redaktion nicht, und alle Arbeitsbereiche dieses Bestands sehen das Dossier.</p>
+{{ start("anlegen") }}<input type="hidden" name="bestaetigt" value="ja">{% for name in ("titel", "adresse", "einleitung", "teil") %}<input type="hidden" name="{{ name }}" value="{{ asked[name] }}">{% endfor %}<button type="submit" class="haupt">Anlegen und auswählen</button></form>
+<p><a href="/fliesstext/{{ slug }}/dossier">Zurück, ohne es anzulegen</a></p>
+{% else %}
+<h1 class="klein">Zu welchem Dossier gehört der Artikel?</h1>
+<p>Ein Dossier hat auf denkgut.eu eine eigene Übersichtsseite mit Titel, Beschreibung und seinen Teilen.</p>
+{% if not packed %}<p class="muted">Noch steht das Dossier nicht im Paket für Denkgut. Ein Hinweis beim Paket nennt deine Auswahl.</p>{% endif %}
+{% if part and part.adresse == locked %}<p class="fehler">Der Wortlaut des gewählten Dossiers ist gesperrt. So lässt sich der Artikel nicht ausgeben. Wähle ein anderes.</p>{% endif %}
+{% if dossiers %}<h2>Vorhandenes Dossier</h2>
+{{ start("waehlen") }}{% for d in dossiers %}<label style="font-weight:400"><input type="radio" name="dossier" value="{{ d.adresse }}" required{% if part and part.adresse == d.adresse %} checked{% endif %}> <strong>{{ d.titel }}</strong><br><span class="muted">denkgut.eu/dossiers/{{ d.adresse }}/{% if d.vergeben %}<br>In diesem Arbeitsbereich schon vergeben: Teil {{ d.vergeben|join(", ") }}{% endif %}</span></label>
+{% endfor %}{{ number("teil", part.teil if part else "") }}<button type="submit">Auswählen</button></form>{% endif %}
+{% if part and part.adresse != locked %}<details><summary>Titel oder Beschreibung von „{{ part.titel }}“ ändern</summary>
+{{ start("aendern") }}<input type="hidden" name="titel_vorher" value="{{ part.titel }}"><input type="hidden" name="einleitung_vorher" value="{{ part.einleitung }}">{{ words("alt", part.titel, part.einleitung) }}<button type="submit">Änderung speichern</button>
+<p class="muted">Der Link bleibt gleich. Auf denkgut.eu kommt die Änderung mit dem nächsten Teil, der dort erscheint, oder mit einer neuen Fassung eines Teils.</p></form></details>{% endif %}
+{% if part %}{{ start("keines") }}<button type="submit">Zu keinem Dossier</button></form>{% endif %}
+<h2>Neues Dossier</h2>
+{{ start("anlegen") }}{{ words("neu", "", "") }}
+<label for="adresse">Link (kommt hinter denkgut.eu/dossiers/; leer lassen, dann entsteht er aus dem Titel)</label><input type="text" id="adresse" name="adresse" maxlength="{{ limits.adresse }}" placeholder="neue-gaskraftwerke">
+{{ number("neuteil", "") }}<button type="submit">Weiter</button>
+<p class="muted">Du siehst alles noch einmal, bevor es angelegt wird.</p></form>
+{% endif %}
+{% endblock %}

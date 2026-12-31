@@ -66,6 +66,8 @@ HEAVY = frozenset({
     "test_flow_article", "test_flow_editor", "test_flow_export", "test_flow_notes", "test_take_quote",
     # quotes at the notes, stage 2 (ADR-082), 5 seconds or more
     "test_flow_notes_guard", "test_flow_build",
+    # new on the branch quellen/fragdenstaat, 5 seconds or more
+    "test_flow_filing", "test_flow_dossier",
 })
 
 

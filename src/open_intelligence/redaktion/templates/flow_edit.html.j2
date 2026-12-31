@@ -77,6 +77,9 @@
 <div id="neuesthema"><label for="neu">Name des neuen Themas</label><input type="text" id="neu" name="neu" maxlength="{{ topic_limit }}" placeholder="nur bei „Neues Thema anlegen“"></div>
 <button type="submit">Speichern</button> <span id="einordnungsstand" class="muted" role="status" aria-live="polite"></span>
 <p class="muted">Sortiert den Artikel auf denkgut.eu ein. Du kannst beides jederzeit ändern; eine Freigabe bleibt gültig.</p></form>
+<div id="dossierwahl"{% if filed.reihe != "dossier" %} hidden{% endif %}><h2 id="dossier">Dossier</h2>
+<form class="karte sichern" method="get" action="/fliesstext/{{ slug }}/dossier"><p>{% if not part %}Noch nicht gewählt, zu welchem Dossier der Artikel gehört.{% elif part.adresse == locked %}[gesperrt]{% else %}<strong>{{ part.titel }}</strong>, Teil {{ part.teil }}<br><span class="muted">denkgut.eu/dossiers/{{ part.adresse }}/</span><br>{{ part.einleitung }}{% endif %}</p>
+<button type="submit">{{ "Dossier ändern" if part else "Dossier wählen oder anlegen" }}</button></form></div>
 <h2 id="freigeben">Fertig?</h2>
 {% if draft %}{% if others %}<p>{{ "Ein Vorschlag ist" if others == 1 else others ~ " Vorschläge sind" }} noch offen: <a href="/artikel/{{ slug }}">ansehen und entscheiden</a></p>{% endif %}
 {% for p in waiting %}<p>Eine Fassung in anderem Stil wartet noch auf dich: <a href="/fliesstext/{{ slug }}/fassung/{{ p.id }}">Ansehen und entscheiden</a></p>{% endfor %}

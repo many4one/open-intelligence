@@ -71,6 +71,29 @@ Beides sortiert den Artikel auf denkgut.eu ein. Eine Auswahl wird sofort gespeic
 - Hast du den Wortlaut **gelöscht**, kann das Programm nicht mehr vergleichen. Wähle dann selbst ein anderes Thema.
 - Beides steht im Paket, so wie es beim Ausgeben gewählt ist. Bei einem neuen Thema fragt Denkgut vor dem Aufnehmen noch einmal nach.
 
+## Dossier
+
+Wählst du als Format „Dossier“, steht darunter, zu welchem Dossier der Artikel gehört. **Dossier wählen oder anlegen** öffnet eine
+eigene Seite. Dort wählst du ein vorhandenes Dossier oder legst ein neues an:
+
+| Angabe | Was damit geschieht |
+|---|---|
+| Titel | Überschrift der Übersichtsseite auf denkgut.eu, bis 100 Zeichen |
+| Link | kommt hinter denkgut.eu/dossiers/. Lässt du ihn leer, entsteht er aus dem Titel |
+| Beschreibung | ein bis zwei Sätze unter der Überschrift, bis 400 Zeichen |
+| Teil | der wievielte Teil dieser Artikel ist |
+
+- Vor dem Anlegen siehst du alles noch einmal. **Der Link lässt sich danach nicht mehr ändern**, denn veröffentlichte Teile zeigen
+  darauf. Gibt es das Dossier auf denkgut.eu schon, muss hier derselbe Link stehen.
+- Titel, Beschreibung und Teil kannst du jederzeit ändern. Eine Freigabe bleibt gültig. Auf
+  denkgut.eu kommt die Änderung mit dem nächsten Teil, der dort erscheint, oder mit einer neuen Fassung eines Teils.
+- Ein Dossier sehen alle Arbeitsbereiche dieses Bestands. Löschen geht in der Redaktion nicht.
+- Ist eine Nummer zweimal vergeben, sagt das ein Hinweis beim Paket. Artikel in anderen Arbeitsbereichen zählt das Programm nicht mit.
+- Für gesperrten Wortlaut gilt dasselbe wie beim Thema. Im Link erkennt das Programm ihn nicht, wenn er Umlaute, ß, Akzente,
+  Satzzeichen oder Bindestriche enthält, denn im Link fehlen sie oder stehen anders. Sieh selbst nach und wähle dann ein anderes Dossier.
+- Das Dossier steht im Paket, so wie es beim Ausgeben gewählt ist. Bei einem neuen Dossier fragt Denkgut vor dem Aufnehmen noch einmal nach.
+- Der Menüpunkt „Dossiers“ ist etwas anderes: Er listet Artikel, die in der Redaktion mit der Art „Dossier“ angelegt sind.
+
 ## Freigeben
 
 **Gefällt mir – freigeben** gilt für die Fassung, die du gerade siehst. Schreibst du danach weiter, brauchst du eine neue

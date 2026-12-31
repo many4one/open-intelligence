@@ -400,6 +400,7 @@
           gut = (await fetch(einordnen.action, { method: "POST", body: daten, credentials: "same-origin", keepalive: true, redirect: "manual" })).type === "opaqueredirect";
         } catch { /* no answer */ }
         if (gut) [reihe_vorher.value, thema_vorher.value] = [format, name];
+        document.getElementById("dossierwahl").hidden = reihe_vorher.value !== "dossier";
         if (fehlt) fehlt.hidden = !!(reihe_vorher.value && thema_vorher.value);
         offen -= 1;
         knopf.disabled = offen > 0;

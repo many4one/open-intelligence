@@ -31,9 +31,10 @@ ausgegebene Pakete nicht verschieben: Der Speicher merkt sich ihren Ort und meld
 | `artikel` | `kennung`, `uid`: bleibt über alle Fassungen gleich |
 | `fassung` | `nummer`, `uid`, `sha256`, `gespeichert_am` in Open Intelligence. **Nicht** die Fassung auf denkgut.eu (`f1`, `f2` …); die vergibt Denkgut |
 | `freigabe` | `zweck`, `am`, `uid` |
-| `lizenz` | was andere mit dem Artikel tun dürfen: genau `alle-rechte`, `cc-by-nc` (CC BY-NC 4.0) oder `cc-by` (CC BY 4.0), siehe unten |
-| `reihe` | `kompakt`, `analyse` oder `dossier`; fehlt, wenn nichts gewählt ist |
-| `thema` | der Name des Themas, reiner Text, 2 bis 40 Zeichen; fehlt, wenn nichts gewählt ist |
+| `lizenz` | was andere mit dem Artikel tun dürfen: genau `alle-rechte`, `cc-by-nc` (CC BY-NC 4.0) oder `cc-by` (CC BY 4.0). Siehe unten |
+| `reihe` | `kompakt`, `analyse` oder `dossier`; fehlt, wenn nichts gewählt ist. |
+| `thema` | der Name des Themas, reiner Text, 2 bis 40 Zeichen; fehlt, wenn nichts gewählt ist. |
+| `dossier` | nur bei `reihe` = `dossier`: `adresse`, `titel`, `einleitung`, `teil`; fehlt, wenn keines gewählt ist. |
 | `titel`, `form`, `meinung` | Überschrift; Textform, z. B. `feuilleton`; Kennzeichnung als Meinung oder `null` |
 | `seo` | `titel`, `beschreibung`, `adresse` (der Teil hinter denkgut.eu/) |
 | `inhalt` | die Teile des Artikels in ihrer Reihenfolge, ohne Überschrift, Quellen und Suchangaben |
@@ -57,6 +58,17 @@ Die Autorin wählt sie vor der Freigabe; die Freigabe gilt nur für diese Lizenz
 `reihe` und `thema` sortieren den Artikel ein. Sie gehören nicht zur Freigabe: Es zählt, was beim Ausgeben gewählt ist. Beide
 Felder stehen seit dem 31. Dezember 2026 in neuen Paketen (`FILING_IN_PACKAGE` in `flowexport.py`). Fehlt eine Angabe, sagt das ein
 Hinweis in `hinweise`, und in Denkgut gilt, was dort eingetragen ist.
+
+### Dossier
+
+`dossier` nennt das Dossier, zu dem der Artikel gehört, so wie es beim Ausgeben eingetragen ist:
+
+- `adresse`: der Name hinter denkgut.eu/dossiers/, höchstens 80 Kleinbuchstaben, Ziffern und Bindestriche. Er ändert sich nie.
+- `titel` (bis 100 Zeichen) und `einleitung` (bis 400 Zeichen): reiner Text. Sie dürfen sich von Paket zu Paket ändern.
+- `teil`: der Platz des Artikels in der Reihenfolge, eine ganze Zahl von 1 bis 99. Lücken und doppelte Zahlen sind möglich.
+
+Das Feld steht seit dem 31. Dezember 2026 in neuen Paketen (`DOSSIER_IN_PACKAGE` in `flowexport.py`). Ist bei `reihe` = `dossier`
+keines gewählt, sagt das ein Hinweis in `hinweise`, und in Denkgut gilt, was dort eingetragen ist.
 
 ### Teile (`inhalt`)
 

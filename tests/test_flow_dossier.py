@@ -1,0 +1,348 @@
+"""The dossier an article is a part of (ADR-082, 31.12.2026): its title, link and introduction are kept once, in the Redaktion.
+
+G1 a person adds one after a question, and its link stays; G2 an article is a part of one, with its number, only in the series
+„Dossier“; G3 a choice made in another window is not undone; G4 the package reminds and is not stopped, and names the dossier once
+the public site can read it; G5 hidden wording gets out neither in what a dossier is called nor with it; G6 a file nobody wrote
+here is no dossier."""
+
+import html
+import json
+import re
+
+import pytest
+
+from open_intelligence.knowledge import filing, flowexport
+from open_intelligence.knowledge.export import ExportError
+from open_intelligence.knowledge.store import KnowledgeError
+from open_intelligence.redaktion.messages import german
+
+from test_asking import a  # noqa: F401
+from test_flow_article import HERE, t  # noqa: F401
+from test_flow_export import released
+from test_flow_filing import NO_DOSSIER, WORDS, articles, beside, choose, export, filed, z  # noqa: F401
+from test_lesung import s  # noqa: F401
+from test_lesung_redaktion import d, hide_quote  # noqa: F401
+from test_redaktion import post
+
+TURNED_ON = flowexport.DOSSIER_IN_PACKAGE        # as the program comes, before a test changes it
+TO = f"{HERE}/dossier"
+GAS = {"titel": "Neue Gaskraftwerke nur für Dunkelflauten?", "adresse": "neue-gaskraftwerke",
+       "einleitung": "Wie es dazu kam und wer davon profitiert."}
+
+
+def forms(page: str) -> dict[str, dict[str, str]]:
+    """The forms of the page by what they do, with what their fields hold."""
+    found = {}
+    for form in page.split(f'action="{TO}"')[1:]:
+        form = form.split("</form>")[0]
+        fields = {name: html.unescape(value) for name, value in re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)"', form)}
+        found[fields["was"]] = {name: value for name, value in fields.items() if name != "csrf"}
+    return found
+
+
+def send(z, was, page=None, **given):
+    page = page or z["c"].get(TO).text
+    return post(z["c"], TO, page, **{**forms(page)[was], **given})
+
+
+def add(z, **other) -> str:
+    return filed(z).add_dossier(**{**GAS, **other}, actor="jutta")
+
+
+def gas(z, teil=2) -> None:
+    filed(z).choose_dossier("kosten", add(z), teil, actor="jutta")
+
+
+# -- G1 -----------------------------------------------------------------------------------------------------------------
+
+def test_g1_a_new_dossier_is_shown_once_more_and_added_on_a_yes(z):
+    asked = send(z, "anlegen", **GAS, teil="2")
+    assert asked.status_code == 200 and "denkgut.eu/dossiers/neue-gaskraftwerke/" in asked.text
+    assert "nicht mehr ändern" in asked.text and GAS["einleitung"] in asked.text and filed(z).dossiers() == []       # nothing yet
+    given = forms(asked.text)["anlegen"]
+    assert [post(z["c"], TO, asked.text, **given).status_code for _ in range(2)] == [303, 303]      # pressed twice
+    assert filed(z).dossiers() == [GAS] and filed(z).part("kosten") == {**GAS, "teil": 2}
+    page = z["c"].get(HERE).text
+    assert GAS["titel"] in html.unescape(page) and "Teil 2" in page and '<div id="dossierwahl">' in page
+
+
+def test_g1_without_a_link_it_is_made_of_the_title(z):
+    asked = send(z, "anlegen", **{**GAS, "adresse": ""}, teil="1")
+    assert "denkgut.eu/dossiers/neue-gaskraftwerke-nur-fuer-dunkelflauten/" in asked.text
+
+
+@pytest.mark.parametrize("given", [
+    {"titel": ""}, {"titel": "x" * 101}, {"titel": "a [[A1]]"}, {"titel": "a\u200bb"}, {"einleitung": " "}, {"einleitung": "x" * 401},
+    {"einleitung": "[hier](https://x.de)"}, {"adresse": "Neue-Gase"}, {"adresse": "für"}, {"adresse": "a/b"}, {"adresse": "../a"},
+    {"adresse": "f1"}, {"adresse": "a" * 81}, {"adresse": "-a"}, {"adresse": "a--b"}, {"titel": "???", "adresse": ""}, {"teil": "0"}, {"teil": "100"}, {"teil": ""}, {"teil": "zwei"}])
+def test_g1_what_is_no_dossier_is_refused_and_nothing_is_kept(z, given):
+    assert send(z, "anlegen", **{**GAS, "teil": "2", "bestaetigt": "ja", **given}).status_code == 400
+    assert filed(z).dossiers() == [] and filed(z).part("kosten") is None
+
+
+@pytest.mark.parametrize("given", [{"titel": "Ganz anders"}, {"adresse": "anders", "titel": "neue Gaskraftwerke nur für Dunkelflauten"}])
+def test_g1_the_same_link_or_almost_the_same_title_is_refused_and_the_one_there_is_named(z, given):
+    add(z)
+    answer = send(z, "anlegen", **{**GAS, **given}, teil="2")
+    assert answer.status_code == 400 and GAS["titel"] in html.unescape(answer.text)
+    with pytest.raises(KnowledgeError, match="gibt es schon"):
+        add(z, **given)
+
+
+def test_g1_title_and_introduction_can_change_and_the_link_cannot(z):
+    gas(z)
+    assert send(z, "aendern", titel="Neuer Titel", einleitung="Neuer Text.", adresse="anders").status_code == 303
+    assert filed(z).dossiers() == [{"titel": "Neuer Titel", "einleitung": "Neuer Text.", "adresse": GAS["adresse"]}]
+    add(z, titel="Zweites", adresse="zweites")
+    filed(z).choose_dossier("kosten", GAS["adresse"], 2, actor="jutta")
+    assert "so heißt schon ein anderes" in send(z, "aendern", titel="zweites", einleitung="x").text
+
+
+# -- G2 -----------------------------------------------------------------------------------------------------------------
+
+def test_g2_an_article_joins_one_that_is_there_and_can_leave_it(z):
+    add(z)
+    assert send(z, "waehlen", dossier=GAS["adresse"], teil="5").status_code == 303
+    assert filed(z).part("kosten") == {**GAS, "teil": 5} and filed(z).of("kosten") == {"reihe": "dossier"}
+    assert send(z, "keines").status_code == 303
+    assert filed(z).part("kosten") is None
+    assert send(z, "waehlen", dossier="gibt-es-nicht", teil="5").status_code == 400
+    assert send(z, "waehlen", dossier=GAS["adresse"], teil="").status_code == 400
+    assert filed(z).part("kosten") is None
+
+
+def test_g2_it_counts_only_in_the_series_dossier_and_a_slip_loses_nothing(z):
+    gas(z)
+    assert choose(z, reihe="kompakt", thema="Energie und Klima").status_code == 303
+    page = html.unescape(z["c"].get(HERE).text)         # the script only shows this again: it says what will count then
+    assert filed(z).part("kosten") is None and '<div id="dossierwahl" hidden>' in page and GAS["titel"] in page
+    assert choose(z, reihe="dossier", thema="Energie und Klima").status_code == 303
+    assert filed(z).part("kosten") == {**GAS, "teil": 2}
+    assert filed(z).of("kosten") == {"reihe": "dossier", "thema": "Energie und Klima"}
+    filed(z).choose_dossier("kosten", GAS["adresse"], 3, actor="jutta")         # and the topic stays
+    assert filed(z).of("kosten")["thema"] == "Energie und Klima"
+
+
+def second(z, teil) -> None:
+    articles(z).create("zweiter", title="Zweiter", actor="jutta", flow="feuilleton", body="# Zweiter\n\nEin Satz.\n", tools="Claude")
+    filed(z).choose_dossier("zweiter", GAS["adresse"], teil, actor="jutta")
+
+
+def test_g2_the_numbers_of_the_other_articles_are_shown(z):
+    gas(z)
+    second(z, 7)
+    assert filed(z).taken(but="kosten") == {GAS["adresse"]: [7]} and filed(z).taken(but="zweiter") == {GAS["adresse"]: [2]}
+    add(z, titel="Anderes", adresse="anderes")
+    filed(z).choose_dossier("kosten", "anderes", 7, actor="jutta")      # the same number in another dossier
+    assert filed(z).taken(but="zweiter") == {"anderes": [7]}
+    filed(z).choose("zweiter", reihe="kompakt", actor="jutta")
+    assert filed(z).taken(but="kosten") == {}
+    filed(z).choose("zweiter", reihe="dossier", actor="jutta")
+    assert "schon vergeben: Teil 7" in z["c"].get(TO).text
+
+
+# -- G3 -----------------------------------------------------------------------------------------------------------------
+
+def test_g3_a_page_left_open_does_not_undo_the_later_choice(z):
+    gas(z)
+    old = z["c"].get(TO).text
+    assert send(z, "waehlen", dossier=GAS["adresse"], teil="3").status_code == 303
+    for was, given in (("waehlen", {"dossier": GAS["adresse"], "teil": "4"}), ("keines", {}),
+                       ("anlegen", {**GAS, "titel": "Anders", "adresse": "anders", "teil": "4"})):
+        answer = send(z, was, old, **given)
+        assert answer.status_code == 400 and "anderen Fenster" in answer.text
+    assert filed(z).part("kosten")["teil"] == 3
+    add(z, titel="Anderes", adresse="anderes")
+    old = z["c"].get(TO).text
+    assert send(z, "waehlen", dossier="anderes", teil="3").status_code == 303           # only the dossier is another
+    assert "anderen Fenster" in send(z, "waehlen", old, dossier=GAS["adresse"], teil="4").text
+
+
+def test_g3_a_format_chosen_in_another_window_is_not_undone(z):
+    add(z)
+    assert choose(z, reihe="dossier").status_code == 303
+    old = z["c"].get(TO).text
+    assert choose(z, reihe="kompakt").status_code == 303
+    assert "anderen Fenster" in send(z, "waehlen", old, dossier=GAS["adresse"], teil="1").text
+    assert filed(z).of("kosten") == {"reihe": "kompakt"}
+
+
+def test_g3_a_button_pressed_twice_is_no_error(z):
+    add(z)
+    for was, given in (("waehlen", {"dossier": GAS["adresse"], "teil": "3"}), ("aendern", {"titel": "Neu", "einleitung": "Neu."}), ("keines", {})):
+        page = z["c"].get(TO).text
+        assert [send(z, was, page, **given).status_code for _ in range(2)] == [303, 303]
+
+
+def test_g3_leaving_a_dossier_whose_file_cannot_be_read_is_kept(z):
+    gas(z)
+    page, [file] = z["c"].get(TO).text, (filed(z).root / "dossiers").glob("*.json")
+    whole = file.read_text()
+    file.write_text("{")
+    assert send(z, "keines", page).status_code == 303
+    file.write_text(whole)
+    assert filed(z).part("kosten") is None
+
+
+def test_g3_other_words_under_the_same_link_are_not_said_to_be_kept(z):
+    pages = [send(z, "anlegen", **{**GAS, **words}, teil="2").text for words in ({}, {"titel": "Ganz anders"}, {"einleitung": "Anders."})]
+    assert [post(z["c"], TO, page, **forms(page)["anlegen"]).status_code for page in pages] == [303, 400, 400]
+    assert filed(z).dossiers() == [GAS]
+
+
+def test_g3_of_two_who_add_the_same_link_at_once_one_is_refused(z, monkeypatch):
+    late = filed(z)
+    monkeypatch.setattr(late, "new_dossier", lambda *given: {**GAS, "titel": "Später"})      # looked before the other wrote
+    add(z)
+    with pytest.raises(KnowledgeError, match="gibt es schon"):
+        late.add_dossier(**GAS, actor="jutta")
+    assert filed(z).dossiers() == [GAS]
+
+
+def test_g3_a_title_changed_in_another_window_is_not_undone(z):
+    gas(z)
+    old = z["c"].get(TO).text
+    assert send(z, "aendern", titel="Neuer Titel", einleitung=GAS["einleitung"]).status_code == 303
+    assert "anderen Fenster" in send(z, "aendern", old, titel="Alter Titel", einleitung="x").text
+    assert filed(z).dossiers()[0]["titel"] == "Neuer Titel"
+    old = z["c"].get(TO).text
+    assert send(z, "aendern", titel="Neuer Titel", einleitung="Neu.").status_code == 303           # only the introduction
+    assert "anderen Fenster" in send(z, "aendern", old, titel="Neuer Titel", einleitung="x").text
+
+
+def test_g3_a_release_holds_whatever_is_chosen_later(z, tmp_path):
+    released(z)
+    before = z["texts"].version("kosten")
+    gas(z)
+    after = z["texts"].version("kosten")
+    assert (after["status"], after["approvals"], after["number"]) == ("approved", before["approvals"], before["number"])
+
+
+# -- G4 -----------------------------------------------------------------------------------------------------------------
+
+def test_g4_the_package_names_the_dossier_as_it_is_when_it_is_made(z, tmp_path, monkeypatch):
+    monkeypatch.setattr(flowexport, "FILING_IN_PACKAGE", True)
+    monkeypatch.setattr(flowexport, "DOSSIER_IN_PACKAGE", True)
+    gas(z)
+    released(z)
+    filed(z).change_dossier(GAS["adresse"], titel="Neuer Titel", einleitung="Neu.", actor="jutta")
+    found = export(z, tmp_path / "paket")
+    assert found["dossier"] == {"adresse": GAS["adresse"], "titel": "Neuer Titel", "einleitung": "Neu.", "teil": 2}
+    assert found["format"] == flowexport.FORMAT and not any("Dossier" in hint for hint in found["hinweise"])
+    filed(z).choose("kosten", reihe="analyse", actor="jutta")
+    assert "dossier" not in export(z, tmp_path / "analyse")
+
+
+def test_g4_what_is_missing_or_given_twice_is_said_and_stops_nothing(z, tmp_path, monkeypatch):
+    monkeypatch.setattr(flowexport, "DOSSIER_IN_PACKAGE", True)
+    filed(z).choose("kosten", reihe="dossier", actor="jutta")
+    released(z)
+    found = export(z, tmp_path / "eins")
+    assert "dossier" not in found and NO_DOSSIER in found["hinweise"]
+    gas(z)
+    second(z, 2)
+    assert "Teil 2 ist in diesem Dossier zweimal vergeben." in export(z, tmp_path / "zwei")["hinweise"]
+
+
+def test_g4_turned_off_the_package_only_tells_a_person(z, tmp_path, monkeypatch):
+    assert TURNED_ON is True            # since the public site reads it (31.12.2026)
+    monkeypatch.setattr(flowexport, "DOSSIER_IN_PACKAGE", False)
+    gas(z)
+    released(z)
+    found = export(z, tmp_path / "paket")
+    assert "dossier" not in found
+    assert any(GAS["titel"] in hint and "Teil 2" in hint and "steht noch nicht im Paket" in hint for hint in found["hinweise"])
+
+
+# -- G5 -----------------------------------------------------------------------------------------------------------------
+
+HIDING = [{"titel": WORDS}, {"einleitung": f"Es heißt, {WORDS} steigen."}]
+
+
+@pytest.mark.parametrize("given", HIDING)
+def test_g5_what_repeats_hidden_wording_is_not_kept(z, given):
+    gas(z)
+    hide_quote(z, "letter", WORDS)
+    new = send(z, "anlegen", **{**GAS, "titel": "Anders", "adresse": "anders", **given}, teil="2")
+    changed = send(z, "aendern", **{**GAS, **given})
+    assert all(answer.status_code == 400 and "gesperrten Wortlaut" in answer.text for answer in (new, changed))
+    assert filed(z).dossiers() == [GAS]
+
+
+@pytest.mark.parametrize("on", [True, False])
+@pytest.mark.parametrize("given", HIDING)
+def test_g5_wording_hidden_since_is_shown_nowhere_and_stops_the_package(z, tmp_path, monkeypatch, given, on):
+    monkeypatch.setattr(flowexport, "DOSSIER_IN_PACKAGE", on)
+    filed(z).choose_dossier("kosten", add(z, **given), 2, actor="jutta")
+    released(z)
+    export(z, tmp_path / "vorher")
+    assert flowexport.content_affected(articles(z), tmp_path / "vorher") == []
+    hide_quote(z, "letter", WORDS)
+    if on or "titel" in given:          # turned off, the hint names the title only
+        assert flowexport.content_affected(articles(z), tmp_path / "vorher")
+    assert filed(z).dossiers() == []
+    for address in (HERE, TO):
+        page = html.unescape(z["c"].get(address).text)
+        assert WORDS not in page and "gesperrt" in page
+    with pytest.raises(ExportError) as caught:
+        export(z, tmp_path / "nachher")
+    assert any("des Dossiers wiederholt" in german(obstacle) for obstacle in caught.value.obstacles)
+    with pytest.raises(KnowledgeError, match="gibt es nicht"):
+        filed(z).choose_dossier("kosten", GAS["adresse"], 3, actor="jutta")
+    with pytest.raises(KnowledgeError, match="gibt es nicht"):
+        filed(z).change_dossier(GAS["adresse"], titel="Harmlos", einleitung="Kurz.", actor="jutta")
+    with pytest.raises(KnowledgeError, match="nicht anzeigen"):
+        add(z, titel="Ganz anders", einleitung="Kurz.")
+
+
+def test_g5_a_link_that_spells_hidden_wording_is_refused_and_hides_the_dossier(z, tmp_path, monkeypatch):
+    monkeypatch.setattr(flowexport, "DOSSIER_IN_PACKAGE", True)
+    k = articles(z).k
+    claim = k.add_claim("Der Umbau dauert viele Jahre", kind="quellenaussage", rendering="sinngemaess", actor="jutta")
+    link = {"titel": "Umbau", "adresse": "der-umbau-dauert-viele-jahre", "einleitung": "Kurz."}
+    filed(z).choose_dossier("kosten", filed(z).add_dossier(**link, actor="jutta"), 1, actor="jutta")
+    released(z)
+    export(z, tmp_path / "vorher")
+    k.block("claim", claim, reason="editorial_withdrawal", actor="jutta")
+    assert filed(z).dossiers() == [] and flowexport.content_affected(articles(z), tmp_path / "vorher")
+    with pytest.raises(ExportError):
+        export(z, tmp_path / "nachher")
+    with pytest.raises(KnowledgeError, match="gesperrten Wortlaut"):
+        add(z, adresse="wie-der-umbau-dauert-viele-jahre")
+
+
+def test_g5_the_link_is_compared_as_the_words_it_is_made_of():
+    said = filing.dossier_fields({"adresse": "neue-gaskraftwerke"})["the link of the dossier"]
+    assert "neue-gaskraftwerke" in said and "neue gaskraftwerke" in said
+
+
+# -- G6 -----------------------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("data", [b"[]", b"{", b'{"titel": 1}', b'{"titel": "x"}', b"\xff", json.dumps({"titel": "a\u202eb", "einleitung": "x"}).encode()])
+def test_g6_a_file_nobody_wrote_here_is_no_dossier(z, tmp_path, data):
+    gas(z)
+    (beside(z) / filing.FOLDER / filing.DOSSIERS / f"{GAS['adresse']}.json").write_bytes(data)
+    assert filed(z).dossiers() == [] and filed(z).part("kosten") is None
+    assert z["c"].get(HERE).status_code == z["c"].get(TO).status_code == 200
+    released(z)
+    assert NO_DOSSIER in export(z, tmp_path / "paket")["hinweise"]
+
+
+@pytest.mark.parametrize("kept", [{"dossier": "../x", "teil": 2}, {"dossier": "neue-gaskraftwerke", "teil": True},
+                                  {"dossier": "neue-gaskraftwerke", "teil": 0}, {"dossier": "neue-gaskraftwerke", "teil": 100}, {"dossier": 5, "teil": 1}, {"dossier": "neue-gaskraftwerke"}])
+def test_g6_a_choice_nobody_wrote_here_is_none(z, kept):
+    gas(z)
+    filed(z)._place("kosten").write_text(json.dumps({"reihe": "dossier", **kept}))
+    assert filed(z).part("kosten") is None and z["c"].get(HERE).status_code == 200
+
+
+def test_g6_a_link_in_place_of_the_folder_is_neither_read_nor_written(z, tmp_path):
+    folder = beside(z) / filing.FOLDER
+    folder.mkdir(exist_ok=True)
+    (tmp_path / "fremd").mkdir()
+    (folder / filing.DOSSIERS).symlink_to(tmp_path / "fremd")
+    with pytest.raises(KnowledgeError, match="Verknüpfung"):
+        add(z)
+    assert list((tmp_path / "fremd").iterdir()) == []
+    (tmp_path / "fremd" / "neue-gaskraftwerke.json").write_text(json.dumps(GAS))
+    assert filed(z).dossiers() == [] and filed(z).dossier(GAS["adresse"]) is None
