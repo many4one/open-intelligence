@@ -66,6 +66,8 @@ Zitat am gespeicherten Original geprüft werden kann.
 - Berichte, die schon mit einem externen Modell entstanden sind, bleiben bestehen, wenn später ein Vorbehalt dazukommt.
 - Bei Webseiten kann sich die Datei ändern, obwohl der Artikel gleich blieb.
 - Die Adresse beweist, woher das Dokument stammt, nicht, dass sein Inhalt stimmt.
+- Runde Klammern in einer Adresse gelten beim Vergleichen als gleich, ob sie als `(03)` oder `%2803%29` geschrieben sind: für
+  Fußnoten, Sperren und Vorbehalte (31.12.2026). Abgerufen und gespeichert wird die Adresse so, wie sie angegeben war.
 
 ## Verhältnis zu früheren Entscheidungen
 

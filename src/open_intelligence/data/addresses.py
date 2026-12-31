@@ -56,6 +56,21 @@ def address_key(url) -> str | None:
     return urllib.parse.urlunsplit(("https", netloc, _without_dots(_escapes(parts.path)) or "/", _escapes(parts.query), ""))
 
 
+def same_key(url) -> str | None:
+    """``address_key`` for comparing: also round brackets in one spelling, since sites and browsers write ``(03)`` and
+    ``%2803%29`` for the same address. Only to compare, and to name a reservation: what is asked for and stored as the
+    address of a document keeps the brackets it was given with."""
+    key = address_key(url)
+    return key and key.replace("%28", "(").replace("%29", ")")
+
+
+def spellings(url) -> tuple[str, ...]:
+    """The keys a record of this address can be stored under: as given, and with all round brackets plain or escaped.
+    A record someone stored under a mixed spelling (``(03%29``) is found for that spelling only; new ones are stored plain."""
+    key, plain = address_key(url), same_key(url)
+    return tuple(dict.fromkeys((key, plain, plain.replace("(", "%28").replace(")", "%29")))) if key else ()
+
+
 def addresses_of(retrieval) -> tuple[str, ...]:
     """Every web address stored with a retrieval: requested (for an import the one stated, ``imports``), passed
     through and served from."""
@@ -70,7 +85,7 @@ _ODD = re.compile(r"/\.|%2|%(?![0-9A-Fa-f]{2})|[\x00-\x1f]")         # an addres
 
 
 def _rest(url: str) -> str:
-    """What an address names behind its host, decoded: two addresses with one ``address_key`` never differ in it, unless
+    """What an address names behind its host, decoded: two addresses with one ``same_key`` never differ in it, unless
     one of them is ``_ODD``. So most are told apart without the key."""
     return urllib.parse.unquote(re.sub(r"^[^/?]*/?", "", url.strip().partition("#")[0].partition("://")[2])).rstrip("?")
 
@@ -79,7 +94,7 @@ def stored_under(ctx, urls, *, authority) -> dict[str, list[tuple[str, str | Non
     """Per web address of ``urls`` the originals stored under it where ``ctx`` reads, in whatever case or in none:
     (SHA-256, content type, when retrieved last). A stored reservation (``RESERVATION``) is no document of its address.
     Reads each partition once, however many addresses are asked for."""
-    keys = {url: address_key(url) for url in urls}
+    keys = {url: same_key(url) for url in urls}
     wanted, rests = {key for key in keys.values() if key}, {_rest(key) for key in keys.values() if key}
     found: dict[str, dict[str, tuple[str, str | None, str]]] = {}
     for store in ctx.readable() if wanted else ():
@@ -89,7 +104,7 @@ def stored_under(ctx, urls, *, authority) -> dict[str, list[tuple[str, str | Non
             if provider == PROVIDER and kind != DOCUMENT:
                 continue
             for url in trail:
-                if (_ODD.search(url) or _rest(url) in rests) and (key := address_key(url)) in wanted:
+                if (_ODD.search(url) or _rest(url) in rests) and (key := same_key(url)) in wanted:
                     known = found.setdefault(key, {}).get(sha)
                     if known is None or known[2] < at:
                         found[key][sha] = (sha, content_type, at)
@@ -99,10 +114,10 @@ def stored_under(ctx, urls, *, authority) -> dict[str, list[tuple[str, str | Non
 def reserved(ctx, retrieval, *, authority, claude: bool = False) -> str | None:
     """The address of ``retrieval`` for which a reservation is stored where ``ctx`` reads, or None. ``claude``: the
     text would go to Claude itself, so a reservation against other services only (``OTHERS_ONLY``) does not count.
-    Raises what reading the stores raises: the caller refuses then."""
+    The ``spellings`` of round brackets count. Raises what reading the stores raises: the caller refuses then."""
     for store in ctx.readable():
         if store.exists():
-            for key in addresses_of(retrieval):
+            for key in dict.fromkeys(form for url in addresses_of(retrieval) for form in spellings(url)):
                 if len(key) <= 2048 and any(store.latest(PROVIDER, kind, key, authority=authority) is not None
                                             for kind in ((RESERVATION,) if claude else (RESERVATION, OTHERS_ONLY))):
                     return key

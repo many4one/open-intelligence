@@ -40,7 +40,7 @@ class Held:
 
 
 def _key(address: str) -> str | None:
-    return addresses.address_key(address)
+    return addresses.same_key(address)
 
 
 def held(k: KnowledgeStore, urls) -> dict[str, list[Held]]:
@@ -77,7 +77,7 @@ def _addresses(k: KnowledgeStore, sha: str, pointer: str, linked) -> set[str]:
     for store in k.ctx.readable():
         if store.exists():
             for retrieval in store.list(authority=k.authority, sha256=sha):
-                keys |= {*addresses.addresses_of(retrieval), _key((retrieval.metadata or {}).get("official_link"))}
+                keys |= {*map(_key, addresses.addresses_of(retrieval)), _key((retrieval.metadata or {}).get("official_link"))}
     return keys - {None}
 
 

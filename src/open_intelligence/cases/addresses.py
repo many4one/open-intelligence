@@ -149,15 +149,23 @@ class _PublicAddresses:
         self._public, self._authority, self._keys, self._added = public, authority, None, set()
 
     def add(self, trail) -> None:
-        self._added |= {addresses.address_key(url) for url in trail}
+        self._added |= {addresses.same_key(url) for url in trail}
 
     def __contains__(self, key) -> bool:
         if self._keys is None:
             store = self._public.originals()
             self._keys = {k for r in (store.list(authority=self._authority) if store.exists() else ())
                           if r.provider != addresses.PROVIDER or r.record_kind == addresses.DOCUMENT
-                          for k in addresses.addresses_of(r)}
+                          for k in map(addresses.same_key, addresses.addresses_of(r))}
         return key in self._keys or key in self._added
+
+
+def _recorded(store, kind: str, urls, authority):
+    """The newest reservation of this kind stored for one address in any of its ``spellings``, or None."""
+    keys = dict.fromkeys(key for url in urls for key in addresses.spellings(url))
+    found = [r for key in keys if (r := store.latest(addresses.PROVIDER, kind, key, authority=authority))
+             ] if store.exists() else []
+    return max(found, key=lambda r: r.retrieved_at, default=None)
 
 
 def _store_reservations(ctx, held, public, authority, reading, *, publicly: bool) -> None:
@@ -166,12 +174,14 @@ def _store_reservations(ctx, held, public, authority, reading, *, publicly: bool
     document for every workspace, and the address is no secret. Then only the kind is recorded, not the other
     addresses of the way. Every other record stays in the workspace, so a failed or private address does not become
     public. A reservation this workspace found earlier goes along when the document becomes public now."""
+    way = {}
+    for sent in reading.trail:
+        way.setdefault(addresses.same_key(sent), []).append(sent)
     for kind, given in ((addresses.RESERVATION, reading.reservations), (addresses.OTHERS_ONLY, reading.others_only)):
-        for url in dict.fromkeys(addresses.address_key(url) for url in reading.trail):
+        for url, sent in way.items():
             found, target = given, public.originals()
             if not found:
-                if not publicly or not ctx.originals().exists() or ctx.originals().latest(
-                        addresses.PROVIDER, kind, url, authority=authority) is None:
+                if not publicly or _recorded(ctx.originals(), kind, sent, authority) is None:
                     continue
                 found = [{"art": "früher gefundener Vorbehalt"}]
             elif not publicly:
@@ -181,7 +191,7 @@ def _store_reservations(ctx, held, public, authority, reading, *, publicly: bool
                     target = ctx.originals()
             content = json.dumps({"adresse": url, "gefunden": found}, ensure_ascii=False, sort_keys=True,
                                  indent=1).encode()
-            known = target.latest(addresses.PROVIDER, kind, url, authority=authority) if target.exists() else None
+            known = _recorded(target, kind, sent, authority)
             if known is not None and (known.sha256 == hashlib.sha256(content).hexdigest() or not given):
                 continue
             title = "Vorbehalt gegen KI" if kind == addresses.RESERVATION else "Vorbehalt gegen andere KI als Claude"
