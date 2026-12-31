@@ -20,6 +20,10 @@
                                                        a finished article out of a draft with marks like {frist} and the
                                                        sources and quotes of BELEGE: notes, pages, list of sources; with
                                                        --speichern, stored as a new text or as the version after N
+    gegenpruefung ARTIKEL [--alles] | ARTIKEL --urteile DATEI --artikel-version N
+                                                       the sentences of a flowing text beside the quotes of their notes,
+                                                       those unchanged since the last reading only counted; with --urteile,
+                                                       file a verdict on each: [{"nr": 12, "urteil": "teilweise", "grund": "…"}]
 
 ``auftraege`` and ``stand`` need no --case: an order names its own. ``zitate`` and ``artikel`` read the documents behind the notes; a claim
 belongs to --case where the document is a confirmed one of it. DATEI: [{"nummer": 12, "zitat": "…", "seite": 5}].
@@ -42,11 +46,13 @@ from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeError
 from open_intelligence.documents import source_text
-from open_intelligence.knowledge import flowbuild, flownotes, flowtext, lesung, lesung_ablage, lesung_bericht
+from open_intelligence.knowledge import flowbuild, flowcheck, flownotes, flowtext, lesung, lesung_ablage, lesung_bericht
+from open_intelligence.knowledge.articles import Articles
 from open_intelligence.knowledge.store import READ_OPERATIONS, KnowledgeError, KnowledgeStore
 from open_intelligence.redaktion import messages
 
 TOOLS = "Claude (Anthropic) in einer Sitzung"
+UNCHECKED = "Vor der Freigabe muss sie noch gegengeprüft werden (gegenpruefung)."
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -107,6 +113,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--speichern", action="store_true", help="store the article if nothing is missing; only after the "
                    "person said yes")
     p.add_argument("--artikel-version", type=int, help="with --speichern: the version the new one follows")
+    p = command("gegenpruefung", "read a flowing text against its sources before the release", case=False)
+    p.add_argument("artikel")
+    p.add_argument("--alles", action="store_true", help="also the places unchanged since the last reading")
+    p.add_argument("--urteile", metavar="DATEI", help="file these verdicts; needs --artikel-version")
+    p.add_argument("--artikel-version", type=int, help="with --urteile: the version that was read")
     return parser
 
 
@@ -148,6 +159,8 @@ def _main(argv) -> int:
             return _quotes(knowledge, args)
         if args.command == "artikel":
             return _article(knowledge, args)
+        if args.command == "gegenpruefung":
+            return _checked(knowledge, args)
         reading = lesung.Reading(knowledge, args.case)
         if args.command == "abgeben":
             print(orders.deliver(args.auftrag, reading, _entries(args.datei), _text(args.text), stand=args.stand,
@@ -168,7 +181,7 @@ def _quotes(knowledge: KnowledgeStore, args) -> int:
     if args.speichern:
         saved = notes.save(items, basis=args.artikel_version, actor=args.actor)
         answer += "Nichts Neues: Diese Zitate hängen schon an ihren Fußnoten.\n" if saved.get("unchanged") else \
-            f"Gespeichert als Version {saved['number']}. Der Text ist derselbe, freigegeben ist sie noch nicht.\n"
+            f"Gespeichert als Version {saved['number']}. Der Text ist derselbe, freigegeben ist sie noch nicht. {UNCHECKED}\n"
     print(answer, end="")
     return cli_common.INTEGRITY if any(item.said for item in items) else cli_common.OK
 
@@ -183,9 +196,18 @@ def _article(knowledge: KnowledgeStore, args) -> int:
     if args.speichern and not build.problems:
         saved = build.save(basis=args.artikel_version, actor=args.actor, tools=TOOLS)
         answer += "Nichts Neues: Der Artikel steht schon genau so da.\n" if saved.get("unchanged") else \
-            f"Gespeichert als Version {saved['number']}. Freigegeben ist sie noch nicht.\n"
+            f"Gespeichert als Version {saved['number']}. Freigegeben ist sie noch nicht. {UNCHECKED}\n"
     print(answer, end="")
     return cli_common.INTEGRITY if build.problems else cli_common.OK
+
+
+def _checked(knowledge: KnowledgeStore, args) -> int:
+    if (args.urteile is None) != (args.artikel_version is None):
+        raise lesung.ReadingError("zum Speichern gehören --urteile und --artikel-version zusammen")
+    checks = flowcheck.Checks(Articles(knowledge), lesung_ablage.beside(knowledge.ctx.root).parent)
+    print(checks.listing(args.artikel, everything=args.alles) if args.urteile is None else
+          checks.save(args.artikel, _entries(args.urteile), basis=args.artikel_version, actor=args.actor), end="")
+    return cli_common.OK
 
 
 def _waiting(orders: lesung_ablage.Orders) -> int:

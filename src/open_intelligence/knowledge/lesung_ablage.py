@@ -76,6 +76,17 @@ class Orders:
         return self.folder / order
 
     @staticmethod
+    def folders(*paths: Path) -> None:
+        """Make these folders beside the store where they are missing, each inside the one before; never through a link."""
+        for path in paths:
+            try:
+                if path.is_symlink():
+                    raise ReadingError("ein Ordner neben dem Bestand darf keine Verknüpfung sein")
+                path.mkdir(mode=0o700, exist_ok=True)
+            except OSError:
+                raise ReadingError(f"der Ordner {path.name} neben dem Bestand ist nicht benutzbar") from None
+
+    @staticmethod
     def _read(path: Path) -> dict | None:
         """The JSON object in ``path``; None if there is no file. A link, too much or anything else refuses."""
         try:
@@ -144,8 +155,7 @@ class Orders:
         self._may_go_out(question, case)
         order = uuid.uuid4().hex
         place = self._place(order)
-        for path in (self.folder.parent, self.folder, place):
-            path.mkdir(mode=0o700, exist_ok=True)
+        self.folders(self.folder.parent, self.folder, place)
         self._write(place / "auftrag.json", {"fall": case, "frage": question, "von": actor, "am": _now(),
                                              **({"artikel": article} if article else {})}, new=True)
         return order

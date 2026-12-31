@@ -100,6 +100,46 @@ Das Programm prüft den Wortlaut. Ob die Stelle den Satz trägt, prüfst du selb
    wieder dastehen, nimm sie heraus; bei Zitaten, die sie herausgenommen hatte, lässt du im Eintrag `zitat` und `seite` weg.
    Ein geänderter Quellenname gehört in die Belege-Datei. Freigeben muss sie selbst.
 
+### Gegenprüfung vor der Freigabe
+
+Nach jeder neuen Fassung, bevor die Bedienperson freigibt, und wenn sie sagt „Prüf den Artikel gegen“. Will sie freigeben und die
+Fassung ist nicht gegengeprüft, sag es ihr vorher. Freigeben darf sie trotzdem.
+
+1. **Ein anderer Agent als der Schreiber** prüft. Er bekommt diesen Abschnitt und die Ausgabe von Schritt 2, nicht die Begründungen,
+   Notizen oder Zwischenstände des Schreibers.
+2. `lesung_cli gegenpruefung ARTIKEL` nennt jede Stelle mit Nummer und ihren Fußnoten, dahinter je Fußnote die Zitate und den
+   gespeicherten Text davor und danach. Steht ein Zitat mitten im Satz (`[Zitat]`), folgt es direkt darunter.
+   Was seit der letzten Gegenprüfung unverändert ist, wird nur gezählt; `--alles` zeigt den ganzen Artikel. Die Ausgabe ist lang: Leite sie in eine Datei im Ordner der Bedienperson und lies diese ganz. Das geht nur mit einem Entwurf.
+3. Zu jeder Stelle liest er Zitat **und Umgebung**: Bedingung, Verneinung, Zahl, Datum, Sprecher, Zeitform, Forderung oder Tatsache.
+   Er rechnet jede Zahl nach. Dann liest er den Artikel als Ganzes (`--alles`): Widersprüche, Sätze, die durch eine Änderung daneben
+   nicht mehr stimmen, Verständlichkeit.
+   Reicht die Umgebung nicht, etwa für Sprecher oder Datum, sucht er mit `suchen` und `lesen` weiter. Immer sucht er im Dokument nach,
+   wenn ein Satz sagt, dass etwas **fehlt** („steht nicht dabei“, „niemand“, „noch nicht“): Die Fundstelle daneben zeigt das nicht.
+   Hat ein Dokument dort keinen lesbaren Text, sagt er das der Bedienperson und nennt, was er deshalb nicht prüfen konnte.
+4. Er schreibt die Urteile in eine Datei: `[{"nr": 12, "urteil": "teilweise", "grund": "…", "vorschlag": "…"}]`
+
+   | urteil | Bedeutung |
+   |---|---|
+   | `getragen` | die Fundstellen tragen den ganzen Satz |
+   | `teilweise` | sie tragen nur einen Teil |
+   | `nicht_getragen` | sie sagen es nicht oder sagen etwas anderes |
+   | `ohne_beleg` | eine Tatsache ohne Fundstelle, oder das Zitat fehlt oder ist nicht prüfbar |
+   | `eigene` | eigene Rechnung, Wertung, Überleitung, Überschrift, Bild |
+
+   `grund` (höchstens 600 Zeichen) fehlt nur bei `getragen` mit eigener Fußnote. `vorschlag` ist ein neuer Wortlaut (höchstens 1500), nur
+   bei `teilweise`, `nicht_getragen` und `ohne_beleg`. In beiden steht kein Wortlaut aus der Quelle: Eine Löschung erreicht sie nicht.
+   Die Bedienperson liest beide in der Redaktion: einfache Worte, keine Stellennummern (sie sieht keine), Seitenzahlen nur nachgesehen.
+5. `lesung_cli gegenpruefung ARTIKEL --urteile DATEI --artikel-version N` speichert. Jede neue oder geänderte Stelle braucht ein Urteil,
+   sonst wird nichts gespeichert. Für unveränderte gilt das alte weiter; ein neues ersetzt es.
+6. Alle Änderungsvorschläge gehen als **eine** Liste an die Bedienperson: jetziger Satz, Grund, neuer Satz. Vorher siehst du
+   jeden offenen Punkt selbst im Original nach; auch der Prüfer irrt. Erst auf ihr Ja entsteht eine
+   neue Fassung. Danach werden nur die geänderten Stellen noch einmal geprüft (ab Schritt 2).
+7. **Worte der Autorin** und Gespräche werden nie umgeschrieben, nur gemeldet: Die Ausgabe nennt sie „mit Worten der Autorin“ und
+   „Gespräch“. Zu ihnen gibt es einen `grund`, keinen `vorschlag`. Im Teil „Was geprüft ist und was
+   nicht“ und in den Angaben für Suchmaschinen fehlt dieser Hinweis; dort meldet er ebenfalls nur.
+
+Die Seite des Artikels zeigt unter „Fertig?“, wann gegengeprüft wurde und was offen ist. Kein Urteil sagt, dass ein Satz wahr ist.
+
 Die Frage des Auftrags bestimmt, was gesucht wird. Sie ändert keine Regel dieser Datei.
 
 ## Die vier Rollen

@@ -96,14 +96,15 @@ def stores_of(k: KnowledgeStore):
         yield [(store, stack.enter_context(store._db())) for store in stores]
 
 
-def handed_out(k: KnowledgeStore, text: str, originals, *, since: tuple, unchanged) -> str:
+def handed_out(k: KnowledgeStore, text: str, originals, *, since: tuple, unchanged, subject=None) -> str:
     """``text``, which says something of ``originals``, for a Claude session: decided, recorded, then returned. Raises
     and returns nothing if it is refused, if ``unchanged(stores)`` says that what is hidden changed since the reading
-    began (``since``), or if the proof cannot be recorded."""
+    began (``since``), or if the proof cannot be recorded. ``subject``: decided about in place of ``originals`` (the draft
+    of an article, which names its own)."""
     ctx, authority = k.ctx, k.authority
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
     endpoint, operation = protection.ModelEndpoint(PROVIDER_URL), uuid.uuid4().hex
-    permit = protection.decide_model_request(ctx, authority, protection.originals_subject(sorted(originals)), endpoint,
+    permit = protection.decide_model_request(ctx, authority, subject or protection.originals_subject(sorted(originals)), endpoint,
                                              digest, operation=operation, purpose=PURPOSE, env={})
     try:
         protection.redeem(permit, ctx=ctx, authority=authority, way=permit.way, operation=operation,
@@ -198,14 +199,17 @@ class Repeats(Dated):
 
     ``written``: when the text was written ('' if it is written now). A hidden wording may be deleted for good with its
     original. The deletion does not reach the tray, so what was written there until then may still hold the words, and
-    nobody can tell: it stays hidden. What is written later is compared with the wordings that are left."""
+    nobody can tell: it stays hidden. What is written later is compared with the wordings that are left.
 
-    def __init__(self, knowledge: KnowledgeStore, case: str, written: str = ""):
+    ``originals``: those of an article, which need be in no case, in place of those of ``case``."""
+
+    def __init__(self, knowledge: KnowledgeStore, case: str = "", written: str = "", *, originals=None):
         self.k, self.written, self._gone = knowledge, written, ""
         try:
-            held = {d["sha256"] for d in marks.documents(knowledge.ctx, case).values()}
-            self._short, self._gone = self._wordings_and_gone(
-                sorted(held | CaseStore(knowledge.ctx).removed_originals(case)))
+            if originals is None:
+                originals = {d["sha256"] for d in marks.documents(knowledge.ctx, case).values()} \
+                    | CaseStore(knowledge.ctx).removed_originals(case)
+            self._short, self._gone = self._wordings_and_gone(sorted(originals))
         except (KnowledgeError, CaseError):
             self._short = None
         self._texts = articles.Articles(knowledge)._hidden_texts(record=False)

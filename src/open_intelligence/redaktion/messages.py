@@ -879,6 +879,7 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     # the draft of a flowing text for a model (ADR-082): what a writer or a checker reports, and why nothing was sent
     (r"^flowing draft \((?:writer|checker|styler)\): not sent: (.+)$",
      "Nichts wurde an das Modell gesendet: {reasons:1}"),
+    (r"^article not read: (.+)$", "Der Artikel geht gerade an keine Claude-Sitzung: {reasons:1}"),     # ``flowcheck``
     (r"^flowing draft \((?:writer|checker|styler)\): not sent$", "Nichts wurde an das Modell gesendet."),
     # why the cost rule did not send an order (``knowledge.flowcost``), the missing key, the missing consent
     (r"^no price per million tokens is configured for the model, so the cost of this order cannot be bounded$",
@@ -1254,3 +1255,26 @@ def flow_proposal_lines(proposals: list[dict], hints: list[dict]) -> list[str]:
         else:
             lines += [f"Vorschlag {head}:"] + [f"  | {line}" for line in (row["text"] or "").splitlines()]
     return lines or ["Keine Vorschläge und keine Hinweise."]
+
+
+FLOW_CHECK = {"teilweise": "Die Quelle trägt nur einen Teil", "nicht_getragen": "Die Quelle sagt das nicht",
+              "ohne_beleg": "Es fehlt eine prüfbare Quelle"}
+
+
+def flow_check_lines(check: dict | None, *, draft: bool, external: bool) -> list[str]:
+    """What the page of an article says about its reading against the sources (``flowcheck.Checks.shown``). Only a draft can be
+    read, and only where an external model may read it: otherwise nobody is sent to the session."""
+    ask = " Sage in der Claude-Sitzung: „Prüf den Artikel gegen.“" if draft and external else ""
+    if check is None:
+        return [] if not external else ["Dieser Artikel ist noch nicht gegengeprüft." + (
+            ask or " Das geht nur mit einem Entwurf. Ändere und speichere den Artikel, dann entsteht einer.")]
+
+    def count(number: int) -> str:
+        return "1 Stelle" if number == 1 else f"{number} Stellen"
+    day, still = f"{check['am'][8:10]}.{check['am'][5:7]}.{check['am'][:4]}", len(check["offen"])
+    if check["neu"]:
+        line = f"Seit der Gegenprüfung am {day} {'ist' if check['neu'] == 1 else 'sind'} {count(check['neu'])} neu zu prüfen.{ask}"
+        line += f" Aus der Gegenprüfung noch offen: {count(still)}." if still else ""
+    else:
+        line = f"Gegengeprüft am {day}: {count(check['stellen'])} gelesen, {count(still) if still else 'nichts'} offen."
+    return [line, "Das hat eine KI gelesen. Es ersetzt dein Lesen nicht."]

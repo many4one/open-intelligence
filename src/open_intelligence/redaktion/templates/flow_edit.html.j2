@@ -81,6 +81,8 @@
 <form class="karte sichern" method="get" action="/fliesstext/{{ slug }}/dossier"><p>{% if not part %}Noch nicht gewählt, zu welchem Dossier der Artikel gehört.{% elif part.adresse == locked %}[gesperrt]{% else %}<strong>{{ part.titel }}</strong>, Teil {{ part.teil }}<br><span class="muted">denkgut.eu/dossiers/{{ part.adresse }}/</span><br>{{ part.einleitung }}{% endif %}</p>
 <button type="submit">{{ "Dossier ändern" if part else "Dossier wählen oder anlegen" }}</button></form></div>
 <h2 id="freigeben">Fertig?</h2>
+{% if check_lines %}<div id="gegenpruefung">{% for line in check_lines %}<p{% if not loop.first %} class="muted"{% endif %}>{{ line }}</p>{% endfor %}
+{% if check and check.offen %}<details><summary>Offene Stellen ansehen</summary>{% for one in check.offen %}<div class="passage"><p>{{ one.satz }}</p><p><strong>{{ check_words[one.urteil] }}:</strong> {{ one.grund }}</p>{% if one.vorschlag %}<p><strong>Vorschlag:</strong> {{ one.vorschlag }}</p>{% endif %}</div>{% endfor %}</details>{% endif %}</div>{% endif %}
 {% if draft %}{% if others %}<p>{{ "Ein Vorschlag ist" if others == 1 else others ~ " Vorschläge sind" }} noch offen: <a href="/artikel/{{ slug }}">ansehen und entscheiden</a></p>{% endif %}
 {% for p in waiting %}<p>Eine Fassung in anderem Stil wartet noch auf dich: <a href="/fliesstext/{{ slug }}/fassung/{{ p.id }}">Ansehen und entscheiden</a></p>{% endfor %}
 {% if outdated %}<p class="muted">Eine Fassung in anderem Stil passt nicht mehr zu deinem jetzigen Text. Mit der Freigabe wird sie verworfen.</p>{% endif %}

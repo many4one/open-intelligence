@@ -295,3 +295,25 @@ The owner asked to enter the title, the link and the introduction of a dossier i
   A link has no umlaut, „ß“, accent, punctuation or hyphen of its own; wording with one of these inside is not recognised in it.
 - **Not required.** A missing dossier or a number given twice in the workspace is a hint of the package, never an obstacle.
 - **In the package** as `dossier`, behind `DOSSIER_IN_PACKAGE`; on since denkgut.eu reads the field (31.12.2026).
+
+### The reading before a release (31.12.2026)
+
+The owner wants finished articles and no review of single passages. So a Claude session that did not write the text reads every
+sentence against its sources; `lesung_cli gegenpruefung` gives it the places and files its verdicts.
+
+- **Information, no lock.** The page says above the release button whether this version was read and what is open. A release never
+  depends on it, and there is nothing to decide there. A verdict is semantic support as a model judged it: not confirmed by a person, and
+  no statement that a sentence is true.
+- **What the session sees** is decided and recorded for the draft as a whole, by the rule for a draft that goes to a model
+  (`Articles.model_subject`), then checked for hidden wording of any length. So only a draft can be read, and an article that ever used
+  a claim that is hidden now is refused, as for a research order. What stands around a quote is shown without hidden places, or not at all.
+- **Kept beside the store**, in `gegenpruefung`, one file per article; no schema step. Per place a mark (HMAC with a salt of the
+  file) of its words, the names and addresses of its sources and the claims there with their evidence state, with verdict, reason, proposal,
+  who, when and version. Of the same words twice, also what stands beside them. One filing at a time (a lock file in the folder).
+  A place with a known mark is unchanged; one that is gone does not count. A file that is not what the program writes counts as no reading.
+- **Reasons and proposals** that repeat hidden wording are refused, and covered on the page if the block came later.
+- **Limits.** The program cannot know whether another agent than the writer read, or whether it read at all. Wording in a
+  reason or a proposal is not reached by a deletion; it is covered on the page only while the program knows of it. The salt lies in the file:
+  whoever has the file can still test a guess against a mark, as against the SHA-256 of the version kept there. An unchanged sentence keeps its verdict when the
+  sentence beside it changes. The lines of the list of the sources and the locked quotes are no places of their own; other text under that
+  heading is. If the quote behind a claim is replaced between the reading and the filing, the version stays the same and the verdict is kept for the new quote.

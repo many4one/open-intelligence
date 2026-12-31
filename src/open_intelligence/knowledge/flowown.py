@@ -32,6 +32,7 @@ _ANY_ADDRESS = re.compile(r"(?i)(?:\b[a-z][a-z0-9+.-]*:)?//[^\s()<>\"\]]+|\bwww\
 PICTURE = re.compile(r"!\[([^\[\]\n]*)\]\(bild:([a-z0-9][a-z0-9-]{0,80}\.(?:svg|png|jpg|webp))\)")
 SOURCES = "## Quellen"          # the numbered list the notes belong to, at the end of a text
 _MARK = re.compile(r"\[\[([EQ])(\d{1,5})\]\]")
+CLAIM = re.compile(r"\[\[A(\d{1,12})\]\]")
 _ABBREVIATED = r"(?:\b\d{1,2}|\b[A-Za-zÄÖÜäöü]|\b(?:Nr|Abs|Art|bzw|ca|Dr|Prof|evtl|ggf|inkl|Mio|Mrd|sog|St|usw|vgl|Bd|Kap|Tab|Abb|Hrsg|Str|Tsd))\."
 _END = re.compile(r"[.!?…]+[“”\"«»’')\]*_]*(?:\s?(?:\[\d{1,4}\]\([^()\s]*\)|\[\[A\d{1,12}\]\]),?)*(?=\s|$)")
 _ITEM = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+")
@@ -395,6 +396,22 @@ def left_out(old: str, new: str, own: frozenset[str]) -> list[str]:
     text = text[:first] + text[last:]
     return [text[piece.start:piece.end] for run in _runs(text) for piece in run
             if piece.key not in now and piece.key not in own and not _LOCKED.fullmatch(piece.key)]
+
+
+def pieces(body: str) -> list[tuple[str, str]]:
+    """(the sort of its line as in ``_Piece``, its words as they stand there) of every sentence, heading, table, picture and
+    conversation of ``body``. Not the locked quotes, the heading of the list of the sources and its lines (``source_line``);
+    what else is written there is text like any other."""
+    (first, last), found = sources(body), []
+    text = body[:first] + "\n".join(
+        " " * len(line) if line.strip() == SOURCES or source_line(line) else line for line in body[first:last].split("\n")) + body[last:]
+    for piece in (piece for run in _runs(text) for piece in run):
+        words = text[piece.start:piece.end]
+        if found and flowtext.LABEL.fullmatch(words):       # what a passage is marked as belongs to its last sentence
+            found[-1] = (*found[-1][:2], piece.end)
+        elif re.search(r"\w", CLAIM.sub("", words)):
+            found.append((piece.line, piece.start, piece.end))
+    return [(line, text[start:end]) for line, start, end in found]
 
 
 def own_places(body: str, own: frozenset[str]) -> list[str]:

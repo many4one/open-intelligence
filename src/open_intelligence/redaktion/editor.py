@@ -26,6 +26,7 @@ from open_intelligence.knowledge.flowexport import (MAX_PICTURE, PICTURE_TYPES, 
                                                     picture_sums, read_picture)
 from open_intelligence.knowledge.filing import (LOCKED, MAX_ADDRESS, MAX_INTRODUCTION, MAX_PART, MAX_TITLE, MAX_TOPIC, SERIES_WORDS,
                                                 Filing, topic_name)
+from open_intelligence.knowledge.flowcheck import Checks
 from open_intelligence.knowledge.flownotes import from_register
 from open_intelligence.knowledge.flowown import own_places
 from open_intelligence.knowledge.lesung import QUOTED, ReadingError
@@ -34,6 +35,7 @@ from open_intelligence.knowledge.lesung_ansicht import View
 from open_intelligence.knowledge.lesung_bericht import PLACE
 from open_intelligence.knowledge.store import KnowledgeError, text_norm
 from open_intelligence.redaktion.app import EDITOR_CSP, InputError, _back, _number, _page, _stores, page_number
+from open_intelligence.redaktion.messages import FLOW_CHECK, flow_check_lines
 from open_intelligence.redaktion.orders import (_CLAIM, STATES, _flow, _inline, _linked, _orders, _page_of, _parts,
                                                 _quotes, _with_claims, as_html)
 
@@ -73,6 +75,10 @@ def edit_page(request: Request, articles: Articles, version: dict, texts: list[s
         public = granted is not None
         under = Exporter(released).releases(slug)
         packages = [{**e, "licence": _licence_of(under.get(e["id"]), version["events"])} for e in Exporter(released).exports(slug) if e["number"] == version["number"]]
+    draft = version["status"] in ("draft", "in_review")
+    external = protection.allows(ctx.protection, protection.Endpoint.EXTERNAL) \
+        and level is not None and protection.allows(level, protection.Endpoint.EXTERNAL)
+    check = Checks(articles, request.app.state.config.order_dir.parent).shown(slug, version)
     page = _page(request, "flow_edit.html.j2", code=400 if refused else 200, version=version, slug=slug, parts=texts,
                  quotes=[shown[q] for q in quotes], wording=list(shown.values()), hidden=HIDDEN,
                  order=",".join(map(str, quotes)), refused=refused, out=out, forms=FORM_NAMES,
@@ -87,12 +93,12 @@ def edit_page(request: Request, articles: Articles, version: dict, texts: list[s
                  filed=filed, part=filing.shown_part(slug, aside=True), topics=topics, locked=LOCKED, series=SERIES_WORDS, topic_limit=MAX_TOPIC,
                  free=flowtext.FREE_LICENCES, free_note=flowtext.FREE_LICENCE_NOTE, pictures=pictures, broken=broken, seen=_as_seen(seen), packages=packages, purpose=PURPOSE,
                  folder=f"{slug}-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}",
-                 draft=version["status"] in ("draft", "in_review"), states=STATES,
+                 draft=draft, states=STATES, check=check, check_words=FLOW_CHECK,
+                 check_lines=flow_check_lines(check, draft=draft, external=external),
                  mine=[o for o in orders.for_article(slug) if o["stand"] != "zurueckgezogen"],
                  results=[{**o, "gefragt": orders.followups(o["id"])} for o in orders.shown(orders.all()[0])
                           if o["ergebnisse"]],
-                 external=protection.allows(ctx.protection, protection.Endpoint.EXTERNAL)
-                 and level is not None and protection.allows(level, protection.Endpoint.EXTERNAL))
+                 external=external)
     page.headers["Content-Security-Policy"] = EDITOR_CSP
     return page
 

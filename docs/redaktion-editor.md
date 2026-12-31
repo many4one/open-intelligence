@@ -100,6 +100,16 @@ eigene Seite. Dort wählst du ein vorhandenes Dossier oder legst ein neues an:
 Freigabe. Das gilt auch, wenn du ein Bild austauschst: Die Freigabe gehört zu genau den Bildern, die du gesehen hast. Im
 Internet steht damit noch nichts.
 
+**Gegenprüfung.** Über dem Knopf steht, ob eine KI diese Fassung Satz für Satz gegen ihre Fundstellen gelesen hat, wann das war und was
+offen blieb. Offene Stellen klappst du auf: jetziger Satz, Grund, Vorschlag.
+
+- Anstoßen kannst du sie in der Claude-Sitzung: „Prüf den Artikel gegen.“ Das geht nur mit einem Entwurf und nur, wenn der
+  Arbeitsbereich externe KI zulässt.
+- Sie sperrt nichts. Du kannst jederzeit freigeben, und sie ersetzt dein Lesen nicht.
+- Änderst du einen Satz, seine Fußnote, Namen oder Adresse der Quelle oder ein Zitat daran, gilt die Stelle als neu. Alles andere bleibt
+  geprüft. Ob ein unveränderter Satz noch zu seinem geänderten Nachbarn passt, merkt das Programm nicht.
+- Geändert wird dabei nichts. Vorschläge kommen erst auf dein Ja in eine neue Fassung.
+
 **Lizenz.** Vor dem Knopf wählst du, was andere mit dem Artikel tun dürfen:
 
 | Auswahl | Bedeutung |

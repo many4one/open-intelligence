@@ -1771,7 +1771,8 @@ opens it in the browser (`--no-browser` only prints it, `--port` fixes the port)
   session gets a mark in its place, and an answer without one of the marks is refused. An order for research placed
   here comes back as a new version of the article with the addition in place; it is adopted or left as a whole. An order whose
   article went on meanwhile waits again. Below stand search title, description and address, saved with the version. One
-  click releases the version on the page. Locked quotes can be moved, taken out or seen in the stored
+  click releases the version on the page. Above it stands whether a Claude session read this version sentence by sentence against its
+  sources (`lesung_cli gegenpruefung`) and what it left open; this stops nothing and confirms nothing. Locked quotes can be moved, taken out or seen in the stored
   original, never changed. A numbered note shows the quotes that hang on its source; one of them can be taken out there, and
   a blocked one hides only itself: the source stays to be read, and the text is neither saved nor released until the quote is taken
   out (one button). Models get neither the list of sources nor these quotes. Tables and pictures stand as blocks (pictures: folder `bilder` beside the store, one per workspace, not
