@@ -69,6 +69,36 @@ Zitat am gespeicherten Original geprüft werden kann.
 - Runde Klammern in einer Adresse gelten beim Vergleichen als gleich, ob sie als `(03)` oder `%2803%29` geschrieben sind: für
   Fußnoten, Sperren und Vorbehalte (31.12.2026). Abgerufen und gespeichert wird die Adresse so, wie sie angegeben war.
 
+## Nachtrag vom 31.12.2026: bisheriges Recht
+
+- Mit der Rolle `recht` holt derselbe Weg den Gesetzestext vor einer Änderung: nur Seiten von gesetze-im-internet.de und ihre
+  Kopien im Web-Archiv (`web.archive.org`). Der Name des Gesetzes gehört zur freigegebenen Liste.
+- Im Fall ist es ein Hinweis, dessen Fundweg Gesetz, Tag der Archivkopie und Abruftag nennt; kein Schritt am
+  Datenbankschema. Es zählt nicht als Stellungnahme oder Fassung, nicht im Fallvergleich und nicht als Quellenmarke. Sein
+  Inhalt steht nicht im Fallpaket. Es gehört aber zum Fall: Ist es als Ganzes gesperrt, entsteht kein Paket, bis die Sperre aufgehoben oder es aus
+  dem Fall genommen ist.
+  Der Abruftag ist kein Datum des Dokuments.
+- Der Stand, den ein Gesetz von sich nennt, ist Wortlaut des Dokuments. Er steht weder im Fall noch in der Ausgabe von `holen`,
+  `datei` und `liste`, sondern wird beim Anzeigen aus der Fassung gelesen, die dann gezeigt werden darf. Sperre und Löschung treffen ihn so
+  wie jeden anderen Satz. Ist er nicht sicher ganz lesbar, wird keiner genannt.
+- Vom Web-Archiv wird die unveränderte Kopie geholt (`id_` in der Adresse). Eine Seite mit Zusätzen des Archivs und eine andere
+  Seite als die gewünschte werden nicht gespeichert. Der Tag der Kopie stammt aus der Adresse, die das Archiv wirklich geliefert hat.
+- Beide Schreibweisen einer Archivadresse gelten beim Vergleichen als gleich: für Fußnoten, Sperren und Vorbehalte.
+- Ein Vorbehalt gegen KI, den das Programm in diesem Arbeitsbereich oder im öffentlichen Bereich gespeichert hat, gilt auch für
+  Archivkopien der Seite, die unter ihrer Archivadresse gespeichert sind, gleich was zuerst da war. Für gesetze-im-internet.de gilt er
+  mit und ohne `www`, auch für die Seite selbst. Umgekehrt gilt ein Vorbehalt der Kopie nicht für die Seite selbst. Das Programm nutzt dafür nur, was es schon
+  gespeichert hat, und fragt die Originalseite nicht zusätzlich ab.
+- Eine von Hand gespeicherte Seite kommt nach den Regeln für Dateien (ADR-072) hinein: privat, für Claude nur mit ausdrücklichem
+  Ja; das Kommando verlangt diese Entscheidung vor dem Speichern, weil sie für die Datei nicht nachgeholt werden
+  kann. Liegt die Datei schon im Bestand, gelten ihre Regeln weiter; darf Claude sie trotz eines Neins lesen, sagt das Kommando es.
+  Ist für die angegebene Seite ein Vorbehalt gespeichert, der bei der vorhandenen Datei nicht wirken würde, lehnt das Kommando sie ab.
+  Ihre Adresse ist eine Angabe und nicht geprüft; ein Zitat daraus nennt deshalb keinen Tag.
+- **Grenzen:** Das Programm prüft nicht, ob die Kopie vor dem Inkrafttreten liegt oder ob ein anderes Gesetz die Vorschrift
+  dazwischen geändert hat. Der Text ist nicht die amtliche Verkündung. Wurde die Originalseite nie abgerufen, kennt das
+  Programm deren Vorbehalt nicht; dann zählt nur, was es bei der Archivkopie findet. Dasselbe gilt, wenn der Vorbehalt nur in einem anderen
+  Arbeitsbereich privat gefunden wurde. War eine von Hand gespeicherte Datei schon ohne ihre Adresse im Bestand und wird der
+  Vorbehalt erst gefunden, nachdem sie in den Fall kam, wirkt er für diese Datei nicht.
+
 ## Verhältnis zu früheren Entscheidungen
 
 - **ADR-071, geändert:** Der öffentliche Bereich nimmt nicht mehr nur Dokumente eingetragener, geprüfter Quellen auf,

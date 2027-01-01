@@ -20,6 +20,68 @@ Das gehört nicht in eine Lesung, sondern davor. Du darfst Adressen vorschlagen,
 3. Keine Adresse mit Text aus privaten Unterlagen. Schließt eine Seite KI aus, liest du sie auch nicht selbst im Netz.
 4. `… liste FALL` nennt, was nicht geholt wurde. Sag es der Bedienperson.
 
+## Was stand vorher im Gesetz?
+
+**Wann:** bei jedem Fall, der ein Gesetz ändert, und zwar gleich beim Anlegen. gesetze-im-internet.de zeigt nur die geltende
+Fassung; nach dem Inkrafttreten ist die alte dort weg.
+
+### Das bisherige Recht in den Fall holen
+
+1. **Welche Vorschriften?** Lies zuerst das Änderungsgesetz im Bundesgesetzblatt (vor der Verkündung: Gesetzentwurf und
+   Beschlussempfehlung), dann die amtliche Begründung. Sie nennen die geänderten Paragrafen. Beide müssen als Fassung im Fall
+   liegen.
+2. **Adresse finden:** Das Kürzel eines Gesetzes steht im Verzeichnis `https://www.gesetze-im-internet.de/gii-toc.xml`. Rate es
+   nicht. Ein Paragraf hat dort eine eigene Seite, etwa `https://www.gesetze-im-internet.de/bgb/__506.html`; das ganze Gesetz
+   gibt es als HTML und PDF. Der ganze Text nennt seinen Stand, die Seite eines Paragrafen nicht.
+3. **Gilt die Änderung schon?** Wenn nein, nimm die Seite von heute. Wenn ja, brauchst du eine Kopie aus dem Web-Archiv, die
+   **vor dem Inkrafttreten** aufgenommen wurde. `https://archive.org/wayback/available?url=ADRESSE&timestamp=JJJJMMTT` nennt die
+   nächste Kopie; sie kann auch nach dem gewünschten Tag liegen. Lies im Gesetz nach, wann die einzelne Vorschrift in Kraft tritt.
+   Prüfe auch, ob ein anderes Gesetz sie zwischen Kopie und Änderung geändert hat.
+4. **Liste zeigen:** je Zeile `ADRESSE | GESETZ`, dann
+   `uv run python -m open_intelligence.cases.addresses holen FALL --liste DATEI --rolle recht …`. Die vollständige Liste und
+   der Code gehen immer zuerst an die Bedienperson, wie oben.
+5. Lieferte das Archiv eine Kopie von einem anderen Tag, steht das im Ergebnis. Prüfe den Tag noch einmal.
+6. Bittet das Archiv um eine Pause, wurde nichts geholt. Versuche es später noch einmal, nicht sofort. Die Bedienperson kann die Seite
+   auch selbst speichern: Sie öffnet die Adresse mit `id_` hinter den 14 Ziffern und gibt dir die Datei.
+   Gib der Datei vorher einen lesbaren Namen, etwa `BGB § 506, Fassung vom 14.11.2026.html`: Er steht später im Artikel als Quelle vor dem
+   Zitat. Dann
+   `uv run python -m open_intelligence.cases.addresses datei FALL DATEI --adresse ADRESSE --gesetz "BGB § 506"` mit
+   `--extern-erlauben` oder `--ohne-claude`. **Frag sie vorher**, ob Claude den Text lesen darf: Ohne Ja kannst du ihn nicht zitieren,
+   und für diese Datei lässt es sich nicht nachholen, auch nicht durch Löschen. Entscheidet sie sich später um, speichert sie die Seite
+   noch einmal in anderer Form, etwa als PDF, und du liest diese Datei mit `--extern-erlauben` ein.
+7. Meldet das Programm „war schon im Fall als …“, gelten Gesetz, Tag und Link, die dort stehen. Für den Link ins Web-Archiv muss die
+   Bedienperson das Dokument erst aus dem Fall nehmen; dann holst du die Archivkopie noch einmal.
+8. Meldet das Programm bei `datei`, für die Seite sei ein Vorbehalt gegen KI gespeichert, kommt die Datei nicht in den Fall. Sag es der
+   Bedienperson und lies den Text nicht auf anderem Weg.
+
+### In der Lesung
+
+`bestand` nennt diese Texte „Bisheriges Recht“ mit den Schlüsseln R1, R2 …; `suchen … --rolle recht` sucht nur darin. Sie sind
+weder Stellungnahme noch Fassung und werden nur unter `bisher` und `bisher_fehlt` zitiert. Jede `regelung` bekommt genau eines davon:
+
+| Lage | Eintrag |
+|---|---|
+| Der alte Wortlaut liegt vor | `"bisher": {kennung, start, ende, zitat}` aus R1, R2 … |
+| Die Vorschrift ist neu im Gesetz | `"bisher_fehlt": {"art": "neu", kennung, start, ende, zitat}`: die Stelle im Änderungsgesetz, die sie einfügt |
+| Es gab dazu kein Gesetz | `"bisher_fehlt": {"art": "kein_gesetz", kennung, start, ende, zitat}`: Eine Fassung oder Begründung des Falls **sagt es** |
+| Es stand an anderer Stelle | `"bisher_fehlt": {"art": "woanders", kennung, start, ende, zitat}`: die Stelle in R1, R2 … |
+| Die alte Fassung liegt nicht vor | `"bisher_fehlt": {"art": "nicht_gefunden", "gesucht": "…"}`: womit und wo du gesucht hast |
+
+- Ein neuer Paragraf heißt **nie** von selbst, dass es vorher kein Gesetz gab. Oft stand die Regel woanders, in einem anderen
+  Gesetz oder in einer Verordnung. `kein_gesetz` nur mit einem Zitat, das es sagt. Sonst `neu`, `woanders` oder `nicht_gefunden`.
+- `nicht_gefunden` erst, wenn du R1, R2 … durchsucht hast. Zählt `bestand` Texte, die gesperrt, ohne lesbaren Text oder nicht für externe KI erlaubt
+  sind, frag vorher die Bedienperson, ob die alte Fassung dabei ist.
+- Ersetzt das Gesetz nur einzelne Wörter („wird die Angabe … durch die Angabe … ersetzt“), zitiere als `regelung` die ganze Anweisung.
+  Setze den neuen Satz nicht selbst als Zitat zusammen. Schreibe in `bedeutung`, was jetzt gilt und was sich dadurch ändert.
+- Zitiere den alten Satz, an dessen Stelle der neue trat, nicht den ganzen Paragrafen. Stimmen beide überein, ist es die falsche Kopie oder
+  keine Änderung; `pruefen` gibt dazu einen Hinweis.
+- Unterscheidet sich die alte Fassung noch an anderer Stelle, kann das ein anderes Gesetz geändert haben. Schreibe es diesem Gesetz nicht zu.
+- `bedeutung` erklärt in einfachen Worten, was sich für wen ändert: kurzer Satz, kein Fachwort ohne Erklärung. Sie steht auf der Seite
+  als Erklärung der KI, nicht als Wortlaut.
+- Der Prüfer liest zu jedem `bisher` beide Stellen: gleiche Sache, richtige Fassung, Tag der Kopie vor dem Inkrafttreten?
+
+Die Redaktion zeigt beides nebeneinander unter „Bisher und neu“.
+
 ## Aufträge aus der Redaktion
 
 `lesung_cli` steht in dieser Datei kurz für:
@@ -50,6 +112,10 @@ an der richtigen Stelle ab. Du lässt den übrigen Text, wie er ist, außer der 
 - `[[Q1]]` ist eine Fußnote und bleibt hinter ihrer Aussage. `> [[A12]]` ist ein festes Zitat und bleibt ein eigener Absatz.
 - Neues belegst du mit `{{nr 3}}` hinter dem Satz (daraus wird eine Fußnote) oder mit `> {{3}}` als eigenem Absatz. Keine
   Internetadresse, keine Anführungszeichen, keine eigene Quellenzeile: Die Quellenliste ergänzt das Programm.
+- `{{nr 3}}` und `> {{3}}` führen bei einer Regelung immer zum **neuen** Gesetz. Belege damit nie, was vorher galt. Fragt der
+  Auftrag danach, gib den Eintrag mit `bisher` ab, lass den Satz über das alte Recht im Artikel weg und sag es der Bedienperson: Die Autorin
+  übernimmt das alte Zitat unter „Bisher und neu“ mit „In meinen Text übernehmen“. Eine Fußnote auf die alte Fassung setzt
+  `artikel` (siehe unten) mit deren Adresse und `kennung`.
 - `[[E1]]` steht als eigener Satz. Du schreibst nicht im selben Satz weiter.
 - Lass kein Zitat und keine Fußnote weg, außer der Auftrag verlangt es. Der Autorin wird es angezeigt.
 - Eine Rechnung erklärst du mit Annahmen und Rechenweg und nennst sie eine eigene Rechnung.
@@ -61,6 +127,8 @@ an der richtigen Stelle ab. Du lässt den übrigen Text, wie er ist, außer der 
 
 1. Schreibe die Zitate in eine Datei: `[{"nummer": 12, "zitat": "…", "seite": 5}]`. `nummer` ist die Nummer im
    Quellenverzeichnis, `seite` die Seite des PDFs, nicht die gedruckte; sie ist nur nötig, wenn die Stelle mehrmals vorkommt.
+   `kennung` (aus `bestand`) ist nötig, wenn das Programm sagt, dass der Satz in mehreren gespeicherten Fassungen einer Adresse
+   steht, etwa im alten und im neuen Gesetzestext.
 2. `lesung_cli zitate ARTIKEL DATEI --case FALL` sagt zu jedem Zitat, ob es im gespeicherten Dokument dieser Fußnote steht.
    Gespeichert wird nichts.
 3. Nenne der Bedienperson alle nicht gefundenen mit Grund. Ändere ein Zitat nur nach dem Original, nie, damit es passt.
@@ -85,7 +153,7 @@ Das Programm prüft den Wortlaut. Ob die Stelle den Satz trägt, prüfst du selb
     "zitate": [{"marke": "frist", "quelle": "g", "zitat": "…", "seite": 5}, {"marke": "otto", "quelle": "o", "zitat": "…"}]}
    ```
 
-   `seite` (PDF-Seite) nur, wenn die Stelle auf mehreren Seiten steht. Ein Eintrag ohne `zitat` ist ein bloßer Hinweis auf
+   `seite` (PDF-Seite) nur, wenn die Stelle auf mehreren Seiten steht, `kennung` wie bei den Fußnoten oben. Ein Eintrag ohne `zitat` ist ein bloßer Hinweis auf
    die Quelle. Seitenzahlen setzt das Programm, auch im Namen der Quelle.
 3. **Papiere aus dem Lobbyregister:** Der Name nennt weder das Datum des Papiers noch das Register. `datum` ist der Tag, der
    **im Papier** steht (`10.01.2024` oder `Juli 2025`), `""`, wenn keiner darin steht oder das Programm ihn nicht prüfen
@@ -160,7 +228,7 @@ Mit Zitat: `kennung`, `start`, `ende`, `zitat` (wörtlich, 12 bis 900 Zeichen, m
 
 | typ | zusätzlich |
 |---|---|
-| `regelung` | Zitat aus der letzten Fassung (Ausnahme: siehe `herausgenommen`); `vorschrift`; `bedeutung` (eigene einfache Worte); `begruendung_nr` (ein `vorgang`) oder null; `erstmals` = `{kennung, start, ende, zitat}` aus der frühesten Fassung mit dieser Regel; der Wortlaut darf in keiner früheren stehen |
+| `regelung` | Zitat aus der letzten Fassung (Ausnahme: siehe `herausgenommen`); `vorschrift`; `bedeutung` (eigene einfache Worte); `begruendung_nr` (ein `vorgang`) oder null; `erstmals` = `{kennung, start, ende, zitat}` aus der frühesten Fassung mit dieser Regel; der Wortlaut darf in keiner früheren stehen; `bisher` oder `bisher_fehlt` (siehe „Was stand vorher im Gesetz?“) |
 | `position`, `gegenposition` | `sprecher`; `sprecher_beleg`; `art`; bei einer Anlage `anlage: true` und deren `datum` (JJJJ-MM-TT oder null); ohne Anlage kein `datum` |
 | `vorgang` | Zitat, etwa amtliche Begründung, Ablehnung, Abstimmung |
 | `abgleich` | `position_nr`, `regelung_nrn`, `ergebnis`; `aussage` sagt in einem Satz, worin Forderung und Gesetz gleich oder verschieden sind |
@@ -186,7 +254,7 @@ Mit Zitat: `kennung`, `start`, `ende`, `zitat` (wörtlich, 12 bis 900 Zeichen, m
 - Anträge der Opposition, Voten und Berichtsteile in der Beschlussempfehlung sind keine Ausschussfassung des Gesetzes.
 - Beigefügte ältere Stellungnahmen sind Anlagen.
 - Niemand hat eine Änderung „bewirkt“ oder „durchgesetzt“, solange kein Dokument das wörtlich sagt.
-- Fehlt bisheriges Recht im Bestand, ist das ein `fehlen`, keine Vermutung.
+- Fehlt bisheriges Recht im Bestand, ist das `bisher_fehlt` mit `nicht_gefunden`, keine Vermutung.
 - Jedes Zitat ist in seinem Dokument eindeutig; steht der Satz mehrmals dort, zitiere den Nachbarsatz mit.
 - Steht am Zeilenende ein Bindestrich, der zum Wort gehört („EU-“ / „Kommission“), schreibe im Zitat `EU- Kommission`.
 - In Textfeldern stehen keine Anführungszeichen (auch keine einfachen), keine Zeilenumbrüche und keine Zeichen `[[`, `]]`, `|`, `{{`, `}}`,
@@ -195,7 +263,7 @@ Mit Zitat: `kennung`, `start`, `ende`, `zitat` (wörtlich, 12 bis 900 Zeichen, m
 ## Lesefassung
 
 Sie beginnt mit `# Titel`; Autorin, Stand und den Abschnitt über Prüfung und Grenzen setzt das Programm. `{{12}}` setzt das
-Zitat von Eintrag 12 ein, `{{nr 12}}` den Verweis auf ihn
+Zitat von Eintrag 12 ein, `{{nr 12}}` den Verweis auf ihn; bei einer Regelung ist das der neue Wortlaut, nie der bisherige
 (die Klammer darum setzt das Programm). Keine Anführungszeichen, keine Blockzitate
 außer `> {{12}}`, keine Aussage ohne Eintrag. Im Paket steht sie zuerst (`--report lesefassung.md --report
 langfassung.md`), sonst führen die Nummern ins Leere.

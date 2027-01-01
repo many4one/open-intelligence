@@ -9,7 +9,7 @@
 {% for case in cases %}
 <tr><td><a href="/fall/{{ case.name }}">{{ case.title }}</a><br><span class="muted">{{ case.name }}</span></td>
 <td>{{ case.question }}</td>
-<td>{% for role, n in case.members|dictsort %}{{ n }} {{ {"source": "Stellungnahmen", "target": "Fassungen", "hint": "Hinweise"}[role] }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+<td>{% for role, n in case.members|dictsort %}{{ n }} {{ {"source": "Stellungnahmen", "target": "Fassungen", "hint": "Hinweise", "recht": "× Bisheriges Recht"}[role] }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
 <td>{{ case.claims }}</td></tr>
 {% endfor %}
 </table>

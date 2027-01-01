@@ -374,6 +374,15 @@ class Member:
     def as_dict(self) -> dict:
         return dict(self.__dict__) | {"found_by": self.found_by.as_json()}
 
+    @property
+    def recht(self) -> dict | None:
+        """What is recorded of a member that holds earlier law (``cases.prior_law``), else None."""
+        return self.found_by.get("recht") if self.role == "hint" else None
+
+    @property
+    def shown_role(self) -> str:
+        return "recht" if self.recht else self.role
+
 
 # What a member says about its original: free text a person or a source gave it (label, note, link, the details of
 # its Fundweg) and the identifiers of the original (SHA-256, retrieval id, text field). None of it is shown while the
@@ -588,6 +597,23 @@ class CaseStore:
             return []
         with self._db() as db:
             return [tuple(row) for row in db.execute("SELECT DISTINCT link, sha256, pointer FROM members WHERE link != ''")]
+
+    def prior_law(self) -> dict[str, dict]:
+        """Per SHA-256 what is recorded of the originals a case here holds as earlier law (``Member.recht``)."""
+        if not self.path.exists():
+            return {}
+        with self._db() as db:
+            rows = [(row[0], json.loads(row[1]).get("recht")) for row in db.execute(
+                "SELECT sha256, found_by FROM members WHERE role = 'hint' AND found_by LIKE '%\"recht\"%' ORDER BY id DESC")]
+        return {sha256: recht for sha256, recht in rows if recht}
+
+    def prior_law_counts(self) -> dict[str, int]:
+        """Per case how many of its hints hold earlier law (``Member.recht``); a case without any is not named."""
+        if not self.path.exists():
+            return {}
+        with self._db() as db:
+            return dict(db.execute("SELECT case_name, COUNT(*) FROM members WHERE role = 'hint' "
+                                   "AND json_extract(found_by, '$.recht') IS NOT NULL GROUP BY case_name").fetchall())
 
     def sent_days(self) -> list[tuple[str, str, str]]:
         """(SHA-256, field, day) of every paper of the register of lobbyists that a case here got from a

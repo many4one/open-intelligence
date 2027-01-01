@@ -117,6 +117,13 @@ python scripts/lobby_pilot.py examples/pilot-lobby-registers.json STORE OUT
   list and prints the code that approves it; `liste CASE` shows what became of the addresses. Known limits: the terms
   of use of a site are not read, only listed AI services are recognised in robots.txt, sign-ins, paywalls and bot
   checks are recognised by simple marks, a consent page without a redirect not at all, and pages that build their text in the browser give no text.
+- **The law as it was before a change:** the same command puts a page of gesetze-im-internet.de, or its copy in the Web Archive,
+  into a case as „Bisheriges Recht“, also one saved by hand; how, says [docs/agents/lesung.md](docs/agents/lesung.md). It takes no part
+  in comparisons or marks, and its text goes into no case package; while it is blocked as a whole, no package of the
+  case is made. A reservation against AI stored for a page holds for the copies stored under their archive address too; the
+  program does not know it if the page was never fetched, or if it was found in private in another workspace only. A research result shows old and new wording side by side under „Bisher und
+  neu“. The program does not check that a copy is from before the change came into force; the texts are not the
+  official publication.
 - **Search** over stored documents: local extraction, structure-aware chunks, SQLite full-text
   index, optional semantic search with a local embedding model.
 - **Exact evidence:** quotations are checked against the stored original and resolved to
@@ -1750,7 +1757,7 @@ opens it in the browser (`--no-browser` only prints it, `--port` fixes the port)
   the block ends.
 - **Rechercheaufträge** (ADR-083): put a question about a case into a tray; nothing starts by itself. A Claude session
   told „Hol die Aufträge ab“ fetches it, shows how far it is and delivers its result: the Lesefassung and the entries by
-  time, by party, by outcome, the rules of the law and what was not found. Every quote is read again in the stored
+  time, by party, by outcome, the rules of the law, the wording before and after („Bisher und neu“) and what was not found. Every quote is read again in the stored
   original when the page is made and leads to its place there. An entry that may not be shown now is only counted.
   „Text anlegen“ makes a flowing text (ADR-082) of the Lesefassung: you change the text, its quotes are locked and can
   only be taken out. „In meinen Text übernehmen“ beside any quote puts it, locked, into such a text at the place you

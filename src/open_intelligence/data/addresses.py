@@ -56,19 +56,42 @@ def address_key(url) -> str | None:
     return urllib.parse.urlunsplit(("https", netloc, _without_dots(_escapes(parts.path)) or "/", _escapes(parts.query), ""))
 
 
+_COPY = re.compile(r"^(https?://web\.archive\.org/web/\d{4,14})(?:id_)?/", re.I)    # of the Web Archive; ``id_``: unchanged, without its bar
+
+
 def same_key(url) -> str | None:
     """``address_key`` for comparing: also round brackets in one spelling, since sites and browsers write ``(03)`` and
-    ``%2803%29`` for the same address. Only to compare, and to name a reservation: what is asked for and stored as the
-    address of a document keeps the brackets it was given with."""
+    ``%2803%29`` for the same address, and one address for a copy of the Web Archive with and without its bar (``id_``). Only
+    to compare, and to name a reservation: what is asked for and stored as the address of a document stays as it was given."""
     key = address_key(url)
-    return key and key.replace("%28", "(").replace("%29", ")")
+    return key and _COPY.sub(r"\1/", key).replace("%28", "(").replace("%29", ")")
 
 
 def spellings(url) -> tuple[str, ...]:
-    """The keys a record of this address can be stored under: as given, and with all round brackets plain or escaped.
+    """The keys a record of this address can be stored under: as given, with all round brackets plain or escaped, and for a
+    copy of the Web Archive in both its forms.
     A record someone stored under a mixed spelling (``(03%29``) is found for that spelling only; new ones are stored plain."""
     key, plain = address_key(url), same_key(url)
-    return tuple(dict.fromkeys((key, plain, plain.replace("(", "%28").replace(")", "%29")))) if key else ()
+    return tuple(dict.fromkeys((key, plain, plain.replace("(", "%28").replace(")", "%29"), _COPY.sub(r"\1id_/", plain)))) \
+        if key else ()
+
+
+_TAKEN_OF = re.compile(r"https://web\.archive\.org/web/(?:\d[^/]*/)?(?:https?:/+)?([^/?]+)(.*)", re.I)    # site and rest of the page
+_LAW_SITE = re.compile(r"https://(?:www\.)?gesetze-im-internet\.de/")       # one site under two names
+
+
+def reserving(url) -> tuple[str, ...]:
+    """The keys of the addresses whose reservation holds for ``url``: its ``spellings``, for gesetze-im-internet.de with and
+    without ``www``, and for a copy of the Web Archive those of the page it was taken of too. Not the other way round, and
+    only for reservations: a copy stays another address."""
+    url, keys = address_key(url), []
+    while url:
+        keys += spellings(url)
+        if _LAW_SITE.match(url):
+            keys += [key for www in ("", "www.") for key in spellings(_LAW_SITE.sub(f"https://{www}gesetze-im-internet.de/", url))]
+        copy = _TAKEN_OF.fullmatch(url)
+        url = copy and address_key(f"https://{urllib.parse.unquote(copy[1])}{copy[2]}")     # only the name: in a path one with ü is escaped
+    return tuple(dict.fromkeys(keys))
 
 
 def addresses_of(retrieval) -> tuple[str, ...]:
@@ -87,7 +110,8 @@ _ODD = re.compile(r"/\.|%2|%(?![0-9A-Fa-f]{2})|[\x00-\x1f]")         # an addres
 def _rest(url: str) -> str:
     """What an address names behind its host, decoded: two addresses with one ``same_key`` never differ in it, unless
     one of them is ``_ODD``. So most are told apart without the key."""
-    return urllib.parse.unquote(re.sub(r"^[^/?]*/?", "", url.strip().partition("#")[0].partition("://")[2])).rstrip("?")
+    url = _COPY.sub(r"\1/", url.strip().partition("#")[0])
+    return urllib.parse.unquote(re.sub(r"^[^/?]*/?", "", url.partition("://")[2])).rstrip("?")
 
 
 def stored_under(ctx, urls, *, authority) -> dict[str, list[tuple[str, str | None, str]]]:
@@ -114,10 +138,15 @@ def stored_under(ctx, urls, *, authority) -> dict[str, list[tuple[str, str | Non
 def reserved(ctx, retrieval, *, authority, claude: bool = False) -> str | None:
     """The address of ``retrieval`` for which a reservation is stored where ``ctx`` reads, or None. ``claude``: the
     text would go to Claude itself, so a reservation against other services only (``OTHERS_ONLY``) does not count.
-    The ``spellings`` of round brackets count. Raises what reading the stores raises: the caller refuses then."""
+    What counts for an address: ``reserving``. Raises what reading the stores raises: the caller refuses then."""
+    return reserved_among(ctx, addresses_of(retrieval), authority=authority, claude=claude)
+
+
+def reserved_among(ctx, urls, *, authority, claude: bool = False) -> str | None:
+    """``reserved`` for addresses a person states, before anything is stored under them."""
     for store in ctx.readable():
         if store.exists():
-            for key in dict.fromkeys(form for url in addresses_of(retrieval) for form in spellings(url)):
+            for key in dict.fromkeys(form for url in urls for form in reserving(url)):
                 if len(key) <= 2048 and any(store.latest(PROVIDER, kind, key, authority=authority) is not None
                                             for kind in ((RESERVATION,) if claude else (RESERVATION, OTHERS_ONLY))):
                     return key

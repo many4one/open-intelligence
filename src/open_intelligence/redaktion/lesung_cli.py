@@ -3,7 +3,7 @@
     python -m open_intelligence.redaktion.lesung_cli KOMMANDO [--case FALL] … --store BESTAND --workspace NAME --actor NAME
 
     bestand                                            the documents the session may read
-    suchen WORT… [--alle] [--nur KENNUNG]… [--rolle version|source] [--hoechstens N]
+    suchen WORT… [--alle] [--nur KENNUNG]… [--rolle version|source|recht] [--hoechstens N]
     lesen KENNUNG[:START-ENDE]…                        the text at these places
     pruefen DATEI                                      what code can say against the entries of a reading
     zusammenfuehren DATEI…                             several checked readings as one list (standard output)
@@ -26,7 +26,8 @@
                                                        file a verdict on each: [{"nr": 12, "urteil": "teilweise", "grund": "…"}]
 
 ``auftraege`` and ``stand`` need no --case: an order names its own. ``zitate`` and ``artikel`` read the documents behind the notes; a claim
-belongs to --case where the document is a confirmed one of it. DATEI: [{"nummer": 12, "zitat": "…", "seite": 5}].
+belongs to --case where the document is a confirmed one of it. DATEI: [{"nummer": 12, "zitat": "…", "seite": 5}],
+with "kennung" where an address has several stored texts and the quote stands in more than one.
 
 Every command tells its caller something of stored text; for a Claude session that means an external model. All need
 ``--extern-erlauben``, and every output is decided and recorded before it is printed (``knowledge.lesung``); only
@@ -73,7 +74,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("wort", nargs="+")
     p.add_argument("--alle", action="store_true", help="only places where all words stand near each other")
     p.add_argument("--nur", action="append", default=[], metavar="KENNUNG")
-    p.add_argument("--rolle", choices=("version", "source"), default="")
+    p.add_argument("--rolle", choices=("version", "source", "recht"), default="")
     p.add_argument("--hoechstens", type=int, default=30)
     command("lesen", "the text at these places").add_argument("stelle", nargs="+")
     command("pruefen", "check the entries of a reading").add_argument("datei")

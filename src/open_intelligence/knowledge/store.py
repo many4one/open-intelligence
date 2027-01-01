@@ -2518,6 +2518,8 @@ class KnowledgeStore:
 
         The file name, too, was chosen by a person (README: a limit). Existing claims keep their attribution
         (``typed_sources`` lists those it differs from); ``add_verbatim_finding`` names the case's Verlauf.
+        Earlier law a case holds (``cases.prior_law``) names the day of its text behind that, for the site gives every
+        text of a law the same title; not for a file saved by hand, whose address a person stated.
         ``members``: the compared members read so far, by case (``typed_sources`` reads each case once)."""
         if case:
             from open_intelligence.cases.store import CANDIDATE_SUFFIX, CaseError, CaseStore
@@ -2537,8 +2539,12 @@ class KnowledgeStore:
         meta = retrieval.metadata or {}
         if retrieval.provider == LOCAL_FILE:
             return meta.get("original_filename") or retrieval.record_id
+        from open_intelligence.cases import prior_law
+        from open_intelligence.cases.store import CaseStore
+        recht = CaseStore(self.ctx).prior_law().get(sha256)
         return (meta.get("title") or meta.get("original_filename")
-                or f"{retrieval.provider} {retrieval.record_kind} {retrieval.record_id}")
+                or f"{retrieval.provider} {retrieval.record_kind} {retrieval.record_id}") \
+            + (f" ({prior_law.version(recht)})" if recht and not recht.get("von_hand") else "")
 
     @staticmethod
     def verbatim_text(attribution: str, quote: str) -> str:

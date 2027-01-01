@@ -26,17 +26,18 @@
 {% for key, name, count in outcomes %}<tr><td><a href="{{ base }}?ansicht=ergebnis&amp;ergebnis={{ number }}&amp;gruppe={{ key }}">{{ name }}</a></td><td>{{ count }}</td></tr>{% endfor %}</table>
 <p class="muted">Ob eine Regel schon vor der Forderung in einer Fassung stand, rechnet das Programm aus den Daten aus. Dass etwas danach hineinkam, zeigt nicht, wer es bewirkt hat.</p>
 {% endif %}
-{% if themes or which not in ("regeln", "luecken") %}<form class="karte" method="get" action="{{ base }}">
+{% if themes or which not in ("regeln", "bisher", "luecken") %}<form class="karte" method="get" action="{{ base }}">
 <input type="hidden" name="ansicht" value="{{ which }}"><input type="hidden" name="ergebnis" value="{{ number }}">
 <div class="knopfreihe">
 {% if themes %}<div><label for="thema">Thema</label><select id="thema" name="thema"><option value="">alle</option>{% for t in themes %}<option{% if t == chosen.thema %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></div>{% endif %}
-{% if which not in ("regeln", "luecken") %}<div><label for="wer">Wer</label><select id="wer" name="wer"><option value="">alle</option>{% for p in parties %}<option{% if p == chosen.wer %} selected{% endif %}>{{ p }}</option>{% endfor %}</select></div>{% endif %}
+{% if which not in ("regeln", "bisher", "luecken") %}<div><label for="wer">Wer</label><select id="wer" name="wer"><option value="">alle</option>{% for p in parties %}<option{% if p == chosen.wer %} selected{% endif %}>{{ p }}</option>{% endfor %}</select></div>{% endif %}
 {% if which == "ergebnis" %}<div><label for="gruppe">Ergebnis</label><select id="gruppe" name="gruppe"><option value="">alle</option>{% for key, name, count in outcomes %}<option value="{{ key }}"{% if key == chosen.gruppe %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>{% endif %}
 <button type="submit">Anzeigen</button></div>
 </form>{% endif %}
+{% if which == "bisher" %}<p class="muted">Die Zitate unter Bisher und Neu sind Wortlaut aus gespeicherten Dokumenten. Welche Regel an die Stelle welcher alten trat, hat die KI zugeordnet. Steht unter Bisher ein Satz statt eines Zitats, ist auch das ihre Einschätzung. Neu zeigt den Text aus dem Gesetz oder Entwurf selbst. Ersetzt er nur einzelne Wörter, steht dort nur diese Anweisung.</p>{% endif %}
 {% if which == "luecken" %}<p class="muted">Nicht gefunden heißt: Die Lesegänge fanden mit diesen Suchwörtern keine Stelle. Das Programm hat die Suche nicht wiederholt.</p>{% endif %}
 <p role="status">{{ total }} Einträge{% if pages > 1 %} · Seite {{ page }} von {{ pages }}{% endif %}</p>
-{% for row in rows %}{{ m.entry(row, base, number) }}{% endfor %}
+{% for row in rows %}{{ m.card(row, base, number) if which == "bisher" else m.entry(row, base, number) }}{% endfor %}
 {% if pages > 1 %}{% set rest = {"ansicht": which, "ergebnis": number, "thema": chosen.thema, "wer": chosen.wer, "gruppe": chosen.gruppe}|urlencode %}<p>{% if page > 1 %}<a href="{{ base }}?{{ rest }}&amp;seite={{ page - 1 }}">vorige Seite</a> {% endif %}{% if page < pages %}<a href="{{ base }}?{{ rest }}&amp;seite={{ page + 1 }}">nächste Seite</a>{% endif %}</p>{% endif %}
 {% endif %}
 {% endif %}

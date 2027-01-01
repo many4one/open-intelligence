@@ -17,6 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import sqlite3
 
+from open_intelligence.cases import prior_law
 from open_intelligence.cases.store import CaseError, CaseStore
 from open_intelligence.data import addresses, output, protection
 from open_intelligence.data.original_store import StoreError
@@ -152,6 +153,7 @@ class Item:
     note: int
     quote: str
     page: int | None = None
+    kennung: str = ""                   # the stored text it is taken from, where an address has several
     said: str = ""                      # why it cannot hang there; '' if it can
     remark: str = ""
     document: Held | None = None
@@ -167,18 +169,24 @@ NOT_THERE = "steht so nicht im gespeicherten Dokument"
 NOT_CHECKABLE = "nicht prüfbar: das Dokument ist gesperrt, für externe KI nicht erlaubt oder nicht lesbar"
 
 
+def _unread_said(number: int) -> str:
+    return f"{number} weitere Fassung{'en' if number > 1 else ''} nicht prüfbar"
+
+
 def items_of(data) -> list[Item]:
     """The quotes of a file: a list of ``{"nummer": 12, "zitat": "…", "seite": 5}``, ``seite`` (the page of the PDF, not
-    the printed number) if it is known."""
+    the printed number) if it is known, ``kennung`` (as ``bestand`` names it) for one certain text of an address."""
     if not isinstance(data, list) or not data:
         raise ReadingError("die Datei ist eine Liste von Zitaten: [{\"nummer\": 12, \"zitat\": \"…\", \"seite\": 5}]")
     out = []
     for at, one in enumerate(data, 1):
-        if not isinstance(one, dict) or not set(one) <= {"nummer", "zitat", "seite"} or type(one.get("nummer")) is not int \
+        if not isinstance(one, dict) or not set(one) <= {"nummer", "zitat", "seite", "kennung"} or type(one.get("nummer")) is not int \
                 or not isinstance(one.get("zitat"), str) or len(one["zitat"].split()) < 2 \
-                or not (one.get("seite") is None or type(one["seite"]) is int and one["seite"] > 0):
+                or not (one.get("seite") is None or type(one["seite"]) is int and one["seite"] > 0) \
+                or not (one.get("kennung") is None or isinstance(one["kennung"], str) and one["kennung"]):
             raise ReadingError(f"Eintrag {at}: erwartet werden nummer (Zahl), zitat (Text) und, wenn bekannt, seite (Zahl)")
-        out.append(Item(one["nummer"], " ".join(one["zitat"].split()), one.get("seite")))
+        out.append(Item(one["nummer"], " ".join(one["zitat"].split()), one.get("seite"),
+                        one.get("kennung") or ""))
     return out
 
 
@@ -282,6 +290,11 @@ class Lookup:
                 unread += self._unread(document)
             else:
                 read.append((self._form(found[0]["representation"]), document, *found))
+        if item.kennung:
+            read = [r for r in read if f"{r[1].sha256[:12]}-{r[2]['sha256'][:12]}" == item.kennung]
+            if not read:
+                item.said = "die genannte Fassung (kennung) liegt nicht unter dieser Adresse oder ist nicht prüfbar"
+                return
         read.sort(key=lambda r: (FORMS.index(r[0]), r[1].sha256, r[1].pointer))
         elsewhere: set[int] = set()
         for form, document, version, text, hidden in read:
@@ -300,6 +313,12 @@ class Lookup:
                 item.document, item.version, (item.start, item.end) = document, version["id"], places[0]
                 item.found_page = texts.page_of(text, item.start)
                 item.remark = "steht nur im Text des Registers, nicht im gespeicherten PDF" if better and form == "json" else ""
+                self._which_law(item, [r for r in read if source_text.quote_pattern(
+                    item.quote, r[2]["representation"]).search(r[3])])
+                if item.said:           # which text is meant comes first: nothing is said of the one read first
+                    return
+                if unread and not item.kennung:         # says nothing of whether it holds the words
+                    item.remark = "; ".join(filter(None, (item.remark, _unread_said(unread))))
                 obstacle = self._not_passable(document.sha256)
                 if obstacle:
                     item.said = "die Quelle darf nicht weitergegeben werden"
@@ -310,8 +329,25 @@ class Lookup:
         elif not read:
             item.said = NOT_CHECKABLE
         else:
-            item.said = NOT_THERE + (
-                f" ({unread} weitere Fassung nicht prüfbar)" if unread else "")
+            item.said = NOT_THERE + (f" ({_unread_said(unread)})" if unread else "")
+
+    def _which_law(self, item: Item, holding: list) -> None:
+        """An address of the law holds another text after a change. Words that stand in several stored texts of it, one of
+        them earlier law (``cases.prior_law``), hang nowhere until somebody says which is meant; words of earlier law are
+        said to be that."""
+        earlier = CaseStore(self.k.ctx).prior_law()
+        if len({r[1].sha256 for r in holding}) > 1 and any(r[1].sha256 in earlier for r in holding):
+            if any(m.start() < end and start < m.end() for _, _, version, text, hidden in holding
+                   for m in source_text.quote_pattern(item.quote, version["representation"]).finditer(text)
+                   for start, end in hidden):
+                item.said = NOT_CHECKABLE       # hidden in one of them, whichever was read first: none is named
+                return
+            item.said = "steht in mehreren gespeicherten Fassungen dieser Adresse; nenne mit kennung, welche gemeint ist: " + "; ".join(
+                f"{r[1].sha256[:12]}-{r[2]['sha256'][:12]} (" + (prior_law.version(earlier[r[1].sha256])
+                                                                 if r[1].sha256 in earlier else "nicht als bisheriges Recht")
+                + ")" for r in holding)
+        elif recht := earlier.get(item.document.sha256):
+            item.remark = f"bisheriges Recht, {prior_law.version(recht)}; heute kann dort ein anderer Text stehen"
 
     @staticmethod
     def _form(representation: str) -> str:

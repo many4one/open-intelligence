@@ -140,7 +140,7 @@ def _fields(one, what: str, needed: set[str], allowed: set[str]) -> dict:
 
 def plan_of(data) -> Plan:
     """The second file: ``{"quellen": [{"kuerzel", "name", "adresse", "datum"}], "zitate": [{"marke", "quelle", "zitat",
-    "seite"}]}``. ``datum`` is for papers of the register of lobbyists: the day in the paper, "" if it names none."""
+    "seite", "kennung"}]}``. ``datum`` is for papers of the register of lobbyists: the day in the paper, "" if it names none."""
     data = _fields(data, "die Datei", {"quellen", "zitate"}, {"quellen", "zitate"})
     if not all(isinstance(data[part], list) for part in data):
         raise ReadingError("quellen und zitate sind Listen")
@@ -170,7 +170,7 @@ def plan_of(data) -> Plan:
             day = found[0][2]
         sources[key] = Source(key, name, address, day, "datum" in one)
     for at, one in enumerate(data["zitate"], 1):
-        one = _fields(one, f"Zitat {at}", {"marke", "quelle"}, {"marke", "quelle", "zitat", "seite"})
+        one = _fields(one, f"Zitat {at}", {"marke", "quelle"}, {"marke", "quelle", "zitat", "seite", "kennung"})
         mark, source = one["marke"], one["quelle"]
         if not isinstance(mark, str) or not _KEY.fullmatch(mark) or mark in marks:
             raise ReadingError(f"Zitat {at}: die Marke fehlt, hat verbotene Zeichen oder steht schon da")
@@ -179,11 +179,13 @@ def plan_of(data) -> Plan:
         item = None
         if one.get("zitat") is not None:
             try:
-                item, = items_of([{"nummer": [*sources].index(source) + 1, "zitat": one["zitat"], "seite": one.get("seite")}])
+                item, = items_of([{"nummer": [*sources].index(source) + 1, "zitat": one["zitat"], "seite": one.get("seite"),
+                                   "kennung": one.get("kennung")}])
             except ReadingError:
-                raise ReadingError(f"Zitat {at} ({mark}): das Zitat ist Text aus mehreren Wörtern, die Seite eine Zahl") from None
-        elif one.get("seite") is not None:
-            raise ReadingError(f"Zitat {at} ({mark}): eine Seite ohne Zitat prüft niemand; lass sie weg")
+                raise ReadingError(f"Zitat {at} ({mark}): das Zitat ist Text aus mehreren Wörtern, die Seite eine Zahl, "
+                                   "die kennung Text") from None
+        elif one.get("seite") is not None or one.get("kennung") is not None:
+            raise ReadingError(f"Zitat {at} ({mark}): eine Seite oder kennung ohne Zitat prüft niemand; lass sie weg")
         marks[mark] = source, item
     return Plan(sources, marks)
 
@@ -220,7 +222,7 @@ class Build(flownotes.Lookup):
         self.sources = {key: replace(source, remarks=[]) for key, source in plan.sources.items()}
         self.lines = [flowown.SourceLine(n, s.name, s.address, (), 0, 0) for n, s in enumerate(self.sources.values(), 1)]
         self.used = list(dict.fromkeys(_MARK.findall(self.draft)))
-        self.items = {mark: Item(item.note, item.quote, item.page) for mark in self.used
+        self.items = {mark: Item(item.note, item.quote, item.page, item.kennung) for mark in self.used
                       if (item := plan.marks.get(mark, ("", None))[1])}
         self.problems: list[str] = []
         self.remarks: list[str] = []

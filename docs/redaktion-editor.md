@@ -31,8 +31,11 @@ sich Original und Kopie diese Ordner teilen.
 
 ## Kurz nachfragen und anderer Stil
 
-- **Kurz nachfragen** beantwortet eine Frage aus einer fertigen Recherche und bringt Zitate mit. „In meinen Text
-  übernehmen“ setzt ein Zitat an die Stelle, die du aussuchst.
+- **Kurz nachfragen** beantwortet eine Frage aus einer fertigen Recherche und bringt Zitate mit, bei einem
+  geänderten Gesetz „Bisher“ und „Neu“ getrennt. „In meinen Text übernehmen“ setzt ein Zitat an die Stelle, die du aussuchst.
+- Hat ein Gesetz sich geändert, zeigt die Recherche unter **Bisher und neu** den alten und den neuen Wortlaut. Beide kannst du
+  übernehmen; beim alten steht im Zitat, von welchem Tag die Fassung ist. Eine von Hand gespeicherte Seite nennt keinen Tag, weil
+  ihn niemand geprüft hat.
 - **Anderer Stil** schreibt den Artikel neu, zum Beispiel als Bericht oder Feuilleton.
 - Beides kostet Geld. Der erste Klick schätzt nur die Kosten. Erst der zweite sendet.
 

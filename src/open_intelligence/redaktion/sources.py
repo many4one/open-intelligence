@@ -103,7 +103,7 @@ def _memberships(cases) -> dict[str, list[dict]]:
     for case in cases.list():
         for member in cases.members(case["name"]):
             entry = {"name": case["name"], "title": case["title"], "status": member.status, "member": member.id,
-                     "role": member.role}
+                     "role": member.shown_role}
             if entry not in found.setdefault(member.sha256, []):
                 found[member.sha256].append(entry)
     return found

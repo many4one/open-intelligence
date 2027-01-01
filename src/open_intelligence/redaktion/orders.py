@@ -197,7 +197,9 @@ async def choose_place(request: Request):
     """Where the quote of an entry goes: into which flowing text, and after which part of it."""
     _, _, _, knowledge, orders = _orders(request)
     view = _shown_result(request, orders, knowledge)
-    entry = view.quoted(int(request.path_params["nr"]))
+    number, part = int(request.path_params["nr"]), request.query_params.get("teil", "")
+    view.quoted(number, part)
+    row = view.row(view.by[number])
     store, chosen, version, places, why, waiting = Articles(knowledge), None, None, [], None, False
     texts = store.flowing()
     if texts:
@@ -218,7 +220,8 @@ async def choose_place(request: Request):
                                   p["text"]).replace("**", "").rstrip()
                 places.append({"position": p["position"], "kind": p["kind"],
                                "text": said if len(said) <= 110 else f"{said[:55].rstrip()} … {said[-50:].lstrip()}"})
-    return _page(request, "take_quote.html.j2", row=view.row(entry), texts=texts, chosen=chosen, version=version,
+    return _page(request, "take_quote.html.j2", row={**row["bisher"], "nr": number} if part else row, part=part,
+                 texts=texts, chosen=chosen, version=version,
                  title=next((t["title"] for t in texts if t["slug"] == chosen), None), why=why, waiting=waiting,
                  places=places, hidden=HIDDEN, base=f"/auftraege/{request.path_params['id']}",
                  number=view.result["nummer"])
@@ -231,7 +234,7 @@ async def take_quote(request: Request):
     slug = str(form.get("text", ""))
     view = View(knowledge, orders.result(request.path_params["id"], _number(form, "ergebnis")))
     before = view.into_text(int(request.path_params["nr"]), slug, _number(form, "stelle"), actor=config.actor,
-                            basis=_number(form, "basis_version"))
+                            basis=_number(form, "basis_version"), part=str(form.get("teil", "")))
     return _back(f"/fliesstext/{slug}", "Zitat eingefügt. Die bisherige Fassung steht unter „Frühere Fassungen“.",
                  f"zitat-{len(_parts(before)[1])}")
 

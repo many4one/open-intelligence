@@ -64,7 +64,7 @@ Die wörtliche Aussage nennt im Übungsbestand den Dateinamen („Laut 02-stellu
 
 1. In der Redaktion **Rechercheaufträge** öffnen, Fall wählen, Frage eintragen, **In den Briefkasten legen**.
 2. Die Claude-Sitzung öffnen und sagen: „Hol die Aufträge ab.“ Claude liest die Dokumente des Falls in drei Lesegängen; danach liest ein Prüfer nach. Die Seite des Auftrags zeigt, wie weit es ist.
-3. Ist der Auftrag **fertig**, steht dort die Lesefassung. Über die Reiter kommst du zu denselben Einträgen nach Zeit, nach Beteiligten und nach Ergebnis. Jedes Zitat führt zur Stelle im Original.
+3. Ist der Auftrag **fertig**, steht dort die Lesefassung. Über die Reiter kommst du zu denselben Einträgen nach Zeit, nach Beteiligten und nach Ergebnis. **Bisher und neu** zeigt zu jeder Vorschrift den alten und den neuen Wortlaut, die amtliche Begründung und was es bedeutet. Fehlt der alte Wortlaut, steht dort, warum. Jedes Zitat führt zur Stelle im Original.
 4. **Text anlegen** macht daraus deinen eigenen Text. Du änderst und ergänzt ihn frei. Die Zitate bleiben fest; du kannst sie nur ganz herausnehmen.
 
 5. Neben jedem Zitat steht **In meinen Text übernehmen**, auch unter der Antwort auf eine Nachfrage. Du wählst deinen Text und die Stelle, dann **Zitat einfügen**. Es entsteht eine neue Version mit dem Zitat, die bisherige bleibt erhalten. Zwischen zwei Punkten einer Liste und im Teil „Was geprüft ist und was nicht“ kann kein Zitat stehen.

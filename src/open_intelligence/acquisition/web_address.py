@@ -338,6 +338,7 @@ class Reader:
                 missing = error.status is not None and 400 <= error.status < 500 and error.status != 429
                 if error.kind is FailureKind.BLOCKED_DESTINATION:
                     raise
+                self._note_pause(error)
                 rules = robots.Rules() if missing else robots.Rules(unreachable=True)
             if rules.crawl_delay is not None and rules.crawl_delay <= MAX_WAIT:
                 self.fetcher.intervals[host] = rules.crawl_delay
@@ -349,7 +350,8 @@ class Reader:
             raise NotFetched(PAUSED)
         rules, _ = self._rules(url)
         if rules.unreachable:
-            raise NotFetched("Die robots.txt der Seite ist nicht lesbar; ohne sie wird nichts geholt")
+            raise NotFetched("Die robots.txt der Seite ist nicht lesbar; ohne sie wird nichts geholt"
+                             + (f". {PAUSED}" if urllib.parse.urlsplit(url).hostname in self._paused else ""))
         if rules.crawl_delay is not None and not rules.crawl_delay <= MAX_WAIT:
             raise NotFetched(f"Die robots.txt verlangt {rules.crawl_delay:g} Sekunden Wartezeit; so lange wartet das "
                              "Programm nicht")
@@ -430,7 +432,8 @@ class Reader:
         reading.reservations = [r for r in found if not r.get("nur_andere")]
         reading.others_only = [r for r in found if r.get("nur_andere")]
         if not reading.problem and not readable and not reading.reservations:
-            reading.problem = UNREADABLE_RESERVATION
+            reading.problem = UNREADABLE_RESERVATION + (f". {PAUSED}" if any(
+                urllib.parse.urlsplit(url).hostname in self._paused for url in ways) else "")
         if not reading.problem:
             reading.described = described(fetched) if "<" in text else {}
             reading.fetched = fetched

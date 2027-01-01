@@ -29,7 +29,7 @@ kein Maß.
 | 1 | **Gegenprüfung vor der Freigabe** als fester Schritt, dessen Ergebnis beim Artikel steht | gebaut am 31.12.2026 |
 | 2 | **Arbeit sichern:** gemeinsamer PR des Branches `quellen/fragdenstaat` | Januar 2027; Hochladen, bezahlte Läufe und Merge nur auf ihr Wort |
 | 3 | **Sicherung der Daten:** erste Sicherung auf die externe Platte abwarten, dann das Zurückholen an einer Kopie ausprobieren | Sicherung läuft seit 31.12.2026 |
-| 4 | **„Was stand vorher im Gesetz?“** je Vorschrift: bisher, neu, Bedeutung | nicht begonnen |
+| 4 | **„Was stand vorher im Gesetz?“** je Vorschrift: bisher, neu, Bedeutung | gebaut am 31.12.2026; der alte Text wird je Fall mit ihrem Ja zur Liste geholt |
 | 5 | **Fehler, die beim Schreiben stören** | laufend; bekannt: irreführender Hinweis, wenn ein Zitat auf einer anderen PDF-Seite steht |
 
 Jeder Schritt beginnt mit ihrer Freigabe. Neue Artikel gehen vor.

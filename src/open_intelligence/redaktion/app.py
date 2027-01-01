@@ -490,8 +490,12 @@ async def home(request: Request):
     ctx, cases, knowledge = _stores(request.app.state.config)
     rows = cases.list()
     counts = knowledge.claim_counts()   # the numbers alone: no claim is read for this page (K3a)
+    earlier = cases.prior_law_counts()
     for row in rows:
         row["claims"] = counts.get(row["name"], 0)
+        if count := earlier.get(row["name"]):       # kept as hints, shown as what they are (``Member.shown_role``)
+            hints = row["members"].pop("hint", count) - count
+            row["members"] |= {"recht": count, **({"hint": hints} if hints > 0 else {})}
     return _page(request, "cases.html.j2", cases=rows, label=ctx.label, other=counts.get("", 0))
 
 
@@ -523,7 +527,7 @@ async def case_page(request: Request):
     # newer version of it
     shown = cases.members_shown(name, authority=knowledge.authority, members=listed_members)
     newer = versions.newer_shown(cases, shown, authority=knowledge.authority)
-    members = [{**s.as_dict(), "key": keys.get((m.sha256, m.pointer), ""), "method": m.found_by.method.value,
+    members = [{**s.as_dict(), "role": m.shown_role, "key": keys.get((m.sha256, m.pointer), ""), "method": m.found_by.method.value,
                 "review": reviews.get(m.id), "state": member_state(m, reviews.get(m.id)),
                 "newer": newer[m.id].as_dict() if m.id in newer else None, "mark": s.mark}
                for s in shown for m in (s.member,)]

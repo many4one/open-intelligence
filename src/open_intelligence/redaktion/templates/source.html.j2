@@ -16,7 +16,7 @@
 <tr><th>Schutzstufe</th><td>{{ level }}</td></tr>
 <tr><th>SHA-256</th><td><code>{{ retrieval.sha256 }}</code></td></tr>
 <tr><th>Themen</th><td>{% for t in topics %}<a href="/eintrag/{{ t.entry.id }}">{{ t.entry.title }}</a>{% if not loop.last %}, {% endif %}{% else %}keinem zugeordnet{% endfor %}</td></tr>
-<tr><th>Fälle</th><td>{% for c in cases %}<a href="/fall/{{ c.name }}">{{ c.name }}</a> <span class="muted">({{ {"hint": "Hinweis", "source": "Stellungnahme", "target": "Fassung"}[c.role] }}{% if c.status != "confirmed" %}, vorgeschlagen{% endif %})</span>{% if not loop.last %}, {% endif %}{% else %}keinem zugeordnet{% endfor %}</td></tr>
+<tr><th>Fälle</th><td>{% for c in cases %}<a href="/fall/{{ c.name }}">{{ c.name }}</a> <span class="muted">({{ {"hint": "Hinweis", "source": "Stellungnahme", "target": "Fassung", "recht": "Bisheriges Recht"}[c.role] }}{% if c.status != "confirmed" %}, vorgeschlagen{% endif %})</span>{% if not loop.last %}, {% endif %}{% else %}keinem zugeordnet{% endfor %}</td></tr>
 <tr><th>aufgenommen</th><td>{{ retrieval.stored_at[:19].replace("T", " ") }} von {{ meta.imported_by or retrieval.actor }}</td></tr>
 </table>
 <details class="karte" id="zuordnen"><summary>Themen und Fälle zuordnen <span class="muted">(ohne Kopie: dasselbe gespeicherte Original)</span></summary>

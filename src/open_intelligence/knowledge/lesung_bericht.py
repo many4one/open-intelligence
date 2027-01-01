@@ -131,6 +131,8 @@ def detail(reading: Reading, entries, *, title: str, stand: str, tools: str, not
            *_limits(reading, by), "",
            "Ob eine Regel schon vor einer Forderung in einer Fassung stand, rechnet das Programm aus den Daten aus.", "",
            *([f"**Hinweis:** {note}", ""] if note else []),
+           *(["Was vorher im Gesetz stand, zeigt die Redaktion unter „Bisher und neu“, nicht diese Auswertung.", ""]
+             if any(e.get("bisher") or e.get("bisher_fehlt") for e in rules) else []),
            "## Überblick", "", "| Ergebnis der Forderungen | Anzahl |", "|---|---|",
            *(f"| {label} | {len(grouped[key])} |" for key, label in GROUPS), ""]
 

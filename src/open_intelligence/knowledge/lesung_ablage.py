@@ -23,7 +23,7 @@ from open_intelligence.data import protection
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import fsync_directory
 from open_intelligence.knowledge import articles, flowown, flowtext, lesung_bericht
-from open_intelligence.knowledge.lesung import (CHECKED, KINDS, POSITIONS, PROVIDER_URL, QUOTED, RESULTS, SPEAKER, STANCES,
+from open_intelligence.knowledge.lesung import (CHECKED, KINDS, MISSING, POSITIONS, PROVIDER_URL, QUOTED, RESULTS, SPEAKER, STANCES,
                                                 Reading, ReadingError, Repeats)
 from open_intelligence.knowledge.store import KnowledgeError
 
@@ -39,7 +39,8 @@ _KENNUNG = re.compile(r"[0-9a-f]{12}-[0-9a-f]{12}")
 _TEXTS = ("aussage", "bedeutung", "sprecher", "vorschrift", "gesucht", "thema", "datum")
 # What is kept of an entry, by its type. Nothing else reaches the file: it could be wording nobody looks for there.
 _COMMON, _PLACE = {"nr", "typ", "thema", "aussage", "pruefung"}, {"kennung", "start", "ende"}
-KEPT = {"regelung": _COMMON | _PLACE | {"vorschrift", "bedeutung", "begruendung_nr", "erstmals"},
+KEPT = {"regelung": _COMMON | _PLACE | {"vorschrift", "bedeutung", "begruendung_nr", "erstmals", "bisher",
+                                             "bisher_fehlt"},
         "vorgang": _COMMON | _PLACE, "abgleich": _COMMON | {"position_nr", "regelung_nrn", "ergebnis"},
         "fehlen": _COMMON | {"gesucht"},
         **{kind: _COMMON | _PLACE | {"sprecher", "sprecher_beleg", "art", "anlage", "datum"} for kind in POSITIONS}}
@@ -431,10 +432,17 @@ class Orders:
         def placed(item: dict) -> dict:
             _, start, end = reading.locate(item)
             return {"kennung": item["kennung"], "start": start, "ende": end}
-        kept = {k: v for k, v in e.items() if k in KEPT[e["typ"]] and k != "erstmals"}
+        kept = {k: v for k, v in e.items() if k in KEPT[e["typ"]] and k not in ("erstmals", "bisher", "bisher_fehlt")}
         if e["typ"] in QUOTED:
             kept.update(placed(e))
-        return {**kept, "erstmals": placed(e["erstmals"])} if e["typ"] == "regelung" else kept
+        if e["typ"] != "regelung":
+            return kept
+        if e.get("bisher"):
+            kept["bisher"] = placed(e["bisher"])
+        if missing := e.get("bisher_fehlt"):
+            kept["bisher_fehlt"] = {"art": missing["art"], **(placed(missing) if MISSING[missing["art"]] else
+                                                              {"gesucht": missing["gesucht"]})}
+        return {**kept, "erstmals": placed(e["erstmals"])}
 
     # -- results --------------------------------------------------------------------------------------
 
@@ -509,6 +517,18 @@ def _well_formed(entries) -> bool:
     if len(by) != len(entries):
         return False
 
+    def before(old, missing) -> bool:
+        """Whether what is kept of the law before a rule is a place, or says why there is none; never both."""
+        if old is not None:
+            return missing is None and placed(old) and set(old) == {"kennung", "start", "ende"}
+        if missing is None:
+            return True
+        if not isinstance(missing, dict) or not isinstance(missing.get("art"), str) or missing["art"] not in MISSING:
+            return False
+        if MISSING[missing["art"]]:
+            return placed(missing) and set(missing) == {"art", "kennung", "start", "ende"}
+        return set(missing) == {"art", "gesucht"} and isinstance(missing["gesucht"], str)
+
     def kind(number, kinds) -> bool:
         return type(number) is int and by.get(number, {}).get("typ") in kinds
     for e in entries:
@@ -525,7 +545,8 @@ def _well_formed(entries) -> bool:
             return False
         if typ == "regelung" and not (placed(e.get("erstmals")) and set(e["erstmals"]) == {"kennung", "start", "ende"} and
                                       (e.get("begruendung_nr") is None
-                                       or kind(e["begruendung_nr"], ("vorgang",)))):
+                                       or kind(e["begruendung_nr"], ("vorgang",)))
+                                      and before(e.get("bisher"), e.get("bisher_fehlt"))):
             return False
         if typ == "abgleich" and not (kind(e.get("position_nr"), POSITIONS) and e.get("ergebnis") in RESULTS
                                       and isinstance(rules, list) and all(kind(n, ("regelung",)) for n in rules)):

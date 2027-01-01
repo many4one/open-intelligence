@@ -26,6 +26,8 @@ not blocked, every copy permits reading, not withdrawn). Otherwise nothing is sa
 even that it exists; the member itself is shown and handled as before. A notice names the member's number and
 label, dates and SHA-256 prefixes, never a wording.
 
+A member that holds earlier law (``cases.prior_law``) has no newer version: it is in the case because it is the older one.
+
 Known limit: only the newest stored retrieval of each record is looked at. If it may not be shown here, an older
 but still newer version that may is not named either.
 """
@@ -162,6 +164,8 @@ def newer(cases, member, *, authority, cache: dict | None = None, part: dict | N
 
 def _newer(cases, member, authority, cache: dict, part: dict | None) -> Newer | None:
     ctx = cases.ctx
+    if member.recht:        # earlier law is meant to be the older text (``cases.prior_law``)
+        return None
     # the member itself must be showable here now; otherwise nothing is said about any version of it
     if ctx.show_state(member.sha256, (Operation.READ,), authority=authority) != "ok":
         return None
