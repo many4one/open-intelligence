@@ -27,10 +27,11 @@ import uuid
 from open_intelligence.cases.store import CaseStore
 from open_intelligence.data import scope
 from open_intelligence.data.original_store import StoreError
-from open_intelligence.knowledge import articles as texts_of_articles, flowtext
+from open_intelligence.knowledge import articles as texts_of_articles, booklength, flowtext
 from open_intelligence.knowledge.articles import HIDDEN, not_asked
 from open_intelligence.knowledge.filing import FOLDER, address_from
 from open_intelligence.knowledge.flowcheck import Checks
+from open_intelligence.knowledge.citations import LINK
 from open_intelligence.knowledge.lesung import ReadingError, Repeats
 from open_intelligence.knowledge.lesung_ablage import FOLDER as TRAY, Orders, _now
 from open_intelligence.knowledge.store import KnowledgeError
@@ -47,6 +48,11 @@ ABOUT = {"titel": ("der Titel", 150, False, False), "untertitel": ("der Untertit
 CHAPTER = {"titel": ("der Arbeitstitel", 150, False, False), "worum": ("das Feld „Worum geht es?“", 1_000, True, True),
            "notiz": ("das Feld „Was fehlt noch?“", 2_000, True, True)}
 NUMBERED = ("ja", "nein")
+# how the printed book names a source (``citations``): {the web address of the source: these, ``link``, ``stellen`` and ``seit``}
+SOURCE = {"kurz": ("die Kurzform", 200, True, False), "voll": ("die vollständige Angabe", 600, True, False)}
+PLACE = ("die Stelle in der Quelle", 80, True, False)
+SIZE = {"umfang": "", "format": "sachbuch"}       # at most so many printed pages, in this format (``booklength``)
+MAX_SOURCES, MAX_PLACES, MAX_EDITIONS = 2_000, 500, 20
 BOOK_TEXT, WEB_TEXT = TEXTS = ("artikel", "webtext")      # the two texts a chapter can have
 PLANNED, EMPTY, DRAFT, RELEASED, WITHDRAWN = "geplant", "ohne_text", "entwurf", "freigegeben", "zurueckgezogen"
 LAPSED, UNCHECKED, LOST = "gilt_nicht", "nicht_pruefbar", "text_fehlt"
@@ -84,6 +90,11 @@ def _pages(value) -> str:
     return str(int(text)) if text else ""
 
 
+def _size(pages: str, form: str) -> bool:
+    return form in booklength.FORMATS and (not pages or bool(re.fullmatch("[1-9][0-9]{1,2}", pages))
+                                           and booklength.MIN_PAGES <= int(pages) <= booklength.MAX_PAGES)
+
+
 def _well_formed(data: dict) -> bool:
     """Whether a file has the shape this module gives it."""
     def words(one: dict, rules: dict) -> bool:
@@ -95,7 +106,20 @@ def _well_formed(data: dict) -> bool:
             and all(isinstance(one.get(text), str) for text in TEXTS) and one.get("nummer") in NUMBERED and one.get("web") in NUMBERED \
             and not (one["webtext"] and one["web"] == "nein") \
             and isinstance(one.get("seit"), str) and isinstance(one.get("seiten"), str) and bool(re.fullmatch("(?:[1-9][0-9]{0,2})?", one["seiten"]))
-    kept = data.get("kapitel")
+    def source(one) -> bool:
+        return isinstance(one, dict) and words(one, SOURCE) and one.get("link") in LINK and isinstance(one.get("seit"), str) \
+            and isinstance(one.get("stellen"), dict) and len(one["stellen"]) <= MAX_PLACES \
+            and all(isinstance(text, str) and 0 < len(text) <= PLACE[1] for text in one["stellen"].values())
+
+    def edition(one) -> bool:
+        return isinstance(one, dict) and all(isinstance(one.get(name), str) for name in ("am", "ordner", "manifest_sha256", "inhalt")) \
+            and isinstance(one.get("kapitel"), list) and all(isinstance(uid, str) for uid in one["kapitel"])
+    kept, sources, editions = data.get("kapitel"), data.get("quellen"), data.get("ausgaben")
+    if not isinstance(sources, dict) or len(sources) > MAX_SOURCES or not all(map(source, sources.values())) \
+            or not isinstance(editions, list) or len(editions) > MAX_EDITIONS or not all(map(edition, editions)):
+        return False
+    if not isinstance(data.get("umfang"), str) or not isinstance(data.get("format"), str) or not _size(data["umfang"], data["format"]):
+        return False
     return words(data, ABOUT) and isinstance(data.get("seit"), str) and type(data.get("stand")) is int and isinstance(kept, list) and len(kept) <= MAX_CHAPTERS \
         and all(map(chapter, kept)) and len({one["id"] for one in kept}) == len(kept)
 
@@ -126,6 +150,7 @@ class Books:
             data = {}
         if data is None:
             raise KnowledgeError("dieses Buch gibt es hier nicht")
+        data = {"quellen": {}, "ausgaben": [], **SIZE, **data}      # a book kept before it could be handed out
         if not _well_formed(data):
             raise KnowledgeError("die Datei dieses Buches ist nicht lesbar; sie bleibt unverändert liegen")
         return {**data, "id": book}
@@ -226,7 +251,7 @@ class Books:
         with self._alone():
             self._one_of_its_name(kept["titel"])
             book = uuid.uuid4().hex
-            self._write({"id": book, "stand": 0, **kept, "seit": _now(), "kapitel": []}, actor=actor, new=True)
+            self._write({"id": book, "stand": 0, **kept, "seit": _now(), "kapitel": [], "quellen": {}, "ausgaben": [], **SIZE}, actor=actor, new=True)
         return book
 
     def change(self, book: str, stand: int, *, fresh: bool = False, actor: str, **given) -> None:
@@ -236,6 +261,34 @@ class Books:
             if kept["titel"] != there["titel"]:
                 self._one_of_its_name(kept["titel"], book)
             there.update(kept, **({"seit": _now()} if fresh else {}))
+
+    def name_source(self, book: str, stand: int, source: dict, places: dict[str, str], *, link: str, actor: str, **given) -> None:
+        """How the printed book names ``source`` (one of ``citations``, as the page showed it): ``kurz`` in a note, ``voll`` in the list,
+        ``places`` the paragraphs of a law and the pages whose printed number is not known. What equals the proposal is not kept, so a better proposal counts later. Everything typed for
+        the source stands in the one form, so what is kept was read now, unless some of it is covered."""
+        with self._changing(book, stand, actor=actor) as there:
+            before = there["quellen"].get(source["key"], {**dict.fromkeys(SOURCE, ""), "stellen": {}, "seit": _now()})
+            rules = {**SOURCE, **{f"stelle {at}": PLACE for at in places}}
+            old = {**{name: before[name] for name in SOURCE}, **{f"stelle {at}": before["stellen"].get(at, "") for at in places}}
+            if link not in LINK:
+                raise KnowledgeError("sage, ob die Webadresse gedruckt wird")
+            kept = self._taken({**given, **{f"stelle {at}": text for at, text in places.items()}}, rules, old)
+            covered = HIDDEN in self._covered(old, self.articles._hidden_texts()).values()
+            for name in SOURCE:
+                kept[name] = "" if kept[name] == source[f"{name}_auto"] else kept[name]
+            there["quellen"][source["key"]] = {
+                **{name: kept[name] for name in SOURCE}, "link": link, "seit": before["seit"] if covered else _now(),
+                "stellen": {at: kept[f"stelle {at}"] for at in places if kept[f"stelle {at}"]}}    # of a note that is gone: dropped
+            if len(there["quellen"]) > MAX_SOURCES or len(places) > MAX_PLACES:
+                raise KnowledgeError("so viele Quellen kann ein Buch nicht haben")
+
+    def resize(self, book: str, stand: int, *, pages: str, form: str, actor: str) -> None:
+        """How many printed pages the book may have at most ("": not said) and in which format."""
+        pages = pages.strip()
+        if not _size(pages, form):
+            raise KnowledgeError(f"ein gedrucktes Buch hat {booklength.MIN_PAGES} bis {booklength.MAX_PAGES} Seiten; wähle auch eines der beiden Formate")
+        with self._changing(book, stand, actor=actor) as there:
+            there.update(umfang=pages, format=form)
 
     # -- chapters -----------------------------------------------------------------------------------------------------------------
 
@@ -281,7 +334,7 @@ class Books:
                 name = without_prefix(titles[slug])
                 given = {"titel": name if len(name) <= CHAPTER["titel"][1] else name[:CHAPTER["titel"][1] - 1].rstrip() + "…"}
                 # the words are as old as the article: a later version may have kept them
-                new.append({**one, **self._taken(given, CHAPTER), "seit": min(v["created_at"] for v in self.articles.versions(slug))})
+                new.append({**one, **self._taken(given, CHAPTER), "seit": self.articles.begun(slug)})
             if not new:
                 raise KnowledgeError("wähle mindestens einen Artikel aus")
             self._insert(there, at, new)
@@ -355,7 +408,7 @@ class Books:
         made: list[str] = []
         try:
             yield made
-        except (KnowledgeError, ReadingError) as error:
+        except (KnowledgeError, ReadingError, StoreError) as error:
             if not made:
                 raise
             raise KnowledgeError(f"der Text „{made[0]}“ ist angelegt und steht unter „Artikel“, gehört aber noch nicht zum Kapitel. Lade die "
@@ -414,6 +467,83 @@ class Books:
                     self._write(there, actor=actor)
             orders.place(case, question, actor=actor, article=slug)
         return slug
+
+    def shorten(self, book: str, stand: int, chapter: str, case: str, length: dict, *, actor: str) -> tuple[str, int]:
+        """Put an order into the tray to shorten the text of the chapter to ``length`` (one of ``booklength.plan``). An article for the
+        site stays as it is: the chapter gets a version of its own for the book, and the article becomes its Webfassung. What comes back
+        is a new version that the person takes or leaves. A released text gets a draft of the same words for it. Returns the slug of the text and the
+        state the book has now."""
+        orders = self._orders()
+        with self._alone():
+            there = self._read(book)
+            if there["stand"] != stand:
+                raise KnowledgeError(CHANGED)
+            one = there["kapitel"][self._at(there, chapter)]
+            how = self._standing(one[BOOK_TEXT], self.articles._hidden_texts())
+            if how["stand"] not in (DRAFT, RELEASED):
+                raise KnowledgeError("kürzen geht nur bei einem Entwurf oder einer freigegebenen Fassung")
+            if how["nur_buch"] is None or how["warnen"]:
+                raise KnowledgeError("der Titel des Textes ist gerade verdeckt, oder „Buch:“ fehlt darin")
+            if self._order_for(how["slug"], orders, orders.all()[0]):
+                raise KnowledgeError("zu diesem Text liegt schon ein Auftrag im Briefkasten, oder sein Ergebnis wartet auf dich")
+            question = self._shorter(there, one, length)
+            self._not_aged(there["seit"], "zum Buch")
+            self._not_aged(one["seit"], "des Kapitels")
+            orders.may_be_asked(case, question)
+            slug = how["slug"]
+            self._may_be_read(slug, case, orders)
+            if not how["nur_buch"]:
+                with self._naming() as made:
+                    slug = self._for_the_book(one, how["slug"], orders, made, actor=actor)
+                    self._write(there, actor=actor)
+                    there["stand"] += 1
+            elif how["stand"] == RELEASED:      # only a draft goes to a session; the release stays with the version it was given for
+                version, _, body = self.articles.editable(slug)      # a text with a hidden place does not stand as released
+                end = "\n" if body.endswith("\n\n") else "\n\n"      # the same words; a version has to differ from the one before, here by an empty line
+                self.articles.save(slug, body.rstrip("\n") + end, actor=actor, basis=version["number"])
+            try:
+                orders.place(case, question, actor=actor, article=slug, shorten=True)
+            except Exception as error:
+                error.stand = there["stand"]        # the book may have gone on: it has a text of its own for the chapter now
+                raise
+        return slug, there["stand"]
+
+    def _may_be_read(self, slug: str, case: str, orders: Orders) -> None:
+        """Refuse before anything is made what ``Orders.hand_out`` would refuse afterwards: a text that used something hidden now, in any
+        version, or is from before a deletion. The rule itself stays there and is asked again."""
+        _, packed, _, _ = orders.packed(slug)
+        if any(state["hidden"] for state in self.k.rests_on(self.articles.cited_ever(slug)).values()) \
+                or Repeats(self.k, case, self.articles.begun(slug))(packed.unpack(packed.text)):
+            raise KnowledgeError("dieser Text enthält oder enthielt etwas Gesperrtes, oder das lässt sich gerade nicht prüfen; er geht an keine Claude-Sitzung")
+
+    @staticmethod
+    def _shorter(there: dict, one: dict, length: dict) -> str:
+        return "\n\n".join([
+            f"Kürze dieses Buchkapitel: „{without_prefix(one['titel'])}“.",
+            f"Buch: {there['titel']}" + (f"\nLeitfrage: {there['leitfrage']}" if there["leitfrage"] else ""),
+            f"Gedruckt hat das Kapitel geschätzt {length['heute']} Seiten, es soll höchstens {length['ziel']} haben. Der laufende Text hat etwa "
+            f"{length['zeichen']} Zeichen und darf höchstens etwa {length['hoechstens']} haben, ohne die Nummern der Fußnoten gezählt.",
+            "Streiche zuerst Wiederholungen, dann Nebengedanken und zusätzliche Beispiele. Jede Hauptaussage, jede Einschränkung und jede "
+            "Gegenstimme bleibt. Nichts Neues kommt dazu. Mit einem gestrichenen Satz fallen auch seine Fußnoten und sein festes Zitat weg.",
+            "Der Titel beginnt mit „Buch:“."])
+
+    def _for_the_book(self, one: dict, slug: str, orders: Orders, made: list[str], *, actor: str) -> str:
+        """A version for the book of the article ``slug``, which becomes the Webfassung of the chapter. It keeps the past of
+        the article (``Articles.copy``)."""
+        if one[WEB_TEXT]:
+            raise KnowledgeError("dieses Kapitel hat schon eine Webfassung; löse sie zuerst vom Kapitel")
+        version, _, seo, _ = orders.packed(slug)
+        number = version["number"]
+        taken, lost = orders.taken(slug, number)
+        if taken or lost or any(v["origin"] == "imported" and str(v["source_name"] or "").startswith("Rechercheauftrag ") for v in self.articles.versions(slug)):
+            raise KnowledgeError("in diesem Artikel stecken Ergebnisse aus einem Rechercheauftrag. Ihre Sperren wirken nur in ihm selbst, darum "
+                                 "lässt er sich nicht als Buchfassung übernehmen. Lege ein eigenes Kapitel an und lass es recherchieren")
+        name, title = self._free(address_from(without_prefix(version["title"]))), PREFIX + without_prefix(version["title"])
+        body = flowtext.with_seo(re.sub(r"(?m)^# .*$", lambda _: f"# {title}", version["body"], count=1), {**seo, "adresse": name})
+        self.articles.copy(slug, name, title=title, body=body, actor=actor)
+        made.append(name)
+        one[WEB_TEXT], one["web"], one[BOOK_TEXT] = one[BOOK_TEXT], "ja", self.articles.article(name)["uid"]
+        return name
 
     def _not_aged(self, since: str, of: str) -> None:
         """Refuse words from before a deletion that nobody can compare any more, as the tray does (``Repeats``). In every case: an

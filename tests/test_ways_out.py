@@ -78,6 +78,7 @@ INVENTORY = {
     "knowledge/articles.py": {"write": 1},
     "knowledge/lesung_ablage.py": {"write": 6},
     "knowledge/collections.py": {"write": 4},
+    "knowledge/bookexport.py": {"write": 5},
     "knowledge/export.py": {"write": 5},
     "knowledge/filing.py": {"write": 1},
     "knowledge/flowexport.py": {"write": 4},

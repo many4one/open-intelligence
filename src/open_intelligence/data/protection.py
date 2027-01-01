@@ -87,8 +87,9 @@ EXEMPT = "not decided, for the reason noted"
 # connection or answers an HTTP request belongs to an entry here or to the list of places that stay inside
 # (tests/test_ways_out.py); a new one fails that test until it is entered.
 WAYS = (
-    WayOut(1, "article export", ("knowledge/export.py", "knowledge/flowexport.py"), DECIDED,
-           "a flowing text goes out as a package for the public site, through the same staging and decision"),
+    WayOut(1, "article export", ("knowledge/export.py", "knowledge/flowexport.py", "knowledge/bookexport.py"), DECIDED,
+           "a flowing text goes out as a package for the public site, and the released chapters of a book with their notes, "
+           "through the same staging and decision"),
     WayOut(2, "collection export", ("knowledge/collections.py",), DECIDED),
     WayOut(3, "case package", ("cases/package.py",), DECIDED),
     WayOut(4, "compare pages (the operator's local view)", ("comparison/pages.py",), DECIDED,
@@ -204,6 +205,7 @@ RESOLVERS = {
     "article_version": ("open_intelligence.knowledge.subjects", "ArticleVersionSubject"),
     "collection_version": ("open_intelligence.knowledge.subjects", "CollectionVersionSubject"),
     "claims": ("open_intelligence.knowledge.subjects", "ClaimsSubject"),
+    "book": ("open_intelligence.knowledge.subjects", "BookSubject"),
     "case": ("open_intelligence.cases.subjects", "CaseSubject"),
 }
 _RESOLVER = object()   # handed to subject classes by their module; a subject built without it is refused there

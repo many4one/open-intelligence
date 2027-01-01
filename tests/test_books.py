@@ -874,4 +874,5 @@ def requests_of_the_books() -> list[tuple]:
         ("POST /buecher", lambda w: ("/buecher", BOOK)),
         ("GET /buecher/{id}", lambda w: (book(w)[0], None)),
         ("POST /buecher/{id}", written),
+        ("GET /buecher/{id}/ausgabe", lambda w: (f"{book(w)[0]}/ausgabe", None)),
         ("GET /buecher/{id}/lesen", lambda w: (f"{book(w)[0]}/lesen?ansicht=druck", None)))]

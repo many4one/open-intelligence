@@ -183,7 +183,7 @@ class Checks:
         """``text`` for the session: decided for the whole draft, recorded, then returned. ``read``: the stored texts it was made
         from (``_quote``); ``more``: other words that must repeat nothing hidden either, now and when it goes out."""
         since, subject, material = draft
-        begun = self.articles._raw_version(slug, 1)["created_at"]       # a later version may have kept the words
+        begun = self.articles.begun(slug)       # a later version may have kept the words
 
         def repeats() -> bool:
             asked = self._repeats(slug)

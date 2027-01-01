@@ -137,6 +137,23 @@ dazu:
   nach denen Leute suchen. Gibt es auch einen Auftrag für das Kapitel im Buch, erledige ihn zuerst und warte, bis die Bedienperson ihn
   übernommen hat. Den Kurznamen des Buchtextes nennt dir die Bedienperson. Du liest ihn mit `lesung_cli gegenpruefung KURZNAME --alles`, solange er ein Entwurf ist. Beide Texte dürfen sich nicht widersprechen.
 
+### Ein Auftrag, ein Buchkapitel zu kürzen
+
+Beginnt die Frage mit „Kürze dieses Buchkapitel“, soll das gedruckte Buch weniger Seiten haben. Der Auftrag nennt Seiten und Zeichen.
+
+- **Lies zuerst das ganze Kapitel.** Streiche Wiederholungen, dann Nebengedanken und zusätzliche Beispiele. Straffe danach Sätze. Hauptaussagen,
+  Einschränkungen, Gegenstimmen und Unsicherheiten bleiben. Aus „könnte“ wird nie „wird“.
+- **Nichts Neues:** keine Aussage, keine Zahl, keine Quelle, die nicht schon da steht. Verbindest du zwei Sätze, behalten beide ihre Fußnoten.
+- Fußnoten und feste Zitate fallen nur zusammen mit dem Satz weg, den sie belegen. `[[E…]]` bleibt immer, auch die Quellenliste; nicht mehr
+  gebrauchte Quellen lässt das Buch selbst weg. Die Nummern der übrigen Fußnoten bleiben, wie sie sind.
+- Die Überschrift beginnt weiter mit „Buch:“.
+- **Nachzählen:** Gezählt wird der laufende Text samt den Worten der Autorin hinter `[[E…]]`, aber ohne Fußnoten, Tabellen, Bilder, feste Zitate,
+  Überschriften und Quellenliste. Geht es nicht ohne Verlust, gib lieber ein
+  etwas zu langes Kapitel ab und sag der Bedienperson, was sonst wegfiele.
+- Abgabe wie bei einem Artikel. Die Liste der Einträge ist immer leer: eine Datei mit `[]`. Angenommen wird der Text nur, wenn er kürzer
+  wurde, keine neue Zahl enthält und unveränderte Sätze ihre Fußnoten behalten. Jeden umformulierten Satz zeigt die Redaktion der Autorin als ungeprüft an; formuliere darum nur um, wo es nötig ist.
+- Danach noch einmal alt gegen neu lesen und der Bedienperson nennen, welche Gedanken weggefallen sind. Rate zu einer neuen Gegenprüfung vor der Freigabe.
+
 ### Zitate an die Fußnoten eines Artikels hängen
 
 1. Schreibe die Zitate in eine Datei: `[{"nummer": 12, "zitat": "…", "seite": 5}]`. `nummer` ist die Nummer im

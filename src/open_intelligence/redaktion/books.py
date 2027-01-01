@@ -16,12 +16,15 @@ from open_intelligence.data import protection
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeError
 from open_intelligence.documents.source_text import OriginalError
-from open_intelligence.knowledge import books, flowtext
+from open_intelligence.knowledge import booklength, books, flowtext
 from open_intelligence.knowledge.articles import HIDDEN, Articles
+from open_intelligence.knowledge.bookexport import PURPOSE, Editions
 from open_intelligence.knowledge.books import Books
+from open_intelligence.knowledge.citations import MAX_LINK
+from open_intelligence.knowledge.export import ExportError
 from open_intelligence.knowledge.lesung import ReadingError
 from open_intelligence.knowledge.store import KnowledgeError
-from open_intelligence.redaktion.app import Config, InputError, _back, _number, _page, _stores
+from open_intelligence.redaktion.app import Config, InputError, _back, _busy, _number, _page, _stores
 from open_intelligence.redaktion.editor import print_parts
 from open_intelligence.redaktion.messages import german
 from open_intelligence.redaktion.orders import STATES, _page_of, _parts, _quotes, _with_notes, as_html, flow_of, without_title
@@ -40,8 +43,12 @@ FETCH = "Sage jetzt in der Claude-Sitzung: „Hol die Aufträge ab.“"
 def _books(request: Request) -> tuple[Config, Articles, Books]:
     """With the authority to refer to sources: whether a release holds asks for it, and so does what a person types."""
     config: Config = request.app.state.config
-    articles = Articles(_stores(config, reference=True)[2])
-    return config, articles, Books(articles, config.order_dir.parent)
+    store = _store(config)
+    return config, store.articles, store
+
+
+def _store(config: Config) -> Books:
+    return Books(Articles(_stores(config, reference=True)[2]), config.order_dir.parent)
 
 
 @_page_of
@@ -118,6 +125,24 @@ async def change_book(request: Request):
     elif was == "schreiben":
         slug = store.write(*of, chapter, which=which, actor=config.actor)
         return _back(f"/fliesstext/{slug}", "Der Text ist angelegt, bisher nur mit Überschrift. Du kannst ihn jetzt schreiben.")
+    elif was == "umfang":
+        store.resize(*of, pages=str(form.get("umfang", "")), form=str(form.get("format", "")), actor=config.actor)
+        return _back(f"/buecher/{book}/ausgabe", "Die Länge ist gespeichert.", "laenge")
+    elif was == "kuerzen":
+        placed, refused = Editions(store).shorten(*of, str(form.get("fall", "")), actor=config.actor)
+        if not placed:
+            raise InputError("kein Auftrag abgelegt: " + "; ".join(map(_reason, refused)))
+        said = f"{'Ein Auftrag liegt' if placed == 1 else f'{placed} Aufträge liegen'} im Briefkasten. {FETCH}"
+        return _back(f"/buecher/{book}/ausgabe", said + (" Nicht abgelegt: " + "; ".join(map(_reason, refused)) if refused else ""), "laenge")
+    elif was == "quelle":
+        return _name_source(config, store, of, form)
+    elif was == "ausgeben":
+        try:
+            job = request.app.state.jobs.start("book", f"buch-{book}", PURPOSE, of[1],
+                                               lambda progress: Editions(_store(config)).export(*of, config.export_dir, actor=config.actor, progress=progress))
+        except RuntimeError:
+            raise InputError("dieses Buch wird gerade schon ausgegeben; warte, bis das fertig ist") from None
+        return _back(f"/buecher/{book}/ausgabe?auftrag={job.id}", "Die Ausgabe ist gestartet.")
     else:
         raise InputError("das geht hier nicht")
     return _back(f"/buecher/{book}", said, place)
@@ -139,6 +164,60 @@ def _research_all(store: Books, book: str, chapter: str, case: str, web: bool, a
             continue
         return f"{'Der Auftrag für die Webfassung' if placed else 'Der Rechercheauftrag'} ließ sich nicht ablegen: {why}"
     return f"{'Zwei Aufträge liegen' if placed == 2 else 'Der Auftrag liegt'} im Briefkasten. {FETCH}"
+
+
+# -- for the press ------------------------------------------------------------------------------------------------------------
+
+def _name_source(config: Config, store: Books, of: tuple[str, int], form):
+    shown = Editions(store).shown(of[0])
+    source = next((one for one in shown["quellen"] if one["key"] == str(form.get("quelle", ""))), None)
+    if source is None:
+        raise InputError("diese Quelle gibt es im Buch nicht mehr; lade die Seite neu")
+    asked = {note["ort"] for notes in shown["anmerkungen"].values() for note in notes if note["ort"] and note["quelle"] == source["kennung"]}
+    places = {str(ort): str(text) for ort, text in zip(form.getlist("ort"), form.getlist("stelle"), strict=False) if str(ort) in asked}
+    if asked != set(places):
+        raise InputError("die Anmerkungen haben sich geändert; lade die Seite neu")
+    store.name_source(*of, source, places, link=str(form.get("link", "")), actor=config.actor, **{name: str(form.get(name, "")) for name in books.SOURCE})
+    return _back(f"/buecher/{of[0]}/ausgabe", "Die Quellenangabe ist gespeichert.", "quellen")
+
+
+@_page_of
+async def press_page(request: Request):
+    """What the printed book says about its sources, what is still missing, and the button that hands it out."""
+    _, _, store = _books(request)
+    book = request.path_params["id"]
+    if wanted := request.query_params.get("auftrag"):
+        job = request.app.state.jobs.get(wanted)
+        if job is None or job.slug != f"buch-{book}":
+            raise InputError("diese Ausgabe ist nicht bekannt (vielleicht wurde die Redaktion neu gestartet)")
+        if job.running:
+            return _page(request, "book_press_job.html.j2", job=job, book=book)
+        if isinstance(job.error, sqlite3.OperationalError):
+            return await _busy(request, job.error)
+        if isinstance(job.error, ExportError | KnowledgeError | ReadingError | StoreError | CaseError | ScopeError | ValueError | OSError):
+            reasons = job.error.obstacles if isinstance(job.error, ExportError) else [str(job.error)]
+            return _page(request, "error.html.j2", code=400, error="Das Buch wurde nicht ausgegeben: " + "; ".join(map(_reason, reasons[:8])),
+                         back=f"/buecher/{book}/ausgabe", kept=[])
+        if job.error is not None:
+            raise job.error
+        return _back(f"/buecher/{book}/ausgabe", f"Das Buch für Denkgut liegt in {job.result['out_dir']}. Gedruckt oder veröffentlicht ist damit noch nichts.")
+    shown = Editions(store).shown(book)
+    places: dict[str, dict[str, dict]] = {}
+    for one in shown["buch"]["kapitel"]:
+        for note in shown["anmerkungen"].get(one["id"], ()):
+            if note["ort"]:
+                place = places.setdefault(note["quelle"], {}).setdefault(note["ort"], {**note, "bei": []})
+                place["bei"].append(f"{one['nr'] + '. ' if one['nr'] else ''}{one['titel']}, {note.get('nummer') or note.get('zitat')}")
+    return _page(request, "book_press.html.j2", **shown, stellen=places, limits=books.SOURCE, place=books.PLACE, max_link=MAX_LINK,
+                 formate=booklength.FORMATS, grenzen=(booklength.MIN_PAGES, booklength.MAX_PAGES), cases=CaseStore(store.k.ctx).list(),
+                 external=protection.allows(store.k.ctx.protection, protection.Endpoint.EXTERNAL),
+                 gruende=[_reason(one) for one in shown["hindernisse"]])
+
+
+def _reason(text: str) -> str:
+    """A reason in German; the name of a chapter may stand before it."""
+    name, sign, reason = text.partition(": ")
+    return german(text) if german(text) != text or not sign else f"{name}: {german(reason)}"
 
 
 # -- the texts one after the other ------------------------------------------------------------------------------------------
@@ -183,4 +262,4 @@ async def read_book(request: Request):
 def routes() -> list[Route]:
     return [Route("/buecher", books_page), Route("/buecher", create_book, methods=["POST"]),
             Route("/buecher/{id}", book_page), Route("/buecher/{id}", change_book, methods=["POST"]),
-            Route("/buecher/{id}/lesen", read_book)]
+            Route("/buecher/{id}/lesen", read_book), Route("/buecher/{id}/ausgabe", press_page)]

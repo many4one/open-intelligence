@@ -1777,7 +1777,9 @@ opens it in the browser (`--no-browser` only prints it, `--port` fixes the port)
   site, which is a text of its own. Write either yourself, or let it be researched: that puts an order into the tray for a Claude session (ADR-083), whose text
   comes back as a proposal. The page works out how far each chapter is (planned,
   draft, released, release no longer valid, …), whether it was read against its sources and which package was made last. All texts can be
-  read one after the other or printed as a draft. A chapter is written and released on the page of its article; a whole book cannot be handed out yet.
+  read one after the other or printed as a draft. A chapter is written and released on the page of its article. A page of its own shows the
+  sources as they will be printed (short notes, one list of sources), estimates the printed pages against a wanted maximum, puts orders into the tray to
+  shorten chapters, and hands the released book out as a folder for the press ([docs/denkgut-buch.md](docs/denkgut-buch.md)). Nothing is printed or uploaded.
   The outlines lie beside the store (`einordnung/buecher`) and hold no chapter text.
 - **The page of an article** (a flowing text, `/fliesstext/…`; guide: [docs/redaktion-editor.md](docs/redaktion-editor.md)):
   the article stands there finished and can be written in. What a person wrote is worked out from the versions, sentence by

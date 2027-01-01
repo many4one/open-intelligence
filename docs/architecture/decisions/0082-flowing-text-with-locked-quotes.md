@@ -337,7 +337,7 @@ The owner wants to see in one place which texts belong into a book, in which ord
   „Veröffentlichung auf denkgut.eu“. If the mark is missing from a chapter made here, the page warns; it does not stop the release.
 - **A chapter made here** holds its heading and its address and names the program as its tool, so its heading does not count as the author's own words.
 - **Reading and printing** show all chapters as their articles stand now, drafts too: a working view, no released edition. Handing out a whole
-  book is not built; it is a new way out and needs its own plan.
+  book: next section.
 - **For the book alone, or with a version for the site.** The two are articles of their own; neither follows the other when it changes. An
   article written for the site can also stand in the book as it is.
 - **Research** (ADR-083): a button puts an order for the text of a chapter into the tray, made of what was typed for the book and the chapter,
@@ -346,3 +346,32 @@ The owner wants to see in one place which texts belong into a book, in which ord
   before it writes.
 - **Not a collection** (ADR-078): a collection orders finished, released versions and its export promises a review of every passage, so it takes no
   flowing text.
+
+### Handing out a book (1.1.2027)
+
+The owner wants a printed book made from a book project without anyone typing chapters or sources again, and wants to say how long it may get, for
+every page costs money. Format: [denkgut-buch.md](../../denkgut-buch.md).
+
+- **A new folder, no new rule.** `knowledge.bookexport.Editions` belongs to way 1 (exports). Every chapter has to be released and needs a package that holds
+  now; a missing one of a text for the book only is made first, as its own button would. An article of the site is named with its version and
+  package, not copied. Then the whole goes through the staging and one decision (`subjects.BookSubject`) in which every chapter is asked again, under the locks of
+  the release. The release of a chapter keeps its purpose; the button is the person's decision to print these versions.
+- **Noted in the file of the book** (`ausgaben`, the last ones), not in the database: no schema step. The page says whether the book still is what was handed out.
+- **Sources as in a printed book.** Notes in short form per chapter, every source once in full in one list. An address is printed only if the source has no
+  fixed number. Names, pages and paragraphs are worked out by rules from the list of sources of the articles; a person can correct each. The paragraph
+  an article names wins; if its quote lies in another one, the person is told. Paragraphs the program worked out and pages whose printed number it did not find are listed for the person; a printed number it did find is not. Nobody checked them. Typed words are treated like those of a book: hidden wording covers
+  or stops them, and words older than a deletion have to be read again.
+- **Length is an estimate** (`booklength`), worked out from the measures of the typesetting and fitted to three typeset chapters. Front matter, notes, sources
+  and the empty pages of the press count. The longest chapter compared with what it has now gives first; tables, pictures, and two fifths of the running text stay.
+- **Shortening is an order** in the tray (ADR-083), one per chapter, by the rules of every order for an article. The result is a proposal. A released text
+  for the book gets a draft of the same words first, because only a draft goes to a session; the released version stays.
+- **An article of the site is never shortened for the book.** The chapter gets a text of its own, and the article becomes its version for the site.
+  The copy names the version it was made of (`Articles.copy`), and everything that depends on the past of a text follows that name: what the author wrote
+  herself, every quote the text ever used, the runs of a model, and how old its words are. So a block or a deletion counts for the copy as for the article,
+  also one that comes later. An article with results of an earlier order is refused, because blocks on their quotes are enforced through its own orders.
+- **Shortening brings nothing new.** The answer to an order to shorten comes back with an empty list of entries, and only if it is shorter, cites nothing
+  new, brings no address and no new number in digits, and leaves every unchanged sentence its
+  notes; a note that now stands at another sentence of its paragraph is named on the page. Whether the cuts changed the meaning is not checked by the program: the page names every sentence that is
+  worded anew, says that nobody compared it with the sources, and shows the old paragraphs.
+- **One address, one source**, unless a text gives one file two names: then it holds two papers, and they stay two. If two chapters name one source
+  differently, one name is printed and the person is asked to check that it is the same source.

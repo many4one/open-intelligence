@@ -39,7 +39,7 @@ from open_intelligence.data.protection import Facts
 from open_intelligence.knowledge import flowown, flowtext, marks as marks_module, store as knowledge_store
 from open_intelligence.knowledge.articles import (FLOW_DRAFT_STATUSES, FLOW_NO_EXPORT, FLOW_ONLY, HIDDEN,
                                                   field_obstacles, flow_problems, names_purpose,
-                                                  public_marks_obstacles)
+                                                  plain_field_obstacles, public_marks_obstacles)
 from open_intelligence.knowledge.articles import _text as normalized_text
 from open_intelligence.knowledge.store import BASIS_HOLDS, KnowledgeError
 
@@ -418,6 +418,40 @@ def collection_version(collections, slug: str, number: int | None, purpose: str)
     if not isinstance(purpose, str) or not purpose.strip():
         raise protection.refused("a released export names its purpose")
     return CollectionVersionSubject(_TOKEN, collections, slug, number, purpose)
+
+
+class BookSubject:
+    """A book handed out for the press (``knowledge.bookexport``): its released chapters, each as its package, and the words that
+    stand around them (``fields``: titles, notes, list of sources)."""
+    kind = "book"
+
+    def __init__(self, token, articles, book: str, chapters, fields: dict[str, str]):
+        if token is not _TOKEN:
+            raise protection.refused("a subject is made by its resolver (subjects.book_edition)")
+        if not chapters:
+            raise protection.refused("a book without chapters is not handed out")
+        self._articles, self._fields = articles, dict(fields)
+        self._parts = [article_package(articles, slug, number, flowtext.PUBLIC_PURPOSE, originals) for slug, number, originals in chapters]
+        for part in self._parts:
+            part.shown()            # what goes out is what the decision checks
+        self.reference = protection.digest_of([book, *(part.reference for part in self._parts)])
+
+    def facts(self, ctx, authority) -> Facts:
+        k = self._articles.k
+        obstacles, originals, levels, complete = plain_field_obstacles(k.ctx, k.authority, self._fields, own=False), set(), [], True
+        for part in self._parts:
+            facts = part.facts(ctx, authority)
+            originals |= set(facts.originals)
+            levels += list(facts.levels)
+            complete = complete and facts.complete
+            obstacles += facts.obstacles
+        return Facts(k.ctx.scope, self.reference, tuple(sorted(originals)), complete, levels=tuple(levels),
+                     obstacles=tuple(dict.fromkeys(obstacles)))
+
+
+def book_edition(articles, book: str, chapters, fields: dict[str, str]) -> BookSubject:
+    """``chapters``: (slug, number of the released version, the originals its package rests on)."""
+    return BookSubject(_TOKEN, articles, book, tuple(chapters), fields)
 
 
 class ClaimsSubject:

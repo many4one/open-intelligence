@@ -262,6 +262,11 @@ Notizen, höchstens einem Fließtext fürs Buch und höchstens einer **Webfassun
 Kapitel ist, wird bei jedem Öffnen aus seinem Artikel errechnet.
 _Avoid_: Sammlung der Art „Buch“ (fertige Artikelfassungen mit eigener Freigabe), Buchausgabe
 
+**Buchausgabe**:
+Der Ordner, mit dem ein Buchprojekt an Denkgut geht: freigegebene Fassungen in ihrer Reihenfolge, Anmerkungen in Kurzform und ein
+Quellenverzeichnis. Sie ist noch nicht gedruckt und keine Veröffentlichung.
+_Avoid_: Buch (allein), Export einer Sammlung
+
 **Betroffen**:
 Ein Objekt (Aussage, Passage, Artikelfassung, Sammlung, Export), dessen Voraussetzung nicht mehr gilt, etwa eine
 beendete Teilung oder ein geänderter Belegstand. Es bleibt gespeichert und wird nicht mehr als freigegeben

@@ -34,7 +34,7 @@
 <label for="leitfrage">Leitfrage</label><input type="text" id="leitfrage" name="leitfrage" maxlength="{{ limits.leitfrage[1] }}" value="{{ book.leitfrage }}">
 {{ read() }}<button type="submit">Speichern</button></form></details>
 <h2 id="gliederung">Kapitel</h2>
-{% if written %}<p><a href="/buecher/{{ book.id }}/lesen">Alle Texte am Stück lesen</a> · <a href="/buecher/{{ book.id }}/lesen?ansicht=druck">Als Entwurf drucken</a></p>{% endif %}
+{% if written %}<p><a href="/buecher/{{ book.id }}/lesen">Alle Texte am Stück lesen</a> · <a href="/buecher/{{ book.id }}/lesen?ansicht=druck">Als Entwurf drucken</a> · <a href="/buecher/{{ book.id }}/ausgabe">Länge, Quellenangaben und Ausgabe für Denkgut</a></p>{% endif %}
 {% if book.kapitel %}<table>
 <tr><th>Nr.</th><th>Kapitel</th><th>Im Buch</th><th>Im Web</th><th>Fehlt noch</th><th>Reihenfolge</th></tr>
 {% for k in book.kapitel %}<tr id="kapitel-{{ k.id }}"><td>{{ k.nr or "–" }}</td>

@@ -326,7 +326,13 @@ async def delivered_page(request: Request):
             blocks.append({"new": new, "quote": wording[int(locked[1])]})
         else:
             blocks.append({"new": new, "html": as_html(block, _with_claims)})
-    return _page(request, "flow_delivered.html.j2", slug=order["artikel"], version=version, blocks=blocks, hidden=HIDDEN,
+    now = {" ".join(block.split()) for block in _apart(re.split(r"\n{2,}", body.strip("\n")), before)}
+    cut = [as_html(block, _with_claims) for block in re.split(r"\n{2,}", flowown.without_sources(flowown.without_quotes(old)).strip("\n"))
+           if " ".join(block.split()) not in now and not re.fullmatch(r">\s*\[\[A\d+\]\]", block.strip())]     # a quote that is gone is named above
+    anew = [flowown.NOTE.sub("", words) for words in flowown.left_out(flowown.without_quotes(body), flowown.without_quotes(old), frozenset())] \
+        if order["kuerzen"] else []
+    return _page(request, "flow_delivered.html.j2", cut=cut, anew=anew,
+                 moved=[flowown.NOTE.sub("", words) for words, _ in flowown.notes_moved(flowown.without_quotes(old), body)] if order["kuerzen"] else [], short=order["kuerzen"], slug=order["artikel"], version=version, blocks=blocks, hidden=HIDDEN,
                  order=orders.shown([order])[0], base=f"/auftraege/{order['id']}", number=view.result["nummer"],
                  gone=gone, left_out=[wording[q] for q in gone["left_out"]],
                  own=len(own_places(old, packed.hers)))
@@ -341,7 +347,7 @@ async def decide_delivered(request: Request):
     decision = request.path_params["decision"]
     if decision == "uebernehmen":
         saved = view.into_article(orders, actor=config.actor)
-        return _back(f"/fliesstext/{order['artikel']}", f"Die Ergänzung steht jetzt im Artikel (Fassung {saved['number']}). "
+        return _back(f"/fliesstext/{order['artikel']}", f"{'Die gekürzte Fassung' if order['kuerzen'] else 'Die Ergänzung'} steht jetzt im Artikel (Fassung {saved['number']}). "
                                                         "Die bisherige findest du unter „Frühere Fassungen“.")
     if decision != "verwerfen":
         raise InputError("unbekannte Entscheidung")

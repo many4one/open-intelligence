@@ -1,6 +1,7 @@
 # Plan: Buchprojekte
 
-Stand: 1.1.2027. **Stufe 1 und 2 sind gebaut** (Nachtrag in [ADR-082](architecture/decisions/0082-flowing-text-with-locked-quotes.md)), Stufe 3 ist offen.
+Stand: 1.1.2027. **Stufe 1 und 2 sind gebaut** (Nachtrag in [ADR-082](architecture/decisions/0082-flowing-text-with-locked-quotes.md)), Stufe 3 seit demselben Tag auch:
+[Format](denkgut-buch.md), [Auftrag für Denkgut](auftrag-denkgut-buch.md). Der Satz bei Denkgut fehlt noch.
 Dazu kam am selben Tag: Artikel direkt aufnehmen, Kapitel mit oder ohne eigene Webfassung, und Kapitel von einer Claude-Sitzung recherchieren lassen. Im echten Bestand liegt noch kein Buch. Erster Anwendungsfall: „Neue Gaskraftwerke nur für
 Dunkelflauten?“ (Einleitung, 8 Kapitel, Schluss, Anhang; 110 bis 120 Seiten).
 
@@ -42,7 +43,7 @@ Gebaut ist die Tabelle etwas anders: Statt „Stand“ und „Woher“ gibt es d
 | --- | --- | --- |
 | **1. Buchseite** | die Gliederung führen, Kapitel anlegen und den Stand sehen | dein Ja, auch zu den Teständerungen (unten) |
 | **2. Buch lesen** | alle vorhandenen Kapitel hintereinander lesen und als Entwurf drucken | Stufe 1, mindestens zwei geschriebene Kapitel |
-| **3. Buch ausgeben** | die Reihenfolge mit den genauen Fassungen an Denkgut geben, ohne dass dort jemand abtippt | eigener Plan; alle Kapitel freigegeben; Denkgut kann Buchtexte setzen |
+| **3. Buch ausgeben** | die Reihenfolge mit den genauen Fassungen an Denkgut geben, ohne dass dort jemand abtippt | gebaut; alle Kapitel freigegeben; Denkgut kann Buchtexte setzen |
 
 Nach jeder Stufe entscheidest du, ob die nächste noch nötig ist. Ohne Stufe 3 geht es auch: Jedes Kapitel lässt sich heute schon einzeln
 ausgeben, die Reihenfolge trägt dann der Denkgut-Chat in seine Datei ein.
@@ -60,7 +61,7 @@ Denkgut-Chat. Ohne diesen Schritt entsteht kein Buch mit neuen Kapiteln, auch ni
 
 Der Freigabeknopf vermerkt immer den Zweck „Veröffentlichung auf denkgut.eu“, auch bei einem Kapitel nur fürs Buch. **Vorschlag für Stufe 1:** Das
 bleibt so, und „Buch:“ im Titel hält den Text von der Website fern, wie heute schon. Ein eigener Zweck „nur im Buch“ wäre genauer, ändert aber
-Freigabe, Lizenzregel, Paket und Denkgut. Er käme mit Stufe 3.
+Freigabe, Lizenzregel, Paket und Denkgut. Auch Stufe 3 kommt ohne ihn aus: Der Ausgabeknopf ist die Entscheidung, dass gedruckt werden darf.
 
 ## Technik
 
@@ -81,8 +82,9 @@ Freigabe, Lizenzregel, Paket und Denkgut. Er käme mit Stufe 3.
   Kapitel ohne Text auch nicht ausgeben. Nach dem ersten Ablegen bei Denkgut darf die Adresse sich nicht mehr ändern.
 - **Nicht als Worte der Autorin speichern:** Die angelegte Fassung nennt das Programm als Hilfsmittel. Sonst hielte das Programm Überschrift und
   Adresse für ihren eigenen Text, und ein Entwurf der Claude-Sitzung mit anderem Titel würde abgelehnt. Dazu gehört ein eigener Test.
-- **Stufe 3 ist offen.** Sie ist ein neuer Weg nach draußen und braucht einen eigenen Plan: Format mit Denkgut abstimmen, Kapitel über `uid` und
-  Fassung nennen (die Nummern `f1`, `f2` kennt nur Denkgut), und entscheiden, ob die Ausgabe im Speicher verzeichnet wird.
+- **Stufe 3:** ein Ordner über den vorhandenen Ausgabeweg (Weg 1). Kapitel stehen mit `uid` und Fassung darin, denn `f1`, `f2` kennt nur Denkgut. Die Ausgabe
+  ist in der Datei des Buches vermerkt, nicht im Speicher.
+- **Länge:** geschätzt aus den Maßen des Buchsatzes. Gekürzt wird über Aufträge an die Claude-Sitzung, nie von selbst.
 
 ## Prüfung
 

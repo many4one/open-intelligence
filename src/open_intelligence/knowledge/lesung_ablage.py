@@ -153,9 +153,9 @@ class Orders:
         self._may_go_out(question, case)
         return question
 
-    def place(self, case: str, question: str, *, actor: str, article: str = "") -> str:
+    def place(self, case: str, question: str, *, actor: str, article: str = "", shorten: bool = False) -> str:
         """A new order in the tray. Returns its id. ``article``: the flowing text the answer belongs into; then the
-        result is a new version of it (``deliver``)."""
+        result is a new version of it (``deliver``). ``shorten``: the order only makes it shorter, so the answer comes without entries."""
         if article:
             self.packed(article)        # what stands against it is said now, to the person, not later to the session
         question = self.may_be_asked(case, question)
@@ -163,7 +163,8 @@ class Orders:
         place = self._place(order)
         self.folders(self.folder.parent, self.folder, place)
         self._write(place / "auftrag.json", {"fall": case, "frage": question, "von": actor, "am": _now(),
-                                             **({"artikel": article} if article else {})}, new=True)
+                                             **({"artikel": article} if article else {}),
+                                             **({"kuerzen": True} if article and shorten else {})}, new=True)
         return order
 
     def shown(self, orders: list[dict]) -> list[dict]:
@@ -185,7 +186,7 @@ class Orders:
         since = step.get("am") if state in STEPS and isinstance(step.get("am"), str) else data["am"]
         return {"id": order, **{f: data[f] for f in ("fall", "frage", "von", "am")}, "stand": state, "seit": since,
                 "ergebnisse": numbers, "gemeldet": self._reported(step),
-                "artikel": data["artikel"] if isinstance(data.get("artikel"), str) else ""}
+                "artikel": data["artikel"] if isinstance(data.get("artikel"), str) else "", "kuerzen": data.get("kuerzen") is True}
 
     @staticmethod
     def _reported(step: dict) -> list[str]:
@@ -345,8 +346,7 @@ class Orders:
         out += [f"[[{name}]]: {words}" for name, words in packed.own().items()]
         out += [f"[[A{claim}]]: {words}" for claim, words in sorted(material["quotes"].items())]
         # from its first version on: a later one may have kept the words
-        begun = min(v["created_at"] for v in store.versions(slug))
-        repeats, whole = Repeats(self.k, case, begun), "\n".join([*out, ""])
+        repeats, whole = Repeats(self.k, case, store.begun(slug)), "\n".join([*out, ""])
         if any(repeats(part) for part in [whole, *packed.own().values(), *material["quotes"].values()]):
             raise ReadingError("im Artikel steht gesperrter Wortlaut, oder das lässt sich gerade nicht prüfen; er geht "
                                "an keine Claude-Sitzung")
@@ -376,7 +376,12 @@ class Orders:
         else:
             lesung_bericht.allowed(text, entries)
             self._can_become_a_text(text)
-        reading.sound(entries)
+        if found["kuerzen"]:        # nothing was read for it, so there is nothing to check and nothing new may come
+            if entries != []:
+                raise ReadingError("ein Auftrag zum Kürzen bringt nichts Neues; gib ihn mit einer leeren Liste von Einträgen ab")
+            self._only_shorter(found["artikel"], text)
+        else:
+            reading.sound(entries)
         kept = [self._without_words(reading, e) for e in entries]
         self._running(order)        # withdrawn while the entries were checked
         place = self._place(order)
@@ -390,6 +395,19 @@ class Orders:
                      "letzte_fassungen": sorted(reading.last_versions()), "eintraege": kept, "text": text,
                      **({"artikel_version": version} if found["artikel"] else {})}, new=True)
         return answer
+
+    def _only_shorter(self, slug: str, text: str) -> None:
+        """Refuse a shortened text that is not shorter than the article it was handed out as, or brings a new number or a note
+        to a sentence that did not have it. Sentences in other words are shown to the person as such (``flowown.left_out``): whether they say
+        the same, no program can tell."""
+        packed = self.packed(slug)[1]
+        old, new = packed.unpack(packed.text), packed.unpack(text)
+        if len(text) >= len(packed.text):
+            raise ReadingError("der Text ist nicht kürzer geworden")
+        if flowtext.compare_rewrite(old, new)["numbers"]:
+            raise ReadingError("im gekürzten Text steht eine neue Zahl")
+        if wrong := [words for words, right in flowown.notes_moved(old, new) if not right]:
+            raise ReadingError(f"ein Satz, der gleich geblieben ist, hat andere Fußnoten als vorher: „{wrong[0][:120]}“")
 
     def _can_become_the_article(self, slug: str, text: str, entries, version: int | None) -> None:
         now, packed, _, _ = self.packed(slug)

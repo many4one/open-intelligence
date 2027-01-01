@@ -307,7 +307,8 @@ def _way_to_text_job(request: Request, message: str) -> dict | None:
 # Free text a refused form carried, shown again on the error page so that nothing typed is lost.
 KEPT_FIELDS = {"body": "Text", "text": "Text", "note": "Notiz oder Begründung", "quote": "Zitat",
                "purpose": "Zweck", "vorschrift": "Vorschrift", "frage": "Frage", "wunsch": "Wunsch",
-               "worum": "Worum geht es?", "notiz": "Was fehlt noch?", "untertitel": "Untertitel", "leitfrage": "Leitfrage"}
+               "worum": "Worum geht es?", "notiz": "Was fehlt noch?", "untertitel": "Untertitel", "leitfrage": "Leitfrage",
+               "kurz": "Kurzform", "voll": "Vollständige Angabe"}
 
 
 def _back_path(request: Request) -> str | None:

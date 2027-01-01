@@ -117,7 +117,13 @@ Unter **Buchprojekte** führst du die Gliederung eines Buches. Die Kapitel schre
 - Ein Text nur fürs Buch beginnt im Titel mit „Buch:“. Daran erkennt Denkgut, dass er nicht auf die Website darf. Fehlt es, warnt die Seite.
 - **Herausnehmen** löscht nie einen Text, aber Arbeitstitel und Notizen des Kapitels.
 - **Alle Texte am Stück lesen** und **Als Entwurf drucken** zeigen auch Entwürfe. Das ist keine freigegebene Ausgabe.
-- Ein ganzes Buch auf einmal für Denkgut ausgeben geht noch nicht, nur jedes Kapitel einzeln.
+- **Länge, Quellenangaben und Ausgabe für Denkgut** öffnet die Seite für den Druck:
+  - **Länge:** Trage ein, wie viele gedruckte Seiten das Buch höchstens haben darf, alles mitgezählt, und das Format. Die Tabelle zeigt geschätzte Seiten je Kapitel.
+  - **Kapitel auf diese Länge kürzen lassen:** am besten ganz am Ende. Sage danach in der Claude-Sitzung „Hol die Aufträge ab.“ Jedes gekürzte Kapitel
+    kommt als Vorschlag zurück, und du gibst es danach neu frei. Deine eigenen Worte, Tabellen und Bilder bleiben. Ein Artikel der Website ändert sich nicht: Das Buch bekommt
+    eine eigene Fassung davon. Das geht nicht, wenn in dem Artikel Ergebnisse eines Rechercheauftrags stecken; dann hilft ein eigenes Kapitel.
+  - **Quellenverzeichnis und Anmerkungen:** So werden sie gedruckt. Je Quelle kannst du Kurzform, Eintrag, Link und Fundstellen ändern.
+  - **Buch an Denkgut ausgeben:** Alle Kapitel müssen freigegeben sein. Es entsteht ein Ordner; gedruckt oder veröffentlicht wird nichts.
 - Gesperrter Wortlaut in Titeln und Notizen wird verdeckt, mit denselben Grenzen wie beim Thema.
 - Hast du ein gesperrtes Dokument **gelöscht**, kann das Programm ältere Angaben nicht mehr damit vergleichen. Vor einer Recherche bittet es dich
   dann, sie unter **Ändern** noch einmal zu lesen und das mit einem Haken zu bestätigen.

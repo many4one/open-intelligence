@@ -158,6 +158,12 @@ _FIELD_NAMES: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^the title of the dossier$", "der Titel des Dossiers"),
     (r"^the description of the dossier$", "die Beschreibung des Dossiers"),
     (r"^the link of the dossier$", "der Link des Dossiers"),
+    (r"^the title of the book$", "der Titel des Buches"),
+    (r"^the subtitle of the book$", "der Untertitel des Buches"),
+    (r"^the heading of chapter (\d+) of the book$", "die Überschrift des \\1. Textes im Buch"),
+    (r"^a note of chapter (\d+) of the book \(\d+\)$", "eine Anmerkung des \\1. Textes im Buch"),
+    (r"^source (\d+) of the book$", "die \\1. Quelle im Verzeichnis"),
+    (r"^hint (\d+) of the book$", "der \\1. Hinweis zum Buch"),
     (r"^the text$", "der Text"),
     (r"^(\d+) more fields$", "\\1 weitere Angaben"),
     (r"^it$", "der Text"),
@@ -188,6 +194,8 @@ _ONE_FIELD = (r"(?:the title of the case|"
               r"the text of report \d+|"
               r"the text of picture \S+|"
               r"the topic|the title of the dossier|the description of the dossier|the link of the dossier|"
+              r"the (?:sub)?title of the book|the heading of chapter \d+ of the book|a note of chapter \d+ of the book \(\d+\)|"
+              r"source \d+ of the book|hint \d+ of the book|"
               r"the file name of report \d+|the file name or record id of [ST]\d+|"
               r"the case|"
               r"the text|"
@@ -435,6 +443,7 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^comment (\d+) is already resolved$", "Kommentar \\1 ist schon erledigt."),
     (r"^the operator did not allow passing sources on \(REFERENCE\) for this run$",
      "Weitergabe von Quellen ist für diesen Lauf nicht erlaubt."),
+    (r"^version (\d+) of (\S+) is not approved for '(.+)'$", "Fassung \\1 von „\\2“ ist nicht mehr für „\\3“ freigegeben."),
     (r"^version (\d+) is not approved for '(.+)'.*$", "Version \\1 ist nicht für „\\2“ freigegeben."),
     (r"^the approval of version (\d+) for '(.+)' no longer holds$",
      "Die Freigabe von Version \\1 für „\\2“ gilt nicht mehr."),

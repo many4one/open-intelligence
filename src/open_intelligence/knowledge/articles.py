@@ -686,6 +686,9 @@ def _public_knowledge(ctx, authority) -> KnowledgeStore | None:
                                authority, read_only=True)
     return knowledge if knowledge.path.exists() or knowledge.path.is_symlink() else None
 
+COPY_OF = "Buchfassung von "       # + the uid of the version, in ``source_name`` of version 1 (``Articles.copy``)
+_COPY = re.compile(re.escape(COPY_OF) + r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
 
 class PublicUnchecked(StoreError):
     """What is hidden in the public area cannot be asked now, so no text of the workspace is said to repeat none of
@@ -2204,12 +2207,44 @@ class Articles:
         from open_intelligence.knowledge import subjects
         return subjects.article_model(self, slug, offered)
 
-    def cited_ever(self, slug: str) -> set[int]:
-        """Every claim any version of the article cites or cited. Reads only."""
-        article = self.article(slug)
+    def copy(self, slug: str, new_slug: str, *, title: str, body: str, actor: str) -> int:
+        """A flowing article of its own, made of the latest version of ``slug`` with ``body`` in its words. It keeps the past of that
+        article (``_past``): what was written by the person stays hers, and what was ever used in it counts for the copy too."""
+        made_of = self._raw_version(slug)
+        form = flowtext.form_of(made_of["parser"]) if made_of else None
+        if form is None:
+            raise KnowledgeError("only a flowing text is copied")
+        self._new_article(new_slug, title=title, kind="kapitel", beside=True)
+        return self._save(new_slug, body, actor=actor, origin="imported", tools=made_of["tools"], source_name=COPY_OF + made_of["uid"],
+                          flow=form, new={"title": title.strip(), "kind": "kapitel"})["article"]
+
+    def _past(self, db, slug: str) -> list[tuple[int, int]]:
+        """[(article, up to which version)]: the article itself with all its versions and, if it was made as a copy, what it was made
+        of, and so on. One that is not there any more is refused: what it used cannot be said."""
+        found, (article, number) = [], (self.article(slug)["id"], 2 ** 31)
+        while (article, number) not in found:
+            found.append((article, number))
+            first = db.execute("SELECT source_name FROM article_versions WHERE article = ? AND number = 1 AND origin = 'imported'", (article,)).fetchone()
+            if first is None or not _COPY.fullmatch(first["source_name"]):        # the name of an imported file is none
+                return found
+            row = db.execute("SELECT article, number FROM article_versions WHERE uid = ?", (first["source_name"][len(COPY_OF):],)).fetchone()
+            if row is None:
+                raise KnowledgeError("the article this text was made of is not there any more; what it used cannot be said")
+            article, number = row["article"], row["number"]
+        return found
+
+    def begun(self, slug: str) -> str:
+        """When the first version was saved, of the article or of the one it was made of: a later one may have kept the words."""
         with self.k._db() as db:
-            rows = db.execute("SELECT p.claims FROM article_versions v JOIN passages p ON p.version = v.id "
-                              "WHERE v.article = ? AND p.claims != '[]'", (article["id"],)).fetchall()
+            names = [db.execute("SELECT slug FROM articles WHERE id = ?", (article,)).fetchone()["slug"] for article, _ in self._past(db, slug)]
+        return min(self._raw_version(name, 1)["created_at"] for name in names)
+
+    def cited_ever(self, slug: str) -> set[int]:
+        """Every claim any version of the article cites or cited, and of the one it was made of (``copy``). Reads only."""
+        with self.k._db() as db:
+            rows = [row for past in self._past(db, slug) for row in db.execute(
+                "SELECT p.claims FROM article_versions v JOIN passages p ON p.version = v.id "
+                "WHERE v.article = ? AND v.number <= ? AND p.claims != '[]'", past).fetchall()]
         return {int(claim) for row in rows for claim in json.loads(row["claims"])}
 
     def own_text(self, slug: str, number: int | None = None) -> frozenset[str]:
@@ -2221,25 +2256,22 @@ class Articles:
 
     def written(self, slug: str, number: int | None = None) -> list[tuple[str, bool]]:
         """(body, whether a person wrote it) of every version up to ``number``, from the first on; internal like
-        ``own_text``."""
-        article = self.article(slug)
+        ``own_text``. Of a copy (``copy``) first those of the article it was made of."""
         with self.k._db() as db:
-            rows = db.execute("SELECT number, body, origin, tools FROM article_versions WHERE article = ? ORDER BY number",
-                              (article["id"],)).fetchall()
-        return [(row["body"] or "", row["origin"] == "written" and not (row["number"] == 1 and row["tools"]))
-                for row in rows if number is None or row["number"] <= number]
+            (own, last), *before = self._past(db, slug)
+            rows = [row for past in (*reversed(before), (own, last if number is None else number)) for row in db.execute(
+                "SELECT number, body, origin, tools FROM article_versions WHERE article = ? AND number <= ? ORDER BY number", past).fetchall()]
+        return [(row["body"] or "", row["origin"] == "written" and not (row["number"] == 1 and row["tools"])) for row in rows]
 
     def proposal_runs(self, slug: str) -> list[dict]:
         """``{id, inputs, established}`` of every model run a proposal or hint of any version of the article is
         linked to. ``established``: the run was stored with its proof by ``store_model_result`` (its
         configuration holds ``run_proof`` and the marker ``flow`` of format ``FLOW_RUN_FORMAT``), and its inputs
         are a list of SHA-256: only then are its inputs the originals its requests were decided for. Reads only."""
-        article = self.article(slug)
         with self.k._db() as db:
-            rows = db.execute(
+            rows = [row for past in self._past(db, slug) for row in db.execute(
                 "SELECT DISTINCT r.id, r.inputs, r.configuration FROM article_versions v JOIN text_proposals p "
-                "ON p.version = v.id JOIN model_runs r ON r.id = p.model_run WHERE v.article = ? ORDER BY r.id",
-                (article["id"],)).fetchall()
+                "ON p.version = v.id JOIN model_runs r ON r.id = p.model_run WHERE v.article = ? AND v.number <= ? ORDER BY r.id", past).fetchall()]
         found = []
         for row in rows:
             try:

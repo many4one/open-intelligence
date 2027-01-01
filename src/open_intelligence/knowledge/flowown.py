@@ -398,6 +398,25 @@ def left_out(old: str, new: str, own: frozenset[str]) -> list[str]:
             if piece.key not in now and piece.key not in own and not _LOCKED.fullmatch(piece.key)]
 
 
+def notes_moved(old: str, new: str) -> list[tuple[str, bool]]:
+    """(its words, whether that can be right) of every sentence that stands in both texts in the same words, with other notes in ``new``
+    than in any place of ``old``. It can be right if it kept its own and got only notes that stood in the same paragraph, as one note for a
+    whole paragraph does when the sentence that had it was cut. A sentence said twice may have the notes of both."""
+    def noted(body: str) -> list[tuple[str, str, frozenset[str]]]:
+        return [(_key(words, line), words, frozenset(number for number, _ in NOTE.findall(words))) for line, words in pieces(body)]
+    before, beside = {}, {}
+    for paragraph in re.split(r"\n{2,}", old):
+        found = noted(paragraph)
+        for key, _, notes in found:
+            before.setdefault(key, set()).add(notes)
+            beside.setdefault(key, set()).update(*(others for _, _, others in found))
+    out = []
+    for key, words, notes in noted(new):
+        if key in before and notes not in before[key] and notes != frozenset().union(*before[key]):
+            out.append((words, any(kept <= notes for kept in before[key]) and notes <= beside[key]))
+    return out
+
+
 def pieces(body: str) -> list[tuple[str, str]]:
     """(the sort of its line as in ``_Piece``, its words as they stand there) of every sentence, heading, table, picture and
     conversation of ``body``. Not the locked quotes, the heading of the list of the sources and its lines (``source_line``);
