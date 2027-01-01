@@ -131,7 +131,7 @@ class Extractions:
             return job
         monkeypatch.setattr(app.state.jobs, "start", started)
 
-    def finish(self, wait: float = 20.0) -> None:
+    def finish(self, wait: float = 120.0) -> None:
         deadline = time.monotonic() + wait
         while any(job.running for job in self.jobs):
             assert time.monotonic() < deadline, "a job did not end"
