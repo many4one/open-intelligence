@@ -329,7 +329,8 @@ def _with_notes(slug: str, version: dict, body: str, rewrite: int | None = None)
     listed = {(line.number, f"[{line.label}]({line.address})") for line in flowown.source_lines(body)}
     # a note with several quotes that stands at several places says from which one a reader comes
     several = {number for number, claims in noted.items() if len(claims) > 1 and len(flowown.sentences_with(body, number)) > 1}
-    passed: Counter[int] = Counter()
+    title = re.match(r"\s*#[ \t][^\n]*", body) if rewrite is None else None     # a place too, though the page shows it elsewhere
+    passed: Counter[int] = Counter(int(number) for number, _ in flowown.NOTE.findall(title[0] if title else ""))
 
     def to(number: int, place: int = 0) -> Markup:
         return Markup("/fliesstext/{}/zitat/{}?fussnote=seite").format(slug, number) \
@@ -377,11 +378,15 @@ async def flow_page(request: Request):
                  opinion=flowtext.opinion_line(flowtext.form_of(version["parser"])))
 
 
-def _refusal(error: KnowledgeError) -> str:
-    """Why a text was not saved, in German; of a quote that may not be used now also the way out on this page."""
+def _refusal(error: KnowledgeError, back: tuple[flowown.SourceLine, ...] = ()) -> str:
+    """Why a text was not saved, in German; of a quote that may not be used now also the way out on this page.
+    ``back``: the sources that would have come back with this text."""
     quote = re.fullmatch(r"passage (\d+) cites claim A(\d+) \((.+)\) and may not be used in an article", str(error), re.S)
     if quote is None:
         return german(str(error))
+    if any(int(quote[2]) in line.claims for line in back):
+        return ("Eine eingefügte Fußnote gehört zu einer früheren Quelle, an der ein Zitat hängt, das nicht mehr verwendet werden darf. "
+                "Nimm die Fußnote aus dem Satz, oder trage die Quelle ohne Zitat selbst ins Verzeichnis ein.")
     return (f"Das Zitat A{quote[2]} in Passage {quote[1]} darf nicht mehr verwendet werden: {german(quote[3])}. Hängt es an "
             "einer Fußnote, lade die Seite neu und wähle „Gesperrte Zitate herausnehmen und speichern“.")
 
@@ -429,17 +434,20 @@ async def flow_save(request: Request):
         raise InputError("die Lizenz wurde inzwischen in einem anderen Fenster geändert; Seite neu laden und noch einmal wählen")
     if licence and licence not in flowtext.LICENCES:
         raise InputError("diese Lizenz gibt es nicht")
-    once = {address for earlier, _ in articles.written(slug) for address in flowown.cited(flowtext.split_seo(earlier)[0])}
-    untidy = flowown.tidied(version["hanging"], once)[0] != version["hanging"]      # text was deleted in an earlier version
-    if not out and not untidy and typed == texts and kept == quotes and kind == before \
+    earlier = [flowtext.split_seo(one)[0] for one, _ in articles.written(slug)]
+    if not out and typed == texts and kept == quotes and kind == before \
             and {k: v for k, v in seo.items() if v} == version["seo"]:
-        if licence == stored or not licence:
+        if licence != stored and licence:
+            articles.choose_licence(slug, licence, actor=config.actor, basis=basis)
+            return _back(back, f"Lizenz gespeichert: {flowtext.LICENCES[licence]}")
+        # text that was deleted in an earlier version may have left sources; a text with hidden words cannot be saved
+        if version["protected"] or flowown.tidied(version["hanging"], version["hanging"], earlier).body == version["hanging"]:
             return _back(back, "Es gab nichts zu speichern.")
-        articles.choose_licence(slug, licence, actor=config.actor, basis=basis)
-        return _back(back, f"Lizenz gespeichert: {flowtext.LICENCES[licence]}")
+    tidy = None
     try:
         whole, gone = flowown.with_quotes(flowown.unhung(version["hanging"], out), _whole(typed, kept))
-        whole, unnoted, anew = flowown.tidied(whole, once)
+        tidy = flowown.tidied(whole, version["hanging"], earlier)
+        whole = tidy.body
         saved = articles.save(slug, flowtext.with_seo(whole, seo), actor=config.actor, basis=basis, flow=kind)
         if licence and licence != stored and saved["status"] in FLOW_DRAFT_STATUSES:
             articles.choose_licence(slug, licence, actor=config.actor, basis=saved["number"])
@@ -449,7 +457,7 @@ async def flow_save(request: Request):
         if now["number"] != basis or _parts(flowtext.split_seo(body)[0])[1] != quotes:
             raise       # nothing typed here can be saved on this basis any more
         return edit_page(request, articles, {**now, "seo": seo, "noted": version["noted"], "barred": version["barred"]},
-                         typed, quotes, form=kind, licence=licence, refused=_refusal(error),
+                         typed, quotes, form=kind, licence=licence, refused=_refusal(error, tidy.back if tidy else ()),
                          out={i for i, number in enumerate(kept) if number is None})
     lost = sum(len(line.claims) for line in gone)
     taken = sum(map(len, out.values()))
@@ -458,14 +466,17 @@ async def flow_save(request: Request):
     return _back(back, f"Gespeichert als Fassung {saved['number']}." + (
         f" {'1 Zitat ist' if taken == 1 else f'{taken} Zitate sind'} herausgenommen{', die Quelle bleibt stehen' if stays else ''}." if taken else "") + (
         f" Mit {'der entfernten Quelle' if len(gone) == 1 else f'{len(gone)} entfernten Quellen'} "
-        f"{'ist auch 1 Zitat' if lost == 1 else f'sind auch {lost} Zitate'} weg; die bisherige Fassung hat sie noch." if gone else "") + _tidied_said(len(unnoted), anew))
+        f"{'ist auch 1 Zitat' if lost == 1 else f'sind auch {lost} Zitate'} weg; die bisherige Fassung hat sie noch." if gone else "") + _tidied_said(tidy))
 
 
-def _tidied_said(sources: int, anew: bool) -> str:
-    """What saving tidied in the list of sources."""
-    return (f" {'1 Quelle, auf die' if sources == 1 else f'{sources} Quellen, auf die'} kein Satz mehr verweist, "
-            f"{'ist' if sources == 1 else 'sind'} herausgenommen." if sources else "") \
-        + (" Die Fußnoten sind neu nummeriert." if anew else "")
+def _tidied_said(tidy: flowown.Tidied) -> str:
+    """What saving changed in the list of the sources."""
+    gone, back = len(tidy.gone), len(tidy.back)
+    return (f" {'1 Quelle, auf die' if gone == 1 else f'{gone} Quellen, auf die'} kein Satz mehr verweist, "
+            f"{'ist' if gone == 1 else 'sind'} herausgenommen." if gone else "") \
+        + (f" {'1 frühere Quelle steht' if back == 1 else f'{back} frühere Quellen stehen'} wieder im Verzeichnis, weil eine "
+           "eingefügte Fußnote darauf verweist." if back else "") \
+        + (" Die Fußnoten sind neu nummeriert." if tidy.anew else "")
 
 
 def routes() -> list[Route]:

@@ -850,6 +850,9 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^the line of source (\d+) holds (\d+) quotes and was changed so that they cannot be put back$",
      "An der Quelle \\1 hängen Zitate (\\2). Ihre Zeile ist so geändert, dass sie sich nicht mehr sicher zuordnen lassen. Lass "
      "Nummer und Adresse der Zeile stehen, oder nimm die Zeile ganz heraus."),
+    (r"^the new note (\d+) does not say which source it means: .*$",
+     "Bei der neuen Fußnote \\1 ist nicht klar, welche Quelle gemeint ist: Ihre Adresse oder Nummer steht mehrmals im "
+     "Verzeichnis. Gib der Fußnote die Nummer ihrer Quelle, und jeder Quelle eine eigene Nummer."),
     (r"^claim A(\d+) does not hang on source (\d+)$",
      "Das Zitat hängt nicht mehr an Quelle \\2. Bitte lade die Seite neu."),
     (r"^the line of source (\d+) holds (\d+) quotes and stands outside the list of sources now$",

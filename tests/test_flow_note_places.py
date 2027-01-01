@@ -92,3 +92,20 @@ def test_a_hidden_quote_stays_hidden_whichever_sentence_is_asked_for(h):  # noqa
     h["k"].block("evidence", h["k"].evidence(hidden)[0]["id"], reason="privacy", actor="jutta")
     for place in (1, 2):
         assert TWICE not in window(h, place)
+
+
+def test_a_note_in_the_title_is_a_place_too_though_the_reading_page_shows_the_title_elsewhere(h):  # noqa: F811
+    note = f"[1]({LAW}#page=2)"
+    h["texts"].save("kosten", body(h).replace("# Kosten", f"# Kosten{note}", 1).replace("## Quellen", f"Er gilt für alle Verträge.{note}\n\n## Quellen"),
+                    actor="jutta")
+    page = h["c"].get(f"{HERE}?ansicht=lesen").text
+    assert re.findall(r"zitat/1\?fussnote=seite&(?:amp;)?stelle=(\d)", page) == ["2", "3"]
+    assert "Er gilt für alle Verträge." in shown(window(h, 3, "seite"))
+
+
+def test_a_proposal_shows_its_title_so_its_note_is_counted_there():
+    from open_intelligence.redaktion.orders import _with_notes
+    note, source = f"[1]({LAW})", f"\n## Quellen\n\n1. [Gesetz]({LAW})\n"
+    text = f"# T{note}\n\nEins.{note}\n"
+    inline, _ = _with_notes("kosten", {"noted": {1: (7, 8)}}, text + source, 3)
+    assert re.findall(r"stelle=(\d)", str(inline(text))) == ["1", "2"]

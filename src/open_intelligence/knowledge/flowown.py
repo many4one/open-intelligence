@@ -392,49 +392,122 @@ def cited(body: str) -> set[str]:
     return {address for _, address in NOTE.findall(without_sources(body))}
 
 
-def tidied(body: str, once: set[str]) -> tuple[str, list[SourceLine], bool]:
-    """(``body`` without the sources that lost their last note, these lines, whether the notes have new numbers).
+@dataclass(frozen=True)
+class Tidied:
+    """What ``tidied`` made of a text: the sources it took out and put back, and whether numbers changed."""
+    body: str
+    gone: tuple[SourceLine, ...] = ()
+    back: tuple[SourceLine, ...] = ()
+    anew: bool = False
 
-    A source goes if no note leads to it and one did in an earlier version (``once``: ``cited`` of these): its sentence was
-    deleted. One that never had a note stays; somebody may just have written it down. Where a number is missing in the list
-    then, sources and notes are numbered in the order of the text, each line with the quotes that hang on it; those without a
-    note come last. Nothing is numbered anew where a number does not say for certain which source is meant."""
+
+def tidied(body: str, basis: str, earlier: list[str]) -> Tidied:
+    """``body`` with a list of sources that fits its notes. ``basis``: the text that was edited; ``earlier``: all versions, the
+    first one first; all three with the quotes on the lines of the sources.
+
+    A source goes if nothing in the text leads to it and a note did in an earlier version: its sentence was deleted. One that
+    never had a note stays; somebody may just have written it down. So does one with words of its own on the next line.
+
+    A note that is new in this text (a sentence put in again from an earlier version) is known by its address, as its number
+    may be that of another source by now. If its source went in the meantime, the line comes back with its quotes.
+
+    Where a number is missing in the list, or a source came back, all are numbered in the order of the text, each line with
+    its quotes; those without a note come last. Nothing is numbered anew where a number does not say for certain which
+    source is meant, or where other words stand between the sources."""
+    body, back = _put_back(body, basis, earlier)
     lines = source_lines(body)
     at = {line.start for line in lines}
-    found = [note for row in _unlisted(body, at) for note in NOTE.findall(row)]
-    notes, leads = [int(number) for number, _ in found], {address for _, address in found}
-    gone = [line for line in lines if line.number not in notes and line.address not in leads and line.address in once]
+    rows = list(_rows(body))
+    numbers, known = [line.number for line in lines], set(_notes(basis))
+    alone = len(set(numbers)) == len(numbers)
+
+    def own(m: re.Match) -> str:        # a new note with the number of another source gets that of its own
+        mine = [line.number for line in lines if line.address == m[2]]
+        if not mine or int(m[1]) in mine or (int(m[1]), m[2]) in known:
+            return m[0]
+        if len(mine) > 1 or numbers.count(mine[0]) > 1:
+            raise SourceChanged(f"the new note {m[1]} does not say which source it means: its address or number is there more than once")
+        return f"[{mine[0]}]({m[2]})"
+    rows = [(start, row if start in at else NOTE.sub(own, row)) for start, row in rows]
+    text = [row for start, row in rows if start not in at]
+    found = [(int(number), address) for row in text for number, address in NOTE.findall(row)]
+    notes, leads = [number for number, _ in found], {address for row in text for address in _addresses_in(row)}
+    once = {address for one in earlier for address in cited(one)}
+    end = sources(body)[1]
+    under = {start for (start, _), (after, row) in zip(rows, rows[1:]) if start in at and after not in at and row.strip() and after < end}
+    gone = [line for line in lines if line.number not in notes and line.address not in leads and line.address in once
+            and line.start not in under]
     left = [line for line in lines if line not in gone]
-    numbers = [line.number for line in left]
-    first, last = sources(body)
-    unread = any(start not in at and re.match(r"\s*\d+[.)]\s", row) for start, row in _raw_source_lines(body)) if first < last else False
-    sure = not unread and len(set(numbers)) == len(numbers) and all(n in numbers or n > len(left) for n in notes)
-    order = sorted(left, key=lambda line: notes.index(line.number) if line.number in notes else len(notes))
-    anew = sure and sorted(numbers) != list(range(1, len(left) + 1))
-    if not gone and not anew:
-        return body, [], False
+    kept = {line.number: line.address for line in left}
+    mixed = bool(under) or any(row.strip() and start not in at and lines[0].start < start < lines[-1].start for start, row in rows if lines)
+    unread = any(start not in at and re.match(r"\s*\d+[.)]\s", row) for start, row in _raw_source_lines(body))
+    sure = alone and not mixed and not unread and all(kept[n] == address if n in kept else n > len(left) for n, address in found)
+    anew = sure and (bool(back) or sorted(kept) != list(range(1, len(left) + 1)))
+    order = sorted(left, key=lambda line: notes.index(line.number) if line.number in notes else len(notes)) if anew else left
     new = {line.number: n for n, line in enumerate(order, 1)} if anew else {}
-    here, place, out = 0, 0, []
-    for row in body.split("\n"):
-        start, here = here, here + len(row) + 1
+    places, out = iter(order), []
+    for start, row in rows:
         if start not in at:
-            out.append(NOTE.sub(lambda m: f"[{new.get(int(m[1]), int(m[1]))}]({m[2]})", row) if anew else row)
-        elif place < len(left):
-            line = order[place] if anew else left[place]
-            words = body[line.start:line.end]
-            out.append(re.sub(r"\d+", str(new[line.number]), words, count=1) if anew else words)
-            place += 1
-    return "\n".join(out), gone, anew
+            out.append(NOTE.sub(lambda m: f"[{new.get(int(m[1]), m[1])}]({m[2]})", row))
+        elif not anew:
+            if all(line.start != start for line in gone):
+                out.append(row)
+        elif (line := next(places, None)) is not None:
+            out.append(re.sub(r"\d+", str(new[line.number]), line_of(body, line.start), count=1))
+    whole = "\n".join(out)
+    return Tidied(whole, tuple(gone), tuple(back), anew and any(number != n for number, n in new.items()))
 
 
-def _unlisted(body: str, listed: set[int]) -> list[str]:
-    """The lines of ``body`` that are none of these (by the place where one begins)."""
-    here, out = 0, []
+def _put_back(body: str, basis: str, earlier: list[str]) -> tuple[str, list[SourceLine]]:
+    """(``body`` with the lines of the sources that new notes lead to and that went in an earlier version, these lines), as
+    the latest version had them where number and address are those of the note, or else the address. They get numbers of
+    their own, and the notes with them. A source taken out of this text just now does not come back."""
+    here = {line.address for text in (body, basis) for line in source_lines(text)} | cited(basis)
+    highest = max((int(m[1]) for _, row in _raw_source_lines(body) if (m := re.match(r"\s*(\d{1,4})[.)]\s", row))), default=0)
+    once = [(line, line_of(text, line.start)) for text in reversed(earlier) for line in source_lines(text)]
+    new: dict[tuple[int, str], int] = {}
+    added: dict[tuple[str, str], str] = {}          # address and name: one source may have had several numbers
+    for number, address in dict.fromkeys(_notes(body)):
+        same = [] if address in here else [(line, row) for line, row in once if line.address == address]
+        if not same:
+            continue
+        line, row = next((one for one in same if one[0].number == number), same[0])
+        source = (address, line.label)
+        if source not in added:
+            added[source] = re.sub(r"\d+", str(highest + len(added) + 1), row, count=1)
+        new[number, address] = source_line(added[source]).number
+    if not added:
+        return body, []
+    listed, back = {line.start for line in source_lines(body)}, [source_line(row) for row in added.values()]
+    body = "\n".join(row if start in listed else NOTE.sub(
+        lambda m: f"[{new.get((int(m[1]), m[2]), m[1])}]({m[2]})", row) for start, row in _rows(body))
+    lines, (first, last) = source_lines(body), sources(body)
+    if not lines and first == last:
+        return body.rstrip("\n") + f"\n\n{SOURCES}\n\n" + "\n".join(added.values()) + "\n", back
+    end = (lines[-1].start if lines else first) + len(line_of(body, lines[-1].start if lines else first))
+    while lines and end + 1 < last and line_of(body, end + 1).strip():     # words under the last source stay under it
+        end += 1 + len(line_of(body, end + 1))
+    return body[:end] + ("\n" if lines else "\n\n") + "\n".join(added.values()) + ("" if lines else "\n") + body[end:], back
+
+
+def _notes(body: str) -> list[tuple[int, str]]:
+    """(number, address) of every note in the text, not those in the lines of the sources."""
+    listed = {line.start for line in source_lines(body)}
+    return [(int(number), address) for start, row in _rows(body) if start not in listed for number, address in NOTE.findall(row)]
+
+
+def _rows(body: str):
+    """(where it begins, the line) of every line."""
+    here = 0
     for row in body.split("\n"):
-        if here not in listed:
-            out.append(row)
+        yield here, row
         here += len(row) + 1
-    return out
+
+
+def line_of(body: str, start: int) -> str:
+    """The whole line that begins there."""
+    end = body.find("\n", start)
+    return body[start:] if end < 0 else body[start:end]
 
 
 def left_out(old: str, new: str, own: frozenset[str]) -> list[str]:

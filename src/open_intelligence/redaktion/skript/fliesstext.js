@@ -729,7 +729,8 @@
     const nr = hoch?.textContent.trim() || e.target.closest(".belege")?.dataset.nr;
     if (!/^\d{1,4}$/.test(nr || "") || !belege.size || !getSelection().isCollapsed) return;
     e.preventDefault();
-    const gleiche = [...blatt.querySelectorAll("sup")].filter(s => s.textContent.trim() === nr);
+    const gleiche = [...blatt.querySelectorAll("sup, .roh pre")].flatMap(s => s.matches("pre")      // notes in a block shown as its source count too
+      ? Array(s.textContent.split(`[${nr}](http`).length - 1).fill(null) : s.textContent.trim() === nr ? [s] : []);
     if (belege.has(nr)) originalFenster(nr, true, hoch ? gleiche.indexOf(hoch) + 1 : 0); else ohneZitat(nr, hoch.querySelector("a")?.href);
   });
   blatt.addEventListener("click", e => {

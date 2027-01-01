@@ -51,7 +51,9 @@ sich Original und Kopie diese Ordner teilen.
   weder speichern noch freigeben.
 - Löschst du Text, fällt beim Speichern jede **Quelle** weg, auf die dann kein Satz mehr verweist, mit ihren Zitaten.
   Die Fußnoten werden neu nummeriert, in der Reihenfolge des Textes. Die Meldung nach dem Speichern sagt es. Die frühere
-  Fassung behält alles. Eine Quelle, die noch nie eine Fußnote hatte, bleibt stehen.
+  Fassung behält alles. Eine Quelle, die noch nie eine Fußnote hatte, bleibt stehen. Fügst du einen gelöschten Satz mit
+  seiner Fußnote wieder ein, kommt auch seine Quelle mit ihren Zitaten zurück. Stehen im Verzeichnis eigene Zeilen zwischen
+  den Quellen, wird nicht neu nummeriert. Schreibst du im Text „siehe Quelle 3“, ändert sich diese Zahl nicht mit.
 - Ein **Interview-Zitat** braucht Wortlaut, Name und Datum.
 - Tabellen und Bilder stehen als Ganzes im Text. Ein neuer Stil ändert sie nicht.
 
