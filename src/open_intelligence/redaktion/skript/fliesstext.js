@@ -792,10 +792,13 @@
     try {
       const { seite } = await hole(`${ADRESSE}/zitat/${nummer}${fussnote ? "?fussnote=fenster" : ""}${stelle ? `&stelle=${stelle}` : ""}`);
       platz.replaceChildren(...seite.body.childNodes);
-      for (const kasten of platz.querySelectorAll(".original")) {
+      const zeigeMarke = kasten => {
         const marke = kasten.querySelector("mark");
         if (marke) kasten.scrollTop = marke.offsetTop - kasten.offsetTop - 80;
-      }
+      };
+      platz.querySelectorAll(".original").forEach(zeigeMarke);
+      // in a closed entry of the list nothing has a height yet
+      for (const e of platz.querySelectorAll("details.stelle")) e.addEventListener("toggle", () => { if (e.open) e.querySelectorAll(".original").forEach(zeigeMarke); });
     } catch (f) { warne(platz, f.message); }
   }
 

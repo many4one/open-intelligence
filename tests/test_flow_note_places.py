@@ -109,3 +109,33 @@ def test_a_proposal_shows_its_title_so_its_note_is_counted_there():
     text = f"# T{note}\n\nEins.{note}\n"
     inline, _ = _with_notes("kosten", {"noted": {1: (7, 8)}}, text + source, 3)
     assert re.findall(r"stelle=(\d)", str(inline(text))) == ["1", "2"]
+
+
+def test_words_that_stand_in_any_sentence_name_no_quote():
+    """A sentence on Europe got the quote on the mainland, because both say „etwa“."""
+    sentences = ["Er zählte, wie oft beide ausfallen.", "Über ganz Europa gerechnet käme das nur etwa einmal in fünf Jahren vor.", "Mit den Windparks auf See sind es 13."]
+    quotes = ["ergab dann im Mittel für Deutschland noch 2 Fälle", "nur noch 0,2 Mal im Jahr auf",
+              "auf dem deutschen Festland trat dieser Fall im Mittel etwa 23 Mal im Jahr auf", "muss die Energiewirtschaft mit 13 Fällen pro Jahr rechnen"]
+    assert [quote_for(at, sentences, quotes) for at in range(3)] == [None, None, 3]
+
+
+@pytest.mark.parametrize("way", ["fenster", "seite"])
+def test_where_it_is_not_clear_every_quote_is_a_closed_entry_of_a_list(h, way):  # noqa: F811
+    add(h, f"Etwas ganz Anderes.[1]({LAW}#page=2) Noch etwas.[1]({LAW}#page=2)")
+    page = window(h, 2, way)
+    entries = re.findall(r'<details class="stelle"><summary>„(.*?)“</summary>(.*?)</details>', page, re.S)
+    assert [html.unescape(words) for words, _ in entries] == [FIRST, TWICE]
+    assert [marked(inside) for _, inside in entries] == [[FIRST], [TWICE]]
+    assert all(("Zitat herausnehmen" in inside) is (way == "fenster") for _, inside in entries)
+
+
+def test_a_clear_quote_and_a_note_without_a_place_are_shown_open(h):  # noqa: F811
+    add(h, f"Er gilt für alle Verträge.[1]({LAW}#page=2)")
+    assert not any('class="stelle"' in window(h, place) for place in ("", 1, 2))
+
+
+def test_a_hidden_quote_is_no_entry_of_the_list(h):  # noqa: F811
+    add(h, f"Etwas ganz Anderes.[1]({LAW}#page=2) Noch etwas.[1]({LAW}#page=2)")
+    h["k"].block("evidence", h["k"].evidence(hanging(h)[1][1])[0]["id"], reason="privacy", actor="jutta")
+    page = window(h, 2)
+    assert TWICE not in page and page.count('class="stelle"') == 1 and "gesperrt oder nicht lesbar" in shown(page)

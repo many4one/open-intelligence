@@ -149,6 +149,19 @@ def source_problems(articles, body: str) -> list[dict]:
 
 # -- which quote belongs to a sentence ------------------------------------------------------------------------------------
 
+# words of more than three letters that stand in any sentence (German, English): two texts that share only these share nothing
+_FILLERS = frozenset("""aber alle allem allen aller allerdings alles also andere anderem anderen anderer anderes auch beide beiden beim bereits bisher
+    dabei dadurch dafür daher damit danach dann daran darauf darin darum dass davon davor dazu dein deine dem denen denn deren dessen deshalb dies diese
+    diesem diesen dieser dieses doch dort durch eben eher eine einem einen einer eines einmal etwa etwas ganz ganze ganzen gegen genau gibt haben hatte
+    hatten hier hinter ihnen ihre ihrem ihren ihrer immer jede jedem jeden jeder jedes jedoch jetzt kann kein keine keinem keinen keiner können könne
+    könnte könnten laut machen macht manche mehr meist müssen musste muss nach nämlich nicht nichts noch nötig oder ohne rund schon sehr sein seine seinem
+    seinen seiner seit selbst sich sind sogar solche solchen soll sollen sollte sollten somit sondern sonst sowie statt über überhaupt unter viel viele
+    vielen von vor während wäre waren wären wegen weil weiter weitere weiteren welche welchen welcher wenig wenige wenigen weniger wenn werde
+    werden wieder will wird wollen worden wurde wurden würde würden zudem zwar zwischen
+    about after also been before being between both could does from have here into more most much only other over same should some such than that their
+    them then there these they this those through under very were what when where which while will with would""".split())
+
+
 def _alike(one: str, other: str) -> float:
     """1 for the same word, less for another form of it (``Anlage``, ``Anlagen``), 0 for another word."""
     return 1 if one == other else 0.7 if len(commonprefix([one, other])) >= 5 else 0
@@ -160,7 +173,7 @@ def quote_for(at: int, sentences: list[str], quotes: list[str]) -> int | None:
     many quotes as sentences stand in the same order, unless the words clearly name another one; otherwise the words decide.
     A guess to sort a page by: it never says that a quote carries the sentence. A quote that may not be shown is ''."""
     def words(text: str) -> set[str]:
-        return {word for word in re.findall(r"\w+", text.casefold()) if len(word) > 3 or word.isdigit()}
+        return {word for word in re.findall(r"\w+", text.casefold()) if word.isdigit() or len(word) > 3 and word not in _FILLERS}
     spoken = [words(quote) for quote in quotes]
     scores = [0.0] * len(quotes)
     for word in words(sentences[at]):

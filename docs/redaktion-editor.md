@@ -46,7 +46,8 @@ sich Original und Kopie diese Ordner teilen.
 - Ein festes Zitat steht wörtlich in einem gespeicherten Dokument. Du kannst es verschieben oder herausnehmen, aber nicht
   ändern. **Im Original** zeigt die Stelle.
 - Ein Klick auf eine **Fußnote** zeigt die Zitate, die an ihrer Quelle hängen. Steht dieselbe Fußnote an mehreren
-  Sätzen, kommt die Stelle zuerst, die vermutlich zu deinem Satz passt. Ist das nicht eindeutig, steht es dabei.
+  Sätzen, kommt die Stelle zuerst, die vermutlich zu deinem Satz passt. Ist das nicht eindeutig,
+  siehst du alle Zitate als kurze Liste und klickst das passende an.
   „Zitat herausnehmen und speichern“ legt eine neue Fassung ohne dieses Zitat an; die Quelle bleibt stehen. Ist ein
   Zitat **gesperrt**, steht das oben auf der Seite, mit einem Knopf zum Herausnehmen. Bis dahin lässt sich der Artikel
   weder speichern noch freigeben.
