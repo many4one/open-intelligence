@@ -70,6 +70,8 @@ HEAVY = frozenset({
     "test_flow_filing", "test_flow_dossier", "test_flow_check",
     # what the law said before, in a reading (ADR-083), 5 seconds or more
     "test_prior_law_reading",
+    # book projects (ADR-082), 5 seconds or more
+    "test_books",
 })
 
 

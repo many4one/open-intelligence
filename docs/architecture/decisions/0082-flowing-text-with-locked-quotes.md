@@ -317,3 +317,32 @@ sentence against its sources; `lesung_cli gegenpruefung` gives it the places and
   whoever has the file can still test a guess against a mark, as against the SHA-256 of the version kept there. An unchanged sentence keeps its verdict when the
   sentence beside it changes. The lines of the list of the sources and the locked quotes are no places of their own; other text under that
   heading is. If the quote behind a claim is replaced between the reading and the filing, the version stays the same and the verdict is kept for the new quote.
+
+### Book projects (1.1.2027)
+
+The owner wants to see in one place which texts belong into a book, in which order, and what is still missing. Plan: [plan-buchprojekte.md](../../plan-buchprojekte.md).
+
+- **An outline, no text and no rule of its own.** `knowledge.books.Books` keeps title, subtitle, question and, per chapter, a working title,
+  what it is about, what is missing, a number of pages and the `uid` of its article, and of a second one if it has a version for the site. A chapter is a flowing text like any other: written,
+  read against its sources, released and handed out on the page of its article. Nothing here releases, locks or hands out anything.
+- **How far a chapter is** is worked out whenever the page is opened, from `Articles.approval`, the reading before a release and the packages made. A
+  release that cannot be checked now is said as such, never as released. A picture changed after the release is told on the page of the article only.
+- **Beside the store**, in `einordnung/buecher/<workspace>`, one file per book; no schema step. Unlike a dossier, a book is seen only in its
+  workspace. Every change names the state its page showed and is refused if the book changed meanwhile. Taking a chapter out never deletes an
+  article.
+- **Hidden wording** is treated as for a dossier, in every typed field, with the same limits (compared from 20 characters; nothing to compare
+  with after a deletion). So the file keeps since when the words of the book and of each chapter stand. Words older than a deletion that nobody can
+  compare any more go into no order and no new heading until the person says that they were read again.
+- **A text for the book only** has a title that begins with „Buch:“; the public site refuses it by that title. Its release still names the purpose
+  „Veröffentlichung auf denkgut.eu“. If the mark is missing from a chapter made here, the page warns; it does not stop the release.
+- **A chapter made here** holds its heading and its address and names the program as its tool, so its heading does not count as the author's own words.
+- **Reading and printing** show all chapters as their articles stand now, drafts too: a working view, no released edition. Handing out a whole
+  book is not built; it is a new way out and needs its own plan.
+- **For the book alone, or with a version for the site.** The two are articles of their own; neither follows the other when it changes. An
+  article written for the site can also stand in the book as it is.
+- **Research** (ADR-083): a button puts an order for the text of a chapter into the tray, made of what was typed for the book and the chapter,
+  by the rules of every order for an article. If there is no text, one with only its heading is made first, after the order was checked. The result is a
+  new version that the person takes or leaves. One open order per text. A session reads only the case named; it names missing sources
+  before it writes.
+- **Not a collection** (ADR-078): a collection orders finished, released versions and its export promises a review of every passage, so it takes no
+  flowing text.

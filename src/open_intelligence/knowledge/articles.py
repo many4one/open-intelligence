@@ -1346,7 +1346,7 @@ class Articles:
                 "SELECT a.slug, v.title FROM articles a JOIN article_versions v ON v.article = a.id AND v.number = "
                 "(SELECT MAX(number) FROM article_versions WHERE article = a.id) WHERE v.parser LIKE ? "
                 "ORDER BY v.id DESC", (f"{flowtext.FLOW}/%",)).fetchall()
-        texts = self._hidden_texts(record=False) if rows else None
+        texts = self._hidden_texts() if rows else None
         return [{"slug": row["slug"], "title": self.shown_title(row["title"], texts)} for row in rows]
 
     def _listed(self, rows: list[dict]) -> list[dict]:

@@ -1,0 +1,26 @@
+{% extends "base.html.j2" %}
+{% import "flow_macros.html.j2" as m %}
+{% block refresh %}{% if printed %}{% include "print_style.html.j2" %}<style>@media print{.kapitel{break-before:page}}</style>{% else %}<link rel="stylesheet" href="/skript/fliesstext.css">{% endif %}{% endblock %}
+{% block title %}{{ book.titel }}{% endblock %}
+{% macro heading(k) %}<h2 id="kapitel-{{ k.id }}">{% if k.nr %}{{ k.nr }}. {% endif %}{{ k.ueberschrift }}</h2>{% endmacro %}
+{% macro state(k) %}<p class="muted nur-schirm">{{ words[k.stand][0] }}{% if k.fassung %}, Fassung {{ k.fassung }}{% endif %}{% if k.slug %} · <a href="/fliesstext/{{ k.slug }}">Text bearbeiten</a>{% endif %}</p>{% endmacro %}
+{% block body %}
+<div class="nur-schirm"><p class="kopfzeile"><a href="/buecher/{{ book.id }}">Zurück zum Buch</a> <span class="ansichten">{% if printed %}<a href="/buecher/{{ book.id }}/lesen">Lesen</a> <strong aria-current="page">Druck</strong>{% else %}<strong aria-current="page">Lesen</strong> <a href="/buecher/{{ book.id }}/lesen?ansicht=druck">Druck</a>{% endif %}</span></p>
+<p class="meldung">Alle Kapitel, wie ihre Texte gerade dastehen, auch Entwürfe. Keine freigegebene Ausgabe.{% if printed %} Jedes Kapitel beginnt beim Drucken auf einer neuen Seite. Zum Drucken: Cmd + P.{% endif %}</p></div>
+<article class="{{ "druck" if printed else "blatt" }}"><h1>{{ book.titel }}</h1>
+{% if book.untertitel %}<p><strong>{{ book.untertitel }}</strong></p>{% endif %}
+<p>Arbeitsentwurf, nicht freigegeben zur Weitergabe.</p>
+<nav aria-label="Inhalt"><ul>{% for k in chapters %}<li><a href="#kapitel-{{ k.id }}">{% if k.nr %}{{ k.nr }}. {% endif %}{{ k.ueberschrift }}</a>{% if k.missing %} <span class="muted">({{ "fehlt noch" if k.stand in ("geplant", "ohne_text") else "gerade nicht zu zeigen" }})</span>{% endif %}</li>{% endfor %}</ul></nav>
+{% for k in chapters %}<section class="kapitel">{{ heading(k) }}{{ state(k) }}
+{% if k.missing %}<p class="muted">{{ k.missing }}</p>{% else %}
+{% if k.version.protected %}<p class="fehler">{{ k.version.protected|de }}: Gesperrte Stellen sind ausgeblendet.</p>{% endif %}
+{% if k.opinion %}<p class="meinung"><strong>{{ k.opinion }}</strong></p>{% endif %}
+{% if printed %}{% for block in k.blocks %}{{ block }}
+{% endfor %}
+{% if k.notes %}<section class="anhang"><h3>{{ "Weitere Anmerkungen" if k.first > 1 else "Anmerkungen" }}</h3><ol{% if k.first > 1 %} start="{{ k.first }}"{% endif %}>{% for n in k.notes %}<li>{{ n }}</li>{% endfor %}</ol></section>{% endif %}
+{% if k.documents %}<section class="anhang"><h3>{{ "Dokumente der Zitate" if k.first > 1 else "Quellen" }}</h3><ul>{% for d in k.documents %}<li>{{ d }}</li>{% endfor %}</ul></section>{% endif %}
+{% else %}{% for part in k.parts %}{{ part }}
+{% if not loop.last %}{{ m.locked(k.quotes[loop.index0], hidden) }}{% endif %}
+{% endfor %}{% endif %}{% endif %}</section>
+{% endfor %}</article>
+{% endblock %}

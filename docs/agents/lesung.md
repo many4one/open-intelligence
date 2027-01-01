@@ -123,6 +123,20 @@ an der richtigen Stelle ab. Du lässt den übrigen Text, wie er ist, außer der 
 - Abgabe wie oben, dazu `--artikel-version N`. Hat die Autorin inzwischen weitergeschrieben, wird sie abgelehnt: Rufe
   `auftraege` neu auf und setze die Ergänzung in die neue Version. Fertige Einträge kannst du wieder verwenden.
 
+### Ein Auftrag zu einem Buchkapitel
+
+Beginnt die Frage mit „Recherchiere und schreibe dieses Buchkapitel“, hat der Artikel bisher nur eine Überschrift. Es gilt alles wie oben,
+dazu:
+
+- **Zuerst nachsehen, ob der Fall reicht.** Fehlen Quellen für das, worum es gehen soll, sag der Bedienperson welche und
+  schlage Adressen vor (oben, „Neue Quellen aus dem Netz holen“). Schreibe nicht um die Lücke herum.
+- Du darfst die Überschrift ändern. Bei einem Buchkapitel beginnt sie weiter mit „Buch:“, auch wenn es nie im Web erscheint. Der Anspruch an
+  Quellen und Zitate ist derselbe.
+- „Ergänze … um das, was noch fehlt“: nur das ergänzen; der übrige Text bleibt.
+- **Webfassung:** ein eigener, meist kürzerer Artikel mit eigener Überschrift ohne „Buch:“. Sie und die Zwischenüberschriften enthalten Wörter,
+  nach denen Leute suchen. Gibt es auch einen Auftrag für das Kapitel im Buch, erledige ihn zuerst und warte, bis die Bedienperson ihn
+  übernommen hat. Den Kurznamen des Buchtextes nennt dir die Bedienperson. Du liest ihn mit `lesung_cli gegenpruefung KURZNAME --alles`, solange er ein Entwurf ist. Beide Texte dürfen sich nicht widersprechen.
+
 ### Zitate an die Fußnoten eines Artikels hängen
 
 1. Schreibe die Zitate in eine Datei: `[{"nummer": 12, "zitat": "…", "seite": 5}]`. `nummer` ist die Nummer im

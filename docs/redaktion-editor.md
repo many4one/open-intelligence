@@ -97,6 +97,31 @@ eigene Seite. Dort wählst du ein vorhandenes Dossier oder legst ein neues an:
 - Das Dossier steht im Paket, so wie es beim Ausgeben gewählt ist. Bei einem neuen Dossier fragt Denkgut vor dem Aufnehmen noch einmal nach.
 - Der Menüpunkt „Dossiers“ ist etwas anderes: Er listet Artikel, die in der Redaktion mit der Art „Dossier“ angelegt sind.
 
+## Buchprojekte
+
+Unter **Buchprojekte** führst du die Gliederung eines Buches. Die Kapitel schreibst und gibst du frei wie jeden Artikel.
+
+- **Vorhandene Artikel aufnehmen:** ankreuzen, Stelle im Buch wählen. Zur Wahl stehen die Fließtexte dieses Arbeitsbereichs.
+- **Neues Kapitel:** Arbeitstitel, worum es geht, was noch fehlt, ungefähre Seitenzahl. Mit ↑ und ↓ verschiebst du es, unter **Ändern** an
+  jede Stelle auf einmal.
+- **Webfassung:** Je Kapitel wählst du „ohne, nur fürs Buch“ oder „mit eigener Webfassung“. Die Webfassung ist ein eigener Text mit eigenem
+  Titel. Änderst du das Kapitel, ändert sie sich nicht mit.
+- **Recherchieren lassen** legt einen Auftrag in den Briefkasten, mit Titel, Leitfrage und deinen Notizen. Sage dann in der Claude-Sitzung:
+  „Hol die Aufträge ab.“ Das geht für Kapitel nur fürs Buch genauso wie für die Webfassung. Claude liest nur die Dokumente des Falls und sagt
+  dir, welche Quellen fehlen. Der Text kommt als Vorschlag zurück, und du übernimmst ihn oder nicht.
+- Steht schon ein Entwurf da, trage unter „Was fehlt noch?“ ein, was dazukommen soll. Dann heißt der Knopf **Fehlendes recherchieren lassen**.
+- **Selbst schreiben** legt einen Text an, der nur die Überschrift hat. Oder du nimmst unter **Ändern** einen vorhandenen Text.
+- **Text bearbeiten** öffnet den Text eines Kapitels. Änderst du einen freigegebenen Text, entsteht ein neuer Entwurf; die freigegebene Fassung bleibt.
+- Der **Stand** kommt immer frisch aus dem Text: geplant, Entwurf, freigegeben und so weiter, dazu Gegenprüfung und letztes Paket.
+  Ein nach der Freigabe ausgetauschtes Bild meldet nur die Seite des Textes.
+- Ein Text nur fürs Buch beginnt im Titel mit „Buch:“. Daran erkennt Denkgut, dass er nicht auf die Website darf. Fehlt es, warnt die Seite.
+- **Herausnehmen** löscht nie einen Text, aber Arbeitstitel und Notizen des Kapitels.
+- **Alle Texte am Stück lesen** und **Als Entwurf drucken** zeigen auch Entwürfe. Das ist keine freigegebene Ausgabe.
+- Ein ganzes Buch auf einmal für Denkgut ausgeben geht noch nicht, nur jedes Kapitel einzeln.
+- Gesperrter Wortlaut in Titeln und Notizen wird verdeckt, mit denselben Grenzen wie beim Thema.
+- Hast du ein gesperrtes Dokument **gelöscht**, kann das Programm ältere Angaben nicht mehr damit vergleichen. Vor einer Recherche bittet es dich
+  dann, sie unter **Ändern** noch einmal zu lesen und das mit einem Haken zu bestätigen.
+
 ## Freigeben
 
 **Gefällt mir – freigeben** gilt für die Fassung, die du gerade siehst. Schreibst du danach weiter, brauchst du eine neue

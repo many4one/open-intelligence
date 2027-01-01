@@ -1772,6 +1772,13 @@ opens it in the browser (`--no-browser` only prints it, `--port` fixes the port)
   same page sorts the article in by series (Kompakt, Analyse, Dossier) and topic; new topics can be added, and no release depends on them.
   For the series „Dossier“ the title, link and introduction of the dossier and the number of the part are entered there too.
   Format and rules: [docs/denkgut-paket.md](docs/denkgut-paket.md).
+- **Buchprojekte** (`/buecher`): the outline of a book. Enter chapters with a working title, what they are about, what is missing and a number of
+  pages; take in articles there are, move chapters, take them out. Say for each whether it is for the book alone or also gets a version for the
+  site, which is a text of its own. Write either yourself, or let it be researched: that puts an order into the tray for a Claude session (ADR-083), whose text
+  comes back as a proposal. The page works out how far each chapter is (planned,
+  draft, released, release no longer valid, …), whether it was read against its sources and which package was made last. All texts can be
+  read one after the other or printed as a draft. A chapter is written and released on the page of its article; a whole book cannot be handed out yet.
+  The outlines lie beside the store (`einordnung/buecher`) and hold no chapter text.
 - **The page of an article** (a flowing text, `/fliesstext/…`; guide: [docs/redaktion-editor.md](docs/redaktion-editor.md)):
   the article stands there finished and can be written in. What a person wrote is worked out from the versions, sentence by
   sentence, and stays word for word when the text is written anew in another style or extended by research: a model or a
@@ -2092,7 +2099,7 @@ reason, which is stored.
 
 The Redaktion has three areas: on the left a permanent navigation (Übersicht, Fälle, Quellen, Themen,
 Recherche, Geteiltes Wissen, Wissensbibliothek, Organisationen, Offene Prüfungen, Artikel, Dossiers,
-Sammlungen, Buchprojekte, Exporte; the three areas not built yet are marked *Phase C* and are no links), in the middle the active work, on the right the
+Sammlungen, Buchprojekte, Exporte; the two areas not built yet, Wissensbibliothek and Organisationen, are marked *Phase C* and are no links), in the middle the active work, on the right the
 context – evidence and original text, review decisions, later AI text proposals. On smaller screens the
 context moves below the work and the navigation becomes a row at the top.
 

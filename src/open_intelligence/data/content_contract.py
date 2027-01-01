@@ -278,9 +278,9 @@ INTERMEDIATE_FILES: dict[str, str] = {
                             "modell-laeufe/.<run>.verwendet.<hex>.neu: a mark of use without a note (WORDING)",
     "knowledge/lesung_ablage.py": "beside the store, not in it: rechercheauftraege/<workspace>/<order>/.<name>.<hex>.tmp: an "
                                   "order, how far it is, a result, or a short question with its answer: places and the words of "
-                                  "the session or the model, no quote (WORDING); einordnung/<workspace, themen or dossiers>/.<name>.<hex>.tmp: "
+                                  "the session or the model, no quote (WORDING); einordnung/<workspace, themen, dossiers or buecher/<workspace>>/.<name>.<hex>.tmp: "
                                   "the series and the topic a person chose for an article, "
-                                  "the name of a topic, or what a dossier is called (WORDING)",
+                                  "the name of a topic, what a dossier is called, or the outline of a book without a text (WORDING)",
 }
 
 

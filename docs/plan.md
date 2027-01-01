@@ -36,7 +36,7 @@ Jeder Schritt beginnt mit ihrer Freigabe. Neue Artikel gehen vor.
 
 ## Wartet, bis es gebraucht wird
 
-- Druckausgabe und Bücher; Interviews mit Freigabestand und eigene Fotos
+- Druckausgabe und Ausgabe ganzer Bücher (Stufe 3 im [Plan Buchprojekte](plan-buchprojekte.md); Buchseite, Lesen und Entwurfsdruck gibt es seit 1.1.2027); Interviews mit Freigabestand und eigene Fotos
 - automatische Beobachtung neuer Dokumente
 - Längenanzeige beim Schreiben
 - Aufräumen im Programm, Texterkennung für gescannte Seiten und die Pakete 14 und 17 des [Vereinfachungsplans](audits/vereinfachungsplan.md). Bis Paket 17

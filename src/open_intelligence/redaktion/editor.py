@@ -478,9 +478,15 @@ async def picture(request: Request):
 # -- the text as it would be printed ---------------------------------------------------------------------------
 
 def printed(request: Request, articles: Articles, version: dict, texts: list[str], quotes: list[dict]) -> Response:
-    """A working view: no links in the running text, numbered notes with a short reference, the documents at the end.
-    A note with a line in the list of the sources keeps its number, and the list stands as it is; every other note is
-    numbered on behind it. Not a released edition."""
+    """A working view (``print_parts``). Not a released edition."""
+    return _page(request, "flow_print.html.j2", version=version, slug=request.path_params["slug"],
+                 opinion=flowtext.opinion_line(flowtext.form_of(version["parser"])), **print_parts(articles, texts, quotes))
+
+
+def print_parts(articles: Articles, texts: list[str], quotes: list[dict]) -> dict:
+    """``blocks``, ``notes``, ``first`` (the number of the first note) and ``documents`` of a text as it would be printed: no links
+    in the running text, numbered notes with a short reference, the documents at the end. A note with a line in the list of the
+    sources keeps its number, and the list stands as it is; every other note is numbered on behind it."""
     notes, documents, read = [], {}, {}
     listed = {(line.number, line.address): line for text in texts for line in flowown.source_lines(text)}
     # behind every number of the list, also of an entry without a link
@@ -530,9 +536,7 @@ def printed(request: Request, articles: Articles, version: dict, texts: list[str
             quote = quotes[at]
             blocks.append(Markup("<blockquote>{}{}</blockquote>").format(
                 HIDDEN if quote["text"] is None else escape(quote["text"]), cited(quote["claim"])))
-    return _page(request, "flow_print.html.j2", version=version, slug=request.path_params["slug"], blocks=blocks,
-                 notes=notes, first=last + 1, documents=sorted(documents.values(), key=str.casefold),
-                 opinion=flowtext.opinion_line(flowtext.form_of(version["parser"])))
+    return {"blocks": blocks, "notes": notes, "first": last + 1, "documents": sorted(documents.values(), key=str.casefold)}
 
 
 def routes() -> list[Route]:

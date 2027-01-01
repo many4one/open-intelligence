@@ -241,14 +241,11 @@ async def take_quote(request: Request):
 
 # -- a flowing text ---------------------------------------------------------------------------------------
 
-def _flow(request: Request) -> tuple[Config, Articles, dict, str]:
+def flow_of(articles: Articles, slug: str) -> tuple[dict, str]:
     """The latest version of a flowing text and its body as it may be shown now, without the fields for search engines
     (these are ``version["seo"]``) and without the quotes that hang on its list of sources: ``version["hanging"]`` is the
     body with them, ``version["noted"]`` says which claims hang on the source of a number, ``version["barred"]`` which of
     these are hidden."""
-    config: Config = request.app.state.config
-    articles = Articles(_stores(config)[2])
-    slug = request.path_params["slug"]
     version, _, body = articles.editable(slug)
     if version is None or flowtext.form_of(version["parser"]) is None:
         raise InputError("dieser Artikel ist kein Fließtext")
@@ -259,13 +256,25 @@ def _flow(request: Request) -> tuple[Config, Articles, dict, str]:
         if line.claims:
             noted.setdefault(line.number, []).extend(line.claims)
     barred = {number: found for number, claims in noted.items() if (found := [c for c in claims if c in hidden])}
-    return config, articles, {**version, "seo": seo, "hanging": hanging, "noted": noted, "barred": barred}, flowown.without_quotes(hanging)
+    return {**version, "seo": seo, "hanging": hanging, "noted": noted, "barred": barred}, flowown.without_quotes(hanging)
+
+
+def _flow(request: Request) -> tuple[Config, Articles, dict, str]:
+    """``flow_of`` for the article a request names."""
+    config: Config = request.app.state.config
+    articles = Articles(_stores(config)[2])
+    return config, articles, *flow_of(articles, request.path_params["slug"])
 
 
 def _parts(body: str) -> tuple[list[str], list[int]]:
     """(the texts between the locked quotes, the claims of these quotes): always one text more than quotes."""
     pieces = _LOCKED.split(body)
     return [piece.strip("\n") for piece in pieces[::2]], [int(number) for number in pieces[1::2]]
+
+
+def without_title(text: str) -> str:
+    """The first text of an article without its title."""
+    return re.sub(r"\A\s*#[ \t][^\n]*\n?", "", text)
 
 
 _linked = flowblocks.linked
@@ -341,7 +350,7 @@ async def flow_page(request: Request):
     if which not in ("lesen", "druck"):
         return edit_page(request, articles, version, texts, quotes)
     shown = _quotes(articles, quotes)
-    texts[0] = re.sub(r"\A\s*#[ \t][^\n]*\n?", "", texts[0])     # the title is the heading of the page
+    texts[0] = without_title(texts[0])      # the title is the heading of the page
     if which == "druck":
         return printed(request, articles, version, texts, [shown[q] for q in quotes])
     inline, numbered = _with_notes(request.path_params["slug"], version, body)

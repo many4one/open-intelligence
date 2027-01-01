@@ -144,16 +144,21 @@ class Orders:
                 or Repeats(self.k, case, written)(question):
             raise ReadingError("die Frage wiederholt gesperrten Wortlaut, oder das lässt sich gerade nicht prüfen")
 
-    def place(self, case: str, question: str, *, actor: str, article: str = "") -> str:
-        """A new order in the tray. Returns its id. ``article``: the flowing text the answer belongs into; then the
-        result is a new version of it (``deliver``)."""
+    def may_be_asked(self, case: str, question: str) -> str:
+        """The question as an order keeps it; refused if no order of it may be placed for this case."""
         question = (question or "").replace("\r\n", "\n").strip()
         if not question or len(question) > MAX_QUESTION:
             raise ReadingError(f"die Frage braucht 1 bis {MAX_QUESTION} Zeichen")
         CaseStore(self.k.ctx).get(case)
+        self._may_go_out(question, case)
+        return question
+
+    def place(self, case: str, question: str, *, actor: str, article: str = "") -> str:
+        """A new order in the tray. Returns its id. ``article``: the flowing text the answer belongs into; then the
+        result is a new version of it (``deliver``)."""
         if article:
             self.packed(article)        # what stands against it is said now, to the person, not later to the session
-        self._may_go_out(question, case)
+        question = self.may_be_asked(case, question)
         order = uuid.uuid4().hex
         place = self._place(order)
         self.folders(self.folder.parent, self.folder, place)

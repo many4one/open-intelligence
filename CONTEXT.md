@@ -254,7 +254,13 @@ Eine geordnete Liste bestimmter, unveränderlicher Artikelfassungen eines Arbeit
 und eigener Freigabe für einen Zweck. Sie enthält keinen eigenen Text und hat nie mehr Rechte als ihre Teile.
 Eine spätere Artikelfassung ändert sie nicht; sie aufzunehmen ist eine neue Fassung der Sammlung.
 _Avoid_: Fall (eine Zusammenstellung von Originalen zu einer Frage), Artikel der Art „dossier“ (ein einzelner
-Text), Veröffentlichung
+Text), Veröffentlichung, Buchprojekt (die Gliederung eines entstehenden Buches)
+
+**Buchprojekt**:
+Die Gliederung eines entstehenden Buches in einem Arbeitsbereich: geplante Kapitel in ihrer Reihenfolge, jedes mit
+Notizen, höchstens einem Fließtext fürs Buch und höchstens einer **Webfassung** (ein eigener Artikel für die Website). Es enthält keinen Kapiteltext und hat keine eigene Freigabe; wie weit ein
+Kapitel ist, wird bei jedem Öffnen aus seinem Artikel errechnet.
+_Avoid_: Sammlung der Art „Buch“ (fertige Artikelfassungen mit eigener Freigabe), Buchausgabe
 
 **Betroffen**:
 Ein Objekt (Aussage, Passage, Artikelfassung, Sammlung, Export), dessen Voraussetzung nicht mehr gilt, etwa eine

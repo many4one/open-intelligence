@@ -115,7 +115,7 @@ NAV = (("Übersicht", "/", ("/",)), ("Fälle", "/faelle", ("/faelle", "/fall/", 
        ("Organisationen", None, "Phase C"),
        ("Offene Prüfungen", "/pruefungen", ("/pruefungen",)), ("Artikel", "/artikel", ("/artikel", "/fliesstext/")),
        ("Dossiers", "/dossiers", ("/dossiers",)), ("Sammlungen", "/sammlungen", ("/sammlungen", "/sammlung/")),
-       ("Buchprojekte", None, "Phase C"),
+       ("Buchprojekte", "/buecher", ("/buecher",)),
        ("Exporte", "/exporte", ("/exporte",)))
 _ENV = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"),
                    autoescape=select_autoescape(["html", "j2"]))
@@ -306,7 +306,8 @@ def _way_to_text_job(request: Request, message: str) -> dict | None:
 
 # Free text a refused form carried, shown again on the error page so that nothing typed is lost.
 KEPT_FIELDS = {"body": "Text", "text": "Text", "note": "Notiz oder Begründung", "quote": "Zitat",
-               "purpose": "Zweck", "vorschrift": "Vorschrift", "frage": "Frage", "wunsch": "Wunsch"}
+               "purpose": "Zweck", "vorschrift": "Vorschrift", "frage": "Frage", "wunsch": "Wunsch",
+               "worum": "Worum geht es?", "notiz": "Was fehlt noch?", "untertitel": "Untertitel", "leitfrage": "Leitfrage"}
 
 
 def _back_path(request: Request) -> str | None:
@@ -887,6 +888,7 @@ def create_app(config: Config) -> Starlette:
     from open_intelligence.redaktion.sharing import routes as sharing_routes
     from open_intelligence.redaktion.collections import routes as collection_routes
     from open_intelligence.redaktion.asking import Offers, routes as asking_routes
+    from open_intelligence.redaktion.books import routes as book_routes
     from open_intelligence.redaktion.editor import routes as editor_routes
     from open_intelligence.redaktion.orders import routes as order_routes
     from open_intelligence.redaktion.writing import routes as writing_routes
@@ -904,7 +906,7 @@ def create_app(config: Config) -> Starlette:
               Route("/aussage/{id:nr}/freigeben", release_text, methods=["POST"]),
               Route("/aussage/{id:nr}/ersetzung-beenden", end_supersession, methods=["POST"]), *source_routes(),
               Route("/textfassung/{id:nr}", text_page), *writing_routes(), *topic_routes(), *research_routes(), *sharing_routes(), *collection_routes(), *order_routes(),
-              *asking_routes(), *editor_routes(),
+              *asking_routes(), *editor_routes(), *book_routes(),
               Mount("/skript", app=StaticFiles(directory=Path(__file__).parent / "skript"), name="skript"),
               Mount("/kern", app=StaticFiles(directory=pages.KERN_DIR), name="kern")]
     app = _App(routes=routes, middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS),
