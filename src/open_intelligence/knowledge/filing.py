@@ -260,13 +260,28 @@ class Filing:
 
     def taken(self, *, but: str) -> dict[str, list[int]]:
         """{address of a dossier: the numbers other articles of this workspace have in it}. Other workspaces are not asked."""
-        with self.articles.k._db() as db:
-            others = [row["uid"] for row in db.execute("SELECT uid FROM articles WHERE slug != ?", (but,))]
         found: dict[str, list[int]] = {}
-        for kept in map(self._read, map(self._file, others)):
-            if kept.get("reihe") == "dossier" and (part := self._part(kept)):
-                found.setdefault(part["dossier"], []).append(part["teil"])
+        for part in self._parts(but=but).values():
+            found.setdefault(part["dossier"], []).append(part["teil"])
         return {address: sorted(numbers) for address, numbers in found.items()}
+
+    def _parts(self, *, but: str = "") -> dict[str, dict]:
+        """{uid of an article of this workspace: the part it is, as ``_part``}, for those in the series „Dossier“."""
+        with self.articles.k._db() as db:
+            uids = [row["uid"] for row in db.execute("SELECT uid FROM articles WHERE slug != ?", (but,))]
+        kept = ((uid, self._read(self._file(uid))) for uid in uids)
+        return {uid: part for uid, data in kept if data.get("reihe") == "dossier" and (part := self._part(data))}
+
+    def with_parts(self) -> tuple[list[dict], int]:
+        """(``dossiers()``, each with ``teile``: its articles of this workspace by number, as a list of articles shows them, with
+        ``teil``; how many articles are a part of a dossier that is not among them: gone, unreadable or repeating hidden wording)."""
+        shown, parts = {d["adresse"]: {**d, "teile": []} for d in self.dossiers()}, self._parts()
+        there = {uid: part for uid, part in parts.items() if part["dossier"] in shown}
+        for row in self.articles.listed(set(there)):
+            shown[there[row["uid"]]["dossier"]]["teile"].append({**row, "teil": there[row["uid"]]["teil"]})
+        for one in shown.values():
+            one["teile"].sort(key=lambda row: row["teil"])
+        return list(shown.values()), len(parts) - len(there)
 
     def new_dossier(self, titel, adresse, einleitung) -> dict:
         """The dossier as it would be kept. Without ``adresse`` its link is made of the title."""

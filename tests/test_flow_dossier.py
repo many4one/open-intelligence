@@ -10,10 +10,14 @@ import json
 import re
 
 import pytest
+from starlette.testclient import TestClient
 
+from open_intelligence import cli_common
+from open_intelligence.data.scope import ScopeContext
 from open_intelligence.knowledge import filing, flowexport
 from open_intelligence.knowledge.export import ExportError
 from open_intelligence.knowledge.store import KnowledgeError
+from open_intelligence.redaktion.app import Config, create_app
 from open_intelligence.redaktion.messages import german
 
 from test_asking import a  # noqa: F401
@@ -22,7 +26,7 @@ from test_flow_export import released
 from test_flow_filing import NO_DOSSIER, WORDS, articles, beside, choose, export, filed, z  # noqa: F401
 from test_lesung import s  # noqa: F401
 from test_lesung_redaktion import d, hide_quote  # noqa: F401
-from test_redaktion import post
+from test_redaktion import BASE, post
 
 TURNED_ON = flowexport.DOSSIER_IN_PACKAGE        # as the program comes, before a test changes it
 TO = f"{HERE}/dossier"
@@ -346,3 +350,96 @@ def test_g6_a_link_in_place_of_the_folder_is_neither_read_nor_written(z, tmp_pat
     assert list((tmp_path / "fremd").iterdir()) == []
     (tmp_path / "fremd" / "neue-gaskraftwerke.json").write_text(json.dumps(GAS))
     assert filed(z).dossiers() == [] and filed(z).dossier(GAS["adresse"]) is None
+
+
+# -- the page „Dossiers“ (1.1.2027) ---------------------------------------------------------------------------------------
+
+def listing(z) -> str:
+    answer = z["c"].get("/dossiers")
+    assert answer.status_code == 200
+    return html.unescape(answer.text)
+
+
+def test_the_page_shows_a_dossier_with_its_parts_by_number(z):
+    gas(z, teil=10)
+    second(z, 2)                                            # made later, and 2 comes before 10
+    add(z, titel="Ein leeres", adresse="ein-leeres")
+    page = listing(z)
+    assert GAS["titel"] in page and GAS["einleitung"] in page and f"denkgut.eu/dossiers/{GAS['adresse']}/" in page
+    gas_part = page.split(f"<h2>{GAS['titel']}</h2>")[1].split("</section>")[0]
+    assert re.findall(r'<td>(\d+)</td><td><a href="/fliesstext/([\w-]+)">', gas_part) == [("2", "zweiter"), ("10", "kosten")]
+    assert "Entwurf" in gas_part
+    assert "gehört noch kein Artikel dazu" in page.split("<h2>Ein leeres</h2>")[1].split("</section>")[0]
+    assert "Noch keine Artikel" not in page and "Noch kein Dossier" not in page
+
+
+def test_the_page_says_when_there_is_none(z):
+    assert "Noch kein Dossier" in listing(z)
+
+
+def test_the_page_leaves_out_an_article_of_another_series(z):
+    gas(z)
+    filed(z).choose("kosten", reihe="kompakt", actor="jutta")
+    page = listing(z)
+    assert "/fliesstext/kosten" not in page and "gehört noch kein Artikel dazu" in page
+
+
+def test_the_page_names_no_dossier_that_cannot_be_read_but_counts_its_parts(z):
+    gas(z)
+    (beside(z) / "einordnung" / "dossiers" / f"{GAS['adresse']}.json").write_text("kaputt", encoding="utf-8")
+    page = listing(z)
+    assert GAS["titel"] not in page and "1 Artikel gehört zu einem Dossier, das sich gerade nicht anzeigen lässt" in page
+    assert "Noch kein Dossier" not in page
+
+
+@pytest.mark.parametrize("given", HIDING)
+def test_the_page_shows_no_dossier_that_repeats_hidden_wording(z, given):
+    filed(z).choose_dossier("kosten", add(z, **given), 2, actor="jutta")
+    assert "/fliesstext/kosten" in listing(z)
+    hide_quote(z, "letter", WORDS)
+    page = listing(z)
+    assert WORDS not in page and "/fliesstext/kosten" not in page
+    assert "1 Artikel gehört zu einem Dossier, das sich gerade nicht anzeigen lässt" in page
+
+
+def test_the_page_hides_the_title_of_a_part_that_repeats_hidden_wording(z):
+    k, said = articles(z).k, "Der Umbau dauert viele Jahre"
+    claim = k.add_claim(said, kind="quellenaussage", rendering="sinngemaess", actor="jutta")
+    articles(z).create("umbau", title=said, actor="jutta", flow="feuilleton", body=f"# {said}\n\nEin Satz.\n", tools="Claude")
+    filed(z).choose_dossier("umbau", add(z), 1, actor="jutta")
+    assert said in listing(z)
+    k.block("claim", claim, reason="editorial_withdrawal", actor="jutta")
+    page = listing(z)
+    assert said not in page and "/fliesstext/umbau" in page and "Teile gesperrt" in page
+
+
+def test_the_page_says_when_the_release_of_a_part_no_longer_holds(z):
+    gas(z)
+    released(z)
+    assert "freigegeben" in listing(z) and "Freigabe gilt nicht mehr" not in listing(z)
+    k = articles(z).k
+    k.block("claim", k.add_claim("Der erste Satz der KI.", kind="quellenaussage", rendering="sinngemaess", actor="jutta"),
+            reason="editorial_withdrawal", actor="jutta")                 # the article says the same
+    assert "Freigabe gilt nicht mehr" in listing(z)
+
+
+def test_the_page_says_that_the_folder_cannot_be_read_and_still_opens(z, monkeypatch):
+    gas(z)
+
+    def shut(self):
+        raise PermissionError(13, "Permission denied")
+    monkeypatch.setattr(filing.Filing, "with_parts", shut)
+    page = listing(z)
+    assert "lässt sich gerade nicht lesen" in page and "Noch kein Dossier" not in page
+
+
+def test_the_public_area_has_no_parts_and_says_nothing_about_them(z, monkeypatch):
+    add(z)
+    area = ScopeContext.public(z["ctx"].root, rules=z["ctx"].rules)
+    monkeypatch.setattr(cli_common, "context", lambda store, workspace: area)       # the fixture always gives the workspace
+    token = "t" * 40
+    public = TestClient(create_app(Config(str(z["ctx"].root), None, "jutta", token)), base_url=BASE, follow_redirects=False)
+    assert public.get(f"/?token={token}").status_code == 303
+    page = html.unescape(public.get("/dossiers").text)
+    assert "<h1>Dossiers</h1>" in page
+    assert GAS["titel"] not in page and "Noch kein Dossier" not in page and "diesem Arbeitsbereich" not in page

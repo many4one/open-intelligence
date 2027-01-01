@@ -1352,6 +1352,13 @@ class Articles:
         texts = self._hidden_texts() if rows else None
         return [{"slug": row["slug"], "title": self.shown_title(row["title"], texts)} for row in rows]
 
+    def listed(self, uids: set[str]) -> list[dict]:
+        """The articles with these uids as ``articles()`` shows them, in the same order; only these are read and decided."""
+        if not uids:
+            return []
+        with self.k._db() as db:
+            return self._listed([dict(r) for r in db.execute("SELECT * FROM articles ORDER BY id") if r["uid"] in uids])
+
     def _listed(self, rows: list[dict]) -> list[dict]:
         """These rows of ``articles`` as a list shows them: the latest version as it may be shown now."""
         texts = self._hidden_texts() if rows else HiddenWordings(self.k, True)

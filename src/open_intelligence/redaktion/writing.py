@@ -19,6 +19,7 @@ from starlette.routing import Route
 
 from open_intelligence.knowledge.articles import BASES, KINDS, Articles, front_matter, moves, tools_given
 from open_intelligence.knowledge.export import ExportError, Exporter
+from open_intelligence.knowledge.filing import Filing
 from open_intelligence.knowledge.flowexport import Packages
 from open_intelligence.knowledge.store import ARTICLE_LABELS, KnowledgeError
 from open_intelligence.redaktion.app import (PAGE_SIZE, Config, InputError, _back, _busy, _guarded, _number, _page,
@@ -564,11 +565,18 @@ async def all_exports(request: Request):
 
 @_guarded
 async def dossiers(request: Request):
-    _, articles = _articles(request, reference=True)      # whether a release still holds asks for it
+    """The dossiers of the public site with their parts (``Filing.with_parts``), then the articles of the kind „dossier“, by pages."""
+    config, articles = _articles(request, reference=True)      # whether a release still holds asks for it
     listed = articles.articles_page(page=page_number(request.query_params.get("seite")), size=PAGE_SIZE,
                                     kind="dossier")
+    series, unseen, asked, unread = [], 0, listed["page"] == 1 and articles.k.ctx.is_private, False
+    if asked:       # the public area has no parts; the further pages are of the articles below
+        try:
+            series, unseen = Filing(articles, config.order_dir.parent).with_parts()
+        except OSError:     # the folder beside the store cannot be entered: the articles are shown all the same
+            unread = True
     return _page(request, "articles.html.j2", articles=listed["rows"], total=listed["total"], page=listed["page"],
-                 pages=listed["pages"], address="/dossiers",
+                 pages=listed["pages"], address="/dossiers", series=series, unseen=unseen, asked=asked, unread=unread,
                  kinds=("dossier",) + tuple(k for k in KINDS if k != "dossier"), heading="Dossiers", **_names())
 
 

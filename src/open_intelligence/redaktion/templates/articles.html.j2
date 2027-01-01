@@ -1,18 +1,21 @@
 {% extends "base.html.j2" %}
+{% from "article_state.html.j2" import state with context %}
 {% block title %}{{ heading or "Artikel" }}{% endblock %}
 {% block body %}
 <h1>{{ heading or "Artikel" }}</h1>
+{% if series is defined %}{% include "dossier_list.html.j2" %}{% if articles %}<h2>Texte der Art „dossier“</h2>{% endif %}{% endif %}
 {% if articles %}
 {% if pages > 1 %}<p role="status"><strong>{{ total }} {{ heading or "Artikel" }}</strong> · Seite {{ page }} von {{ pages }}</p>{% endif %}
 <table>
 <tr><th>Artikel</th><th>Art</th><th>Version</th><th>Status</th></tr>
 {% for a in articles %}
 <tr><td><a href="/artikel/{{ a.slug }}">{{ a.title }}</a><br><span class="muted">{{ a.slug }}</span>{% if a.protected %} <span class="status status-nein">Teile gesperrt</span>{% endif %}</td><td>{{ a.kind }}</td>
-<td>{{ a.latest.number if a.latest else "–" }}</td><td>{% if not a.latest %}noch kein Text{% elif a.latest.unasked %}<span class="status status-offen">Freigabe gerade nicht prüfbar</span><br><span class="muted">der öffentliche Bereich lässt sich nicht nach gesperrtem Wortlaut fragen; ob die Freigabe noch gilt, zeigt sich erst danach</span>{% elif a.latest.status == "approved" and not a.latest.holds %}<span class="status status-nein">Freigabe gilt nicht mehr</span><br><span class="muted">vermerkt als freigegeben; eine Passage oder Aussage ist betroffen</span>{% else %}{{ status_names[a.latest.status] }}{% endif %}</td></tr>
+<td>{{ a.latest.number if a.latest else "–" }}</td><td>{{ state(a) }}</td></tr>
 {% endfor %}
 </table>
 {% if pages > 1 %}<p>{% if page > 1 %}<a href="{{ address }}?seite={{ page - 1 }}">vorige Seite</a> {% endif %}{% if page < pages %}<a href="{{ address }}?seite={{ page + 1 }}">nächste Seite</a>{% endif %}</p>{% endif %}
-{% else %}<p>Noch keine Artikel.</p>{% endif %}
+{% elif series is not defined %}<p>Noch keine Artikel.</p>{% endif %}
+{% if series is defined %}<details><summary>Einen eigenen Text der Art „dossier“ anlegen oder importieren</summary>{% endif %}
 <div class="zwei">
 <form class="karte" method="post" action="/artikel">
 <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -33,4 +36,5 @@
 <button type="submit">Importieren</button>
 </form>
 </div>
+{% if series is defined %}</details>{% endif %}
 {% endblock %}

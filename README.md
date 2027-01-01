@@ -2033,8 +2033,9 @@ article versions of one workspace; it holds no text of its own and never has mor
 - Whether a text repeats a hidden wording is found from the text (schema version 17): an article page, saving,
   approving and exporting look up the claims and quotes whose beginning occurs in the text and decide only
   these, each time anew. The time follows the length of the text, not the size of the holdings.
-- The list of articles and the list of dossiers show 50 rows per page (`?seite=N`) and ask the approval question
-  for these rows only.
+- The list of articles and, on the page „Dossiers“, the texts of the kind „dossier“ show 50 rows per page (`?seite=N`) and ask
+  the approval question for these rows only. Above them the first page of „Dossiers“ shows each dossier of the public site with all
+  its parts from this workspace, by number.
 - Approving and exporting a collection run as a job with its own page, like the export of an article. A refusal
   known within three seconds is answered on the form as before; one known later is worded the same on the page
   of the job. One job per collection at a time; a second one is refused with a message.

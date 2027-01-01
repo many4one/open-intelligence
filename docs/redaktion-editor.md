@@ -105,7 +105,8 @@ eigene Seite. Dort wählst du ein vorhandenes Dossier oder legst ein neues an:
 - Für gesperrten Wortlaut gilt dasselbe wie beim Thema. Im Link erkennt das Programm ihn nicht, wenn er Umlaute, ß, Akzente,
   Satzzeichen oder Bindestriche enthält, denn im Link fehlen sie oder stehen anders. Sieh selbst nach und wähle dann ein anderes Dossier.
 - Das Dossier steht im Paket, so wie es beim Ausgeben gewählt ist. Bei einem neuen Dossier fragt Denkgut vor dem Aufnehmen noch einmal nach.
-- Der Menüpunkt „Dossiers“ ist etwas anderes: Er listet Artikel, die in der Redaktion mit der Art „Dossier“ angelegt sind.
+- Der Menüpunkt **Dossiers** zeigt jedes Dossier mit seinen Teilen aus diesem Arbeitsbereich, nach Nummer geordnet, mit Version und
+  Status. Ein Klick auf einen Teil öffnet den Artikel. Darunter stehen eigene Texte, die mit der Art „dossier“ angelegt sind, falls es welche gibt.
 
 ## Buchprojekte
 
