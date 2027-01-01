@@ -357,11 +357,13 @@ every page costs money. Format: [denkgut-buch.md](../../denkgut-buch.md).
   package, not copied. Then the whole goes through the staging and one decision (`subjects.BookSubject`) in which every chapter is asked again, under the locks of
   the release. The release of a chapter keeps its purpose; the button is the person's decision to print these versions.
 - **Noted in the file of the book** (`ausgaben`, the last ones), not in the database: no schema step. The page says whether the book still is what was handed out.
-- **Sources as in a printed book.** Notes in short form per chapter, every source once in full in one list. An address is printed only if the source has no
+- **Sources as in a printed book.** One footnote to a paragraph, at the foot of its page (owner, 1.1.2027: notes at the end of the book, one to nearly every sentence, are too many and
+  nobody can read them). It stands where the last note of the paragraph stood and names each source of the paragraph once with all its places, so no
+  source and no place is lost. Lost is which sentence a source belongs to, and that one of several notes meant the whole paper; the site keeps both. Every source stands once in full in one list. An address is printed only if the source has no
   fixed number. Names, pages and paragraphs are worked out by rules from the list of sources of the articles; a person can correct each. The paragraph
   an article names wins; if its quote lies in another one, the person is told. Paragraphs the program worked out and pages whose printed number it did not find are listed for the person; a printed number it did find is not. Nobody checked them. Typed words are treated like those of a book: hidden wording covers
   or stops them, and words older than a deletion have to be read again.
-- **Length is an estimate** (`booklength`), worked out from the measures of the typesetting and fitted to three typeset chapters. Front matter, notes, sources
+- **Length is an estimate** (`booklength`), worked out from the measures of the typesetting and fitted to three typeset chapters. Front matter, footnotes, sources
   and the empty pages of the press count. The longest chapter compared with what it has now gives first; tables, pictures, and two fifths of the running text stay.
 - **Shortening is an order** in the tray (ADR-083), one per chapter, by the rules of every order for an article. The result is a proposal. A released text
   for the book gets a draft of the same words first, because only a draft goes to a session; the released version stays.

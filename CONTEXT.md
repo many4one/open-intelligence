@@ -263,7 +263,7 @@ Kapitel ist, wird bei jedem Öffnen aus seinem Artikel errechnet.
 _Avoid_: Sammlung der Art „Buch“ (fertige Artikelfassungen mit eigener Freigabe), Buchausgabe
 
 **Buchausgabe**:
-Der Ordner, mit dem ein Buchprojekt an Denkgut geht: freigegebene Fassungen in ihrer Reihenfolge, Anmerkungen in Kurzform und ein
+Der Ordner, mit dem ein Buchprojekt an Denkgut geht: freigegebene Fassungen in ihrer Reihenfolge, höchstens eine Fußnote je Absatz und ein
 Quellenverzeichnis. Sie ist noch nicht gedruckt und keine Veröffentlichung.
 _Avoid_: Buch (allein), Export einer Sammlung
 

@@ -161,7 +161,7 @@ _FIELD_NAMES: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^the title of the book$", "der Titel des Buches"),
     (r"^the subtitle of the book$", "der Untertitel des Buches"),
     (r"^the heading of chapter (\d+) of the book$", "die Überschrift des \\1. Textes im Buch"),
-    (r"^a note of chapter (\d+) of the book \(\d+\)$", "eine Anmerkung des \\1. Textes im Buch"),
+    (r"^a note of chapter (\d+) of the book \(\d+\)$", "eine Fußnote des \\1. Textes im Buch"),
     (r"^source (\d+) of the book$", "die \\1. Quelle im Verzeichnis"),
     (r"^hint (\d+) of the book$", "der \\1. Hinweis zum Buch"),
     (r"^the text$", "der Text"),

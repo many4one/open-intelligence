@@ -15,13 +15,13 @@
 {% if not umfang.geht %}<p class="status status-nein">So kurz wird das Buch durch Kürzen allein nicht.</p><p>Nimm ein Kapitel heraus oder erlaube mehr Seiten. Sonst gingen Tabellen oder mehr als die Hälfte eines Textes verloren.</p>{% endif %}
 <table><tr><th>Kapitel</th><th>Seiten jetzt</th><th>Seiten am Ende</th><th>Laufender Text</th></tr>
 {% for k in buch.kapitel %}{% set u = umfang.kapitel[loop.index0] %}<tr><td>{% if k.nr %}{{ k.nr }}. {% endif %}{{ k.titel }}</td><td>{{ "–" if u.offen else u.heute }}{% if not k.slug %} <span class="muted">geplant</span>{% endif %}</td><td>{{ "–" if u.offen else u.ziel }}</td><td>{% if u.hoechstens is defined %}von etwa {{ u.zeichen }} auf {{ u.hoechstens }} Zeichen{% endif %}{% if k.auftrag %} <span class="muted">Ein Auftrag läuft oder wartet auf dich.</span>{% endif %}</td></tr>{% endfor %}
-<tr><td>Titelseiten, Inhalt, Anmerkungen, Quellen</td><td>{{ umfang.rundherum }}</td><td>{{ umfang.rundherum }}</td><td></td></tr></table>
+<tr><td>Titelseiten, Inhalt, Quellenverzeichnis</td><td>{{ umfang.rundherum }}</td><td>{{ umfang.rundherum }}</td><td></td></tr></table>
 {% if umfang.kapitel|selectattr("hoechstens", "defined")|list and umfang.geht %}{% if external and cases %}{{ start("kuerzen") }}{% if cases|length == 1 %}<input type="hidden" name="fall" value="{{ cases[0].name }}">{% else %}<label for="fall">Fall, zu dem die Kapitel gehören</label><select id="fall" name="fall" required><option value="">bitte wählen</option>{% for c in cases %}<option value="{{ c.name }}">{{ c.title }}</option>{% endfor %}</select>{% endif %}
 <button type="submit">Kapitel auf diese Länge kürzen lassen</button> <span class="muted">Am besten ganz am Ende, wenn alle Kapitel stehen. Jedes gekürzte Kapitel kommt als Vorschlag zurück. Ein freigegebenes wird dafür wieder zum Entwurf, und du gibst es danach neu frei. Ein Artikel der Website bleibt, wie er ist, und das Buch bekommt eine eigene Fassung davon.</span></form>{% else %}<p>Kürzen lassen geht hier nicht: Es fehlt ein Fall, oder die Schutzstufe lässt keine externe KI zu.</p>{% endif %}{% endif %}{% endif %}
 {% if ausgaben %}<h2>Bisherige Ausgaben</h2><ul>{% for a in ausgaben %}<li>{{ a.am[8:10] }}.{{ a.am[5:7] }}.{{ a.am[:4] }}: {{ a.ordner }} <span class="status {{ "status-ok" if a.gilt else "status-offen" }}">{{ "entspricht dem Buch" if a.gilt else "das Buch ist seitdem anders oder nicht mehr ganz freigegeben" }}</span></li>{% endfor %}</ul>{% endif %}
 {% if offen %}<h2>Bitte noch ansehen</h2><ul>{% for hinweis in offen %}<li>{{ hinweis }}</li>{% endfor %}</ul>{% endif %}
 <h2 id="quellen">Quellenverzeichnis</h2>
-{% if quellen %}<table><tr><th>So steht es im Verzeichnis</th><th>Kurzform in den Anmerkungen</th><th>Ändern</th></tr>
+{% if quellen %}<table><tr><th>So steht es im Verzeichnis</th><th>Kurzform in den Fußnoten</th><th>Ändern</th></tr>
 {% for q in quellen %}{% set n = loop.index %}<tr><td>{% if q.alt %}<span class="status status-nein">bitte noch einmal lesen und speichern</span><br>{% endif %}{{ q.eintrag }}{% if q.adresse %}<br><a href="{{ q.adresse }}" rel="noreferrer">Quelle öffnen</a>{% endif %}</td><td>{{ q.kurz }}</td>
 <td><details><summary>Ändern</summary>{{ start("quelle") }}<input type="hidden" name="quelle" value="{{ q.key }}">
 <label for="voll{{ n }}">Vollständige Angabe, ohne Adresse und Abrufdatum</label><textarea id="voll{{ n }}" name="voll" rows="3" maxlength="{{ limits.voll[1] }}">{{ q.voll }}</textarea>
@@ -30,14 +30,14 @@
 {% for ort, s in stellen.get(q.kennung, {}).items() %}<label for="s{{ n }}-{{ loop.index }}">Stelle: {{ s.bei|join("; ") }}{% if s.ermittelt %} (vom Programm ermittelt){% endif %}</label><input type="hidden" name="ort" value="{{ ort }}"><input type="text" id="s{{ n }}-{{ loop.index }}" name="stelle" maxlength="{{ place[1] }}" value="{{ s.stelle }}">{% if loop.last %}<p class="muted">Mit „Speichern“ bestätigst du alle Stellen, die hier stehen. Vergleiche sie vorher mit der Quelle.</p>{% endif %}{% endfor %}
 <button type="submit">Speichern</button></form></details></td></tr>
 {% endfor %}</table>{% else %}<p>Die Kapitel haben noch keine Quellen.</p>{% endif %}
-<h2>Anmerkungen</h2>
-{% for k in buch.kapitel if anmerkungen.get(k.id) %}<details><summary>{% if k.nr %}{{ k.nr }}. {% endif %}{{ k.titel }}: {{ anmerkungen[k.id]|length }}</summary><ul>{% for a in anmerkungen[k.id] %}<li>{{ a.nummer or a.zitat }}: {{ a.text }}</li>{% endfor %}</ul></details>{% endfor %}
+<h2>Fußnoten</h2>
+{% for k in buch.kapitel if fussnoten.get(k.id) %}<details><summary>{% if k.nr %}{{ k.nr }}. {% endif %}{{ k.titel }}: {{ fussnoten[k.id]|length }}</summary><ul>{% for f in fussnoten[k.id] %}<li>{{ f.nummer or "Unter der Tabelle" }}: {{ f.text }}</li>{% endfor %}</ul></details>{% endfor %}
 {% endblock %}
 {% block context %}
 <h2>Gut zu wissen</h2>
 <p class="muted">Die Seitenzahl ist eine Schätzung nach den Maßen, in denen Denkgut setzt. Genau weiß es erst der fertige Satz. Jedes Kapitel beginnt rechts und braucht darum eine gerade Zahl von Seiten. Die Druckerei füllt auf eine Zahl auf, die sich durch 4 oder 6 teilen lässt.</p>
 <p class="muted">Worte, die du selbst geschrieben hast, Tabellen und Bilder kürzt Claude nicht.</p>
-<p class="muted">Im Text bleibt die hochgestellte Zahl. Die Anmerkung nennt die Quelle kurz und mit Seite oder Paragraf, das Verzeichnis nennt jede Quelle einmal ganz.</p>
+<p class="muted">Jeder Absatz bekommt höchstens eine Fußnote, unten auf derselben Seite. Sie nennt alle Quellen des Absatzes kurz, mit Seite oder Paragraf. Das Verzeichnis nennt jede Quelle einmal ganz. Die Artikel auf der Website behalten alle ihre Fußnoten.</p>
 <p class="muted">Eine Webadresse wird nur gedruckt, wenn es die Quelle nur im Netz gibt. Gesetze, Drucksachen, Protokolle und Nummern aus dem Lobbyregister brauchen keine. Ist die Adresse länger als {{ max_link }} Zeichen, steht nur die Website da.</p>
 <p class="muted">Ein Kapitel nur fürs Buch bekommt sein Paket von selbst. Ein Artikel für die Website muss vorher auf seiner eigenen Seite ausgegeben sein.</p>
 <p class="muted">Ob Denkgut einen Artikel oder das Buch schon aufgenommen hat, weiß dieses Programm nicht.</p>

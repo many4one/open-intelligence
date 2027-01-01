@@ -1,35 +1,35 @@
-# Auftrag für den Denkgut-Chat: ein ganzes Buch aus Open Intelligence setzen
+# Auftrag für den Denkgut-Chat: Fußnoten unten auf der Seite
 
-Den Text unter der Linie in den Denkgut-Chat kopieren. Er beschreibt, was dort fehlt. In Open Intelligence ist dafür alles gebaut.
+Den Text unter der Linie in den Denkgut-Chat kopieren. Der erste Auftrag, einen Buchordner einzulesen und zu setzen, ist dort schon gebaut. Dieser ändert, wie die
+Belege im Buch stehen.
 
 ---
 
-Open Intelligence gibt jetzt ganze Bücher als Ordner aus. Bitte baue in Denkgut, dass daraus ein Buch gesetzt werden kann. Das Format steht
-in `~/Code/open-intelligence-phase-b/docs/denkgut-buch.md`, das Paket eines einzelnen Textes in `docs/denkgut-paket.md` daneben. Die Ordner liegen in
-`~/denkgut-exporte` und heißen `buch-…`. Lies beide Beschreibungen und `docs/buchsatz.md`, bevor du anfängst, und zeig mir einen kurzen Plan.
+Im Buch sollen die Belege anders stehen: **jeder Absatz höchstens eine Fußnote, unten auf derselben Seite**, statt einer langen Anmerkungsliste hinten. Open
+Intelligence gibt das schon so aus. Das Format heißt jetzt `open-intelligence/denkgut-buch/v2` und steht in `~/Code/open-intelligence-phase-b/docs/denkgut-buch.md`,
+vor allem im Abschnitt „Fußnoten“. Lies das und `docs/buchsatz.md`, bevor du anfängst, und zeig mir zuerst einen kurzen Plan.
 
-**Was ich danach können will:** den Buchordner nennen und das fertige Lese-PDF und Druck-PDF bekommen, ohne dass jemand Kapitel oder Quellen abtippt.
+1. **`v2` einlesen.** Je Kapitel steht `fussnoten` statt `anmerkungen`, mit `nummer`, `ersetzt` und `text`. Echte Bücher mit `v1` gibt es nicht, `v1` darf also
+   wegfallen.
+2. **Zahlen im Text.** Jede Fußnote steht dort, wo die letzte Marke aus ihrem `ersetzt` stand. Die übrigen hochgestellten Zahlen entfallen im Buch, auch ein
+   Komma, das nur zwischen zwei Zahlen stand. Der Wortlaut fester Zitate bleibt immer stehen. Die Zahlen beginnen in jedem Kapitel
+   bei 1. Auf der Website ändert sich nichts.
+3. **Fußnoten auf der Seite.** Jede steht unten auf der Seite, auf der ihre Zahl steht, unter einem kurzen Strich. Vorschlag aus dem Muster, das mir gefallen hat: Fira Sans
+   8 Punkt, Zeilenabstand 11 Punkt, Zahl fett, zweite Zeile eingerückt. Ist eine zu lang, darf ihr Rest auf die nächste Seite.
+   Der Browser, mit dem ihr setzt, kann das nicht von selbst. Sag mir im Plan, wie du es lösen willst, und prüfe es an langen Absätzen, an
+   Überschriften unten auf der Seite und an mehreren Fußnoten auf einer Seite.
+4. **Tabellen.** Eine Fußnote mit `nummer` = `null` gehört zu einer Tabelle. Sie steht ohne Zahl direkt darunter, die Zahlen in den Zellen entfallen.
+5. **Hinten** entfällt der Teil „Anmerkungen“. Das Quellenverzeichnis bleibt, wie es ist.
+6. **Zahl an einer Zwischenüberschrift.** Das lehnt der Satz heute ab, es kann aber vorkommen. Die Zahl steht dann nur an der Überschrift im Kapitel, nicht im
+   Inhaltsverzeichnis und nicht in einer Kopfzeile.
+7. **Prüfung behalten.** Die `ersetzt` eines Kapitels müssen hintereinander genau die Marken seines Textes ergeben, sonst abbrechen.
+   Feste Zitate heißen dort A12 und auf der Website Z1, Z2 …; wie sie zusammengehören, steht im Format. Achtung: Der heutige Vergleich übergeht Satzzeichen, ein übrig
+   gebliebenes Komma fiele ihm nicht auf. Im fertigen PDF muss jede Fußnote
+   genau einmal stehen, auf der Seite ihrer Zahl und Wort für Wort wie in `buch.json`. Der Text der Kapitel muss weiter Buchstabe für Buchstabe stimmen.
+8. **Länge.** Nenne nach dem Satz wie bisher die Seiten je Teil und den Unterschied zu `geschaetzte_seiten`. Die Schätzung für Fußnoten ist noch nicht an einem
+   gesetzten Buch geprüft, deine Zahlen helfen, sie zu verbessern.
 
-1. **Buchordner einlesen.** Erst die Prüfsummen aus `manifest.json` vergleichen und unbekannte Formate ablehnen. Kapitel der Art `buchtext` kommen
-   mit ihrem Paket, auf demselben Weg wie `einlesen -- buchtext`. Kapitel der Art `website` findest du über `artikel.uid`, `fassung.uid` und
-   `paket_manifest_sha256` in den aufgenommenen Fassungen. Ist eine Fassung nicht da oder gesperrt: abbrechen und sagen, welches Kapitel fehlt.
-   Was schon eingelesen ist, nie still überschreiben.
-2. **Texte nur fürs Buch setzen**, auch mit Tabellen, festen Zitaten und Bildern. Der Satz nimmt bisher nur Fassungen der Website. Für ihre Bilder gelten
-   dieselben Regeln wie heute: Farbe, Grau oder zu kleine Schrift brauchen eine Buchfassung.
-3. **„Buch:“ nicht drucken**, weder in der Überschrift noch im Inhalt, in den Anmerkungen oder in der Kopfzeile. Nimm `titel` aus `buch.json`.
-4. **Nummern** aus `buch.json`. Ist `nummer` leer (Einleitung, Schluss, Anhang), steht keine Nummer und kein Ring da.
-5. **Anmerkungen und Quellenverzeichnis** aus `buch.json` drucken, Wort für Wort. Der Hinweis auf die Belegseite im Netz entfällt dann für das
-   ganze Buch. Anmerkungen nach Kapiteln, danach das Quellenverzeichnis in der gegebenen Reihenfolge. Anmerkungen mit `zitat` gehören zu einem festen
-   Zitat ohne eigene Nummer; schlag mir vor, wie man sie findet. Lange Wörter und Adressen müssen umbrechen können.
-6. **Länge.** `format` und `hoechstens_seiten` aus `buch.json` übernehmen. Nach dem Satz nennen: Seiten je Kapitel, für Anmerkungen und Quellen, insgesamt
-   und mit den leeren Seiten der Druckerei. Ist das Buch länger als gewünscht, deutlich sagen und trotzdem das Lese-PDF machen. Nenne auch die
-   Abweichung von `geschaetzte_seiten`, dann wird die Schätzung in Open Intelligence besser.
-7. **Impressum und Rechte** je Kapitel aus dem Paket (`lizenz`). Unterscheiden sie sich, wie bisher je Kapitel nennen.
-8. **Prüfung behalten:** Der Text im PDF muss weiter Buchstabe für Buchstabe mit Paketen und `buch.json` übereinstimmen. `offen` nie drucken, mir aber
-   nach dem Lauf zeigen.
+**Nie:** am Wortlaut ändern, Fußnoten weglassen oder zusammenfassen, Buchtexte auf die Website stellen, etwas hochladen oder bestellen.
 
-**Nie:** Buchtexte auf die Website, etwas hochladen oder bestellen, am Wortlaut ändern oder kürzen. Kürzungen macht Open Intelligence, dort muss ich sie neu freigeben.
-
-**Noch nicht jetzt**, aber vor einem Verkauf nötig: Verlagsanschrift, ISBN, fertiger Umschlag mit passendem Rücken, E-Book.
-
-Probiere es mit einem erfundenen Buchordner aus: ein Kapitel der Website, ein Buchtext mit Tabelle und Bild, eine Einleitung ohne Nummer. Echte Bücher gibt es noch nicht.
+Probiere es mit einem erfundenen Buchordner aus: ein Kapitel der Website, ein Buchtext mit Tabelle, Liste, festem Zitat, Zahl an einer Zwischenüberschrift und Bild, ein sehr langer Absatz und eine sehr lange
+Fußnote. Zeig mir danach drei gesetzte Seiten, bevor du weitermachst.

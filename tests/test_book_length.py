@@ -55,8 +55,17 @@ def test_l1_tables_pictures_and_quotes_take_room_and_are_no_running_text():
         found = measured(f"# A\n\nText.\n\n{more}", BOOK)
         assert found["punkte"] > bare["punkte"] and found["laufend"] == bare["laufend"] and found["zeichen"] == bare["zeichen"]
     assert measured("# A\n\n> [[A3]]", BOOK, {3: "x" * 900})["punkte"] > measured("# A\n\n> [[A3]]", BOOK, {3: "x" * 90})["punkte"]
-    # the notes stand at the end of the book, and their numbers take no room
+    # the numbers of the notes take no room
     assert measured("# A\n\nText.[1](https://e.org/a)\n\n## Quellen\n\n1. [Brief](https://e.org/a)\n", BOOK) == bare
+
+
+def test_l1_footnotes_take_room_on_the_pages_of_their_chapter():
+    text = "# A\n\n" + "\n\n".join(["x" * 520] * 30)
+    bare, few, long = (measured(text, BOOK, None, feet) for feet in ([], ["y" * 40] * 20, ["y" * 400] * 20))
+    assert bare["punkte"] < few["punkte"] < long["punkte"] and bare["laufend"] == few["laufend"] == long["laufend"]
+    assert few["punkte"] - bare["punkte"] >= 20 * 12        # one line each, and the rule above them
+    assert few["punkte"] - bare["punkte"] - 20 * 12 == booklength.RULE * pages(bare["punkte"] + 20 * 12, BOOK)
+    assert long["punkte"] - few["punkte"] == pytest.approx(20 * 5 * 11, rel=0.35)
 
 
 @pytest.mark.parametrize("number, expected", [(20, 36), (36, 36), (37, 40), (41, 42), (54, 54), (55, 56), (97, 100)])
@@ -74,38 +83,38 @@ def by(found) -> dict:
 
 
 def test_l2_without_a_wish_nothing_has_to_go():
-    found = plan([chapter("a", 13), chapter("b", 8)], [3, 3], None, BOOK)
-    assert found["heute"] == found["ziel"] == printed(FRONT + LAST + even(3) * 2 + 14 + 8) and not any("hoechstens" in one for one in found["kapitel"])
+    found = plan([chapter("a", 13), chapter("b", 8)], [3], None, BOOK)
+    assert found["heute"] == found["ziel"] == printed(FRONT + LAST + even(3) + 14 + 8) and not any("hoechstens" in one for one in found["kapitel"])
 
 
 def test_l2_every_chapter_gives_its_share():
-    found = plan([chapter("a", 30), chapter("b", 10)], [4, 4], 48, BOOK)
+    found = plan([chapter("a", 30), chapter("b", 10)], [8], 48, BOOK)
     assert found["geht"] and found["ziel"] <= 48 and by(found)["a"]["ziel"] == 24 and by(found)["b"]["ziel"] == 8
     a = by(found)["a"]
     assert a["zeichen"] == 48_000 and a["hoechstens"] == pytest.approx(48_000 * 24 / 30 * 0.97, abs=200)
 
 
 def test_l2_the_wish_is_what_is_printed_with_the_empty_pages():
-    found = plan([chapter("a", 30), chapter("b", 10)], [4, 4], 51, BOOK)       # 51 would be printed as 52
+    found = plan([chapter("a", 30), chapter("b", 10)], [8], 51, BOOK)       # 51 would be printed as 52
     assert found["ziel"] <= 51
 
 
 def test_l2_pages_a_person_gave_a_chapter_count_and_a_planned_one_is_kept_free():
-    found = plan([chapter("a", 14, seiten="9"), {"id": "b", "seiten": "5"}, {"id": "c", "seiten": ""}], [2, 2], None, BOOK)
+    found = plan([chapter("a", 14, seiten="9"), {"id": "b", "seiten": "5"}, {"id": "c", "seiten": ""}], [4], None, BOOK)
     assert by(found)["a"]["ziel"] == 8 and by(found)["b"]["ziel"] == 6 and found["ungeplant"] == 1
 
 
 def test_l2_what_shortening_cannot_do_is_said():
-    found = plan([chapter("a", 20, prose=0.2), chapter("b", 10)], [4, 4], 36, BOOK)
+    found = plan([chapter("a", 20, prose=0.2), chapter("b", 10)], [8], 36, BOOK)
     assert not found["geht"] and by(found)["a"]["ziel"] >= 16 and by(found)["b"]["ziel"] >= 4
-    assert plan([], [0, 0], 36, BOOK)["heute"] == 0
+    assert plan([], [0], 36, BOOK)["heute"] == 0
 
 
 def test_l2_no_order_asks_for_less_than_what_has_to_stay():
     for around in range(0, 40, 3):
         for text in range(1, 40, 2):
             one = chapter("a", (around + text) / 10, prose=text / (around + text))
-            [found, _] = plan([{**one, "zeichen": text * 160}, {"id": "b", "seiten": "40"}], [1, 1], 36, BOOK)["kapitel"]
+            [found, _] = plan([{**one, "zeichen": text * 160}, {"id": "b", "seiten": "40"}], [2], 36, BOOK)["kapitel"]
             if "hoechstens" in found:
                 part = found["hoechstens"] / (text * 160)
                 assert part >= booklength.KEPT - 0.01 and (around + text * part) / 10 <= found["ziel"] + 0.1     # and that is enough
@@ -521,3 +530,12 @@ def test_l5_nothing_is_made_for_an_order_that_may_not_be_placed(by_hand):  # noq
         store.shorten(book, store.shown(book)["stand"], one, "f", LENGTH, actor="jutta")
     assert "begrüßen" not in str(caught.value)
     assert len(articles(t).articles()) == known and chapters(t, book)[0]["slug"] == "kosten"
+
+
+def test_l1_the_footnotes_of_a_chapter_count_in_the_length_of_the_book(p, monkeypatch):  # noqa: F811
+    from open_intelligence.knowledge import bookexport
+    add(p, body=long_text())
+    book = book_of(p, "anhang")
+    before = Editions(shelf(p)).shown(book)["umfang"]["kapitel"][0]["heute"]
+    monkeypatch.setattr(bookexport, "footnotes", lambda *args: [{"nummer": at, "ersetzt": [1], "text": "x" * 400} for at in range(1, 91)])
+    assert Editions(shelf(p)).shown(book)["umfang"]["kapitel"][0]["heute"] >= before + 8

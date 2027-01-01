@@ -18,7 +18,7 @@ from open_intelligence.data.scope import ScopeError
 from open_intelligence.documents.source_text import OriginalError
 from open_intelligence.knowledge import booklength, books, flowtext
 from open_intelligence.knowledge.articles import HIDDEN, Articles
-from open_intelligence.knowledge.bookexport import PURPOSE, Editions
+from open_intelligence.knowledge.bookexport import PURPOSE, Editions, places_of
 from open_intelligence.knowledge.books import Books
 from open_intelligence.knowledge.citations import MAX_LINK
 from open_intelligence.knowledge.export import ExportError
@@ -176,7 +176,7 @@ def _name_source(config: Config, store: Books, of: tuple[str, int], form):
     asked = {note["ort"] for notes in shown["anmerkungen"].values() for note in notes if note["ort"] and note["quelle"] == source["kennung"]}
     places = {str(ort): str(text) for ort, text in zip(form.getlist("ort"), form.getlist("stelle"), strict=False) if str(ort) in asked}
     if asked != set(places):
-        raise InputError("die Anmerkungen haben sich geändert; lade die Seite neu")
+        raise InputError("die Fußnoten haben sich geändert; lade die Seite neu")
     store.name_source(*of, source, places, link=str(form.get("link", "")), actor=config.actor, **{name: str(form.get(name, "")) for name in books.SOURCE})
     return _back(f"/buecher/{of[0]}/ausgabe", "Die Quellenangabe ist gespeichert.", "quellen")
 
@@ -207,7 +207,7 @@ async def press_page(request: Request):
         for note in shown["anmerkungen"].get(one["id"], ()):
             if note["ort"]:
                 place = places.setdefault(note["quelle"], {}).setdefault(note["ort"], {**note, "bei": []})
-                place["bei"].append(f"{one['nr'] + '. ' if one['nr'] else ''}{one['titel']}, {note.get('nummer') or note.get('zitat')}")
+                place["bei"].append(f"{one['nr'] + '. ' if one['nr'] else ''}{one['titel']}, {places_of([note], shown['fussnoten'].get(one['id'], ()))}")
     return _page(request, "book_press.html.j2", **shown, stellen=places, limits=books.SOURCE, place=books.PLACE, max_link=MAX_LINK,
                  formate=booklength.FORMATS, grenzen=(booklength.MIN_PAGES, booklength.MAX_PAGES), cases=CaseStore(store.k.ctx).list(),
                  external=protection.allows(store.k.ctx.protection, protection.Endpoint.EXTERNAL),

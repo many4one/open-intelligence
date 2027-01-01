@@ -2,7 +2,8 @@
 
 An estimate and no more: denkgut.eu sets the book and counts the pages. It follows the measures of its typesetting (sizes, margins, line
 spacing of 1.1.2027) and counts characters to a line; the widths of a character were fitted to chapters typeset there. Every chapter
-and the notes begin on a right-hand page, so a chapter takes an even number of pages.
+and the list of sources begin on a right-hand page, so a chapter takes an even number of pages. Footnotes stand at the foot of its pages; they
+were not typeset there yet, so their room is worked out from the size of their letters alone.
 
 Pure functions: text in, numbers out."""
 
@@ -11,7 +12,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 import math
 
-from open_intelligence.knowledge import flowown, flowtext
+from open_intelligence.knowledge import flowown
+from open_intelligence.knowledge.citations import printed as printed_text
 from open_intelligence.knowledge.flowblocks import blocks
 
 MIN_PAGES, MAX_PAGES = 36, 900      # a paperback begins at 36
@@ -30,7 +32,8 @@ class Format:
 
 FORMATS = {"sachbuch": Format("Sachbuch", "13,5 × 20,5 cm", 100 * _MM, 165 * _MM),
            "taschenbuch": Format("Taschenbuch", "12,5 × 19 cm", 93 * _MM, 152 * _MM)}
-_TEXT, _SMALL = 5.35, 4.35          # the width of a character: of the text, of tables and notes
+_TEXT, _SMALL, _FOOT = 5.35, 4.35, 4.1      # the width of a character: of the text, of tables and the list of sources, of footnotes
+RULE = 14                           # the line above the footnotes of a page and the room around it
 
 
 def _lines(length: int, width: float, character: float) -> int:
@@ -52,7 +55,7 @@ def _table(rows: list[list[str]], width: float) -> float:
 
 def height(body: str, form: Format, quotes: dict[int, str] | None = None) -> tuple[float, float]:
     """(the height of a chapter in points, the part of it that is running text)."""
-    text = flowown.without_sources(flowtext.split_seo(body)[0])
+    text = printed_text(body)
     whole, prose, first = 51 + 31, 0.0, True              # the space above and the ring with the number
     for block in blocks(text):
         words = " ".join(block.lines or ())
@@ -87,7 +90,7 @@ def even(number: int) -> int:
 
 
 def small_print(lines: list[str], form: Format) -> int:
-    """The pages of notes or of the list of sources."""
+    """The pages of the list of sources."""
     return pages(40 + sum(2.6 + 11.8 * _lines(len(line), form.width - 20, _SMALL) for line in lines), form) if lines else 0
 
 
@@ -98,10 +101,12 @@ def printed(number: int) -> int:
     return max(number, MIN_PAGES)
 
 
-def measured(body: str, form: Format, quotes: dict[int, str] | None = None) -> dict:
-    """{punkte, laufend (the part that is running text), zeichen (its characters, without the numbers of notes)} of a chapter."""
+def measured(body: str, form: Format, quotes: dict[int, str] | None = None, feet: list[str] = ()) -> dict:
+    """{punkte (with its footnotes ``feet``), laufend (the part that is running text), zeichen (its characters, without the numbers of notes)} of a chapter."""
     whole, prose = height(body, form, quotes)
-    text = flowown.without_sources(flowtext.split_seo(body)[0])
+    whole += sum(1 + 11 * _lines(len(one), form.width - 14, _FOOT) for one in feet)
+    whole += RULE * min(len(feet), pages(whole, form))
+    text = printed_text(body)
     signs = sum(len(_plain(" ".join(one.lines))) for one in blocks(text) if one.kind in ("text", "list", "numbers") and one.lines)
     return {"punkte": whole, "laufend": prose, "zeichen": signs}
 
@@ -113,7 +118,7 @@ SPARE = 0.97                        # a little less than the pages hold, for the
 
 def plan(chapters: list[dict], small: list[int], wanted: int | None, form: Format) -> dict:
     """What the book has now and how each chapter gets to ``wanted`` pages. ``chapters``: {id, seiten ("" or the pages a person gave it),
-    and for one with a text ``measured``}; ``small``: the pages of the notes and of the list of sources.
+    and for one with a text ``measured``}; ``small``: the pages of the list of sources.
 
     The longest compared with what it has now is shortened first, two pages at a time, and none below what its tables, pictures and
     ``KEPT`` of its text need. A chapter without a text keeps its planned pages."""

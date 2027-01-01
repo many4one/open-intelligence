@@ -1,4 +1,7 @@
-"""How a book names its sources (ADR-082, addendum „Handing out a book“): a short note with the place, and every source once in a list.
+"""How a book names its sources (ADR-082, addendum „Handing out a book“): one footnote to a paragraph, and every source once in a list.
+
+On the site nearly every sentence has its note. A printed book has one footnote where the last note of a paragraph stood; it names every
+source of the paragraph once, with all places (``footnotes``). What is lost is which sentence a source belongs to, and that one of several notes meant the whole paper.
 
 Sources are told apart by the web address of their line, without the place in it. What the program can work out it proposes: the name
 from the line itself, the printed page number from the stored text, the paragraph of a law from the place of the quote. What a person
@@ -18,7 +21,7 @@ from open_intelligence.cases.store import CaseError, CaseStore
 from open_intelligence.core.foundation import digest
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.documents.source_text import OriginalError
-from open_intelligence.knowledge import flownotes, flowown, marks
+from open_intelligence.knowledge import flowexport, flownotes, flowown, flowtext, marks
 from open_intelligence.knowledge.articles import HIDDEN
 from open_intelligence.knowledge.store import TEXT_CHECK, KnowledgeError
 
@@ -26,7 +29,7 @@ LINK = ("auto", "ja", "nein")
 MAX_LINK = 50                   # a longer address is not printed, only the site
 LAWS = ("www.gesetze-im-internet.de", "gesetze-im-internet.de")
 _PLACE = re.compile(r",\s*(PDF-Seite|Seite|Randnummer)\s(\d+(?:\s?[–-]\s?\d+)?)$")
-FIXED = re.compile(r"\bDrucksache \d+/\d+|\bPlenarprotokoll \d+/\d+|\bWortprotokoll\b|\bSG\d{6,}\b|\bClimate Change \d+/\d{4}|\bBGBl\b|\bISBN\b", re.I)
+FIXED = re.compile(r"\b(?:Bundestags|Bundesrats)?drucksache \d+/\d+|\bPlenarprotokoll \d+/\d+|\bWortprotokoll\b|\bSG\d{6,}\b|\bClimate Change \d+/\d{4}|\bBGBl\b|\bISBN\b", re.I)
 _REGISTER = re.compile(r"\s*\(Lobbyregister [^()]*\)$")
 _NUMBER = re.compile(r"(?<![\d/.,])\d{1,5}(?![\d/,]|\.\d)")
 _PARAGRAPH = re.compile(r"(?m)^[ \t]*(?:§[ \t]*(\d+[a-z]?)(?=[ \t]*$|[ \t]+(?!Absatz|Abs\.|Nummer|Nr\.|Satz|Buchstabe)[A-ZÄÖÜ])|(Anlage(?:[ \t]+\d+)?)(?=[ \t]*$|[ \t]*\(zu))")
@@ -36,6 +39,9 @@ _PART = r"(?:§§?|Artikel|Art\.|Anlage) ?\d+[a-z]?(?:(?: ?(?:,|und|bis|–|-))?
 _LAW_LAST = re.compile(rf"^(?:(.+?)(?:, ?| ?\()|(\S+) )({_PART})\)?$")       # "EnWG, § 11 Abs. 2", "BGB (§ 5)", "KWKG § 7b"
 _LAW_FIRST = re.compile(rf"^({_PART}) (?:des |der )?(\S+)$")                  # "§ 12 StromVKG"
 NAMED = ("§", "Anlage", "Art")
+_PAPER = re.compile(r"\b(Bundestags|Bundesrats|BT-|BR-)?[Dd]rucksache (\d+/\d+)(?! ?\(neu)")
+_PAGE = re.compile(r"(S\.|PDF-S\.|Rn\.) (\d+)")
+_RANGE = re.compile(r"(S\.|PDF-S\.|Rn\.) (\d+) ?[–-] ?(\d+)")
 _SORTED = str.maketrans({"ä": "a", "ö": "o", "ü": "u"})
 
 
@@ -98,6 +104,82 @@ def online(address: str) -> str:
     site = (parts.hostname or "").removeprefix("www.")
     short = (site + parts.path).rstrip("/")
     return short if len(short) <= MAX_LINK and not parts.query and "%" not in short else f"online auf {site}"
+
+
+def printed(body: str) -> str:
+    """What a book prints of a text: without its list of sources, its fields for search engines and the part that says what was checked."""
+    return flowown.without_sources(flowtext.split_limits(flowtext.split_seo(body)[0])[0])
+
+
+def _paper_of(name: str, address: str) -> tuple[str, str, str] | None:
+    """(short word, full word, number) of the paper of the Bundestag or Bundesrat at ``address``, if ``name`` names just this one: a line
+    may also speak of another paper („Beschlussempfehlung zu Drucksache …“), and that number must not stand for this one."""
+    parts, found = urlsplit(address), _PAPER.findall(name)
+    if parts.hostname != "dserver.bundestag.de" or len(found) != 1:
+        return None
+    said, number = found[0]
+    first, second = number.split("/")
+    for path, file, own, words in (("/btd/", f"{int(first):02d}{int(second):05d}.pdf", ("Bundestags", "BT-"), ("BT-Drs.", "Bundestagsdrucksache")),
+                                   ("/brd/", f"{int(first):04d}-{second}.pdf", ("Bundesrats", "BR-"), ("BR-Drs.", "Bundesratsdrucksache"))):
+        if parts.path.startswith(path) and parts.path.endswith(f"/{file}") and said in ("", *own):
+            return (*words, number)
+    return None
+
+
+def _marks(value) -> list[int | str]:
+    """The notes (numbers) and quotes (``A12``) in a part of a package, in the order of the text."""
+    if isinstance(value, dict):
+        for name in ("quelle", "zitat"):
+            if name in value:
+                return [value[name]]
+        return [mark for one in value.values() for mark in _marks(one)]
+    return [mark for one in value for mark in _marks(one)] if isinstance(value, list) else []
+
+
+def together(places: list[str]) -> str:
+    """Places in one source: „S. 5, 6 und 8“, each once; a page inside a range that is named too is not named again."""
+    places, out = list(dict.fromkeys(one for one in places if one)), []
+    ranges = [(found[1], int(found[2]), int(found[3])) for one in places if (found := _RANGE.fullmatch(one))]
+    places = [one for one in places if not ((found := _PAGE.fullmatch(one)) and any(word == found[1] and a <= int(found[2]) <= z for word, a, z in ranges))]
+    pages: dict[str, list[int]] = {}
+    for one in places:
+        if found := _PAGE.fullmatch(one):
+            if found[1] not in pages:
+                out.append(found[1])
+            pages.setdefault(found[1], []).append(int(found[2]))
+        else:
+            out.append(one)
+
+    def said(word: str) -> str:
+        *most, last = map(str, sorted(pages[word]))
+        return f"{word} {', '.join(most)} und {last}" if most else f"{word} {last}"
+    return ", ".join(said(one) if one in pages else one for one in out)
+
+
+def footnotes(body: str, notes: list[dict], sources: list[dict]) -> list[dict]:
+    """The footnotes of one text, in its order: {nummer, ersetzt, text}. One for every paragraph, point of a list, heading and quote that has a
+    note; it stands where the last one stood. A table has no number (None): its sources stand below it. ``ersetzt``: the marks it stands for, as
+    often as the text has them. Read from the parts of the package, so the press finds the same."""
+    by, short, out, number = {one.get("nummer") or one["zitat"]: one for one in notes}, {one["kennung"]: one["kurz"] for one in sources}, [], 0
+    for part in flowexport.parts(printed(body))[0]:
+        if part["art"] == "ueberschrift" and part["ebene"] == 1:        # the title is no part of the package
+            continue
+        for unit in part["punkte"] if part["art"] == "liste" else [part]:
+            found = _marks(unit)
+            if not found:
+                continue
+            if lost := [mark for mark in found if mark not in by]:
+                raise KnowledgeError(f"zur Fußnote {lost[0]} fehlt die Quelle")
+            places: dict[str, list[str]] = {}
+            for mark in found:
+                places.setdefault(by[mark]["quelle"], []).append(by[mark]["stelle"])
+            text = _ended("; ".join(", ".join(filter(None, (short[source], together(these)))) for source, these in places.items()))
+            if part["art"] == "tabelle":
+                out.append({"nummer": None, "ersetzt": found, "text": f"{'Quellen' if len(places) > 1 else 'Quelle'}: {text}"})
+            else:
+                number += 1
+                out.append({"nummer": number, "ersetzt": found, "text": text})
+    return out
 
 
 def _ended(text: str) -> str:
@@ -173,7 +255,7 @@ class Citations:
 
     def _notes(self, body: str) -> list[dict]:
         found = []
-        used = {int(number) for number, _ in flowown.NOTE.findall(flowown.without_sources(body))}
+        used = {int(number) for number, _ in flowown.NOTE.findall(printed(body))}
         for line in flowown.source_lines(body):
             if int(line.number) not in used:        # its sentence was cut: a printed book names no source nothing leads to
                 continue
@@ -186,8 +268,7 @@ class Citations:
             if found[-1]["ort"] == "|":         # no page and no quote tells it from another note to the same source: its sentence does
                 said = [words for _, words in flowown.pieces(body) if any(int(n) == int(line.number) for n, _ in flowown.NOTE.findall(words))]
                 found[-1]["ort"] += f"{line.number}:{digest(' '.join(said).encode('utf-8'))[:16]}"
-        first, last = flowown.sources(body)
-        for claim in dict.fromkeys(int(n) for n in _CLAIM.findall(body[:first] + body[last:])):
+        for claim in dict.fromkeys(int(n) for n in _CLAIM.findall(printed(body))):
             quote = self._quote(claim)
             if quote is None:
                 raise KnowledgeError(f"die Quelle des Zitats A{claim} lässt sich gerade nicht lesen")
@@ -269,8 +350,11 @@ class Citations:
     def _source(self, key: str, notes: list[dict], fetched: str | None) -> dict:
         typed, address = self.typed.get(key, {}), notes[0]["address"]
         name = next((one["name"] for one in notes if "nummer" in one["mark"]), notes[0]["name"])
-        short = _REGISTER.sub("", name).replace(": ", ", ", 1)
-        full = name.replace("Drucksache ", "Bundestagsdrucksache ") if "dserver.bundestag.de" in address else name
+        short, full = _REGISTER.sub("", name).replace(": ", ", ", 1), name
+        if paper := _paper_of(name, address):
+            short, full = f"{paper[0]} {paper[2]}", _PAPER.sub(f"{paper[1]} ({paper[0]}) {paper[2]}", name)
+        elif notes[0]["law"]:
+            short = short.removesuffix(", geltende Fassung")
         kurz, voll, link = typed.get("kurz") or short, typed.get("voll") or full, typed.get("link", "auto")
         web, law = not address.startswith("original:"), notes[0]["law"]
         printed = web and (link == "ja" or link == "auto" and not law and not FIXED.search(f"{name} {voll}"))

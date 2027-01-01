@@ -1,7 +1,8 @@
 # Plan: Buchprojekte
 
 Stand: 1.1.2027. **Stufe 1 und 2 sind gebaut** (Nachtrag in [ADR-082](architecture/decisions/0082-flowing-text-with-locked-quotes.md)), Stufe 3 seit demselben Tag auch:
-[Format](denkgut-buch.md), [Auftrag für Denkgut](auftrag-denkgut-buch.md). Der Satz bei Denkgut fehlt noch.
+[Format](denkgut-buch.md), [Auftrag für Denkgut](auftrag-denkgut-buch.md). Denkgut kann Buchordner setzen; es fehlen noch die
+Fußnoten unten auf der Seite (ein Absatz, höchstens eine Fußnote).
 Dazu kam am selben Tag: Artikel direkt aufnehmen, Kapitel mit oder ohne eigene Webfassung, und Kapitel von einer Claude-Sitzung recherchieren lassen. Im echten Bestand liegt noch kein Buch. Erster Anwendungsfall: „Neue Gaskraftwerke nur für
 Dunkelflauten?“ (Einleitung, 8 Kapitel, Schluss, Anhang; 110 bis 120 Seiten).
 

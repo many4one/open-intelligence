@@ -36,6 +36,7 @@ from test_flow_filing import articles, beside
 from test_lesung import s  # noqa: F401
 from test_lesung_redaktion import DEMAND, d, hide_quote  # noqa: F401
 
+FEET = {"k": [{"nummer": 7, "ersetzt": [1], "text": "A."}, {"nummer": 8, "ersetzt": [2], "text": "B."}]}
 LAW = "https://www.gesetze-im-internet.de/stromvkg/"
 ONLY = f"""# Buch: Anhang
 
@@ -129,12 +130,14 @@ def test_e1_the_folder_holds_what_a_press_needs(e):
     assert own["paket"] == "kapitel/02-anhang" and {f.name for f in copy.iterdir()} >= {"paket.json", "manifest.json"}
     assert all(f.read_bytes() == (made / f.relative_to(copy)).read_bytes() for f in copy.rglob("*") if f.is_file())
     sources = {one["kennung"]: one["eintrag"] for one in found["quellen"]}
-    assert len(set(sources.values())) == len(sources) and all(note["quelle"] in sources for one in found["kapitel"] for note in one["anmerkungen"])
-    assert [note["nummer"] for note in own["anmerkungen"]] == [1]
-    # a quote that stands in the text has its source too, and both chapters share the letter
-    assert any("zitat" in note for note in web["anmerkungen"])
-    letter = own["anmerkungen"][0]["quelle"]
-    assert letter in {note["quelle"] for note in web["anmerkungen"]}
+    assert len(set(sources.values())) == len(sources) and all(note["quelle"] in sources for one in editions(e).shown(e["book"])["anmerkungen"].values() for note in one)
+    assert found["format"] == "open-intelligence/denkgut-buch/v2" and "anmerkungen" not in web
+    assert own["fussnoten"] == [{"nummer": 1, "ersetzt": [1], "text": "Brief, PDF-S. 2."}]
+    # a quote that stands in the text has its source too, and the footnotes stand for every mark of the package, in its order
+    content = json.loads((e["out"] / "kosten-1" / "paket.json").read_text())["inhalt"]
+    assert [mark for note in web["fussnoten"] for mark in note["ersetzt"]] == citations._marks(content)
+    assert any(isinstance(mark, str) for note in web["fussnoten"] for mark in note["ersetzt"])
+    assert [note["nummer"] for note in web["fussnoten"] if note["nummer"]] == list(range(1, 1 + sum(bool(note["nummer"]) for note in web["fussnoten"])))
     assert sum(text.count("example.org/brief.pdf") for text in sources.values()) == 1
     assert DEMAND not in json.dumps(found, ensure_ascii=False) and "jutta" not in json.dumps(found) + json.dumps(manifest)
 
@@ -426,10 +429,10 @@ def test_e5_a_paragraph_is_a_proposal_until_a_person_keeps_it(cited):
     [note], _ = cited(("StromVKG, geltende Fassung", LAW, 7))
     assert note["stelle"] == "§ 12 Abs. 2" and note["ermittelt"] and not note["offen"]
     [kept], _ = cited(("StromVKG, geltende Fassung", LAW, 7), typed={LAW: {"stellen": {note["ort"]: "§ 12 Abs. 2 Satz 1"}}})
-    assert kept["text"] == "StromVKG, geltende Fassung, § 12 Abs. 2 Satz 1." and not kept["ermittelt"]
+    assert kept["text"] == "StromVKG, § 12 Abs. 2 Satz 1." and not kept["ermittelt"]
     [bare], _ = cited(("StromVKG, geltende Fassung", LAW, 0))
     assert bare["offen"]
-    assert any("von niemandem geprüft" in one for one in bookexport._open({"k": [note]}, [], [{"id": "k", "titel": "A"}]))
+    assert any("von niemandem geprüft" in one for one in bookexport._open({"k": [note]}, FEET, [], [{"id": "k", "titel": "A"}]))
 
 
 def test_e5_nothing_is_proposed_from_a_hidden_quote_or_from_another_text(e, monkeypatch):
@@ -481,7 +484,7 @@ def test_e6_a_source_is_named_on_the_page(e):
     shown = page(e, e["book"], "/ausgabe")
     assert "Musterverband: Brief an den Minister, 10.1.2026." in shown and "example.org/brief.pdf, abgerufen" not in shown
     found = json.loads((Path(hand_out(e)["out_dir"]) / "buch.json").read_text())
-    assert found["kapitel"][1]["anmerkungen"][0]["text"].startswith("Verband, Brief, ")
+    assert found["kapitel"][1]["fussnoten"][0]["text"].startswith("Verband, Brief, ")
     assert {"Musterverband: Brief an den Minister, 10.1.2026."} <= {one["eintrag"] for one in found["quellen"]}
 
 
@@ -573,8 +576,8 @@ def test_e2_the_paragraph_the_author_named_is_printed_and_a_contradiction_is_tol
     from open_intelligence.knowledge.bookexport import _open
     notes, sources = cited(("StromVKG, § 12 Abs. 2 Satz 1", LAW, 3), ("StromVKG, § 9 Abs. 1", LAW, 3))      # the quote lies in § 12 Abs. 2
     assert [note["stelle"] for note in notes] == ["§ 12 Abs. 2 Satz 1", "§ 9 Abs. 1"] and not any(note["ermittelt"] or note["offen"] for note in notes)
-    said = _open({"k": notes}, sources, [{"id": "k", "titel": "A"}])
-    assert [one for one in said if "steht in § 12 Abs. 2" in one and "Anmerkung 2" in one] and not [one for one in said if "Anmerkung 1:" in one]
+    said = _open({"k": notes}, FEET, sources, [{"id": "k", "titel": "A"}])
+    assert [one for one in said if "steht in § 12 Abs. 2" in one and "Fußnote 8:" in one] and not [one for one in said if "Fußnote 7:" in one]
 
 
 @pytest.mark.parametrize("one, two, paper", [
@@ -594,7 +597,7 @@ def test_e2_the_name_of_a_paper_stands_in_no_key(cited):
     _, sources = cited(("BDI: Stellungnahme", "https://e.org/p.pdf#page=2", 0), ("DGB: Stellungnahme", "https://e.org/p.pdf#page=9", 0))
     assert not any("BDI" in one["key"] or "DGB" in one["key"] for one in sources)
     from open_intelligence.knowledge.bookexport import _open
-    assert sum("Abrufdatum nicht bekannt" in one for one in _open({}, sources, [])) == 2
+    assert sum("Abrufdatum nicht bekannt" in one for one in _open({}, {}, sources, [])) == 2
 
 
 def test_e2_a_quote_in_the_text_belongs_to_the_paper_its_page_names(cited, monkeypatch, e):
@@ -639,3 +642,102 @@ def test_e3_a_name_from_the_case_is_covered_on_the_page(e, monkeypatch):
 def test_e4_the_subject_of_a_book_is_made_by_its_resolver_only(e):
     with pytest.raises(StoreError, match="made by its resolver"):
         subjects.BookSubject(object(), articles(e), e["book"], [], {})
+
+
+# -- one footnote to a paragraph (1.1.2027) --------------------------------------------------------------------------------------
+
+WEB = "https://e.org/"
+
+
+def feet_of(e, text: str, lines: list[str], typed=None) -> list[dict]:
+    listed = "\n".join(f"{at}. [{line}]({WEB}{line.split(',')[0]})" for at, line in enumerate(lines, 1))
+    for at, line in enumerate(lines, 1):
+        text = text.replace(f"[{at}]", f"[{at}]({WEB}{line.split(',')[0]})")
+    body = f"# Titel\n\n{text}\n\n## Quellen\n\n{listed}\n"
+    notes, sources = Citations(articles(e), typed or {}).of([("k", body)])
+    return citations.footnotes(body, notes["k"], sources)
+
+
+def test_f1_a_paragraph_has_one_footnote_that_names_every_source_once(e):
+    lines = ["A, Seite 8", "B, Seite 3", "A, Seite 5", "A, Seite 5", "C"]
+    found = feet_of(e, "Eins.[1] Zwei.[2] Drei.[3][4] Vier.[1]\n\nNichts.\n\nFünf.[5]", lines)
+    assert found == [{"nummer": 1, "ersetzt": [1, 2, 3, 4, 1], "text": "A, S. 5 und 8; B, S. 3."}, {"nummer": 2, "ersetzt": [5], "text": "C."}]
+
+
+def test_f1_points_of_a_list_headings_and_tables(e):
+    found = feet_of(e, "## Frage[1]\n\n- Eins.[1]\n- Zwei.\n- Drei.[2]\n\n| Wer | Was |\n| --- | --- |\n| X[2] | Y[1] |\n\n1. Vier.[2]", ["A", "B"])
+    assert [(one["nummer"], one["ersetzt"]) for one in found] == [(1, [1]), (2, [1]), (3, [2]), (None, [2, 1]), (4, [2])]
+    assert found[3]["text"] == "Quellen: B; A."
+
+
+def test_f1_the_title_is_no_part_of_the_package(cited, e):
+    body = f"# Titel[1]({WEB}a)\n\nEins.[2]({WEB}b)\n\n## Quellen\n\n1. [A]({WEB}a)\n2. [B]({WEB}b)\n"
+    notes, sources = Citations(articles(e), {}).of([("k", body)])
+    assert [one["ersetzt"] for one in citations.footnotes(body, notes["k"], sources)] == [[2]]
+
+
+def test_f1_a_locked_quote_and_what_is_not_printed(cited, monkeypatch, e):
+    monkeypatch.setattr(Citations, "_known", lambda self: {"0" * 64: ("Anhörung", f"{WEB}p.pdf")})
+    body = (f"# T\n\nEins [[A4]] hier.[1]({WEB}a)\n\n> [[A3]]\n\n## Was geprüft ist und was nicht\n\nGeprüft.[2]({WEB}b)\n\n"
+            f"## Quellen\n\n1. [A]({WEB}a)\n2. [B]({WEB}b)\n")
+    notes, sources = Citations(articles(e), {}).of([("k", body)])
+    found = citations.footnotes(body, notes["k"], sources)
+    assert [(one["nummer"], one["ersetzt"]) for one in found] == [(1, ["A4", 1]), (2, ["A3"])]
+    assert "B." not in {one["eintrag"] for one in sources} and not any(one["eintrag"].startswith("B,") for one in sources)
+
+
+@pytest.mark.parametrize("places, said", [
+    (["S. 8", "S. 5", "S. 8"], "S. 5 und 8"), (["PDF-S. 16", "PDF-S. 1", "PDF-S. 9"], "PDF-S. 1, 9 und 16"), (["S. 4"], "S. 4"), ([""], ""),
+    (["§ 73", "§ 17 Abs. 1", "§ 73"], "§ 73, § 17 Abs. 1"), (["S. 3–5", "S. 9", "", "S. 2"], "S. 3–5, S. 2 und 9"),
+    (["S. 8", "S. 9", "S. 8–9", "S. 11"], "S. 8–9, S. 11"), (["PDF-S. 8", "S. 8–9"], "PDF-S. 8, S. 8–9"),
+    (["Rn. 12", "PDF-S. 3", "Rn. 4"], "Rn. 4 und 12, PDF-S. 3")])
+def test_f1_places_in_one_source_stand_together(places, said):
+    assert citations.together(places) == said
+
+
+@pytest.mark.parametrize("name, address, short, full", [
+    ("Gesetzentwurf, Drucksache 21/6279", "https://dserver.bundestag.de/btd/21/062/2106279.pdf", "BT-Drs. 21/6279", "Gesetzentwurf, Bundestagsdrucksache (BT-Drs.) 21/6279."),
+    ("Stellungnahme, Bundesratsdrucksache 3/26", "https://dserver.bundestag.de/brd/2026/0003-26.pdf", "BR-Drs. 3/26", "Stellungnahme, Bundesratsdrucksache (BR-Drs.) 3/26."),
+    ("Antwort, BT-Drucksache 21/62", "https://dserver.bundestag.de/btd/21/000/2100062.pdf", "BT-Drs. 21/62", "Antwort, Bundestagsdrucksache (BT-Drs.) 21/62."),
+    ("Empfehlung zu Drucksache 21/6279", "https://dserver.bundestag.de/btd/21/070/2107000.pdf", "Empfehlung zu Drucksache 21/6279", "Empfehlung zu Drucksache 21/6279."),
+    ("Entwurf (Bundesratsdrucksache 21/6279)", "https://dserver.bundestag.de/btd/21/062/2106279.pdf", "Entwurf (Bundesratsdrucksache 21/6279)", "Entwurf (Bundesratsdrucksache 21/6279)."),
+    ("Entwurf, Drucksache 21/6279 (neu)", "https://dserver.bundestag.de/btd/21/062/2106279.pdf", "Entwurf, Drucksache 21/6279 (neu)", "Entwurf, Drucksache 21/6279 (neu)."),
+    ("Zu Drucksache 21/6279 und Drucksache 21/2", "https://dserver.bundestag.de/btd/21/062/2106279.pdf", "Zu Drucksache 21/6279 und Drucksache 21/2", "Zu Drucksache 21/6279 und Drucksache 21/2."),
+    ("Studie zu Drucksache 21/1", "https://e.org/btd/21/000/2100001.pdf", "Studie zu Drucksache 21/1", "Studie zu Drucksache 21/1.")])
+def test_f2_a_paper_of_the_parliament_is_named_by_its_number(cited, name, address, short, full):
+    [note], [source] = cited((name, address, 0))
+    assert source["kurz"] == short and source["eintrag"] == full and note["text"] == f"{short}."
+
+
+def test_f2_a_note_without_its_source_stops_the_book(e):
+    add(e, "lose", ONLY.replace("# Buch: Anhang", "# Buch: Lose").replace("Brief.[1]", f"Brief.[7]({LETTER}) Mehr.[1]"))
+    store = shelf(e)
+    book = store.create(actor="jutta", titel="Zwei", untertitel="", leitfrage="")
+    store.take(book, 1, ["lose"], actor="jutta")
+    shown = Editions(store).shown(book)
+    assert any("zur Fußnote 7 fehlt die Quelle" in one for one in shown["hindernisse"]) and not [one for one in shown["offen"] if "Lose" in one]
+    assert "fehlt die Quelle" in page(e, book, "/ausgabe")
+
+
+def test_f3_every_footnote_is_compared_before_it_goes_out(e, monkeypatch):
+    real = bookexport.footnotes
+    words = "Erlaubt sind inländische Fonds."
+    monkeypatch.setattr(bookexport, "footnotes", lambda *args: [{**one, "text": words} for one in real(*args)])
+    assert hand_out(e)["out_dir"]
+    for one in books_in(e):
+        import shutil
+        shutil.rmtree(one)
+    e["k"].add_verbatim_claim(sha256=e["law"].sha256, quote=words, actor="jutta", case="f")
+    hide_quote(e, "law", words)
+    assert words not in page(e, e["book"], "/ausgabe") and any("Name einer Quelle" in one for one in editions(e).shown(e["book"])["hindernisse"])
+    with pytest.raises((ExportError, StoreError)) as caught:
+        hand_out(e)
+    assert words not in str(caught.value) and books_in(e) == []
+
+
+def test_f3_the_page_shows_the_footnotes_and_names_them_in_what_is_open(e):
+    shown = page(e, e["book"], "/ausgabe")
+    assert "Fußnoten</h2>" in shown and "1: Brief, PDF-S. 2." in shown and "Anmerkung" not in shown
+    assert any(re.search(r"„Anhang“, Fußnote 1: gedruckte Seitenzahl", one) for one in editions(e).shown(e["book"])["offen"])
+    assert bookexport.places_of([{"nummer": 1}, {"nummer": 2}], FEET["k"]) == "Fußnote 7, 8"
+    assert bookexport.places_of([{"nummer": 1}], [{"nummer": None, "ersetzt": [1]}, {"nummer": 2, "ersetzt": [1]}]) == "Fußnote 2 und Quelle unter einer Tabelle"
