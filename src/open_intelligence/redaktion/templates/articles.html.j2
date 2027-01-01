@@ -5,7 +5,7 @@
 <h1>{{ heading or "Artikel" }}</h1>
 {% if series is defined %}{% include "dossier_list.html.j2" %}{% if articles %}<h2>Texte der Art „dossier“</h2>{% endif %}{% endif %}
 {% if articles %}
-{% if pages > 1 %}<p role="status"><strong>{{ total }} {{ heading or "Artikel" }}</strong> · Seite {{ page }} von {{ pages }}</p>{% endif %}
+{% if pages > 1 %}<p role="status"><strong>{{ total }} {{ "Texte" if series is defined and asked else heading or "Artikel" }}</strong> · Seite {{ page }} von {{ pages }}</p>{% endif %}
 <table>
 <tr><th>Artikel</th><th>Art</th><th>Version</th><th>Status</th></tr>
 {% for a in articles %}

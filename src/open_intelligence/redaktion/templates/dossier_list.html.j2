@@ -9,9 +9,10 @@
 {% for a in d.teile %}
 <tr><td>{{ a.teil }}</td><td><a href="/fliesstext/{{ a.slug }}">{{ a.title }}</a>{% if a.protected %} <span class="status status-nein">Teile gesperrt</span>{% endif %}</td><td>{{ a.latest.number if a.latest else "–" }}</td><td>{{ state(a) }}</td></tr>
 {% endfor %}
-</table>{% else %}<p>In diesem Arbeitsbereich gehört noch kein Artikel dazu.</p>{% endif %}
+</table>{% else %}<p>{{ "Hier fehlen vielleicht Teile; siehe den Hinweis unten." if lost else "In diesem Arbeitsbereich gehört noch kein Artikel dazu." }}</p>{% endif %}
 </section>
 {% else %}{% if asked and not unseen and not unread %}<p>Noch kein Dossier.</p>{% endif %}{% endfor %}
 {% if unread %}<p class="fehler">Der Ordner mit den Dossiers neben dem Bestand lässt sich gerade nicht lesen.</p>{% endif %}
 {% if unseen %}<p>{{ unseen }} {{ "Artikel gehört" if unseen == 1 else "Artikel gehören" }} zu einem Dossier, das sich gerade nicht anzeigen lässt.</p>{% endif %}
+{% if lost %}<p class="fehler">Bei {{ lost }} Artikel{{ "" if lost == 1 else "n" }} lässt sich gerade nicht lesen, ob {{ "er" if lost == 1 else "sie" }} zu einem Dossier {{ "gehört" if lost == 1 else "gehören" }}.</p>{% endif %}
 {% if asked %}<p class="muted">So ordnest du einen Artikel ein: Wähle auf seiner Seite unter „Format und Thema“ das Format „Dossier“. Darunter legst du fest, zu welchem Dossier er gehört. Hier stehen nur die Teile aus diesem Arbeitsbereich.</p>{% endif %}

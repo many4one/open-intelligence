@@ -13,10 +13,12 @@ import pytest
 from starlette.testclient import TestClient
 
 from open_intelligence import cli_common
-from open_intelligence.data.scope import ScopeContext
+from open_intelligence.data.scope import ScopeContext, WorkspaceRegistry
 from open_intelligence.knowledge import filing, flowexport
+from open_intelligence.knowledge.articles import Articles
 from open_intelligence.knowledge.export import ExportError
-from open_intelligence.knowledge.store import KnowledgeError
+from open_intelligence.knowledge.store import KnowledgeError, KnowledgeStore
+from open_intelligence.redaktion import writing
 from open_intelligence.redaktion.app import Config, create_app
 from open_intelligence.redaktion.messages import german
 
@@ -443,3 +445,49 @@ def test_the_public_area_has_no_parts_and_says_nothing_about_them(z, monkeypatch
     page = html.unescape(public.get("/dossiers").text)
     assert "<h1>Dossiers</h1>" in page
     assert GAS["titel"] not in page and "Noch kein Dossier" not in page and "diesem Arbeitsbereich" not in page
+
+
+def test_the_page_says_that_a_choice_cannot_be_read_and_names_no_dossier_empty_for_it(z):
+    gas(z)
+    own = beside(z) / "einordnung" / z["ctx"].directory.name
+    [kept] = own.glob("*.json")
+    assert "lässt sich gerade nicht lesen" not in listing(z)
+    kept.write_text("kaputt", encoding="utf-8")
+    page = listing(z)
+    assert "Bei 1 Artikel lässt sich gerade nicht lesen, ob er zu einem Dossier gehört." in page
+    assert GAS["titel"] in page and "gehört noch kein Artikel dazu" not in page and "Hier fehlen vielleicht Teile" in page
+
+
+def test_the_page_says_that_the_folder_of_the_dossiers_cannot_be_listed(z):
+    add(z)
+    folder = beside(z) / "einordnung" / "dossiers"
+    folder.chmod(0o000)
+    try:
+        page = listing(z)
+    finally:
+        folder.chmod(0o700)
+    assert "Der Ordner mit den Dossiers neben dem Bestand lässt sich gerade nicht lesen" in page
+    assert "Noch kein Dossier" not in page and GAS["titel"] in listing(z)
+
+
+def test_the_page_counts_its_own_texts_as_texts_and_not_as_dossiers(z, monkeypatch):
+    add(z)
+    for number in range(2):
+        articles(z).create(f"eigen-{number}", title=f"Eigener Text {number}", kind="dossier", actor="jutta")
+    monkeypatch.setattr(writing, "PAGE_SIZE", 1)
+    page = listing(z)
+    assert "<strong>2 Texte</strong> · Seite 1 von 2" in page and "2 Dossiers" not in page
+
+
+def test_the_page_neither_shows_nor_counts_a_part_of_another_workspace(z):
+    gas(z)
+    WorkspaceRegistry(z["root"]).create("zwei", actor="jutta", purpose="test", protection="standard")
+    there = Articles(KnowledgeStore(ScopeContext.workspace(z["root"], "zwei", rules=z["ctx"].rules), articles(z).k.authority))
+    there.create("fremder", title="Ein fremder Teil", actor="jutta", flow="feuilleton", body="# Ein fremder Teil\n\nEin Satz.\n", tools="Claude")
+    other = filing.Filing(there, beside(z))
+    other.choose_dossier("fremder", GAS["adresse"], 3, actor="jutta")
+    assert [part["slug"] for part in other.with_parts()[0][0]["teile"]] == ["fremder"]
+    before = listing(z)
+    assert "/fliesstext/kosten" in before and "fremder" not in before
+    (beside(z) / "einordnung" / "dossiers" / f"{GAS['adresse']}.json").unlink()
+    assert "1 Artikel gehört zu einem Dossier" in listing(z)           # only the part of this workspace

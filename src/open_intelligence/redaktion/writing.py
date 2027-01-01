@@ -569,14 +569,15 @@ async def dossiers(request: Request):
     config, articles = _articles(request, reference=True)      # whether a release still holds asks for it
     listed = articles.articles_page(page=page_number(request.query_params.get("seite")), size=PAGE_SIZE,
                                     kind="dossier")
-    series, unseen, asked, unread = [], 0, listed["page"] == 1 and articles.k.ctx.is_private, False
+    series, unseen, lost, unread = [], 0, 0, False
+    asked = listed["page"] == 1 and articles.k.ctx.is_private
     if asked:       # the public area has no parts; the further pages are of the articles below
         try:
-            series, unseen = Filing(articles, config.order_dir.parent).with_parts()
-        except OSError:     # the folder beside the store cannot be entered: the articles are shown all the same
+            series, unseen, lost = Filing(articles, config.order_dir.parent).with_parts()
+        except OSError:     # the folder beside the store cannot be read: the articles are shown all the same
             unread = True
     return _page(request, "articles.html.j2", articles=listed["rows"], total=listed["total"], page=listed["page"],
-                 pages=listed["pages"], address="/dossiers", series=series, unseen=unseen, asked=asked, unread=unread,
+                 pages=listed["pages"], address="/dossiers", series=series, unseen=unseen, lost=lost, asked=asked, unread=unread,
                  kinds=("dossier",) + tuple(k for k in KINDS if k != "dossier"), heading="Dossiers", **_names())
 
 

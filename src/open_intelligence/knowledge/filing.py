@@ -19,6 +19,7 @@ like any other, until a person chooses another one."""
 from __future__ import annotations
 
 import hashlib
+import os
 from pathlib import Path
 import re
 import unicodedata
@@ -104,11 +105,13 @@ class Filing:
         self.articles = articles
         self.root = Path(beside) / FOLDER
 
+    def _kept(self, path: Path) -> dict:
+        """What is kept there, {} if nothing is or a folder is a link. ReadingError if it cannot be read."""
+        return {} if self.root.is_symlink() or path.parent.is_symlink() else Orders._read(path) or {}
+
     def _read(self, path: Path) -> dict:
-        if self.root.is_symlink() or path.parent.is_symlink():
-            return {}
         try:
-            return Orders._read(path) or {}
+            return self._kept(path)
         except ReadingError:
             return {}
 
@@ -261,27 +264,41 @@ class Filing:
     def taken(self, *, but: str) -> dict[str, list[int]]:
         """{address of a dossier: the numbers other articles of this workspace have in it}. Other workspaces are not asked."""
         found: dict[str, list[int]] = {}
-        for part in self._parts(but=but).values():
+        for part in self._parts(but=but)[0].values():
             found.setdefault(part["dossier"], []).append(part["teil"])
         return {address: sorted(numbers) for address, numbers in found.items()}
 
-    def _parts(self, *, but: str = "") -> dict[str, dict]:
-        """{uid of an article of this workspace: the part it is, as ``_part``}, for those in the series „Dossier“."""
+    def _parts(self, *, but: str = "") -> tuple[dict[str, dict], int]:
+        """({uid of an article of this workspace: the part it is, as ``_part``}, for those in the series „Dossier“; of how many
+        articles the choice cannot be read)."""
         with self.articles.k._db() as db:
             uids = [row["uid"] for row in db.execute("SELECT uid FROM articles WHERE slug != ?", (but,))]
-        kept = ((uid, self._read(self._file(uid))) for uid in uids)
-        return {uid: part for uid, data in kept if data.get("reihe") == "dossier" and (part := self._part(data))}
+        parts, lost = {}, 0
+        for uid in uids:
+            try:
+                data = self._kept(self._file(uid))
+            except ReadingError:
+                lost += 1
+                continue
+            if data.get("reihe") == "dossier" and (part := self._part(data)):
+                parts[uid] = part
+        return parts, lost
 
-    def with_parts(self) -> tuple[list[dict], int]:
+    def with_parts(self) -> tuple[list[dict], int, int]:
         """(``dossiers()``, each with ``teile``: its articles of this workspace by number, as a list of articles shows them, with
-        ``teil``; how many articles are a part of a dossier that is not among them: gone, unreadable or repeating hidden wording)."""
-        shown, parts = {d["adresse"]: {**d, "teile": []} for d in self.dossiers()}, self._parts()
+        ``teil``; how many articles are a part of a dossier that is not among them: gone, unreadable or repeating hidden wording;
+        of how many articles the choice cannot be read). OSError if the folder of the dossiers cannot be listed."""
+        try:
+            os.scandir(self.root / DOSSIERS).close()        # ``glob`` finds nothing in a folder it may not read
+        except FileNotFoundError:
+            pass
+        shown, (parts, lost) = {d["adresse"]: {**d, "teile": []} for d in self.dossiers()}, self._parts()
         there = {uid: part for uid, part in parts.items() if part["dossier"] in shown}
         for row in self.articles.listed(set(there)):
             shown[there[row["uid"]]["dossier"]]["teile"].append({**row, "teil": there[row["uid"]]["teil"]})
         for one in shown.values():
             one["teile"].sort(key=lambda row: row["teil"])
-        return list(shown.values()), len(parts) - len(there)
+        return list(shown.values()), len(parts) - len(there), lost
 
     def new_dossier(self, titel, adresse, einleitung) -> dict:
         """The dossier as it would be kept. Without ``adresse`` its link is made of the title."""
