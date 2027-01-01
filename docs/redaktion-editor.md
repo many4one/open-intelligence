@@ -37,15 +37,21 @@ sich Original und Kopie diese Ordner teilen.
   übernehmen; beim alten steht im Zitat, von welchem Tag die Fassung ist. Eine von Hand gespeicherte Seite nennt keinen Tag, weil
   ihn niemand geprüft hat.
 - **Anderer Stil** schreibt den Artikel neu, zum Beispiel als Bericht oder Feuilleton.
+  Die neue Fassung siehst du zuerst als Vorschlag. Auch dort zeigt ein Klick auf eine Fußnote ihre Zitate im Original.
 - Beides kostet Geld. Der erste Klick schätzt nur die Kosten. Erst der zweite sendet.
 
 ## Zitate, Tabellen und Bilder
 
 - Ein festes Zitat steht wörtlich in einem gespeicherten Dokument. Du kannst es verschieben oder herausnehmen, aber nicht
   ändern. **Im Original** zeigt die Stelle.
-- Ein Klick auf eine **Fußnote** zeigt die Zitate, die an ihrer Quelle hängen. „Zitat herausnehmen und speichern“ legt eine
-  neue Fassung ohne dieses Zitat an; die Quelle bleibt stehen. Ist ein Zitat **gesperrt**, steht das oben auf der Seite, mit
-  einem Knopf zum Herausnehmen. Bis dahin lässt sich der Artikel weder speichern noch freigeben.
+- Ein Klick auf eine **Fußnote** zeigt die Zitate, die an ihrer Quelle hängen. Steht dieselbe Fußnote an mehreren
+  Sätzen, kommt die Stelle zuerst, die vermutlich zu deinem Satz passt. Ist das nicht eindeutig, steht es dabei.
+  „Zitat herausnehmen und speichern“ legt eine neue Fassung ohne dieses Zitat an; die Quelle bleibt stehen. Ist ein
+  Zitat **gesperrt**, steht das oben auf der Seite, mit einem Knopf zum Herausnehmen. Bis dahin lässt sich der Artikel
+  weder speichern noch freigeben.
+- Löschst du Text, fällt beim Speichern jede **Quelle** weg, auf die dann kein Satz mehr verweist, mit ihren Zitaten.
+  Die Fußnoten werden neu nummeriert, in der Reihenfolge des Textes. Die Meldung nach dem Speichern sagt es. Die frühere
+  Fassung behält alles. Eine Quelle, die noch nie eine Fußnote hatte, bleibt stehen.
 - Ein **Interview-Zitat** braucht Wortlaut, Name und Datum.
 - Tabellen und Bilder stehen als Ganzes im Text. Ein neuer Stil ändert sie nicht.
 

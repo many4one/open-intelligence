@@ -19,7 +19,7 @@ from starlette.routing import Route
 
 from open_intelligence.data import protection
 from open_intelligence.data.original_store import StoreError
-from open_intelligence.knowledge import flowexport, flowown, flowtext, library
+from open_intelligence.knowledge import flowblocks, flowexport, flowown, flowtext, library
 from open_intelligence.knowledge.articles import HIDDEN, Articles
 from open_intelligence.knowledge.export import Exporter
 from open_intelligence.knowledge.flowexport import (MAX_PICTURE, PICTURE_TYPES, changed_pictures, picture_folder,
@@ -27,7 +27,7 @@ from open_intelligence.knowledge.flowexport import (MAX_PICTURE, PICTURE_TYPES, 
 from open_intelligence.knowledge.filing import (LOCKED, MAX_ADDRESS, MAX_INTRODUCTION, MAX_PART, MAX_TITLE, MAX_TOPIC, SERIES_WORDS,
                                                 Filing, topic_name)
 from open_intelligence.knowledge.flowcheck import Checks
-from open_intelligence.knowledge.flownotes import from_register
+from open_intelligence.knowledge.flownotes import from_register, quote_for
 from open_intelligence.knowledge.flowown import own_places
 from open_intelligence.knowledge.lesung import QUOTED, ReadingError
 from open_intelligence.knowledge.lesung_ablage import MAX_QUESTION
@@ -37,7 +37,7 @@ from open_intelligence.knowledge.store import KnowledgeError, text_norm
 from open_intelligence.redaktion.app import EDITOR_CSP, InputError, _back, _number, _page, _stores, page_number
 from open_intelligence.redaktion.messages import FLOW_CHECK, flow_check_lines
 from open_intelligence.redaktion.orders import (_CLAIM, STATES, _flow, _inline, _linked, _orders, _page_of, _parts,
-                                                _quotes, _with_claims, as_html)
+                                                _quotes, _with_claims, as_html, noted_of)
 
 OFFERED = 30            # quotes on one page of the list
 CONTEXT_CHARS = 700     # what stands before and after a quote in the window that shows its place
@@ -180,13 +180,38 @@ def _day(date: str) -> str:
         else date
 
 
+def _from_sentence(request: Request, body: str, number: int, rows: list[dict]) -> tuple[list[dict], str, bool]:
+    """(the quotes of a note, the sentence the reader comes from or '', whether the first quote is the one for it). As
+    they are where there is nothing to choose, or no such place: the text in the editor may be ahead of the stored one."""
+    if "stelle" not in request.query_params or len(rows) < 2:
+        return rows, "", False
+    at, sentences = _number(request.query_params, "stelle") - 1, flowown.sentences_with(body, number)
+    if not 0 <= at < len(sentences) or len(sentences) < 2:
+        return rows, "", False
+    chosen = quote_for(at, sentences, [row["source"]["excerpt"]["quote"] if row["source"] else "" for row in rows])
+    words = re.sub(r"\*\*|^#+\s+", "", flowblocks.LINK.sub(r"\1", sentences[at])).strip()
+    if chosen is None:
+        return rows, words, False
+    return [rows[chosen], *rows[:chosen], *rows[chosen + 1:]], words, True
+
+
 @_page_of
 async def quote_place(request: Request):
     """The window „im Original“: what stands before and after a quote. With ``fussnote`` the number is that of a note, and
-    all quotes on its line in the list of sources are shown: in the window of the editor, or as a page (``seite``)."""
+    all quotes on its line in the list of sources are shown: in the window of the editor, or as a page (``seite``).
+    ``fassung``: the note is one of this proposal for the whole text, and its page leads back there. ``stelle``: the reader
+    comes from this place of the note (the first is 1); the quote for that sentence stands first then."""
     _, articles, version, body = _flow(request)
     number, note = int(request.path_params["nr"]), request.query_params.get("fussnote")
-    claims = version["noted"].get(number, []) if note else [number]
+    noted, rewrite = version["noted"], None
+    if note and "fassung" in request.query_params:
+        from open_intelligence.redaktion.asking import _rewrite       # it imports ``orders``
+        row, found = _rewrite(articles, request.path_params["slug"], _number(request.query_params, "fassung"))
+        if found is None:
+            raise InputError("diese neue Fassung enthält inzwischen gesperrten Wortlaut")
+        # only to read: what is taken out is taken out of the article, never of a proposal
+        note, rewrite, noted, body = "seite", row["id"], noted_of(found["body"]), flowown.without_quotes(found["body"])
+    claims = noted.get(number, []) if note else [number]
     wording = _quotes(articles, claims)
     rows = [{"quote": wording[claim], "source": _source(articles, claim, context=CONTEXT_CHARS)
              if wording[claim]["text"] is not None else None} for claim in dict.fromkeys(claims)]
@@ -195,8 +220,9 @@ async def quote_place(request: Request):
         sent = from_register(articles.k, [row["source"]["sha256"] for row in rows if row["source"]], line.address)
         rows = [{**row, "source": {**row["source"], "date": ""}} if row["source"] and row["source"]["sha256"] in sent
                 else row for row in rows]
+    rows, sentence, first = _from_sentence(request, body, number, rows) if note else (rows, "", False)
     return _page(request, "flow_note.html.j2" if note == "seite" else "flow_place.html.j2", rows=rows, note=note, line=line,
-                 number=number, slug=request.path_params["slug"], version=version, hidden=HIDDEN)
+                 number=number, slug=request.path_params["slug"], version=version, rewrite=rewrite, hidden=HIDDEN, sentence=sentence, first=first)
 
 
 # -- quotes to put in ----------------------------------------------------------------------------------------

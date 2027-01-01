@@ -387,6 +387,56 @@ def with_quotes(old: str, new: str) -> tuple[str, list[SourceLine]]:
     return hung(new, {other.start: list(line.claims) for line, other in pairs}), gone
 
 
+def cited(body: str) -> set[str]:
+    """The web addresses the numbered notes of a text lead to, those of its list of sources not among them."""
+    return {address for _, address in NOTE.findall(without_sources(body))}
+
+
+def tidied(body: str, once: set[str]) -> tuple[str, list[SourceLine], bool]:
+    """(``body`` without the sources that lost their last note, these lines, whether the notes have new numbers).
+
+    A source goes if no note leads to it and one did in an earlier version (``once``: ``cited`` of these): its sentence was
+    deleted. One that never had a note stays; somebody may just have written it down. Where a number is missing in the list
+    then, sources and notes are numbered in the order of the text, each line with the quotes that hang on it; those without a
+    note come last. Nothing is numbered anew where a number does not say for certain which source is meant."""
+    lines = source_lines(body)
+    at = {line.start for line in lines}
+    found = [note for row in _unlisted(body, at) for note in NOTE.findall(row)]
+    notes, leads = [int(number) for number, _ in found], {address for _, address in found}
+    gone = [line for line in lines if line.number not in notes and line.address not in leads and line.address in once]
+    left = [line for line in lines if line not in gone]
+    numbers = [line.number for line in left]
+    first, last = sources(body)
+    unread = any(start not in at and re.match(r"\s*\d+[.)]\s", row) for start, row in _raw_source_lines(body)) if first < last else False
+    sure = not unread and len(set(numbers)) == len(numbers) and all(n in numbers or n > len(left) for n in notes)
+    order = sorted(left, key=lambda line: notes.index(line.number) if line.number in notes else len(notes))
+    anew = sure and sorted(numbers) != list(range(1, len(left) + 1))
+    if not gone and not anew:
+        return body, [], False
+    new = {line.number: n for n, line in enumerate(order, 1)} if anew else {}
+    here, place, out = 0, 0, []
+    for row in body.split("\n"):
+        start, here = here, here + len(row) + 1
+        if start not in at:
+            out.append(NOTE.sub(lambda m: f"[{new.get(int(m[1]), int(m[1]))}]({m[2]})", row) if anew else row)
+        elif place < len(left):
+            line = order[place] if anew else left[place]
+            words = body[line.start:line.end]
+            out.append(re.sub(r"\d+", str(new[line.number]), words, count=1) if anew else words)
+            place += 1
+    return "\n".join(out), gone, anew
+
+
+def _unlisted(body: str, listed: set[int]) -> list[str]:
+    """The lines of ``body`` that are none of these (by the place where one begins)."""
+    here, out = 0, []
+    for row in body.split("\n"):
+        if here not in listed:
+            out.append(row)
+        here += len(row) + 1
+    return out
+
+
 def left_out(old: str, new: str, own: frozenset[str]) -> list[str]:
     """The sentences and headings of ``old`` that ``new`` does not hold in these words any more: changed or gone. Not the
     locked quotes and the list of sources (``flowtext.compare_rewrite`` says of these)."""
@@ -431,6 +481,13 @@ def pieces(body: str) -> list[tuple[str, str]]:
         elif re.search(r"\w", CLAIM.sub("", words)):
             found.append((piece.line, piece.start, piece.end))
     return [(line, text[start:end]) for line, start, end in found]
+
+
+def sentences_with(body: str, number: int) -> list[str]:
+    """Per place of a note with this number in the text, in its order: the sentence it stands in (of a table the row),
+    without its notes. Notes in the list of the sources do not count."""
+    return [NOTE.sub("", line).strip() for sort, words in pieces(body) for line in (words.split("\n") if sort == "|" else [words])
+            for note, _ in NOTE.findall(line) if int(note) == number]
 
 
 def own_places(body: str, own: frozenset[str]) -> list[str]:

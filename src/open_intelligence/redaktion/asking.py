@@ -35,7 +35,7 @@ from open_intelligence.knowledge.lesung_ansicht import View
 from open_intelligence.knowledge.store import KnowledgeError
 from open_intelligence.redaktion.app import (Config, InputError, _back, _number, _page, _stores)
 from open_intelligence.redaktion.messages import FLOW_COST_NOT_REPORTED, flow_cost_line, german
-from open_intelligence.redaktion.orders import _flow, _page_of, _parts, _quotes, _with_claims, as_html
+from open_intelligence.redaktion.orders import _flow, _page_of, _parts, _quotes, _with_notes, as_html, noted_of
 
 KEY_PROVIDER, KEY_ADDRESS = "anthropic", "https://api.anthropic.com/v1"
 SETTINGS = ("OI_MODEL", "OI_MODEL_BASE_URL", "OI_MODEL_PROVIDER", "OI_MODEL_PRICE_INPUT_PER_MTOK",
@@ -294,7 +294,9 @@ async def rewrite_page(request: Request):
     values = dict(row=row, slug=slug, version=version, hidden=HIDDEN, found=None, cost=_cost(
         spent["tokens"], spent["cost_usd"], "external" if run["external"] else "local"))
     if found:
-        texts, quotes = _parts(flowown.without_quotes(found["body"]))
+        body = flowown.without_quotes(found["body"])
+        texts, quotes = _parts(body)
+        inline, numbered = _with_notes(slug, {"noted": noted_of(found["body"])}, body, row["id"])
         before = articles.shown(slug, row["number"])[0]["body"]
         changed = flowtext.compare_rewrite(*map(flowown.without_quotes, (before, found["body"]))) if before is not None else None
         shown = _quotes(articles, quotes + (changed["left_out"] if changed else []))
@@ -303,7 +305,7 @@ async def rewrite_page(request: Request):
         own = own_places(before, articles.own_text(slug, row["number"])) if before is not None else []
         values.update(found=found, own=len(own), form_name=FORM_NAMES[found["form"]], changed=changed,
                       opinion=flowtext.opinion_line(found["form"]),
-                      parts=[as_html(text, _with_claims) for text in texts], quotes=[shown[q] for q in quotes],
+                      parts=[as_html(text, inline, numbered) for text in texts], quotes=[shown[q] for q in quotes],
                       left_out=[shown[q] for q in changed["left_out"]] if changed else [])
     return _page(request, "asking_rewrite.html.j2", **values)
 

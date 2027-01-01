@@ -729,7 +729,8 @@
     const nr = hoch?.textContent.trim() || e.target.closest(".belege")?.dataset.nr;
     if (!/^\d{1,4}$/.test(nr || "") || !belege.size || !getSelection().isCollapsed) return;
     e.preventDefault();
-    if (belege.has(nr)) originalFenster(nr, true); else ohneZitat(nr, hoch.querySelector("a")?.href);
+    const gleiche = [...blatt.querySelectorAll("sup")].filter(s => s.textContent.trim() === nr);
+    if (belege.has(nr)) originalFenster(nr, true, hoch ? gleiche.indexOf(hoch) + 1 : 0); else ohneZitat(nr, hoch.querySelector("a")?.href);
   });
   blatt.addEventListener("click", e => {
     const k = e.target.closest("button[data-tun]"), b = k && k.closest(".fest");
@@ -780,12 +781,12 @@
     return { seite, adresse: new URL(antwort.url).pathname };
   }
 
-  async function originalFenster(nummer, fussnote) {
+  async function originalFenster(nummer, fussnote, stelle) {     // stelle: which of the notes with this number was clicked
     const platz = neu("div", { text: "Wird geladen …" }), schluss = zu();
     schluss.textContent = "Schließen";
     fenster(fussnote ? `Zitate zu Fußnote ${nummer}` : `Zitat A${nummer} im Original`, platz, reihe(schluss));
     try {
-      const { seite } = await hole(`${ADRESSE}/zitat/${nummer}${fussnote ? "?fussnote=fenster" : ""}`);
+      const { seite } = await hole(`${ADRESSE}/zitat/${nummer}${fussnote ? "?fussnote=fenster" : ""}${stelle ? `&stelle=${stelle}` : ""}`);
       platz.replaceChildren(...seite.body.childNodes);
       for (const kasten of platz.querySelectorAll(".original")) {
         const marke = kasten.querySelector("mark");

@@ -673,3 +673,71 @@ def test_g5_print_knows_every_digit_and_keeps_the_emphasis(h):
 def test_g5_the_command_line_says_it_too():
     gone = {"op": "removed", "source": 2, "quotes": {"new": 0, "gone": 1}}
     assert cli._quotes_of_source(gone) == ["Quelle 2, Zitate weg: 1"] and cli._quotes_of_source({"op": "added"}) == []
+
+
+# -- a new version that waits for a decision ---------------------------------------------------------------------------------
+
+def offered(h) -> str:  # noqa: F811
+    """A model wrote the text anew; the address of the page that shows it."""
+    page = styled(h, "# Neu\n\n[[E1]]\n\nAnders gesagt.\n\n[[E2]]\n")
+    assert page.status_code == 303, page.text
+    return f"{HERE}/fassung/{h['texts'].proposals('kosten')[-1]['id']}"
+
+
+def test_the_notes_of_a_new_version_lead_to_their_quotes_before_it_is_adopted(h):
+    place = offered(h)
+    number, page = place.rpartition("/")[2], h["c"].get(place).text
+    way = f"{HERE}/zitat/1?fussnote=seite&amp;fassung={number}"
+    assert page.count(f'href="{way}"') == 2 and "2 Zitate" in shown(page) and "[[A" not in page      # the note and its source
+    assert f'<sup><a href="{LAW}#page=3"' in page                          # no quote hangs on the third: its source, as before
+    opened = h["c"].get(html.unescape(way)).text
+    assert f"<mark>{FIRST}</mark>" in opened and opened.count("<mark>") == 2
+    assert f'href="{place}"' in opened and 'name="heraus"' not in opened
+
+
+def test_the_notes_of_a_new_version_show_its_own_quotes_when_the_article_changed_since(h):
+    place = offered(h)
+    gone = hanging(h)[2][0]
+    assert pressed(h, f"2:{gone}").status_code == 303 and 2 not in hanging(h)
+    asked = f"{HERE}/zitat/2?fussnote=seite"
+    assert THIRD not in h["c"].get(asked).text
+    number = place.rpartition("/")[2]
+    assert THIRD in h["c"].get(f"{asked}&fassung={number}").text
+    # the window of the editor takes quotes out of the article: never offered for a proposal
+    assert 'name="heraus"' not in h["c"].get(f"{HERE}/zitat/1?fussnote=fenster&fassung={number}").text
+
+
+def test_a_quote_hidden_since_is_not_shown_behind_a_note_of_a_new_version(h):
+    place = offered(h)
+    bar(h)
+    for page in (place, f"{HERE}/zitat/2?fussnote=seite&fassung={place.rpartition('/')[2]}"):
+        assert THIRD not in h["c"].get(page).text
+    # the whole proposal is hidden with it: refused, and never answered with the note of the article instead
+    for note in (1, 2):
+        answered = h["c"].get(f"{HERE}/zitat/{note}?fussnote=seite&fassung={place.rpartition('/')[2]}")
+        assert answered.status_code == 400 and FIRST not in answered.text and LAW not in answered.text
+
+
+def test_a_note_of_a_new_version_is_asked_for_at_its_own_article_only(h):
+    number = offered(h).rpartition("/")[2]
+    h["texts"].create("zweiter", title="Zweiter", actor="jutta", flow="feuilleton", body=body(h), tools="Claude")
+    asked = "/fliesstext/zweiter/zitat/1?fussnote=seite"
+    assert h["c"].get(asked).status_code == 200
+    answered = h["c"].get(f"{asked}&fassung={number}")
+    assert answered.status_code == 400 and FIRST not in answered.text
+
+
+def test_a_note_of_a_new_version_names_the_source_as_the_new_version_does(h):
+    number = offered(h).rpartition("/")[2]
+    h["texts"].save("kosten", body(h).replace("[Gesetz, PDF-Seite 2]", "[Anders genannt]"), actor="jutta")
+    asked = f"{HERE}/zitat/1?fussnote=seite"
+    assert "Anders genannt" in h["c"].get(asked).text
+    opened = h["c"].get(f"{asked}&fassung={number}").text
+    assert "Gesetz, PDF-Seite 2" in opened and "Anders genannt" not in opened
+
+
+@pytest.mark.parametrize("number", ["999", "x", "", "-1"])
+def test_a_note_of_a_new_version_there_is_not_is_refused(h, number):
+    offered(h)
+    answered = h["c"].get(f"{HERE}/zitat/1?fussnote=seite&fassung={number}")
+    assert answered.status_code == 400 and FIRST not in answered.text

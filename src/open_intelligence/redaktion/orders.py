@@ -7,6 +7,7 @@ Thin pages: what an order is, what may be shown of a result and how a flowing te
 
 from __future__ import annotations
 
+from collections import Counter
 import re
 
 from markupsafe import Markup, escape
@@ -241,6 +242,15 @@ async def take_quote(request: Request):
 
 # -- a flowing text ---------------------------------------------------------------------------------------
 
+def noted_of(body: str) -> dict[int, list[int]]:
+    """Which claims hang on the source of a number, in a body with the quotes on its list of sources."""
+    noted: dict[int, list[int]] = {}
+    for line in flowown.source_lines(body):
+        if line.claims:
+            noted.setdefault(line.number, []).extend(line.claims)
+    return noted
+
+
 def flow_of(articles: Articles, slug: str) -> tuple[dict, str]:
     """The latest version of a flowing text and its body as it may be shown now, without the fields for search engines
     (these are ``version["seo"]``) and without the quotes that hang on its list of sources: ``version["hanging"]`` is the
@@ -250,11 +260,8 @@ def flow_of(articles: Articles, slug: str) -> tuple[dict, str]:
     if version is None or flowtext.form_of(version["parser"]) is None:
         raise InputError("dieser Artikel ist kein Fließtext")
     hanging, seo = flowtext.split_seo(body)
-    noted: dict[int, list[int]] = {}
+    noted = noted_of(hanging)
     hidden = {claim for claims in version["hidden_quotes"].values() for claim in claims}
-    for line in flowown.source_lines(hanging):
-        if line.claims:
-            noted.setdefault(line.number, []).extend(line.claims)
     barred = {number: found for number, claims in noted.items() if (found := [c for c in claims if c in hidden])}
     return {**version, "seo": seo, "hanging": hanging, "noted": noted, "barred": barred}, flowown.without_quotes(hanging)
 
@@ -314,19 +321,30 @@ def _with_claims(text: str) -> Markup:
         for words, address in _linked(text)).replace("</sup><sup>", Markup('</sup><sup class="auch">'))
 
 
-def _with_notes(slug: str, version: dict, body: str):
+def _with_notes(slug: str, version: dict, body: str, rewrite: int | None = None):
     """As ``_with_claims``, for the page that only shows: a note with quotes leads to them, and its line in the list of
-    sources says how many there are."""
+    sources says how many there are. ``rewrite``: the number of the proposal ``body`` is from; its notes lead to its own
+    list of sources, not to that of the article."""
     noted = version["noted"]
     listed = {(line.number, f"[{line.label}]({line.address})") for line in flowown.source_lines(body)}
+    # a note with several quotes that stands at several places says from which one a reader comes
+    several = {number for number, claims in noted.items() if len(claims) > 1 and len(flowown.sentences_with(body, number)) > 1}
+    passed: Counter[int] = Counter()
 
-    def to(number: int) -> Markup:
-        return Markup("/fliesstext/{}/zitat/{}?fussnote=seite").format(slug, number)
+    def to(number: int, place: int = 0) -> Markup:
+        return Markup("/fliesstext/{}/zitat/{}?fussnote=seite").format(slug, number) \
+            + (f"&fassung={rewrite}" if rewrite is not None else "") + (f"&stelle={place}" if place else "")
+
+    def note(found: re.Match) -> str:
+        number = int(found[2])
+        if number not in noted:
+            return found[0]
+        passed[number] += 1
+        return f'{found[1]}<a href="{to(number, passed[number] if number in several else 0)}">{number}</a>'
 
     def inline(text: str) -> Markup:
         return Markup(re.sub(r'(<sup(?: class="auch")?>)<a href="[^"]*" rel="noreferrer noopener" target="_blank">(\d+)</a>',
-                             lambda m: f'{m[1]}<a href="{to(int(m[2]))}">{m[2]}</a>' if int(m[2]) in noted else m[0],
-                             str(_with_claims(text))))
+                             note, str(_with_claims(text))))
 
     def numbered(number: int, text: str) -> Markup:
         if (number, text.strip()) not in listed:
@@ -384,7 +402,8 @@ async def flow_save(request: Request):
     """The texts come from the form, the quotes between them from the stored version: a form cannot change one. A new
     quote stands in a text as ``> [[A12]]`` and is checked like every other when the version is saved. What is refused
     comes back in the editor as it was typed. „Zitat herausnehmen“ (``heraus``) saves in the same way, without the quotes of
-    a note it names: the line of the source stays, the version before keeps them."""
+    a note it names: the line of the source stays, the version before keeps them. A source whose last note went with a
+    deleted sentence goes too, and the notes are numbered anew (``flowown.tidied``)."""
     config, articles, version, body = _flow(request)
     form = await request.form()
     basis, slug = _number(form, "basis_version"), request.path_params["slug"]
@@ -410,13 +429,17 @@ async def flow_save(request: Request):
         raise InputError("die Lizenz wurde inzwischen in einem anderen Fenster geändert; Seite neu laden und noch einmal wählen")
     if licence and licence not in flowtext.LICENCES:
         raise InputError("diese Lizenz gibt es nicht")
-    if not out and typed == texts and kept == quotes and kind == before and {k: v for k, v in seo.items() if v} == version["seo"]:
+    once = {address for earlier, _ in articles.written(slug) for address in flowown.cited(flowtext.split_seo(earlier)[0])}
+    untidy = flowown.tidied(version["hanging"], once)[0] != version["hanging"]      # text was deleted in an earlier version
+    if not out and not untidy and typed == texts and kept == quotes and kind == before \
+            and {k: v for k, v in seo.items() if v} == version["seo"]:
         if licence == stored or not licence:
             return _back(back, "Es gab nichts zu speichern.")
         articles.choose_licence(slug, licence, actor=config.actor, basis=basis)
         return _back(back, f"Lizenz gespeichert: {flowtext.LICENCES[licence]}")
     try:
         whole, gone = flowown.with_quotes(flowown.unhung(version["hanging"], out), _whole(typed, kept))
+        whole, unnoted, anew = flowown.tidied(whole, once)
         saved = articles.save(slug, flowtext.with_seo(whole, seo), actor=config.actor, basis=basis, flow=kind)
         if licence and licence != stored and saved["status"] in FLOW_DRAFT_STATUSES:
             articles.choose_licence(slug, licence, actor=config.actor, basis=saved["number"])
@@ -435,7 +458,14 @@ async def flow_save(request: Request):
     return _back(back, f"Gespeichert als Fassung {saved['number']}." + (
         f" {'1 Zitat ist' if taken == 1 else f'{taken} Zitate sind'} herausgenommen{', die Quelle bleibt stehen' if stays else ''}." if taken else "") + (
         f" Mit {'der entfernten Quelle' if len(gone) == 1 else f'{len(gone)} entfernten Quellen'} "
-        f"{'ist auch 1 Zitat' if lost == 1 else f'sind auch {lost} Zitate'} weg; die bisherige Fassung hat sie noch." if gone else ""))
+        f"{'ist auch 1 Zitat' if lost == 1 else f'sind auch {lost} Zitate'} weg; die bisherige Fassung hat sie noch." if gone else "") + _tidied_said(len(unnoted), anew))
+
+
+def _tidied_said(sources: int, anew: bool) -> str:
+    """What saving tidied in the list of sources."""
+    return (f" {'1 Quelle, auf die' if sources == 1 else f'{sources} Quellen, auf die'} kein Satz mehr verweist, "
+            f"{'ist' if sources == 1 else 'sind'} herausgenommen." if sources else "") \
+        + (" Die Fußnoten sind neu nummeriert." if anew else "")
 
 
 def routes() -> list[Route]:

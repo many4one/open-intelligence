@@ -15,6 +15,8 @@ That a quote stands in the original says nothing about whether it carries the se
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from os.path import commonprefix
+import re
 import sqlite3
 
 from open_intelligence.cases import prior_law
@@ -143,6 +145,32 @@ def source_problems(articles, body: str) -> list[dict]:
                 found.append({"at": at, "code": "note_source_not_passable", "note": number,
                               "problem": f"the document of {which} may not be passed on: {asked[sha]}"})
     return found
+
+
+# -- which quote belongs to a sentence ------------------------------------------------------------------------------------
+
+def _alike(one: str, other: str) -> float:
+    """1 for the same word, less for another form of it (``Anlage``, ``Anlagen``), 0 for another word."""
+    return 1 if one == other else 0.7 if len(commonprefix([one, other])) >= 5 else 0
+
+
+def quote_for(at: int, sentences: list[str], quotes: list[str]) -> int | None:
+    """Which of the quotes of one note belongs to the sentence ``at`` of those that carry the note, or None if that is not
+    clear. A note stands for a page of a document, so its quotes serve several sentences, and nothing stored says which. As
+    many quotes as sentences stand in the same order, unless the words clearly name another one; otherwise the words decide.
+    A guess to sort a page by: it never says that a quote carries the sentence. A quote that may not be shown is ''."""
+    def words(text: str) -> set[str]:
+        return {word for word in re.findall(r"\w+", text.casefold()) if len(word) > 3 or word.isdigit()}
+    spoken = [words(quote) for quote in quotes]
+    scores = [0.0] * len(quotes)
+    for word in words(sentences[at]):
+        found = [max((_alike(word, other) for other in there), default=0) for there in spoken]
+        scores = [score + one / max(1, sum(map(bool, found))) for score, one in zip(scores, found)]
+    ranked = sorted(scores, reverse=True)
+    clear = scores.index(ranked[0]) if ranked[0] >= 1 and (len(ranked) == 1 or ranked[0] >= 1.5 * ranked[1]) else None
+    if len(sentences) != len(quotes):
+        return clear
+    return at if clear in (None, at) else None
 
 
 # -- hanging quotes on the notes ----------------------------------------------------------------------------------------
