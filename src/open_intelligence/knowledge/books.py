@@ -276,6 +276,8 @@ class Books:
             covered = HIDDEN in self._covered(old, self.articles._hidden_texts()).values()
             for name in SOURCE:
                 kept[name] = "" if kept[name] == source[f"{name}_auto"] else kept[name]
+            for gone in source.get("verwaist", ()):
+                there["quellen"].pop(gone, None)
             there["quellen"][source["key"]] = {
                 **{name: kept[name] for name in SOURCE}, "link": link, "seit": before["seit"] if covered else _now(),
                 "stellen": {at: kept[f"stelle {at}"] for at in places if kept[f"stelle {at}"]}}    # of a note that is gone: dropped
@@ -497,10 +499,6 @@ class Books:
                     slug = self._for_the_book(one, how["slug"], orders, made, actor=actor)
                     self._write(there, actor=actor)
                     there["stand"] += 1
-            elif how["stand"] == RELEASED:      # only a draft goes to a session; the release stays with the version it was given for
-                version, _, body = self.articles.editable(slug)      # a text with a hidden place does not stand as released
-                end = "\n" if body.endswith("\n\n") else "\n\n"      # the same words; a version has to differ from the one before, here by an empty line
-                self.articles.save(slug, body.rstrip("\n") + end, actor=actor, basis=version["number"])
             try:
                 orders.place(case, question, actor=actor, article=slug, shorten=True)
             except Exception as error:

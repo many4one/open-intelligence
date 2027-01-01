@@ -42,6 +42,7 @@ ausgegebene Pakete nicht verschieben: Der Speicher merkt sich ihren Ort und meld
 | `quellen` | das nummerierte Verzeichnis, siehe unten |
 | `quellentext` | was sonst im Quellenteil steht, als Teile wie in `inhalt` |
 | `bilder` | `datei`, `typ`, `bytes`, `sha256` |
+| `bedeutung` | ein fester Satz: freigegebener Inhalt, selbst noch keine Veröffentlichung |
 | `hinweise` | für die Herausgeberin vor dem Hochladen; nie auf eine Seite setzen |
 
 ### Lizenz

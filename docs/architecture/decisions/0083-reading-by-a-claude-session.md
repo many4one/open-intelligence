@@ -82,6 +82,8 @@ being sent it. Changes none of them. Independent of the writer and checker of AD
 - A hidden wording deleted for good with its original can no longer be compared with anything. What was written in the
   case until then (questions, results, an article begun before) may still hold it: it stays covered and goes to no
   session. What is written later is compared with the wordings that are left, so new orders work again.
+- A report on notes for which no document could be read holds only their numbers and that nothing is stored. It rests on no
+  document, so it is not recorded.
 - A document without a stored text version is counted as unreadable; no text is gained during a reading.
 - Hidden wording in a text is recognised in its own original only, as everywhere else. What a session puts in
   its own words, or quotes without quotation marks, cannot be recognised as a quote.

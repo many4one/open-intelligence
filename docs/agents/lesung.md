@@ -114,7 +114,8 @@ an der richtigen Stelle ab. Du lässt den übrigen Text, wie er ist, außer der 
   Internetadresse, keine Anführungszeichen, keine eigene Quellenzeile: Die Quellenliste ergänzt das Programm.
 - `{{nr 3}}` und `> {{3}}` führen bei einer Regelung immer zum **neuen** Gesetz. Belege damit nie, was vorher galt. Fragt der
   Auftrag danach, gib den Eintrag mit `bisher` ab, lass den Satz über das alte Recht im Artikel weg und sag es der Bedienperson: Die Autorin
-  übernimmt das alte Zitat unter „Bisher und neu“ mit „In meinen Text übernehmen“. Eine Fußnote auf die alte Fassung setzt
+  übernimmt zuerst deine neue Fassung und danach das alte Zitat unter „Bisher und neu“ mit „In meinen Text übernehmen“ (umgekehrt
+  ist deine Fassung überholt). Eine Fußnote auf die alte Fassung setzt
   `artikel` (siehe unten) mit deren Adresse und `kennung`.
 - `[[E1]]` steht als eigener Satz. Du schreibst nicht im selben Satz weiter.
 - Lass kein Zitat und keine Fußnote weg, außer der Auftrag verlangt es. Der Autorin wird es angezeigt.

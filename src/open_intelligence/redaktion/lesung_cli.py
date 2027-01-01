@@ -31,7 +31,8 @@ with "kennung" where an address has several stored texts and the quote stands in
 
 Every command tells its caller something of stored text; for a Claude session that means an external model. All need
 ``--extern-erlauben``, and every output is decided and recorded before it is printed (``knowledge.lesung``); only
-``zusammenfuehren`` prints nothing but what it was given. A thin adapter: it reads the files named and prints.
+``zusammenfuehren`` prints nothing but what it was given, and ``zitate`` or ``artikel`` that could read no document say
+only which numbers lack one, without a record. A thin adapter: it reads the files named and prints.
 """
 
 from __future__ import annotations

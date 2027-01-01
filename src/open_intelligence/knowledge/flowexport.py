@@ -60,6 +60,7 @@ PICTURE_TYPES = {"svg": "image/svg+xml", "png": "image/png", "jpg": "image/jpeg"
 MAX_PICTURE = 8 * 1024 * 1024
 _CLAIM = re.compile(r"\[\[A(\d{1,12})\]\]")
 _PAGE = re.compile(r"Seite\s(\d+(?:\s?[–-]\s?\d+)?)")
+_PDF_PAGE = re.compile(r"PDF-Seite\s(\d+(?:\s?[–-]\s?\d+)?)")
 _OTHERS = -1                    # stands for the addresses of the text that are on no line of a source
 _ADDED = re.compile(r", PDF-Seite \d+(?:\s?[–-]\s?\d+)?$")
 _LEFT = re.compile(r"\[\[|\]\]|\{\{|\}\}")
@@ -327,10 +328,17 @@ class Packages(Exporter):
         research = self._research(slug, raw["number"], rows, others)
         obstacles += research["obstacles"]
         hanging = self._hanging(text, check, research["dates"], research["sent"])
+        taken_out, unseen = self._taken_out(slug, raw["number"], text), []
         for number, row in rows.items():
             by_place = {}
-            for place, quote in (*hanging.get(number, ()), *research["quotes"].get(number, ())):
-                by_place.setdefault(place, quote)       # one quote from a mark and from research is one
+            for place, quote in hanging.get(number, ()):
+                by_place.setdefault(place, quote)
+            seen = len(by_place)
+            for place, quote in research["quotes"].get(number, ()):
+                if research["accepted"].get((number, place), 0) >= taken_out.get((row["adresse"], place), 0):
+                    by_place.setdefault(place, quote)       # one quote from a mark and from research is one
+            if number in noted and len(by_place) > seen:
+                unseen.append(number)
             row["belege"] = []
             for quote in by_place.values():
                 if quote not in row["belege"]:          # the same words twice on one page
@@ -348,6 +356,8 @@ class Packages(Exporter):
             hints.append(f"Ohne Seitenzahl: Fußnote {_some(without_page)}.")
         if without_quote:
             hints.append(f"Ohne gespeichertes Zitat, nur mit Verweis auf die Quelle: Fußnote {_some(without_quote)}.")
+        if unseen:
+            hints.append(f"Mit Zitaten aus einem Rechercheergebnis, die das Fenster der Fußnote nicht zeigt: Fußnote {_some(sorted(unseen))}.")
         shown = [part for part in (*content, *more) if part["art"] == "bild"]
         pictures, fields = self._pictures(shown, obstacles, hints)
         sums = {name: digest(data) for name, data in pictures.items()}
@@ -410,6 +420,26 @@ class Packages(Exporter):
                             "datum": None if sha in sent or _sent(line.address) else dates.get((sha, pointer)), "original_sha256": sha}))
         return found
 
+    def _taken_out(self, slug: str, number: int, text: str) -> dict[tuple, int]:
+        """Per (address of a source, place of a quote) the version in which the quote was taken off the line while the line stayed: it
+        does not come back from research accepted before. A quote that went with its sentence and its source was not judged."""
+        def hung(body: str) -> dict[str, set[int]]:
+            out: dict[str, set[int]] = {}
+            for line in flowown.source_lines(flowtext.split_seo(body)[0]):
+                out.setdefault(line.address, set()).update(line.claims)
+            return out
+        bodies = [hung(body) for body, _ in self.articles.written(slug, number)]
+        gone: dict[tuple[str, int], int] = {}
+        for at, (before, after) in enumerate(zip(bodies, bodies[1:]), number - len(bodies) + 2):
+            gone |= {(address, claim): at for address in before.keys() & after.keys() for claim in before[address] - after[address]}
+        out: dict[tuple, int] = {}
+        for (address, claim), at in gone.items():
+            if row := self.articles._quote_evidence(claim):
+                version = self.k.text_version(row["text_version"])
+                place = f"{version['original_sha256'][:12]}-{version['sha256'][:12]}", row["char_start"], row["char_end"]
+                out[address, place] = max(at, out.get((address, place), 0))
+        return out
+
     @staticmethod
     def _listed(text: str, obstacles: list[str]) -> tuple[dict[int, dict], list[dict]]:
         """(the numbered sources of the list by number, what else stands there in parts)."""
@@ -422,7 +452,7 @@ class Packages(Exporter):
             number, label, address = found.number, found.label, found.address
             if number in rows:
                 obstacles.append(f"die Nummer {number} steht zweimal im Quellenverzeichnis")
-            page = _PAGE.search(label)
+            page = _PDF_PAGE.search(label) or _PAGE.search(label)
             at = re.search(r"#page=(\d+)$", address)
             rows[number] = {"nummer": number, "bezeichnung": " ".join(label.split()), "adresse": address,
                             "seite": page[1] if page else at[1] if at else None, "original_sha256": None}
@@ -471,7 +501,7 @@ class Packages(Exporter):
             if len(shas or under) == 1:
                 documents[at] = next(iter(shas or under))
         rests[_OTHERS] = {d.sha256 for address in others for d in stored.get(address, ())}
-        orders = lesung_ablage.Orders(self.k, self.beside / lesung_ablage.FOLDER)
+        orders, accepted = lesung_ablage.Orders(self.k, self.beside / lesung_ablage.FOLDER), {}
         taken, lost = orders.taken(slug, number)
         if lost:
             obstacles.append("ein Rechercheauftrag ist nicht lesbar; ob seine Quellen noch verwendet werden dürfen, lässt "
@@ -523,6 +553,7 @@ class Packages(Exporter):
                 quote = {"wortlaut": view.quote(entry), "seite": d.page(entry["start"]),
                          "datum": None if _sent(address) else d.date or None, "original_sha256": d.sha256}
                 found = ((d.kennung, entry["start"], entry["ende"]), quote)
+                accepted[at, found[0]] = max(orders.accepted_as(order, result), accepted.get((at, found[0]), 0))
                 if found not in quotes.setdefault(at, []):
                     quotes[at].append(found)
                     places.append(self._place(view, entry, d))
@@ -535,7 +566,7 @@ class Packages(Exporter):
         for _, quote in (one for found in quotes.values() for one in found):
             if quote["original_sha256"] in sent:
                 quote["datum"] = None
-        return {"quotes": quotes, "places": places, "sent": sent, "documents": documents,
+        return {"quotes": quotes, "accepted": accepted, "places": places, "sent": sent, "documents": documents,
                 "rests": {at: sorted(shas) for at, shas in rests.items() if shas}, "labels": labels,
                 "dates": dates, "obstacles": list(dict.fromkeys(obstacles))}
 

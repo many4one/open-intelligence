@@ -155,10 +155,17 @@ class Orders:
 
     def place(self, case: str, question: str, *, actor: str, article: str = "", shorten: bool = False) -> str:
         """A new order in the tray. Returns its id. ``article``: the flowing text the answer belongs into; then the
-        result is a new version of it (``deliver``). ``shorten``: the order only makes it shorter, so the answer comes without entries."""
-        if article:
-            self.packed(article)        # what stands against it is said now, to the person, not later to the session
+        result is a new version of it (``deliver``). ``shorten``: the order only makes it shorter, so the answer comes without entries.
+        Only a draft goes to a session: a released text gets one of the same words, and the release stays with its version."""
+        version = self.packed(article)[0] if article else None   # what stands against it is said now, to the person, not later to the session
         question = self.may_be_asked(case, question)
+        if version and version["status"] == "approved":
+            store = articles.Articles(self.k)
+            body = store.editable(article)[2]
+            end = "\n" if body.endswith("\n\n") else "\n\n"      # a version has to differ from the one before, here by an empty line
+            store.save(article, body.rstrip("\n") + end, actor=actor, basis=version["number"])
+        elif version and version["status"] not in articles.FLOW_DRAFT_STATUSES:
+            raise ReadingError("dieser Artikel ist zurückgezogen; nur ein Entwurf geht an eine Claude-Sitzung. Ändere und speichere ihn zuerst")
         order = uuid.uuid4().hex
         place = self._place(order)
         self.folders(self.folder.parent, self.folder, place)
@@ -306,6 +313,10 @@ class Orders:
                 if type(made) is int and made <= version:
                     found.append((order["id"], number))
         return found, lost
+
+    def accepted_as(self, order: str, result: int) -> int:
+        """The version of the article a result of ``taken`` became."""
+        return self._read(self._place(order) / f"entschieden-{result}.json")["uebernommen_als"]
 
     # -- the session ----------------------------------------------------------------------------------
 

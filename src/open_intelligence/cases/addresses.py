@@ -48,7 +48,7 @@ from open_intelligence.acquisition.imports import QUOTABLE, ImportRefused, conte
 from open_intelligence.cases import prior_law
 from open_intelligence.cases.store import AlreadyMember, CaseError, CaseStore, FoundBy, Method, NotReadableHere
 from open_intelligence.core.foundation import Operation
-from open_intelligence.data import addresses, protection
+from open_intelligence.data import addresses, blocks, protection
 from open_intelligence.data.original_store import LOCAL_FILE, OriginalRecord, StoreError
 from open_intelligence.data.scope import PUBLIC_PROTECTION, ScopeError
 from open_intelligence.documents import service
@@ -284,9 +284,39 @@ def _kind(fetched) -> str:
     return "unsupported" if called == "application/pdf" and kind != "pdf" else kind
 
 
-def _take(ctx, public, held_publicly, authority, order: Order, reading, result: Result):
+class _KeptHere:
+    """Which originals are stored under an address where the workspace reads. Read once for an order, and only in a workspace;
+    whether something of them is blocked is asked anew for every document."""
+
+    def __init__(self, ctx, authority):
+        self._ctx, self._authority, self._under = ctx, authority, None
+
+    def under(self, trail) -> set[str]:
+        if self._under is None:
+            found: dict[str, set[str]] = {}     # kept only when all was read: a part of it would let a blocked document out
+            for store in self._ctx.readable():
+                for sha, provider, kind, _, _, urls in store.stored_addresses(authority=self._authority) if store.exists() else ():
+                    if provider != addresses.PROVIDER or kind == addresses.DOCUMENT:
+                        for url in urls:
+                            found.setdefault(addresses.same_key(url), set()).add(sha)
+            self._under = found
+        return set().union(*(self._under.get(key, ()) for url in trail if (key := addresses.same_key(url))))
+
+
+def _kept_here(ctx, stored: _KeptHere, reading) -> str:
+    """Why this document stays in the workspace although its order is not private: the workspace blocked or deleted something
+    of it, or of another version from the same address (as ``cases.destination`` decides for the connectors)."""
+    if not ctx.is_private:
+        return ""
+    known = stored.under(reading.trail)
+    if reading.fetched is not None:
+        known.add(reading.fetched.sha256)
+    return "weil hier etwas davon gesperrt oder gelöscht ist" if blocks.touched_in(ctx.directory, known) else ""
+
+
+def _take(ctx, public, held_publicly, stored: _KeptHere, authority, order: Order, reading, result: Result):
     """Store what was read. Returns the SHA-256, or None with ``result.problem`` set."""
-    result.private = stays_private(ctx, order.private)
+    result.private = stays_private(ctx, order.private) or _kept_here(ctx, stored, reading)
     target = (ctx if result.private else public).originals()
     versions = [found for store in ctx.readable() if store.exists() and (found := store.latest(
         addresses.PROVIDER, addresses.DOCUMENT, order_key(result.url), authority=authority)) is not None]
@@ -437,7 +467,7 @@ def collect(ctx, public, knowledge, order: Order, *, approval: str, actor: str, 
     cases = CaseStore(ctx)
     cases.get(order.case)
     reader = web_address.Reader(transport or TRANSPORT, sleep or SLEEP)
-    results, held_publicly = [], _PublicAddresses(public, knowledge.authority)
+    results, held_publicly, stored = [], _PublicAddresses(public, knowledge.authority), _KeptHere(ctx, knowledge.authority)
     for number, url in enumerate(order.urls):
         progress(f"Geholt wird {url}", number, len(order.urls))
         result = Result(url)
@@ -445,7 +475,7 @@ def collect(ctx, public, knowledge, order: Order, *, approval: str, actor: str, 
         try:
             reading = reader.read(url)
             page = _as_delivered(url, reading, result) if order.laws else None
-            sha256 = _take(ctx, public, held_publicly, knowledge.authority, order, reading, result)
+            sha256 = _take(ctx, public, held_publicly, stored, knowledge.authority, order, reading, result)
             if sha256 is not None:
                 result.sha256 = sha256
                 earlier = {"recht": _earlier_law(cases, knowledge.authority, order.case, sha256, order.laws[number], page,

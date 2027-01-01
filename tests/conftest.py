@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # collections, marks and the K1 to K3a proofs. No test file is changed for this; ``tests/test_stages.py`` checks
 # that every name is a file.
 HEAVY = frozenset({
-    "test_book_export", "test_book_length",
+    "test_book_export", "test_book_length", "test_book_sources",
     "test_case_package", "test_collections", "test_deletion", "test_export", "test_k1_file_ways",
     "test_k1_model_ways", "test_k2_content_contract", "test_k2_regressions", "test_k2_trigger_proof",
     "test_k3a_child_process", "test_k3a_diagnostics", "test_k3a_docling_limits", "test_k3a_isolation",

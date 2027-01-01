@@ -38,15 +38,51 @@ _CLAIM = re.compile(r"\[\[A(\d{1,12})\]\]")
 _PART = r"(?:§§?|Artikel|Art\.|Anlage) ?\d+[a-z]?(?:(?: ?(?:,|und|bis|–|-))? ?(?:(?:Absatz|Abs\.|Satz|S\.|Nummer|Nr\.|Buchstabe|Buchst\.) ?)?(?:\d+[a-z]?|(?<=Buchstabe )[a-z]|(?<=Buchst\. )[a-z])\b)*"
 _LAW_LAST = re.compile(rf"^(?:(.+?)(?:, ?| ?\()|(\S+) )({_PART})\)?$")       # "EnWG, § 11 Abs. 2", "BGB (§ 5)", "KWKG § 7b"
 _LAW_FIRST = re.compile(rf"^({_PART}) (?:des |der )?(\S+)$")                  # "§ 12 StromVKG"
+NO_NAME = "Quelle ohne Namen"
 NAMED = ("§", "Anlage", "Art")
 _PAPER = re.compile(r"\b(Bundestags|Bundesrats|BT-|BR-)?[Dd]rucksache (\d+/\d+)(?! ?\(neu)")
 _PAGE = re.compile(r"(S\.|PDF-S\.|Rn\.) (\d+)")
 _RANGE = re.compile(r"(S\.|PDF-S\.|Rn\.) (\d+) ?[–-] ?(\d+)")
+_DRUCKSACHE = re.compile(r"\b(?:Bundestags|Bundesrats)?drucksache \d+/\d+", re.I)
+_PARLIAMENT = ("bundestag.de", "bundesrat.de")
 _SORTED = str.maketrans({"ä": "a", "ö": "o", "ü": "u"})
 
 
 def base(address: str) -> str:
     return address.partition("#")[0]
+
+
+def key_of(address: str) -> str:
+    """What tells the sources apart: the address without the place in it; of a law its folder, as every paragraph has a page of its own."""
+    parts = urlsplit(base(address))
+    if parts.hostname in LAWS and (law := parts.path.strip("/").split("/")[0]):
+        return f"https://{LAWS[0]}/{law}/"
+    return base(address)
+
+
+def _beyond(said: str, places: list[str]) -> str:
+    """Those of ``places`` that lie in another paragraph than ``said`` names."""
+    named = set(re.findall(r"\d+[a-z]?\b", re.sub(r"(?:Absatz|Abs\.|Satz|S\.|Nummer|Nr\.) ?\d+[a-z]?", "", said)))
+    return ", ".join(one for one in places if not (named & set(one.split()[1:2]) or said.startswith("Anlage") and one.startswith(said)))
+
+
+def has_number(name: str, typed: str, address: str) -> bool:
+    """Whether a library or a register finds the source by a number (``FIXED``). The Drucksache a line speaks of counts only at the
+    parliament: a statement „zu Drucksache 21/6279“ on the site of an association has no number of its own."""
+    host = urlsplit(address).hostname or ""
+    if not any(host == one or host.endswith(f".{one}") for one in _PARLIAMENT):
+        name = _DRUCKSACHE.sub("", name)
+    return bool(FIXED.search(name) or FIXED.search(typed))
+
+
+def _typed_place(places: dict[str, str], ort: str) -> tuple[str, str]:
+    """(the place a person typed for the note ``ort``, where it is kept): also if another quote hangs on its line since."""
+    if ort in places:
+        return places[ort], ort
+    number, _, claims = ort.partition("|")
+    found = [(text, at) for at, text in places.items() if at.partition("|")[0] == number and re.fullmatch(r"\d+(,\d+)*", at.partition("|")[2])
+             and set(at.partition("|")[2].split(",")) < set(claims.split(","))]
+    return found[0] if len({text for text, _ in found}) == 1 else ("", "")
 
 
 def named(label: str) -> tuple[str, str, str]:
@@ -58,6 +94,7 @@ def named(label: str) -> tuple[str, str, str]:
 
 def of_a_law(name: str) -> tuple[str, str]:
     """(the name of a law, the paragraph the line of the article names), if the line is nothing but these two; else (the line, "")."""
+    name = name.removesuffix(" - Einzelnorm")       # how the site names the page of one paragraph
     if found := _LAW_LAST.match(name):
         return found[1] or found[2], found[3]
     return (found[2], found[1]) if (found := _LAW_FIRST.match(name)) else (name, "")
@@ -206,7 +243,10 @@ class Citations:
         # differently; that is one source, and ``namen`` tells the person
         several = {address for (_, address), found in names.items() if len(found) > 1}
         for chapter, one in raw:
-            one["key"] = one["address"]
+            # a name that still has a paragraph in it must not stand for another paragraph of the law
+            one["key"] = key_of(one["address"])
+            if one["law"] and re.search(_PART, one["name"]):
+                one["key"] += " " + digest(one["name"].casefold().encode("utf-8"))[:16]
             if one["address"] in several and not one["law"]:
                 name = one["name"]
                 if "zitat" in one["mark"]:      # named by the case: it belongs to the paper whose note leads to the same quote, or else page
@@ -219,6 +259,15 @@ class Citations:
             groups.setdefault(one["key"], []).append(one)
         days = self._days(groups)
         sources = [self._source(key, notes, days.get(key)) for key, notes in groups.items()]
+        found = {id(one): _typed_place(self.typed.get(one["key"], {}).get("stellen", {}), one["ort"]) for _, one in raw}
+        for source in sources:      # what a person typed and nothing in the book takes up any more
+            used = {found[id(one)][1] for one in groups[source["key"]]}
+            source["lose"] = sum(at not in used for at in self.typed.get(source["key"], {}).get("stellen", {}))
+            source["verwaist"] = []     # the keys that fell away: dropped when a person saves this source
+        for key, typed in self.typed.items():       # one file has two names now, or one again
+            if key not in groups and (now := [one for one in sources if one["key"].split(" ")[0] == key.split(" ")[0]]):
+                now[0]["lose"] += sum(bool(text) for text in (typed.get("kurz"), typed.get("voll"), *typed.get("stellen", {}).values()))
+                now[0]["verwaist"].append(key)
         sources.sort(key=lambda one: (one["eintrag"].casefold().translate(_SORTED), one["key"]))
         for at, one in enumerate(sources, 1):
             one["kennung"] = f"q{at}"
@@ -226,12 +275,12 @@ class Citations:
         out: dict[str, list[dict]] = {chapter: [] for chapter, _ in texts}
         for chapter, one in raw:
             source = by[one["key"]]
-            own = self.typed.get(one["key"], {}).get("stellen", {}).get(one["ort"], "")
+            own = found[id(one)][0]
             place = own or one["place"]
             out[chapter].append({**one["mark"], "quelle": source["kennung"], "stelle": place, "ort": one["ort"] if own or one["law"] or one["counted"] else "",
                                  "ermittelt": bool(one["law"] and not own and not one["said"] and one["place"].startswith(NAMED)),
                                  "offen": bool(one["law"] and not own and not one["place"].startswith(NAMED)),
-                                 "anders": "" if own else one["other"], "unklar": one.get("unclear", False),
+                                 "anders": one["other"] if not own else _beyond(own, one["found"]) if found[id(one)][1] != one["ort"] else "", "unklar": one.get("unclear", False),
                                  "text": _ended(source["kurz"] + (f", {place}" if place else ""))})
         return out, sources
 
@@ -263,33 +312,40 @@ class Citations:
             at = re.search(r"#page=(\d+)$", line.address)
             if not kind and at:
                 kind, number = "PDF-Seite", at[1]
-            quote = self._quote(line.claims[0]) if line.claims else None
-            found.append(self._note({"nummer": line.number}, base(line.address), name, kind, number, quote, line.claims))
+            quotes = [quote for claim in line.claims if (quote := self._quote(claim))]
+            found.append(self._note({"nummer": line.number}, base(line.address), name, kind, number, quotes, line.claims))
             if found[-1]["ort"] == "|":         # no page and no quote tells it from another note to the same source: its sentence does
-                said = [words for _, words in flowown.pieces(body) if any(int(n) == int(line.number) for n, _ in flowown.NOTE.findall(words))]
-                found[-1]["ort"] += f"{line.number}:{digest(' '.join(said).encode('utf-8'))[:16]}"
+                # not its number, which changes when text before it goes
+                said = " ".join([line.label, *flowown.sentences_with(body, int(line.number))])
+                ort = f"|{digest(said.encode('utf-8'))[:16]}"
+                same = sum(one["ort"].partition(":")[0] == ort for one in found)
+                found[-1]["ort"] = f"{ort}:{same + 1}" if same else ort
         for claim in dict.fromkeys(int(n) for n in _CLAIM.findall(printed(body))):
             quote = self._quote(claim)
             if quote is None:
                 raise KnowledgeError(f"die Quelle des Zitats A{claim} lässt sich gerade nicht lesen")
             label, link = self._known().get(quote["sha"], ("", ""))
             page = quote["page"]
-            found.append(self._note({"zitat": f"A{claim}"}, base(link) or f"original:{quote['sha']}", named(label)[0] or "Quelle ohne Namen",
-                                    "PDF-Seite" if page else "", str(page or ""), quote, (claim,)))
+            found.append(self._note({"zitat": f"A{claim}"}, base(link) or f"original:{quote['sha']}", named(label)[0] or NO_NAME,
+                                    "PDF-Seite" if page else "", str(page or ""), [quote], (claim,)))
         return found
 
-    def _note(self, mark: dict, key: str, name: str, kind: str, number: str, quote: dict | None, claims) -> dict:
+    def _note(self, mark: dict, key: str, name: str, kind: str, number: str, quotes: list[dict], claims) -> dict:
+        quote = quotes[0] if quotes else None
         law = urlsplit(key).hostname in LAWS
+        places: list[str] = []
         place = f"Rn. {number}" if kind == "Randnummer" else f"S. {number}" if kind == "Seite" else ""
         if law and quote:
-            place = paragraph(self._text(quote), quote["start"])
+            places = list(dict.fromkeys(filter(None, (paragraph(self._text(one), one["start"]) for one in quotes))))
+            place = ", ".join(places)
         name, said = of_a_law(name) if law else (name, "")
-        other = place if said and place and place.split()[:2] != said.split()[:2] else ""       # the quote lies in another paragraph
+        # a quote lies in another paragraph
+        other = _beyond(said, places) if said else ""
         place = said or place
         counted = not place and kind == "PDF-Seite"
         if counted:
             place = self._page(quote, number)
-        return {"mark": mark, "address": key, "name": name, "place": place, "law": law, "quote": quote, "claims": tuple(claims), "number": number, "counted": counted, "said": bool(said), "other": other,
+        return {"mark": mark, "address": key, "name": name, "place": place, "law": law, "quote": quote, "claims": tuple(claims), "number": number, "counted": counted, "said": bool(said), "other": other, "found": places,
                 "ort": f"{number}|{','.join(map(str, claims))}"}
 
     def _page(self, quote: dict | None, number: str) -> str:
@@ -334,9 +390,9 @@ class Citations:
     def _days(self, groups: dict[str, list[dict]]) -> dict[str, str]:
         """The day each source was fetched last: of the originals its quotes stand in, else of those stored under its address."""
         try:
-            address = {key: notes[0]["address"] for key, notes in groups.items()}
-            held = flownotes.held(self.k, list(dict.fromkeys(one for one in address.values() if not one.startswith("original:"))))
-            shas = {key: {one["quote"]["sha"] for one in notes if one["quote"]} or {d.sha256 for d in held.get(address[key], ())}
+            address = {key: {one["address"] for one in notes} for key, notes in groups.items()}
+            held = flownotes.held(self.k, sorted({one for all_of in address.values() for one in all_of if not one.startswith("original:")}))
+            shas = {key: {one["quote"]["sha"] for one in notes if one["quote"]} or {d.sha256 for one in address[key] for d in held.get(one, ())}
                     for key, notes in groups.items()}
             wanted, at = sorted(set().union(*shas.values())) if shas else [], {}
             for store in self.k.ctx.readable():
@@ -357,7 +413,7 @@ class Citations:
             short = short.removesuffix(", geltende Fassung")
         kurz, voll, link = typed.get("kurz") or short, typed.get("voll") or full, typed.get("link", "auto")
         web, law = not address.startswith("original:"), notes[0]["law"]
-        printed = web and (link == "ja" or link == "auto" and not law and not FIXED.search(f"{name} {voll}"))
+        printed = web and (link == "ja" or link == "auto" and not law and not has_number(name, typed.get("voll", ""), address))
         entry = voll
         if printed:
             entry += f", {online(address)}" + (f", abgerufen am {fetched}" if fetched else "")

@@ -106,10 +106,12 @@ async def place_order(request: Request):
     config, _, _, _, orders = _orders(request, reference=True)
     form = await request.form()
     article = str(form.get("artikel", ""))
+    released = bool(article) and orders.packed(article)[0]["status"] == "approved"
     order = orders.place(str(form.get("fall", "")), str(form.get("frage", "")), actor=config.actor, article=article)
     if article:
         return _back(f"/fliesstext/{article}", "Der Auftrag liegt im Briefkasten. Sage in der Claude-Sitzung: „Hol die "
-                                               "Aufträge ab.“ Die neue Fassung erscheint danach hier.")
+                                               "Aufträge ab.“ Die neue Fassung erscheint danach hier."
+                     + (" Dafür gibt es jetzt einen Entwurf mit demselben Text; die freigegebene Fassung bleibt. Gehört der Artikel zu einem Buch, gib ihn vor der Buchausgabe neu frei." if released else ""))
     return _back(f"/auftraege/{order}", "Auftrag abgelegt")
 
 
@@ -212,7 +214,7 @@ async def choose_place(request: Request):
         except (KnowledgeError, ReadingError) as error:
             why = german(str(error))
         else:
-            waiting = bool(store.open_drafts(chosen))
+            waiting = bool(store.open_drafts(chosen)) or any(order["angeboten"] for order in orders.for_article(chosen))
             found = quote_places(body)
             first, last = flowown.sources(body)
             wording = _quotes(store, [c for p in found for c in p["claims"] if not first <= p["start"] < last])

@@ -19,6 +19,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import sqlite3
 
 from open_intelligence.cases.store import CaseError
 from open_intelligence.core.foundation import digest
@@ -26,7 +27,7 @@ from open_intelligence.data import output, protection
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeError
 from open_intelligence.knowledge import articles as texts_of_articles, booklength, books, flowown, store as knowledge_store, subjects, texts
-from open_intelligence.knowledge.citations import Citations, footnotes, printed
+from open_intelligence.knowledge.citations import NO_NAME, Citations, footnotes, printed
 from open_intelligence.knowledge.export import ExportError, not_recorded, verify_files
 from open_intelligence.knowledge.filing import address_from
 from open_intelligence.knowledge.flowexport import FORMAT as PACKAGE, Packages, content_affected, package_affected
@@ -146,6 +147,7 @@ class Editions:
         wanted = [one for one in shown["umfang"]["kapitel"] if "hoechstens" in one]
         if not wanted:
             raise KnowledgeError("kein Kapitel muss kürzer werden")
+        busy = "Der Bestand ist gerade beschäftigt. Versuche es gleich noch einmal"      # said here: orders placed before stay in the tray
         names, placed, refused = {one["id"]: one["titel"] for one in shown["buch"]["kapitel"]}, 0, []
         for one in wanted:
             try:
@@ -154,6 +156,9 @@ class Editions:
             except (KnowledgeError, ReadingError, CaseError, StoreError, ScopeError, OSError) as error:
                 stand = getattr(error, "stand", stand)
                 refused.append(f"{names[one['id']]}: {error}")
+            except sqlite3.OperationalError as error:
+                stand = getattr(error, "stand", stand)
+                refused.append(f"{names[one['id']]}: {busy}")
         return placed, refused
 
     # -- handing out ------------------------------------------------------------------------------------------------------------
@@ -344,6 +349,10 @@ def _open(notes: dict[str, list[dict]], feet: dict[str, list[dict]], sources: li
     out += [f"„{one['kurz']}“ hat im Buch verschiedene Namen: {'; '.join(one['namen'])}. Gedruckt wird überall ein Name; prüfe, ob es dieselbe Quelle ist"
             for one in sources if len(one["namen"]) > 1]
     out += [f"„{one['kurz']}“: Abrufdatum nicht bekannt" for one in sources if one["ohne_tag"]]
+    # how many, never the words: they can be older than a deletion, and this goes out with the book
+    out += [f"„{one['kurz']}“: {one['lose']} von dir eingetragene {'Angabe passt' if one['lose'] == 1 else 'Angaben passen'} zu keiner Fußnote mehr, weil "
+            "sich der Text geändert hat. Sieh die Quelle durch und speichere sie einmal" for one in sources if one["lose"]]
+    out += [f"{one['eintrag']} Diese Quelle hat keinen Namen; trage ihn ein" for one in sources if one["voll"] == NO_NAME]
     short: dict[str, int] = {}
     for one in sources:
         short[one["kurz"]] = short.get(one["kurz"], 0) + 1

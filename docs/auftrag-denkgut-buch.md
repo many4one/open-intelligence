@@ -6,7 +6,7 @@ Belege im Buch stehen.
 ---
 
 Im Buch sollen die Belege anders stehen: **jeder Absatz höchstens eine Fußnote, unten auf derselben Seite**, statt einer langen Anmerkungsliste hinten. Open
-Intelligence gibt das schon so aus. Das Format heißt jetzt `open-intelligence/denkgut-buch/v2` und steht in `~/Code/open-intelligence-phase-b/docs/denkgut-buch.md`,
+Intelligence gibt das schon so aus. Das Format heißt jetzt `open-intelligence/denkgut-buch/v2` und steht in `docs/denkgut-buch.md` im Projekt `open-intelligence`,
 vor allem im Abschnitt „Fußnoten“. Lies das und `docs/buchsatz.md`, bevor du anfängst, und zeig mir zuerst einen kurzen Plan.
 
 1. **`v2` einlesen.** Je Kapitel steht `fussnoten` statt `anmerkungen`, mit `nummer`, `ersetzt` und `text`. Echte Bücher mit `v1` gibt es nicht, `v1` darf also

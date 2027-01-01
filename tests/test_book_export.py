@@ -703,7 +703,7 @@ def test_f1_places_in_one_source_stand_together(places, said):
     ("Entwurf (Bundesratsdrucksache 21/6279)", "https://dserver.bundestag.de/btd/21/062/2106279.pdf", "Entwurf (Bundesratsdrucksache 21/6279)", "Entwurf (Bundesratsdrucksache 21/6279)."),
     ("Entwurf, Drucksache 21/6279 (neu)", "https://dserver.bundestag.de/btd/21/062/2106279.pdf", "Entwurf, Drucksache 21/6279 (neu)", "Entwurf, Drucksache 21/6279 (neu)."),
     ("Zu Drucksache 21/6279 und Drucksache 21/2", "https://dserver.bundestag.de/btd/21/062/2106279.pdf", "Zu Drucksache 21/6279 und Drucksache 21/2", "Zu Drucksache 21/6279 und Drucksache 21/2."),
-    ("Studie zu Drucksache 21/1", "https://e.org/btd/21/000/2100001.pdf", "Studie zu Drucksache 21/1", "Studie zu Drucksache 21/1.")])
+    ("Studie zu Drucksache 21/1", "https://e.org/btd/21/000/2100001.pdf", "Studie zu Drucksache 21/1", "Studie zu Drucksache 21/1, e.org/btd/21/000/2100001.pdf.")])
 def test_f2_a_paper_of_the_parliament_is_named_by_its_number(cited, name, address, short, full):
     [note], [source] = cited((name, address, 0))
     assert source["kurz"] == short and source["eintrag"] == full and note["text"] == f"{short}."

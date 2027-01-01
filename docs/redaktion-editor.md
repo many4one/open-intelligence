@@ -25,8 +25,9 @@ Fehlt in der neuen Fassung ein Zitat oder eine Quellenangabe, steht das über de
 Hast du inzwischen weitergeschrieben, wartet der Auftrag wieder. Sage noch einmal „Hol die Aufträge ab“, dann kommt die
 Ergänzung in deine neueste Fassung. Brauchst du sie nicht mehr, klicke auf **Ergänzung nicht mehr nötig**.
 
-Rechercheaufträge, Bilder sowie Format und Thema liegen neben dem Bestand, in den Ordnern `rechercheauftraege`, `bilder` und
-`einordnung`. Lege eine Kopie des Bestands deshalb in einen eigenen Ordner und kopiere alle drei mit. Im selben Ordner würden
+Rechercheaufträge, Bilder, Format und Thema, Buchprojekte und die Ergebnisse der Gegenprüfung liegen neben dem Bestand, in den
+Ordnern `rechercheauftraege`, `bilder`, `einordnung` und `gegenpruefung`. Lege eine Kopie des Bestands deshalb in einen eigenen
+Ordner und kopiere alle vier mit. Im selben Ordner würden
 sich Original und Kopie diese Ordner teilen.
 
 ## Kurz nachfragen und anderer Stil
@@ -139,7 +140,8 @@ Unter **Buchprojekte** führst du die Gliederung eines Buches. Die Kapitel schre
 ## Freigeben
 
 **Gefällt mir – freigeben** gilt für die Fassung, die du gerade siehst. Schreibst du danach weiter, brauchst du eine neue
-Freigabe. Das gilt auch, wenn du ein Bild austauschst: Die Freigabe gehört zu genau den Bildern, die du gesehen hast. Im
+Freigabe. Hast du noch nicht gespeichert und fallen beim Speichern Quellen weg, siehst du zuerst die Meldung und klickst dann noch
+einmal. Das gilt auch, wenn du ein Bild austauschst: Die Freigabe gehört zu genau den Bildern, die du gesehen hast. Im
 Internet steht damit noch nichts.
 
 **Gegenprüfung.** Über dem Knopf steht, ob eine KI diese Fassung Satz für Satz gegen ihre Fundstellen gelesen hat, wann das war und was
@@ -150,6 +152,8 @@ offen blieb. Offene Stellen klappst du auf: jetziger Satz, Grund, Vorschlag.
 - Sie sperrt nichts. Du kannst jederzeit freigeben, und sie ersetzt dein Lesen nicht.
 - Änderst du einen Satz, seine Fußnote, Namen oder Adresse der Quelle oder ein Zitat daran, gilt die Stelle als neu. Alles andere bleibt
   geprüft. Ob ein unveränderter Satz noch zu seinem geänderten Nachbarn passt, merkt das Programm nicht.
+  Tauschst du ein festes Zitat in einem eigenen Absatz oder ein Bild unter gleichem Namen aus, bleibt die Gegenprüfung der Sätze
+  davor und der Bildbeschreibung stehen. Lass sie dann neu prüfen.
 - Geändert wird dabei nichts. Vorschläge kommen erst auf dein Ja in eine neue Fassung.
 
 **Lizenz.** Vor dem Knopf wählst du, was andere mit dem Artikel tun dürfen:

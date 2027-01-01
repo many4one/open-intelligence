@@ -364,6 +364,9 @@
     const fertig = await sichern(), stand = fertig?.seite.querySelector("#fliesstext [name=basis_version]")?.value;
     if (!fertig) return;
     if (!stand) return location.assign(fertig.ziel);
+    // saving took out or put back sources: the person sees what it says before the text is released
+    const gesagt = new URL(fertig.ziel, location.href).searchParams.get("ok") || "";
+    if ((e.submitter?.hasAttribute("formaction") ? e.submitter.formAction : daneben.action).endsWith("/freigeben") && !/^Gespeichert als Fassung \d+\.$/.test(gesagt)) return location.assign(fertig.ziel);
     if (e.submitter?.hasAttribute("formaction")) daneben.action = e.submitter.formAction;
     if (daneben.elements.basis_version) daneben.elements.basis_version.value = stand;
     beiseite = true;

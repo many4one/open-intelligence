@@ -25,6 +25,9 @@ Zitat am gespeicherten Original geprüft werden kann.
    neuen Fassung eine neue Nummer (Anhörungen auf bundestag.de), gilt sie als neues Dokument. Und wer ein ganzes Dokument
    löscht, sperrt es damit nicht; ein neuer Abruf legt es in den öffentlichen Bereich. Schon privat Gespeichertes bleibt
    liegen; erst ein neuer Abruf legt es auch in den öffentlichen Bereich.
+   Dieselbe Regel gilt für Dokumente, die über ihre Adresse geholt werden: Hat der Arbeitsbereich etwas unter dieser Adresse
+   gesperrt oder dessen Text gelöscht, bleibt auch der neue Abruf dort. Die Liste vor der Freigabe zeigt das noch nicht, das
+   Ergebnis nennt es.
 4. **Weitergegeben werden Zitate.** Das ganze Dokument geht nur hinaus, wenn die Eigentümerin dafür eine Erlaubnis einträgt
    und die Quelle es nicht verbietet. Als amtliches Werk gilt ein so geholtes Dokument nicht von selbst.
 5. **Claude darf es lesen, außer die Quelle verbietet es.** Als Verbot zählen ein eingetragenes Verbot (ADR-067) und ein
