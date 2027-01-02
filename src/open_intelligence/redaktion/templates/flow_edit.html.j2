@@ -17,7 +17,7 @@
 {% if version.barred %}<p class="fehler">{% if version.barred|length == 1 %}Zu Fußnote {{ version.barred|first }} ist ein Zitat gesperrt{% else %}Zu den Fußnoten {{ version.barred|join(", ") }} sind Zitate gesperrt{% endif %}. Die Quelle bleibt stehen. Solange das Zitat am Artikel hängt, kannst du ihn weder speichern noch freigeben.<br>
 <button type="submit" form="fliesstext" name="heraus" value="{% for number, claims in version.barred.items() %}{% for claim in claims %}{{ number }}:{{ claim }} {% endfor %}{% endfor %}">Gesperrte Zitate herausnehmen und speichern</button></p>{% endif %}
 {% if version.protected and not version.protected.endswith("quotes of sources hidden") %}<p class="fehler">{{ version.protected|de }}.{% if "[gesperrt]" in (version.body or hidden) %} An gesperrten Stellen steht „{{ hidden }}“. Ersetze oder lösche diese Zeilen, sonst wird das Speichern abgelehnt.{% endif %}</p>{% endif %}
-<form id="fliesstext" method="post" autocomplete="off" action="/fliesstext/{{ slug }}/speichern" data-adresse="/fliesstext/{{ slug }}" data-geaendert="{{ "ja" if refused else "" }}" data-fall="{{ case }}" data-belege="{{ noted }}">
+<form id="fliesstext" method="post" autocomplete="off" action="/fliesstext/{{ slug }}/speichern" data-adresse="/fliesstext/{{ slug }}" data-bereich="{{ area_mark }}" data-geaendert="{{ "ja" if refused else "" }}" data-fall="{{ case }}" data-belege="{{ noted }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}"><input type="hidden" name="zitate" value="{{ order }}"><input type="hidden" name="lizenz" value="{{ licence }}"><input type="hidden" name="lizenz_vorher" value="{{ stored_licence }}">
 <div id="felder">
 {% for part in parts %}

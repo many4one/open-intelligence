@@ -1741,7 +1741,16 @@ uv run open-intelligence redaktion --workspace fall-altersvorsorge --actor NAME
 ```
 
 Starts the Redaktion on 127.0.0.1 only, prints the start address with a one-time random token and
-opens it in the browser (`--no-browser` only prints it, `--port` fixes the port). Part one (B5):
+opens it in the browser (`--no-browser` only prints it, `--port` fixes the port).
+
+„Fall wechseln“ (top left) lists the workspaces of the store and the public area and opens another one without a new start.
+One area is open at a time, with its own protection level. Forms of pages opened before the change are refused, so nothing is
+saved into the wrong case; while a job runs, no other area can be opened, and the pages of finished jobs of the area left are gone.
+
+The pages remember that a release holds and check it again only after something in the store changed; every release, export and
+package is checked anew each time.
+
+Part one (B5):
 
 - **Fälle**: every case of the workspace with its question, documents and claims; a case page lists the
   claims with their checks (quote, finding, support, usable) and the documents with key (S1, T1 …),
@@ -1937,7 +1946,7 @@ and of the public area.
 - Releases are managed apart from the view: with `knowledge research release --workspaces A,B --purpose TEXT
   --valid-until YYYY-MM-DD`, `knowledge research releases` and `knowledge research revoke ID --reason TEXT`,
   or on the page „Recherchefreigaben verwalten“ of a Redaktion started with `--manage-releases`. Only there
-  are the other workspaces of the store listed as possible targets. A release is stored only after the claim
+  are the other workspaces of the store listed as possible targets („Fall wechseln“ lists them too, only to open one). A release is stored only after the claim
   index of every named workspace was built.
 - The person of a release is the name given at start (`--actor`), not an authenticated user: whoever can
   start a command or a Redaktion on this store under a name has that person's view. Releases separate
@@ -2182,7 +2191,7 @@ in any script and with any line ends); the limit of the whole request stays. The
 original that is not UTF-8 (for example windows-1252) with its umlauts, in the charset its content type names
 or else as windows-1252 (a `charset=` written inside a plain text is not taken); the stored bytes are unchanged
 (#207, Paket 5). Every request builds its own store
-for the one workspace chosen at start. It is **not** a multi-user application and does not protect
+for the one area that is open: the workspace chosen at start, or the one opened since on „Fall wechseln“. It is **not** a multi-user application and does not protect
 against other users of the same machine; users, roles and tenants are a later layer (docs/schutzziele.md).
 The start address works once: it opens a session with a token of its own, and using the address
 again (from the shell or browser history) is refused; restart the Redaktion for a new one. A document

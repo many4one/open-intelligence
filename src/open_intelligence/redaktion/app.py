@@ -63,6 +63,7 @@ from open_intelligence.knowledge.labels import (deletion_notes, passing_on_note,
 from open_intelligence.knowledge.store import (CLAIM_KINDS, PERSON_RENDERINGS, READ_OPERATIONS, REASONS, FassungChanged,
                                               KnowledgeError, KnowledgeStore)
 from open_intelligence.knowledge.lesung_ablage import beside
+from open_intelligence.knowledge.remembered import Remembered
 from open_intelligence.redaktion.jobs import Jobs
 from open_intelligence.redaktion.messages import TEXT_JOB, busy_text, german, problem_text, today_text
 
@@ -135,7 +136,7 @@ _ENV.filters["lesestand"] = lambda version: texts.diagnostics_note(version, ever
 
 
 class Config:
-    """What the operator chose at start: store, workspace, actor, and the start token. The start token
+    """What the operator chose at start: store, workspace (``areas`` opens another one), actor, and the start token. The start token
     opens one session once; the session has a token of its own, so the start address cannot be used
     again (for example from the shell history or the browser history)."""
 
@@ -149,7 +150,8 @@ class Config:
             raise ValueError("the start token must be long and random")
         self.store, self.workspace, self.actor, self.token = store, workspace, actor.strip(), token
         # Whether this Redaktion also manages research releases (C1.4): chosen by the operator at start
-        # (``--manage-releases``). Only then is there a page that names other workspaces as possible targets
+        # (``--manage-releases``). Only then is there a page that names other workspaces as possible targets of a release
+        # („Fall wechseln“ names them as well, as the starter does: to open one, never to read it from here)
         # and lists every release of this workspace; the research view itself never does.
         self.manage_releases = bool(manage_releases)
         # Released exports go only into folders below this one, chosen at start (never a path from a form).
@@ -163,11 +165,24 @@ class Config:
         self.model_key = model_key
         self.dip_key = dip_key      # of the Bundestag's interface, for the page „Gesetze“; without one ``DIP_API_KEY`` counts
         self.register_key = register_key    # of the Lobbyregister, for the new documents of a case; else ``LOBBYREGISTER_API_KEY``
+        self.remembered = Remembered()      # the releases that hold, for the pages that only show them (``shown_by``)
         self.session = secrets.token_urlsafe(32)
         self.started = False  # the start token was used
-        self.csrf = hmac.new(self.session.encode(), b"csrf", hashlib.sha256).hexdigest()
+
+    @property
+    def csrf(self) -> str:
+        """The mark of a form: of this session **and** of the area that is open, so a form of a page opened before another
+        area was chosen (``areas``) never changes anything in the new one."""
+        return hmac.new(self.session.encode(), b"csrf\0" + (self.workspace or "").encode(), hashlib.sha256).hexdigest()
 
 
+    @property
+    def area_mark(self) -> str:
+        """Names the open area to a page that fetches or links by the numbers of that area (``AREA``); no secret of a form."""
+        return hmac.new(self.session.encode(), b"area\0" + (self.workspace or "").encode(), hashlib.sha256).hexdigest()[:16]
+
+
+AREA = "bereich"        # in an address, and ``X-Bereich`` of a fetch: the area the page that asks belongs to
 PAGE_SIZE = 50   # rows of a list of claims or exports on one page (as in the library, ``sources.PAGE_SIZE``)
 
 
@@ -189,6 +204,11 @@ def _stores(config: Config, *, reference: bool = False, external: bool = False):
         | ({Operation.EXTERNAL_PROCESS} if external else set())
     authority = cli_common.operator_authority(config.actor, operations)
     return ctx, CaseStore(ctx), KnowledgeStore(ctx, authority, gain_text=False)
+
+
+def shown_by(request: Request) -> Remembered | None:
+    """What a page that only shows may remember; None for a form, which decides or stores (``knowledge.remembered``)."""
+    return request.app.state.config.remembered if request.method in ("GET", "HEAD") else None
 
 
 def _secure(response: Response) -> Response:
@@ -275,7 +295,7 @@ def _page(request: Request, name: str, code: int = 200, **values) -> Response:
     values.setdefault("protection", _protection(config))
     values.setdefault("protection_levels", PROTECTION_LEVELS)
     values.setdefault("reasons", REASONS)
-    html = _ENV.get_template(name).render(csrf=config.csrf, actor=config.actor, workspace=config.workspace or "öffentlich",
+    html = _ENV.get_template(name).render(csrf=config.csrf, area_mark=config.area_mark, actor=config.actor, workspace=config.workspace or "öffentlich",
                                           style=pages.STYLE, message=_message(request), **values)
     return _secure(HTMLResponse(html, status_code=code))
 
@@ -384,6 +404,10 @@ class Guard:
             return await _secure(PlainTextResponse(
                 "Zugang verweigert: die Redaktion mit der Adresse öffnen, die beim Start angezeigt wird", 403))(
                 scope, receive, send)
+        area = request.headers.get("x-bereich") or request.query_params.get(AREA)
+        if area and not _same(area, self.config.area_mark):     # numbers and quotes of one area mean others in another
+            return await _error(request, "Diese Seite gehört zu einem anderen Arbeitsbereich als dem, der jetzt geöffnet ist. Öffne "
+                                "zuerst wieder ihren Bereich („Fall wechseln“).", 409)(scope, receive, send)
         if request.method not in ("GET", "HEAD"):
             own = f"{request.url.scheme}://{request.url.netloc}"
             origin = request.headers.get("origin") or ""
@@ -412,7 +436,10 @@ class Guard:
                 return await _secure(PlainTextResponse("Formular nicht lesbar", 400))(scope, receive, send)
             if not _same(str(form.get("csrf", "")), self.config.csrf):
                 await form.close()
-                return await _secure(PlainTextResponse("Formular ungültig (CSRF)", 403))(scope, receive, send)
+                return await _secure(PlainTextResponse(
+                    "Formular ungültig (CSRF). Gespeichert wurde nichts. Hast du inzwischen einen anderen Arbeitsbereich geöffnet? "
+                    "Dann gehört dieses Formular noch zum vorigen: gehe im Browser zurück, kopiere deinen Text und öffne den "
+                    "Bereich wieder, zu dem er gehört.", 403))(scope, receive, send)
             # The handler gets this checked form (``_guarded``), not a second copy parsed from the body: an
             # upload is held once as the form's in-memory file, the raw body is already dropped.
             scope[FORM] = form
@@ -478,11 +505,11 @@ def _guarded(handler):
 async def overview(request: Request):
     from open_intelligence.knowledge.articles import Articles
     from open_intelligence.redaktion.planning import soon
-    _, cases, knowledge = _stores(request.app.state.config)
+    _, cases, knowledge = _stores(request.app.state.config, reference=True)     # whether a release still holds asks for it
     claims = knowledge.claims()
     statuses = knowledge.statuses([c["id"] for c in claims])   # one question for the list (#198 section 4.4)
     claims = [{**c, "status": statuses[c["id"]]} for c in claims]
-    articles = Articles(knowledge).articles()
+    articles = Articles(knowledge, shown_by(request)).articles()
     return _page(request, "overview.html.j2", cases=cases.list(), articles=articles, due=soon(request.app.state.config, Articles(knowledge)),
                  counts={"claims": len(claims), "usable": sum(1 for c in claims if c["status"]["usable"]),
                          "open": sum(1 for c in claims if c["status"]["needs_decision"]),
@@ -894,6 +921,7 @@ def create_app(config: Config) -> Starlette:
     from open_intelligence.redaktion.sharing import routes as sharing_routes
     from open_intelligence.redaktion.collections import routes as collection_routes
     from open_intelligence.redaktion.actors import routes as actor_routes
+    from open_intelligence.redaktion.areas import routes as area_routes
     from open_intelligence.redaktion.asking import Offers, routes as asking_routes
     from open_intelligence.redaktion.books import routes as book_routes
     from open_intelligence.redaktion.editor import routes as editor_routes
@@ -915,7 +943,7 @@ def create_app(config: Config) -> Starlette:
               Route("/aussage/{id:nr}/freigeben", release_text, methods=["POST"]),
               Route("/aussage/{id:nr}/ersetzung-beenden", end_supersession, methods=["POST"]), *source_routes(),
               Route("/textfassung/{id:nr}", text_page), *writing_routes(), *topic_routes(), *research_routes(), *sharing_routes(), *collection_routes(), *order_routes(),
-              *asking_routes(), *editor_routes(), *book_routes(), *actor_routes(), *planning_routes(), *news_routes(),
+              *asking_routes(), *editor_routes(), *book_routes(), *actor_routes(), *planning_routes(), *news_routes(), *area_routes(),
               Mount("/skript", app=StaticFiles(directory=Path(__file__).parent / "skript"), name="skript"),
               Mount("/kern", app=StaticFiles(directory=pages.KERN_DIR), name="kern")]
     app = _App(routes=routes, middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS),

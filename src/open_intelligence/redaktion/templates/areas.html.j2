@@ -1,0 +1,12 @@
+{% extends "base.html.j2" %}
+{% block title %}Fall wechseln{% endblock %}
+{% block body %}
+<h1>Fall wechseln</h1>
+<p>Jeder Fall hat einen eigenen Arbeitsbereich. Es ist immer nur einer geöffnet. Speichere vorher, was du gerade schreibst: Formulare aus anderen offenen Fenstern gelten nach dem Wechsel nicht mehr.</p>
+{% if running %}<p class="fehler">Hier läuft noch eine Prüfung oder ein Auftrag. Wechseln kannst du, sobald das fertig ist.</p>{% endif %}
+{% if unread %}<p class="fehler">{{ unread }} Ordner im Bestand {{ "ist kein lesbarer Arbeitsbereich und fehlt" if unread == 1 else "sind keine lesbaren Arbeitsbereiche und fehlen" }} hier.</p>{% endif %}
+<table><thead><tr><th>Arbeitsbereich</th><th>Schutzstufe</th><th></th></tr></thead><tbody>
+{% for a in areas %}<tr><td>{{ a.name }}</td><td>{{ "öffentliche Quellen" if a.level is none else "keine externe KI" if a.level == "keine_externe_ki" else "Standard" if a.level else "nicht festgelegt" }}</td>
+<td>{% if a.open %}<strong>geöffnet</strong>{% else %}<form method="post" action="/bereich"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="bereich" value="{{ a.value }}"><button type="submit"{% if running %} disabled{% endif %} aria-label="{{ a.name }} öffnen">Öffnen</button></form>{% endif %}</td></tr>
+{% endfor %}</tbody></table>
+{% endblock %}

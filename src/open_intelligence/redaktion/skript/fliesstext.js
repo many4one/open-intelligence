@@ -336,7 +336,7 @@
       if (antwort.ok) fertig = { ziel: antwort.url, seite };
       else {
         const sagt = seite.querySelector(".fehler, h1 + p");
-        grund = antwort.status === 403 ? "Die Redaktion wurde neu gestartet oder in einem anderen Fenster geöffnet."
+        grund = antwort.status === 403 ? "Die Redaktion wurde neu gestartet, oder in einem anderen Fenster ist jetzt ein anderer Fall geöffnet. Kopiere deinen Text, bevor du die Seite verlässt."
           : (sagt?.firstChild?.textContent || "Das ging nicht.").replace(/^Nicht gespeichert: /, "").trim().replace(/([^.!?])$/, "$1.");
       }
     } catch { /* no answer: the reason stands above */ }
@@ -651,7 +651,7 @@
   blatt.addEventListener("drop", e => e.preventDefault());
 
   // -- copy and paste: quotes stay quotes, foreign formatting stays outside ------------------------------------------------
-  const EIGEN = "application/x-oi-fliesstext";
+  const EIGEN = `application/x-oi-fliesstext-${form.dataset.bereich}`;      // of this area only: A1 is another quote elsewhere
   function kopiert(e) {
     const wahl = getSelection();
     if (wahl.isCollapsed || !blatt.contains(wahl.anchorNode)) return false;
@@ -775,10 +775,11 @@
   const fehler = () => neu("p", { role: "alert" });
   const warne = (e, text) => { e.className = "fehler"; e.textContent = text; };
 
+  const bereich = { "X-Bereich": form.dataset.bereich };        // another area may be open by now: its quotes are not for this text
   async function hole(adresse, daten) {
     let antwort;
     try {
-      antwort = await fetch(adresse, daten ? { method: "POST", body: new URLSearchParams({ csrf, ...daten }), credentials: "same-origin" } : { credentials: "same-origin" });
+      antwort = await fetch(adresse, daten ? { method: "POST", body: new URLSearchParams({ csrf, ...daten }), headers: bereich, credentials: "same-origin" } : { headers: bereich, credentials: "same-origin" });
     } catch { throw new Error("Die Redaktion antwortet nicht. Läuft sie noch?"); }
     const seite = new DOMParser().parseFromString(await antwort.text(), "text/html");
     if (!antwort.ok) throw new Error(seite.querySelector(".fehler")?.textContent || "Das ging nicht. Bitte speichere deinen Text und lade die Seite neu.");

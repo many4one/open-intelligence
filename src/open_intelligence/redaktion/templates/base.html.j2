@@ -64,7 +64,9 @@ aside.kontext .original{max-height:24rem}
 <body><div class="layout">
 <nav class="leiste" aria-label="Bereiche">
 <p class="marke">Open Intelligence · Redaktion</p>
-<p class="wer">{{ workspace }} · {{ actor }}<br>lokal, keine Mehrbenutzeranwendung<br>Schutzstufe: {% if protection %}{{ "keine externe KI" if protection == "keine_externe_ki" else "Standard" }}{% else %}<strong>nicht festgelegt</strong>{% endif %}</p>
+<p class="wer">{{ workspace }} · {{ actor }}</p>
+<p class="wer"><a href="/bereich">Fall wechseln</a></p>
+<p class="wer">lokal, keine Mehrbenutzeranwendung<br>Schutzstufe: {% if protection %}{{ "keine externe KI" if protection == "keine_externe_ki" else "Standard" }}{% else %}<strong>nicht festgelegt</strong>{% endif %}</p>
 <ul>
 {% for item in nav %}<li>{% if item.href %}<a href="{{ item.href }}"{% if item.active %} aria-current="page"{% endif %}>{{ item.label }}</a>{% else %}<span class="geplant" aria-disabled="true">{{ item.label }} <span class="geplant-hinweis">{{ item.note }}</span></span>{% endif %}</li>
 {% endfor %}</ul>

@@ -1632,6 +1632,29 @@ def compact(ctx, actor_authority):
                               lock=lambda: scopes.deletion_lock(ctx.root, exclusive=True, wait=False))
 
 
+_reads = threading.local()      # ``.noted``: (text files, other sources) read in this thread, inside ``reads_noted``
+
+
+@contextmanager
+def reads_noted():
+    """(the text files, the knowledge databases and other sources) read inside this block, in this thread: what an answer
+    came from, for ``remembered``."""
+    before, _reads.noted = getattr(_reads, "noted", None), (set(), set())
+    noted = _reads.noted
+    try:
+        yield noted
+    finally:
+        _reads.noted = before
+        if before is not None:
+            for outer, inner in zip(before, noted, strict=True):
+                outer |= inner
+
+
+def note_read(path, *, text: bool = False) -> None:
+    if (noted := getattr(_reads, "noted", None)) is not None:
+        noted[0 if text else 1].add(str(path))
+
+
 class KnowledgeStore:
     """Knowledge of one scope context, read and written with one operator's authority. Every method
     opens the database for one operation; changes that belong together are one transaction.
@@ -1683,7 +1706,8 @@ class KnowledgeStore:
             return
         self._idle.kept = kept = []
         try:
-            yield
+            with blocks.opened_together():      # the public area's blocks the same way
+                yield
         finally:
             self._idle.kept = None
             for db in kept:
@@ -1692,6 +1716,7 @@ class KnowledgeStore:
     @contextmanager
     def _db(self):
         """The database for one operation. A write transaction (``_transaction``) has a connection of its own."""
+        note_read(self.path)
         alone, self._idle.alone = getattr(self._idle, "alone", False), False
         kept = None if alone else getattr(self._idle, "kept", None)
         if kept:
@@ -3064,16 +3089,17 @@ class KnowledgeStore:
         evidence is brought up to date first, as before every read. A claim that does not exist is not in the answer."""
         claims, found = sorted(set(claims)), {}
         self._sweep(claims)
-        with self._db() as db:
-            for claim in claims:
-                if db.execute("SELECT 1 FROM claims WHERE id = ?", (claim,)).fetchone():
-                    blocked = self._block(db, "claim", claim)
-                    found[claim] = blocked and f"claim {blocked}" or self._derived_hidden(db, claim)
+        for portion in _portions(claims):       # each in one state; the public area opened once for a portion
+            with self._db() as connection, blocks.reading(connection) as db:
+                for claim in portion:
+                    if db.execute("SELECT 1 FROM claims WHERE id = ?", (claim,)).fetchone():
+                        blocked = self._block(db, "claim", claim)
+                        found[claim] = blocked and f"claim {blocked}" or self._derived_hidden(db, claim)
         return found
 
     def claim(self, claim_id: int) -> dict:
         self._sweep([claim_id])
-        with self._db() as db:
+        with self._db() as connection, blocks.reading(connection) as db:     # one state; the public area opened once
             return self._claim_row(db, claim_id)
 
     def claims(self, *, case: str | None = None, supersedes: int | None = None) -> list[dict]:
@@ -3795,7 +3821,7 @@ class KnowledgeStore:
 
     def text_version(self, version_id: int) -> dict:
         """The metadata of a text version (no text), with whether it is blocked."""
-        with self._db() as db:
+        with self._db() as connection, blocks.reading(connection) as db:     # the public area opened once
             return self._text_version_row(db, version_id)
 
     def _text_version_row(self, db, version_id: int) -> dict:
@@ -3808,6 +3834,7 @@ class KnowledgeStore:
         """The text of a text version from its file: a regular file, no link, with the SHA-256 the text version
         names. Anything else is an error that says so; the file is never written again here."""
         path = self._text_path(version["sha256"])
+        note_read(path, text=True)
         if path.is_symlink() or not path.is_file():
             raise KnowledgeError(f"the text of text version {version['id']} is missing")
         data = path.read_bytes()
@@ -4735,7 +4762,7 @@ class KnowledgeStore:
         wording."""
         from open_intelligence.knowledge.articles import PublicUnchecked   # it imports this module
         own = f"the wording of hidden claim A{claim_id}"
-        with self._db() as db:
+        with self._db() as connection, blocks.reading(connection) as db:     # one state; the public area opened once
             if text is None:
                 row = db.execute("SELECT text FROM claims WHERE id = ?", (claim_id,)).fetchone()
                 text = row["text"] if row else ""
@@ -4747,6 +4774,7 @@ class KnowledgeStore:
                 if row["quote"] and not self._hidden_evidence(db, row) and not db.execute(
                         "SELECT 1 FROM invalidations WHERE evidence = ?", (row["id"],)).fetchone():
                     quotes.append(row)
+        with self._db() as db:      # no state is held here: comparing may open the database again (``_hidden_wording``)
             places = {row["id"]: self.hidden_place(db, row["original_sha256"], row["text_sha256"],
                                                    (row["char_start"], row["char_end"])
                                                    if row["char_start"] is not None else None,

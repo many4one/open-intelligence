@@ -41,6 +41,7 @@ import sqlite3
 import urllib.parse
 
 from open_intelligence.core.foundation import Operation
+from open_intelligence.data import blocks
 from open_intelligence.data.original_store import LOCAL_FILE, StoreError
 from open_intelligence.documents import source_text
 
@@ -206,10 +207,12 @@ def newer_versions(cases, name: str, *, authority, members=None) -> list[Newer]:
     """Every member of case ``name`` (or of ``members``) whose source has a newer stored version."""
     cache: dict = {}
     found = []
-    for member in cases.members(name) if members is None else members:
-        item = newer(cases, member, authority=authority, cache=cache)
-        if item is not None:
-            found.append(item)
+    members = cases.members(name) if members is None else members
+    with blocks.opened_together():
+        for member in members:
+            item = newer(cases, member, authority=authority, cache=cache)
+            if item is not None:
+                found.append(item)
     return found
 
 

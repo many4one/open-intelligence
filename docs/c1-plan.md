@@ -429,6 +429,7 @@ bleibt auch ohne JavaScript bedienbar.
   Speichers als mögliche Ziele sowie alle Freigaben des Bereichs. Sie gibt es nur dort, wo Verwalten gemeint
   ist: auf der Kommandozeile (`knowledge research release | releases | revoke`, wie `workspace list`) und in
   einer Redaktion, die mit `--manage-releases` gestartet wurde; sonst antwortet die Verwaltungsseite mit 403.
+  Die Seite „Fall wechseln“ (Januar 2027) nennt die Arbeitsbereiche ebenfalls, wie der Starter, nur um einen davon zu öffnen.
 - Aus C1.4, bestehende Einschränkung: **Personennamen sind nicht authentifiziert.** Die Person einer Freigabe
   ist, wie der Akteur überall, der beim Start genannte Name (`--actor`). Wer auf diesem Speicher ein Kommando
   oder eine Redaktion mit einem Namen starten kann, hat die Ansicht und die Verwaltungsrechte dieses Namens;

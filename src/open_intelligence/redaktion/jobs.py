@@ -87,6 +87,10 @@ class Jobs:
         with self._lock:
             return next((j for j in self._jobs.values() if j.running and j.slug == slug), None)
 
+    def any_running(self) -> bool:
+        with self._lock:
+            return any(j.running for j in self._jobs.values())
+
     def last(self, slug: str) -> Job | None:
         """The job for ``slug`` that ended last, if this process still knows one (``KEEP_SECONDS``)."""
         with self._lock:

@@ -24,7 +24,7 @@ from open_intelligence.knowledge.citations import MAX_LINK
 from open_intelligence.knowledge.export import ExportError
 from open_intelligence.knowledge.lesung import ReadingError
 from open_intelligence.knowledge.store import KnowledgeError
-from open_intelligence.redaktion.app import Config, InputError, _back, _busy, _number, _page, _stores
+from open_intelligence.redaktion.app import Config, InputError, _back, _busy, _number, _page, _stores, shown_by
 from open_intelligence.redaktion.editor import print_parts
 from open_intelligence.redaktion.messages import german
 from open_intelligence.redaktion.orders import STATES, _page_of, _parts, _quotes, _with_notes, as_html, flow_of, without_title
@@ -44,6 +44,7 @@ def _books(request: Request) -> tuple[Config, Articles, Books]:
     """With the authority to refer to sources: whether a release holds asks for it, and so does what a person types."""
     config: Config = request.app.state.config
     store = _store(config)
+    store.articles.remembered = shown_by(request)
     return config, store.articles, store
 
 

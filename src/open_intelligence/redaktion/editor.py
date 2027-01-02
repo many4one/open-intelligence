@@ -34,7 +34,7 @@ from open_intelligence.knowledge.lesung_ablage import MAX_QUESTION
 from open_intelligence.knowledge.lesung_ansicht import View
 from open_intelligence.knowledge.lesung_bericht import PLACE
 from open_intelligence.knowledge.store import KnowledgeError, text_norm
-from open_intelligence.redaktion.app import EDITOR_CSP, InputError, _back, _number, _page, _stores, page_number
+from open_intelligence.redaktion.app import EDITOR_CSP, InputError, _back, _number, _page, _stores, page_number, shown_by
 from open_intelligence.redaktion.messages import FLOW_CHECK, flow_check_lines
 from open_intelligence.redaktion.orders import (_CLAIM, STATES, _flow, _inline, _linked, _orders, _page_of, _parts,
                                                 _quotes, _with_claims, as_html, noted_of)
@@ -66,15 +66,15 @@ def edit_page(request: Request, articles: Articles, version: dict, texts: list[s
         topics.append(filed["thema"])
     seen, broken = _pictures(request, stored)
     if version["status"] == "approved":
-        released = Articles(_stores(request.app.state.config, reference=True)[2])
-        approval = released.approval(slug, version["number"])
+        released = Articles(_stores(request.app.state.config, reference=True)[2], shown_by(request))
+        approval = released.approval_shown(slug, version["number"])
         holds = approval["holds"]
         granted = next((a for a in approval["approvals"] if a["purpose"] == PURPOSE), None)
         pictures = changed_pictures(seen, granted["binding"]) if granted else []
         bound = granted["binding"].get("licence") if granted else None
         public = granted is not None
         under = Exporter(released).releases(slug)
-        packages = [{**e, "licence": _licence_of(under.get(e["id"]), version["events"])} for e in Exporter(released).exports(slug) if e["number"] == version["number"]]
+        packages = [{**e, "licence": _licence_of(under.get(e["id"]), version["events"])} for e in Exporter(released).exports(slug, version["number"])]
     draft = version["status"] in ("draft", "in_review")
     external = protection.allows(ctx.protection, protection.Endpoint.EXTERNAL) \
         and level is not None and protection.allows(level, protection.Endpoint.EXTERNAL)

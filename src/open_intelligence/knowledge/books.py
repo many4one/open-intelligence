@@ -647,7 +647,7 @@ class Books:
 
     def _release(self, slug: str, version: dict, texts) -> str:
         if version["status"] == "approved":
-            approval = self.articles.approval(slug, version["number"], texts=texts)
+            approval = self.articles.approval_shown(slug, version["number"], texts=texts)
             return RELEASED if approval["holds"] else UNCHECKED if approval["unasked"] else LAPSED
         if version["status"] == "withdrawn":
             return WITHDRAWN

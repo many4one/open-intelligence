@@ -98,7 +98,8 @@
 <form class="karte" id="beleg" method="post" action="/quelle/{{ retrieval.retrieval_id }}/beleg">
 <input type="hidden" name="csrf" value="{{ csrf }}">
 <strong>Zitat als Beleg einer vorhandenen Aussage</strong>
-<label for="aussagenr">Nummer der Aussage (A…)</label><input id="aussagenr" type="number" name="aussage" min="1" value="{{ claim }}" required>
+{% if claim %}<p>Gemeint ist Aussage A{{ claim }} im Arbeitsbereich <strong>{{ workspace }}</strong>{% if replaces %}, ersetzt wird ihr Beleg {{ replaces }}{% endif %}. Hast du inzwischen den Fall gewechselt, gehört die Nummer zu einer anderen Aussage.</p>
+{% endif %}<label for="aussagenr">Nummer der Aussage (A…)</label><input id="aussagenr" type="number" name="aussage" min="1" value="{{ claim }}" required>
 <label for="bquote">Wörtliches Zitat</label><textarea id="bquote" name="quote" rows="2" required></textarea>
 <label for="direction">Richtung</label><select id="direction" name="direction"><option value="supports">stützt</option><option value="contradicts">widerspricht</option><option value="context">ordnet ein</option></select>
 <label for="breplaces">Ersetzt Beleg Nummer (optional, etwa ein Zitat mit Tippfehler)</label><input id="breplaces" type="number" name="replaces" min="1" value="{{ replaces }}">

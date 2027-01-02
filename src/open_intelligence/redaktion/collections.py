@@ -22,7 +22,7 @@ from starlette.routing import Route
 from open_intelligence.knowledge.articles import Articles
 from open_intelligence.knowledge.collections import KIND_NAMES, Collections
 from open_intelligence.knowledge.store import COLLECTION_KINDS, row_number
-from open_intelligence.redaktion.app import Config, InputError, _back, _guarded, _number, _page, _stores
+from open_intelligence.redaktion.app import Config, InputError, _back, _guarded, _number, _page, _stores, shown_by
 from open_intelligence.redaktion.writing import _FOLDER, STATUS_NAMES
 
 
@@ -31,7 +31,9 @@ JOB_WAIT_SECONDS = 3.0   # how long a form waits for its job before it shows the
 
 def _collections(request: Request, *, reference: bool = False) -> tuple[Config, Collections]:
     config: Config = request.app.state.config
-    return config, _collections_of(config, reference=reference)
+    collections = _collections_of(config, reference=reference)
+    collections.articles.remembered = shown_by(request)
+    return config, collections
 
 
 def _collections_of(config: Config, *, reference: bool = False) -> Collections:
@@ -94,7 +96,7 @@ def _parts(text: str) -> list[tuple[str, int | None]]:
 
 @_guarded
 async def collections_page(request: Request):
-    config, collections = _collections(request)
+    config, collections = _collections(request, reference=True)     # whether a release still holds asks for it
     return _page(request, "collections.html.j2", collections=collections.collections(), kinds=COLLECTION_KINDS,
                  kind_names=KIND_NAMES, status_names=STATUS_NAMES,
                  articles=[a for a in collections.articles.articles() if a["latest"]])

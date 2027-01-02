@@ -19,7 +19,7 @@ import sqlite3
 from open_intelligence import cli_common
 from open_intelligence.acquisition.lobbyregister import entry_name
 from open_intelligence.cases.store import HIDDEN_MARK, CaseError, CaseStore, Method, Unreadable, _typed_obstacles, member_state
-from open_intelligence.data import scope, sqlite_schema
+from open_intelligence.data import blocks, scope, sqlite_schema
 from open_intelligence.data.original_store import StoreError
 
 OPEN_LEVEL = "standard"
@@ -118,7 +118,7 @@ def overview(root, authority) -> dict:
         contexts.append(ctx)            # what it blocks counts even if its cases cannot be read
         try:
             cases, here, seen = CaseStore(ctx), [], Counter()
-            with sqlite_schema.reading_only():
+            with sqlite_schema.reading_only(), blocks.opened_together():
                 for case in cases.list():
                     found, hidden, others = _of_case(cases, case, authority)
                     seen.update(hidden=hidden, persons=others)

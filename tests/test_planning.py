@@ -354,7 +354,8 @@ def the_bundestag_answers(monkeypatch):
 
 
 def requests_of_the_plans() -> list[tuple]:
-    """(route, special, what makes (address, form) in that test's world, marks) for the pages „Organisationen“, „Termine“, „Gesetze“ and „Neue Dokumente“."""
+    """(route, special, what makes (address, form) in that test's world, marks) for the pages „Organisationen“, „Termine“, „Gesetze“,
+    „Neue Dokumente“ and „Fall wechseln“."""
     def kept(w, kind):
         from open_intelligence import cli_common
         from open_intelligence.knowledge import lesung_ablage
@@ -370,6 +371,8 @@ def requests_of_the_plans() -> list[tuple]:
         return "/gesetz/1"
     return [(route, "", made, []) for route, made in (
         ("GET /organisationen", lambda w: ("/organisationen?alle=ja", None)),
+        ("GET /bereich", lambda w: ("/bereich", None)),
+        ("POST /bereich", lambda w: ("/bereich", {"bereich": "oeffentlich"})),
         ("GET /termine", lambda w: (a_date(w) and "/termine", None)),
         ("POST /termine", lambda w: ("/termine", {"datum": "1.2.2050", "was": "Antwort", "art": "termin"})),
         ("GET /termin/{id}", lambda w: (a_date(w), None)),

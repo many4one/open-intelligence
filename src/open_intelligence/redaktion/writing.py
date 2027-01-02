@@ -23,7 +23,7 @@ from open_intelligence.knowledge.filing import Filing
 from open_intelligence.knowledge.flowexport import Packages
 from open_intelligence.knowledge.store import ARTICLE_LABELS, KnowledgeError
 from open_intelligence.redaktion.app import (PAGE_SIZE, Config, InputError, _back, _busy, _guarded, _number, _page,
-                                             _secure, _stores, page_number)
+                                             _secure, _stores, page_number, shown_by)
 from open_intelligence.redaktion.messages import german
 
 MAX_IMPORT_BYTES = 2_000_000
@@ -40,7 +40,9 @@ KIND_NAMES = {"title": "Titel", "heading": "Überschrift", "paragraph": "Absatz"
 
 def _articles(request: Request, *, reference: bool = False) -> tuple[Config, Articles]:
     config: Config = request.app.state.config
-    return config, _articles_of(config, reference=reference)
+    articles = _articles_of(config, reference=reference)
+    articles.remembered = shown_by(request)
+    return config, articles
 
 
 def _articles_of(config: Config, *, reference: bool = False) -> Articles:
@@ -539,7 +541,7 @@ async def job_page(request: Request):
 @_guarded
 async def open_reviews(request: Request):
     """What waits for a person: claims not (or no longer) confirmed, and article versions with obstacles."""
-    _, articles = _articles(request)
+    _, articles = _articles(request, reference=True)      # whether a release still holds asks for it
     knowledge = articles.k
     claims = []
     listed = knowledge.claims()
