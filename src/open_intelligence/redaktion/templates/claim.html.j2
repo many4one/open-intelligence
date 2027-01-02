@@ -80,7 +80,7 @@
 {% if not claim.case_name and not claim.text_hidden %}
 <div class="karte"><strong>Beleg hinzufügen</strong>
 <p>Eine Aussage ohne Fall nimmt Belege aus jedem Dokument der Bibliothek, auf der Seite des Dokuments:
-{% for e in evidence if e.original %}<a href="/quelle/{{ e.original.retrieval_id }}?aussage={{ claim.id }}#beleg">{{ e.title or "Dokument" }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
+{% for e in evidence if e.original %}<a href="/quelle/{{ e.original.retrieval_id }}?aussage={{ claim.id }}&amp;bereich={{ area_mark }}#beleg">{{ e.title or "Dokument" }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
 {% if evidence %}· {% endif %}<a href="/quellen">anderes Dokument in der Bibliothek wählen</a> (dort „Zitat als Beleg einer vorhandenen Aussage“, Aussage A{{ claim.id }}).</p>
 {% for e in evidence if e.active and e.original %}{% if loop.first %}<p>Beleg ersetzen, etwa ein Zitat mit Tippfehler: {% endif %}<a href="/quelle/{{ e.original.retrieval_id }}?aussage={{ claim.id }}&amp;ersetzt={{ e.id }}#beleg">Beleg {{ e.id }} ersetzen</a>{% if not loop.last %}, {% else %}</p>{% endif %}{% endfor %}</div>
 {% endif %}

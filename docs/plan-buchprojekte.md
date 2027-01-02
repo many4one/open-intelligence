@@ -1,8 +1,8 @@
 # Plan: Buchprojekte
 
 Stand: 1.1.2027. **Stufe 1 und 2 sind gebaut** (Nachtrag in [ADR-082](architecture/decisions/0082-flowing-text-with-locked-quotes.md)), Stufe 3 seit demselben Tag auch:
-[Format](denkgut-buch.md), [Auftrag für Denkgut](auftrag-denkgut-buch.md). Denkgut kann Buchordner setzen; es fehlen noch die
-Fußnoten unten auf der Seite (ein Absatz, höchstens eine Fußnote).
+[Format](denkgut-buch.md), [Auftrag für Denkgut](auftrag-denkgut-buch.md). Denkgut setzt Buchordner seit dem
+1.1.2027 mit Fußnoten unten auf der Seite (ein Absatz, höchstens eine Fußnote).
 Dazu kam am selben Tag: Artikel direkt aufnehmen, Kapitel mit oder ohne eigene Webfassung, und Kapitel von einer Claude-Sitzung recherchieren lassen. Im echten Bestand liegt noch kein Buch. Erster Anwendungsfall: „Neue Gaskraftwerke nur für
 Dunkelflauten?“ (Einleitung, 8 Kapitel, Schluss, Anhang; 110 bis 120 Seiten).
 
@@ -52,11 +52,10 @@ ausgeben, die Reihenfolge trägt dann der Denkgut-Chat in seine Datei ein.
 **Nicht geplant:** Umschlag, ISBN, Seitenumbruch, Druckdatei und E-Book (Denkgut); eine zweite Freigabe für das ganze Buch; Teile mit
 Unterkapiteln; mehrere Autorinnen; automatische Gliederung durch ein Modell.
 
-## Was bei Denkgut fehlt
+## Was bei Denkgut gebaut ist
 
-Der Buchsatz nimmt bisher nur Fassungen der Website. Bevor ein Buch mit neuen Kapiteln gesetzt werden kann, muss Denkgut Buchtexte
-annehmen, „Buch:“ aus der Überschrift nehmen und die Quellen drucken, denn zu einem Buchtext gibt es keine Belegseite im Netz. Das baut der
-Denkgut-Chat. Ohne diesen Schritt entsteht kein Buch mit neuen Kapiteln, auch nicht mit allen drei Stufen hier.
+Seit dem 1.1.2027 nimmt der Buchsatz ganze Buchordner mit neuen Kapiteln an, samt Quellen und Fußnoten unten auf der Seite. Es entstehen Probedrucke;
+Verlagsanschrift, ISBN, fertiger Umschlag und E-Book fehlen noch.
 
 ## Eine Entscheidung zur Freigabe
 

@@ -1,0 +1,29 @@
+{% extends "base.html.j2" %}
+{% block title %}Organisationen{% endblock %}
+{% block body %}
+<h1>Organisationen</h1>
+<p>Wer aus dem Lobbyregister kommt in deinen Fällen vor? {{ several }} von {{ all_count }} {{ "Organisation" if all_count == 1 else "Organisationen" }} {{ "steht" if several == 1 else "stehen" }} in mehreren Fällen.</p>
+{% if found.left_out %}<p class="meldung">{{ found.left_out }} {{ "Arbeitsbereich fehlt" if found.left_out == 1 else "Arbeitsbereiche fehlen" }} hier, weil die Schutzstufe strenger als „Standard“ oder noch nicht festgelegt ist. Festlegen kannst du sie auf der Übersicht des jeweiligen Arbeitsbereichs.</p>{% endif %}
+{% if found.unread %}<p class="fehler">{{ found.unread }} {{ "Arbeitsbereich ließ" if found.unread == 1 else "Arbeitsbereiche ließen" }} sich gerade nicht lesen. Die Übersicht ist deshalb unvollständig.</p>{% endif %}
+<form method="get" action="/organisationen"><label for="q">Organisation suchen (Name oder Registernummer)</label><input id="q" type="text" name="q" maxlength="{{ max_search }}" value="{{ query }}"><button type="submit">Suchen</button></form>
+<p>{% if query %}{{ total }} Treffer für „{{ query }}“. <a href="/organisationen">Suche beenden</a>{% elif every %}<a href="/organisationen">Nur Organisationen in mehreren Fällen</a>{% else %}<a href="/organisationen?alle=ja">Alle {{ all_count }} zeigen</a>{% endif %}</p>
+{% if actors %}
+<table>
+<tr><th>Organisation</th><th>Fälle</th><th>Ausgaben für Interessenvertretung (eigene Angabe)</th></tr>
+{% for a in actors %}
+<tr><td>{{ a.entry.name }}<br><span class="muted">{% if a.entry.link %}<a href="{{ a.entry.link }}" rel="noreferrer">{{ a.number }}</a>{% else %}{{ a.number }}{% endif %}, {% if a.entry.version is not none %}Version {{ a.entry.version }}{% else %}Version nicht angegeben{% endif %}{% if a.day %}, abgerufen am {{ a.day }}{% endif %}</span></td>
+<td>{% for c in a.cases %}{% if c.workspace.label == here %}<a href="/fall/{{ c.case }}">{{ c.title }}</a>{% else %}{{ c.title }} <span class="muted">(Arbeitsbereich {{ c.workspace.label }})</span>{% endif %}<br><span class="muted">{% if c.papers %}{{ c.papers }} {{ "Stellungnahme" if c.papers == 1 else "Stellungnahmen" }}, davon {{ c.confirmed }} bestätigt{% else %}keine Stellungnahme{% endif %}{% if c.match %} · {{ words[c.match] }}{% endif %}</span>{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+<td>{% if a.euro %}{{ a.euro }}{% if a.entry.year %}<br><span class="muted">Geschäftsjahr bis {{ a.entry.year }}</span>{% endif %}{% else %}<span class="muted">nicht angegeben</span>{% endif %}</td></tr>
+{% endfor %}
+</table>
+{% if pages > 1 %}{% set rest = ("&alle=ja" if every else "") ~ (("&q=" ~ query|urlencode) if query else "") %}<p>{% if page > 1 %}<a href="/organisationen?seite={{ page - 1 }}{{ rest }}">vorige Seite</a> {% endif %}Seite {{ page }} von {{ pages }}{% if page < pages %} <a href="/organisationen?seite={{ page + 1 }}{{ rest }}">nächste Seite</a>{% endif %}</p>{% endif %}
+{% else %}<p>{{ "Gerade lässt sich nichts zeigen, weil nicht alle Sperren geprüft werden konnten oder die Einträge gesperrt sind." if found.hidden and not all_count else "Nichts gefunden." if query else "Noch keine Organisation steht in mehreren Fällen." if all_count else "Noch keine Organisation aus dem Lobbyregister." }}</p>{% endif %}
+{% endblock %}
+{% block context %}
+<h2>Was diese Seite zeigt</h2>
+<p class="muted">Nur Organisationen, die beim Sammeln im Lobbyregister gefunden wurden, keine Einzelpersonen. Fälle im öffentlichen Bereich fehlen hier. Von Hand hinzugefügte Papiere zählen nicht mit. Verworfenes zählt auch nicht.</p>
+<p class="muted">„Nur über ein Thema gefunden“ heißt: Der Eintrag nennt das Gesetz nicht. Ob er dazugehört, entscheidest du im Fall.</p>
+{% if found.hidden or found.persons %}<p class="muted">Weggelassen, je Fall gezählt: {{ found.hidden }} gesperrte oder gerade nicht prüfbare Einträge, {{ found.persons }} Einträge von Personen oder ohne Angabe dazu.</p>{% endif %}
+<p class="muted">Alle Angaben tragen die Organisationen selbst ein. Das Register bestätigt sie nicht. Dass jemand in einem Fall vorkommt, zeigt nicht, dass er ein Gesetz beeinflusst hat.</p>
+<p class="muted">Quelle: Lobbyregister für die Interessenvertretung gegenüber dem Deutschen Bundestag und der Bundesregierung, lobbyregister.bundestag.de. Zusammenstellung durch Open Intelligence, nicht amtlich.</p>
+{% endblock %}

@@ -83,7 +83,9 @@ def found_here(state: str) -> str:
 class Intake:
     """The intake of one collection run into one case."""
 
-    def __init__(self, cases: CaseStore, name: str, *, authority, actor: str):
+    def __init__(self, cases: CaseStore, name: str, *, authority, actor: str, incarnation: int | None = None):
+        """``incarnation``: as for ``CaseStore.add``."""
+        self.incarnation = incarnation
         self.cases, self.name, self.authority, self.actor = cases, name, authority, actor
         self.report = Report()
         self._problems: set = set()   # what the problems already reported are about (``problem``)
@@ -121,7 +123,7 @@ class Intake:
                 return AlreadyFound(key)
             member = self.cases.add(self.name, part["sha256"], role=role, label=label, note=note, link=link,
                                     pointer=pointer, authority=self.authority, actor=self.actor,
-                                    found_by=found_by.with_(key=key), status="proposed")
+                                    found_by=found_by.with_(key=key), status="proposed", incarnation=self.incarnation)
         except NotReadableHere as error:
             # one problem line per original and reason, however many of its parts or text fields were proposed
             self.problem(found_here(error.state), about=(error.sha256, error.state))

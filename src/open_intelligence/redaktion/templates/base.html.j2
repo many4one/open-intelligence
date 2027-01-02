@@ -27,7 +27,7 @@ form.karte{border:1px solid var(--line);border-radius:4px;padding:12px 16px;marg
 label{display:block;font-weight:500;margin-top:8px}textarea,input[type=text],select{width:100%;font:inherit;padding:4px}
 button{margin-top:12px;font:inherit;padding:6px 16px;cursor:pointer}
 a.knopf{display:inline-block;padding:4px 12px;border:1px solid var(--line);border-radius:4px;text-decoration:none}
-blockquote:target{outline:2px solid var(--diff-line);outline-offset:6px}
+blockquote:target,tr:target{outline:2px solid var(--diff-line);outline-offset:6px}tr[id]{scroll-margin-top:20vh}
 .muted{color:var(--muted)}
 
 /* Layout: navigation on the left, the active work in the middle, context on the right (B6, target picture). */
@@ -64,7 +64,9 @@ aside.kontext .original{max-height:24rem}
 <body><div class="layout">
 <nav class="leiste" aria-label="Bereiche">
 <p class="marke">Open Intelligence · Redaktion</p>
-<p class="wer">{{ workspace }} · {{ actor }}<br>lokal, keine Mehrbenutzeranwendung<br>Schutzstufe: {% if protection %}{{ "keine externe KI" if protection == "keine_externe_ki" else "Standard" }}{% else %}<strong>nicht festgelegt</strong>{% endif %}</p>
+<p class="wer">{{ workspace }} · {{ actor }}</p>
+<p class="wer"><a href="/bereich">Fall wechseln</a></p>
+<p class="wer">lokal, keine Mehrbenutzeranwendung<br>Schutzstufe: {% if protection %}{{ "keine externe KI" if protection == "keine_externe_ki" else "Standard" }}{% else %}<strong>nicht festgelegt</strong>{% endif %}</p>
 <ul>
 {% for item in nav %}<li>{% if item.href %}<a href="{{ item.href }}"{% if item.active %} aria-current="page"{% endif %}>{{ item.label }}</a>{% else %}<span class="geplant" aria-disabled="true">{{ item.label }} <span class="geplant-hinweis">{{ item.note }}</span></span>{% endif %}</li>
 {% endfor %}</ul>

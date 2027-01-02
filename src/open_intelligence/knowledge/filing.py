@@ -35,6 +35,8 @@ DOSSIERS = "dossiers"
 SERIES = {"kompakt": "Kompakt", "analyse": "Analyse", "dossier": "Dossier"}
 SERIES_WORDS = {"kompakt": "Kompakt (3 bis 8 Seiten, eine enge Frage)", "analyse": "Analyse (10 bis 25 Seiten, vertieft)",
                 "dossier": "Dossier (Teil einer Artikelreihe)"}
+SERIES_PAGES = {"kompakt": (3, 8), "analyse": (10, 25)}    # those of SERIES_WORDS; a part of a dossier has no set length
+PAGE = 1800                # characters with spaces, the usual measure of a manuscript page („Normseite“)
 TOPICS = ("Geld und Vorsorge", "Digitales und Daten", "Steuern und Wirtschaft", "Energie und Klima")     # those of denkgut.eu
 MAX_TOPIC = 40
 MAX_TITLE, MAX_ADDRESS, MAX_INTRODUCTION, MAX_PART = 100, 80, 400, 99

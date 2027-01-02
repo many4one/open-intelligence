@@ -10,6 +10,7 @@
     detail DATEI --titel TEXT --stand TT.MM.JJJJ [--hinweis TEXT]  the Detailauswertung as Markdown (standard output)
     lesefassung DATEI TEXT.md --stand TT.MM.JJJJ       the Lesefassung with its quotes filled (standard output)
     auftraege                                          the orders waiting in the tray of the Redaktion
+    gesetze                                            the bills a person picked to be analysed: number and title, no note
     stand AUFTRAG SCHRITT                              how far an order is (abgeholt, lesegang_1 … 3, pruefung)
     abgeben DATEI TEXT.md --auftrag AUFTRAG --stand TT.MM.JJJJ [--artikel-version N]
                                                        put a checked result back for the Redaktion
@@ -32,7 +33,7 @@ with "kennung" where an address has several stored texts and the quote stands in
 Every command tells its caller something of stored text; for a Claude session that means an external model. All need
 ``--extern-erlauben``, and every output is decided and recorded before it is printed (``knowledge.lesung``); only
 ``zusammenfuehren`` prints nothing but what it was given, and ``zitate`` or ``artikel`` that could read no document say
-only which numbers lack one, without a record. A thin adapter: it reads the files named and prints.
+only which numbers lack one, without a record. ``gesetze`` names public data of the Bundestag and no document, so it makes no record either. A thin adapter: it reads the files named and prints.
 """
 
 from __future__ import annotations
@@ -50,6 +51,7 @@ from open_intelligence.data.scope import ScopeError
 from open_intelligence.documents import source_text
 from open_intelligence.knowledge import flowbuild, flowcheck, flownotes, flowtext, lesung, lesung_ablage, lesung_bericht
 from open_intelligence.knowledge.articles import Articles
+from open_intelligence.knowledge.planning import Laws
 from open_intelligence.knowledge.store import READ_OPERATIONS, KnowledgeError, KnowledgeStore
 from open_intelligence.redaktion import messages
 
@@ -90,6 +92,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("text")
     p.add_argument("--stand", required=True)
     command("auftraege", "the orders waiting in the tray", case=False)
+    command("gesetze", "the bills picked to be analysed", case=False)
     p = command("stand", "how far an order is", case=False)
     p.add_argument("auftrag")
     p.add_argument("schritt", choices=tuple(lesung_ablage.STEPS))
@@ -151,7 +154,9 @@ def _main(argv) -> int:
         ctx = cli_common.context(args.store, args.workspace)
         knowledge = KnowledgeStore(ctx, cli_common.operator_authority(args.actor, operations))
         orders = lesung_ablage.Orders(knowledge, lesung_ablage.beside(ctx.root)) \
-            if args.command in ("auftraege", "stand", "abgeben") else None
+            if args.command in ("auftraege", "gesetze", "stand", "abgeben") else None
+        if args.command == "gesetze":
+            return _picked(knowledge, orders)
         if args.command == "auftraege":
             return _waiting(orders)
         if args.command == "stand":
@@ -172,6 +177,13 @@ def _main(argv) -> int:
     except (lesung.ReadingError, KnowledgeError, CaseError, source_text.OriginalError, ScopeError, StoreError) as error:
         print("Fehler: " + messages.german(str(error)), file=sys.stderr)
         return cli_common.USAGE
+
+
+def _picked(knowledge: KnowledgeStore, orders: lesung_ablage.Orders) -> int:
+    orders._level()     # a stricter workspace hands nothing to a session
+    rows = Laws(Articles(knowledge), lesung_ablage.beside(knowledge.ctx.root).parent).picked()
+    print("\n".join(f"{row['id']}  {row['titel']}" for row in rows) or "Kein Gesetz ist zum Auswerten ausgewählt.")
+    return cli_common.OK
 
 
 def _quotes(knowledge: KnowledgeStore, args) -> int:

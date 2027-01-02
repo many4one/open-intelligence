@@ -33,10 +33,10 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _key() -> str | None:
-    """The key of the model a starter hands over through a pipe, or None if there is none. ``OI_MODEL_KEY_FD`` names
+def _key(given: str = "OI_MODEL_KEY_FD", of: str = "the model") -> str | None:
+    """The key ``of`` the model, the Bundestag or the Lobbyregister a starter hands over through a pipe, or None if there is none. ``given`` names
     the open file descriptor, never the key; read once. Nothing of what was read is named in an error."""
-    descriptor = os.environ.pop("OI_MODEL_KEY_FD", None)
+    descriptor = os.environ.pop(given, None)
     if descriptor is None:
         return None
     try:
@@ -44,9 +44,9 @@ def _key() -> str | None:
             raw = handle.read(1001)
         key = raw.decode("ascii").strip()
     except (OSError, ValueError):
-        raise ValueError("the key of the model cannot be read from the given file descriptor") from None
+        raise ValueError(f"the key of {of} cannot be read from the given file descriptor") from None
     if len(raw) > 1000 or not key.isprintable():
-        raise ValueError("what was given as the key of the model is none")
+        raise ValueError(f"what was given as the key of {of} is none")
     return key or None
 
 
@@ -67,7 +67,8 @@ def main(argv=None) -> int:
     try:
         cli_common.context(args.store, args.workspace)  # fails now, not at the first request
         config = Config(args.store, args.workspace, args.actor, secrets.token_urlsafe(32), export_dir=args.export_dir,
-                        manage_releases=args.manage_releases, model_key=_key())
+                        manage_releases=args.manage_releases, model_key=_key(), dip_key=_key("OI_DIP_KEY_FD", "the Bundestag"),
+                        register_key=_key("OI_REGISTER_KEY_FD", "the Lobbyregister"))
     except Exception as error:  # noqa: BLE001 - a usage error of any kind is reported, not a traceback
         print(f"error: {error}", file=sys.stderr)
         return cli_common.USAGE

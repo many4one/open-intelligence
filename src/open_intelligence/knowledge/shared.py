@@ -40,7 +40,7 @@ from open_intelligence.core.foundation import Operation
 from open_intelligence.data import shares as share_records, sqlite_schema
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import PROTECTION_LEVELS, ScopeContext, ScopeError, read_protection
-from open_intelligence.knowledge.store import UID_PATTERN, KnowledgeError, KnowledgeStore
+from open_intelligence.knowledge.store import UID_PATTERN, KnowledgeError, KnowledgeStore, note_read
 
 UNREADABLE = (StoreError, KnowledgeError, CaseError, ScopeError, sqlite_schema.Behind, sqlite3.Error, OSError)
 ACTIVE, REVOKED, CHANGED, UNAVAILABLE = "active", "revoked", "changed", "unavailable"
@@ -143,6 +143,7 @@ def _view(ctx: ScopeContext, authority, only=None) -> list[dict]:
     workspace (``only``: among these uids), each checked as the module says, the checks last."""
     if not ctx.is_private:
         return []
+    note_read(ctx.root / "workspaces")      # an answer that rests on other workspaces
     ctx.blocked_among(())   # block data that cannot be read gives no view at all (fail closed), whatever is shared
     read = []
     for workspace, row in ctx.shares_received(only):   # ``only``: asked by the uids (#198, 4.3)

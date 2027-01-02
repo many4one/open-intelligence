@@ -51,7 +51,7 @@ from open_intelligence.knowledge import erasure, flowtext, marks as marks_module
 from open_intelligence.knowledge import shared
 from open_intelligence.knowledge import articles as articles_module
 from open_intelligence.knowledge.articles import FLOW_NO_EXPORT
-from open_intelligence.knowledge.articles import (HIDDEN, LABEL, Articles, claim_mark, claim_marks, field_obstacles,
+from open_intelligence.knowledge.articles import (HIDDEN, LABEL, Articles, _together, claim_mark, claim_marks, field_obstacles,
                                                   malformed_marks, not_asked, share_mark, share_marks)
 from open_intelligence.knowledge.store import BASIS_HOLDS, KnowledgeError, row_number
 
@@ -863,11 +863,11 @@ class Exporter:
         except KnowledgeError:
             return []
 
-    def exports(self, slug: str | None = None) -> list[dict]:
+    def exports(self, slug: str | None = None, number: int | None = None) -> list[dict]:
         """Recorded exports with whether they still hold: the approval, the claims and the originals are
         checked again, and the files against the manifest. ``affected`` lists what changed; an export is
-        never a publication."""
-        return self._checked(slug)
+        never a publication. ``number``: only those of this version of the article; no other is checked."""
+        return self._checked(slug, number)
 
     def exports_page(self, *, page: int, size: int) -> dict:
         """One page of ``exports()``: ``rows`` are its rows at the places ``(page - 1) * size`` to
@@ -888,12 +888,15 @@ class Exporter:
             return {number: (json.loads(manifest).get("approval") or {}).get("uid") for number, manifest in db.execute(
                 "SELECT e.id, e.manifest FROM exports e JOIN articles a ON a.id = e.article WHERE a.slug = ?", (slug,))}
 
-    def _checked(self, slug: str | None, *, limit: int = -1, offset: int = 0) -> list[dict]:
+    @_together
+    def _checked(self, slug: str | None, number: int | None = None, *, limit: int = -1, offset: int = 0) -> list[dict]:
+        where = [(sql, value) for sql, value in (("a.slug = ?", slug), ("v.number = ?", number)) if value]
         with self.k._db() as db:
             rows = [dict(r) for r in db.execute(
                 "SELECT e.*, a.slug, v.number FROM exports e JOIN articles a ON a.id = e.article "
-                "JOIN article_versions v ON v.id = e.version" + (" WHERE a.slug = ?" if slug else "")
-                + " ORDER BY e.id LIMIT ? OFFSET ?", ((slug,) if slug else ()) + (limit, offset))]
+                "JOIN article_versions v ON v.id = e.version" + (" WHERE " if where else "")
+                + " AND ".join(sql for sql, _ in where) + " ORDER BY e.id LIMIT ? OFFSET ?",
+                (*(value for _, value in where), limit, offset))]
             for row in rows:   # an export whose record a deletion erased (K2, ADR-080 section 3)
                 row["erased_by"] = erasure.erased_since(db, [("exports", row["uid"])], "")
         for row in rows:
@@ -928,7 +931,7 @@ class Exporter:
         export was made under (``Articles.protection``, the one answer for every way out). Also asked for
         every part of a collection export."""
         affected, claims_hit, marks_hit, shares_hit = [], set(), set(), set()
-        approval = self.articles.approval(slug, number)
+        approval = self.articles.approval_shown(slug, number)
         granted = next((a for a in approval["approvals"] if a["purpose"] == purpose), None)
         if approval["unasked"]:     # whether it holds cannot be told now, which is no ended approval
             affected.append(f"the text {approval['unasked']}")

@@ -1,0 +1,47 @@
+{% extends "base.html.j2" %}
+{% block title %}Neue Dokumente{% endblock %}
+{% block refresh %}{% if running %}<meta http-equiv="refresh" content="2">{% endif %}{% endblock %}
+{% block body %}
+<p><a href="/fall/{{ case.name }}">Zurück zum Fall</a></p>
+<h1>Neue Dokumente zu „{{ case.title }}“</h1>
+{% if running %}<p class="meldung" role="status">{{ running.step or "Es geht gleich los" }}{% if running.total %} ({{ running.done }} von {{ running.total }} fertig){% endif %}, seit {{ running.seconds }} s. Diese Seite lädt sich neu.</p>
+{% else %}
+{% if broke %}<p class="fehler">Das hat nicht geklappt: {{ broke }}</p>{% endif %}
+{% for source in missing %}<p class="fehler">Der Zugangsschlüssel für „{{ names[source] }}“ fehlt, deshalb wird dort nicht gefragt. Beende die Redaktion, rufe im Terminal <code>scripts/bundestag-schluessel.sh{{ " lobbyregister" if source == "lobbyregister" }}</code> auf und starte sie neu.</p>{% endfor %}
+{% if adopted %}<p class="meldung" role="status">{{ adopted.members }} {{ "Eintrag ist" if adopted.members == 1 else "Einträge sind" }} neu im Fall, als Vorschlag.{% if adopted.there %} {{ adopted.there }} {{ "lag" if adopted.there == 1 else "lagen" }} schon auf anderem Weg im Fall.{% endif %}{% if adopted.lost %} Bei {{ adopted.lost }} davon fehlt noch die Textfassung oder der Suchindex; die Seite des Dokuments unter „Quellen“ sagt, was los ist.{% endif %}</p>
+{% for f in adopted.failed %}<p class="fehler">Nicht geholt: {{ f.title }} ({{ f.why }})</p>{% endfor %}
+{% for p in adopted.problems %}<p class="fehler">{{ p.text }}</p>{% endfor %}{% endif %}
+<form method="post" action="/fall/{{ case.name }}/neues"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" name="schritt" value="nachsehen">{{ "Neu nachsehen" if look else "Beim Bundestag und im Lobbyregister nachsehen" }}</button>
+{% if when %}<p class="muted">Zuletzt vollständig nachgesehen: {{ when }}</p>{% endif %}</form>
+{% if look %}
+{% for p in procedures %}<p>{{ p.title }}<br><span class="muted">Stand laut Bundestag: {{ p.stage or "nicht angegeben" }}</span></p>{% endfor %}
+{% if "bundestag" in look.unasked and "bundestag" not in missing %}<p>Der Bundestag wurde nicht gefragt: Zu diesem Fall ist kein Gesetzgebungsvorgang verzeichnet.</p>{% endif %}
+{% if "lobbyregister" in look.unasked and "lobbyregister" not in missing %}<p>Das Lobbyregister wurde nicht gefragt: Zu diesem Fall gibt es keine Drucksachennummer und kein Suchwort.</p>{% endif %}
+{% for f in failed %}<p class="fehler">Die Liste ist unvollständig. {{ f.source }}, {{ f.what }}: {{ f.why or "nicht mehr gefragt, es sind zu viele" }}.</p>{% endfor %}
+{% for s in asked if s.note == "cut off" %}<p class="fehler">Die Liste ist unvollständig. Zu „{{ s.query }}“ nennt das Lobbyregister {{ s.found }} Treffer, angesehen wurden {{ s.taken }}.</p>{% endfor %}
+{% if look.held_back %}<p class="fehler">{{ look.held_back }} {{ "früheres Suchwort wurde" if look.held_back == 1 else "frühere Suchwörter wurden" }} nicht gesendet, weil {{ "es" if look.held_back == 1 else "sie" }} gesperrten Inhalt verraten {{ "könnte" if look.held_back == 1 else "könnten" }}.</p>{% endif %}
+{% if groups|map(attribute=1)|map("length")|sum %}
+<form method="post" action="/fall/{{ case.name }}/neues"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="liste" value="{{ job.id }}">
+{% for source, rows in groups if rows %}<h2>{{ source }} ({{ rows|length }})</h2>
+<table>{% for r in rows %}<tr><td><input type="checkbox" id="w{{ loop.index }}-{{ source }}" name="auswahl" value="{{ r.key }}"></td>
+<td><label for="w{{ loop.index }}-{{ source }}">{{ r.title }}</label>{% if r.link %} <a href="{{ r.link }}" rel="noreferrer">ansehen</a>{% endif %}
+{% if r.about %}<br><span class="muted">{{ r.about }}</span>{% endif %}
+{% if r.source == "lobbyregister" %}{% if r.weak %}<br><span class="status status-offen">nur über ein Suchwort gefunden, prüfe den Bezug zum Gesetz</span>{% endif %}
+<br>{% if r.known %}Die Organisation ist schon im Fall. {% endif %}{% if r.statements %}{{ r.statements|length }} neue {{ "Stellungnahme" if r.statements|length == 1 else "Stellungnahmen" }}:
+<ul>{% for s in r.statements %}<li>{{ s.title or "ohne Titel" }}{% if s.tag %}, gesendet am {{ s.tag }}{% endif %}</li>{% endfor %}</ul>{% else %}Keine neue Stellungnahme im Register.{% endif %}{% endif %}</td></tr>{% endfor %}</table>{% endfor %}
+<button type="submit" name="schritt" value="uebernehmen">Ausgewählte in den Fall holen</button> <button type="submit" name="schritt" value="weglegen">Ausgewählte weglegen</button></form>
+{% elif adopted %}<p>In der Liste steht nichts mehr.</p>
+{% else %}<p>{{ "Bei dem, was gefragt werden konnte, gibt es nichts Neues." if not look.complete else "Es gibt nichts Neues." }}</p>{% endif %}
+{% endif %}
+{% if aside %}<form method="post" action="/fall/{{ case.name }}/neues"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" name="schritt" value="zurueckholen">Weggelegtes wieder zeigen</button></form>{% endif %}
+{% endif %}
+{% endblock %}
+{% block context %}
+<h2>Was hier passiert</h2>
+<p class="muted">Beim Nachsehen wird nichts gespeichert. Die Liste zeigt, was Bundestag und Lobbyregister zu diesem Gesetz haben und was im Fall noch fehlt.</p>
+<p class="muted">In den Fall kommt nur, was du ankreuzt, und zwar als Vorschlag. Das Original liegt dann wie jedes andere unter „Quellen“.</p>
+<p class="muted">Gefragt wird mit der Nummer des Gesetzgebungsvorgangs, den Drucksachennummern, dem Kurznamen des Gesetzes und den früheren Suchwörtern dieses Falls. Mehr erfahren Bundestag und Lobbyregister nicht.</p>
+{% if asked %}<p class="muted">Zuletzt im Lobbyregister gesucht: {% for s in asked %}„{{ s.query }}“{% if not loop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
+<p class="muted">Anhörungen, Seiten der Ministerien und Referentenentwürfe werden hier nicht gesucht. Ein Dokument, das du aus dem Fall entfernt hast, taucht wieder auf, bis du es weglegst.</p>
+<p class="muted">Die Liste verschwindet nach einer Stunde oder wenn du die Redaktion beendest. Sieh dann neu nach.</p>
+{% endblock %}

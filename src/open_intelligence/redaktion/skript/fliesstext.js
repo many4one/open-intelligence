@@ -336,7 +336,7 @@
       if (antwort.ok) fertig = { ziel: antwort.url, seite };
       else {
         const sagt = seite.querySelector(".fehler, h1 + p");
-        grund = antwort.status === 403 ? "Die Redaktion wurde neu gestartet oder in einem anderen Fenster geöffnet."
+        grund = antwort.status === 403 ? "Die Redaktion wurde neu gestartet, oder in einem anderen Fenster ist jetzt ein anderer Fall geöffnet. Kopiere deinen Text, bevor du die Seite verlässt."
           : (sagt?.firstChild?.textContent || "Das ging nicht.").replace(/^Nicht gespeichert: /, "").trim().replace(/([^.!?])$/, "$1.");
       }
     } catch { /* no answer: the reason stands above */ }
@@ -651,7 +651,7 @@
   blatt.addEventListener("drop", e => e.preventDefault());
 
   // -- copy and paste: quotes stay quotes, foreign formatting stays outside ------------------------------------------------
-  const EIGEN = "application/x-oi-fliesstext";
+  const EIGEN = `application/x-oi-fliesstext-${form.dataset.bereich}`;      // of this area only: A1 is another quote elsewhere
   function kopiert(e) {
     const wahl = getSelection();
     if (wahl.isCollapsed || !blatt.contains(wahl.anchorNode)) return false;
@@ -775,10 +775,11 @@
   const fehler = () => neu("p", { role: "alert" });
   const warne = (e, text) => { e.className = "fehler"; e.textContent = text; };
 
+  const bereich = { "X-Bereich": form.dataset.bereich };        // another area may be open by now: its quotes are not for this text
   async function hole(adresse, daten) {
     let antwort;
     try {
-      antwort = await fetch(adresse, daten ? { method: "POST", body: new URLSearchParams({ csrf, ...daten }), credentials: "same-origin" } : { credentials: "same-origin" });
+      antwort = await fetch(adresse, daten ? { method: "POST", body: new URLSearchParams({ csrf, ...daten }), headers: bereich, credentials: "same-origin" } : { headers: bereich, credentials: "same-origin" });
     } catch { throw new Error("Die Redaktion antwortet nicht. Läuft sie noch?"); }
     const seite = new DOMParser().parseFromString(await antwort.text(), "text/html");
     if (!antwort.ok) throw new Error(seite.querySelector(".fehler")?.textContent || "Das ging nicht. Bitte speichere deinen Text und lade die Seite neu.");
@@ -903,12 +904,27 @@
   }
 
   // -- beside the text ----------------------------------------------------------------------------------------------------------
+  // For orientation only: nothing is refused for its length. The list of sources at the end does not count.
+  const laengenzeile = document.getElementById("laenge"), formatwahl = document.getElementById("reihe");
+  function laengeZeigen(teile) {
+    const liste = teile.findLastIndex(([e]) => e.matches("h2") && e.textContent.trim() === laengenzeile.dataset.quellen);
+    const danach = teile.findIndex(([e], i) => i > liste && e.matches("h1,h2,h3,h4,h5,h6"));      // the list ends at the next heading
+    const zeichen = teile.filter((_, i) => liste < 0 || i < liste || (danach >= 0 && i >= danach)).map(([, t]) => t).join("\n").replace(/\s+/g, " ").trim().length;
+    const seiten = Math.max(1, Math.round(zeichen / Number(laengenzeile.dataset.seite)));
+    const wahl = formatwahl?.selectedOptions[0], { von, bis } = wahl?.dataset ?? {};
+    const name = wahl?.textContent.split(" (")[0], ziel = `${name}: ${von} bis ${bis} Seiten`;
+    const passt = !von ? "" : seiten < Number(von) ? `, kürzer als gedacht (${ziel})` : seiten > Number(bis) ? `, länger als gedacht (${ziel})` : `, passt (${ziel})`;
+    laengenzeile.textContent = `Etwa ${seiten} ${seiten === 1 ? "Seite" : "Seiten"} ohne Quellenliste${passt}`;
+  }
+  formatwahl?.addEventListener("change", () => uebersicht());
   const ueberblick = document.getElementById("ueberblick"), seostand = document.getElementById("seostand");
   let wartet = 0;
   const spaeter = () => { clearTimeout(wartet); wartet = setTimeout(uebersicht, 250); };
   function uebersicht() {
     const zahl = n => n.toLocaleString("de-DE"), mehr = (n, eins, viele) => `${n} ${n === 1 ? eins : viele}`, kopf = [...blatt.querySelectorAll("h1")];
-    const text = [...blatt.children].map(e => istFest(e) ? e.firstElementChild.textContent : e.textContent).join("\n").replace(/\s+/g, " ").trim();
+    const teile = [...blatt.children].map(e => [e, istFest(e) ? e.firstElementChild.textContent : e.textContent]);
+    laengeZeigen(teile);
+    const text = teile.map(([, t]) => t).join("\n").replace(/\s+/g, " ").trim();
     const woerter = text ? text.split(" ").length : 0, links = [...blatt.querySelectorAll("a[href]")];
     const innen = links.filter(a => a.getAttribute("href").startsWith(DENKGUT)).length, laenge = kopf[0]?.textContent.trim().length || 0;
     const meinung = form.elements.form.dataset.meinung.split(" ").includes(form.elements.form.value);

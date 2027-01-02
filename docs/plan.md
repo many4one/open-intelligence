@@ -1,6 +1,6 @@
 # Plan
 
-Stand: 31.12.2026. Von der Eigentümerin an diesem Tag gekürzt („Mach das und kürze den Plan“). Diese Datei ist die einzige Stelle mit
+Stand: 2.1.2027. Von der Eigentümerin am 31.12.2026 gekürzt („Mach das und kürze den Plan“). Diese Datei ist die einzige Stelle mit
 dem Projektstand. Der frühere Plan steht vollständig im [Archiv](archive/2026-12-plan/plan-bis-2026-12-31.md); gestrichen ist nur
 Geplantes, nichts Gebautes. Begriffe: [CONTEXT.md](../CONTEXT.md).
 
@@ -27,21 +27,29 @@ kein Maß.
 | # | Schritt | Stand |
 | --- | --- | --- |
 | 1 | **Gegenprüfung vor der Freigabe** als fester Schritt, dessen Ergebnis beim Artikel steht | gebaut am 31.12.2026 |
-| 2 | **Arbeit sichern:** gemeinsamer PR des Branches `quellen/fragdenstaat` | Januar 2027; Hochladen, bezahlte Läufe und Merge nur auf ihr Wort |
+| 2 | **Arbeit sichern:** gemeinsamer PR des Branches `quellen/fragdenstaat` | erledigt: PR #212 am 2.1.2027 gemergt |
 | 3 | **Sicherung der Daten:** erste Sicherung auf die externe Platte abwarten, dann das Zurückholen an einer Kopie ausprobieren | Sicherung läuft seit 31.12.2026 |
 | 4 | **„Was stand vorher im Gesetz?“** je Vorschrift: bisher, neu, Bedeutung | gebaut am 31.12.2026; der alte Text wird je Fall mit ihrem Ja zur Liste geholt |
 | 5 | **Fehler, die beim Schreiben stören** | laufend; bekannt: irreführender Hinweis, wenn ein Zitat auf einer anderen PDF-Seite steht |
+
+**Komfort und Ausbau**, am 2.1.2027 von ihr vor die offenen Punkte der Tabelle gezogen:
+
+| Schritt | Stand |
+| --- | --- |
+| Längenanzeige beim Schreiben, verglichen mit dem Format | gebaut am 2.1.2027 |
+| Übersicht der Organisationen über mehrere Fälle | gebaut am 2.1.2027 ([ADR-085](architecture/decisions/0085-organisations-across-workspaces.md)); liest nur Arbeitsbereiche der Schutzstufe „Standard“ |
+| Terminplaner und Übersicht der laufenden Gesetze mit Auswahl | gebaut am 2.1.2027; eine Liste für alle Arbeitsbereiche, neben dem Bestand. Der Abruf beim Bundestag braucht einmal den Zugangsschlüssel (`scripts/bundestag-schluessel.sh`) |
+| Beobachtung neuer Dokumente zu den Fällen | gebaut am 2.1.2027, auf Klick je Fall: Bundestag und Lobbyregister, erst die Liste, dann nur das Angekreuzte. Das Lobbyregister braucht einmal seinen Zugangsschlüssel (`scripts/bundestag-schluessel.sh lobbyregister`) und wurde noch nicht echt gefragt. Nichts läuft von selbst |
+| Freigabestand für Interviews, eigene Fotos | offen; ein Interview-Zitat lässt sich schon einfügen ([ADR-082](architecture/decisions/0082-flowing-text-with-locked-quotes.md)) |
 
 Jeder Schritt beginnt mit ihrer Freigabe. Neue Artikel gehen vor.
 
 ## Wartet, bis es gebraucht wird
 
-- Satz ganzer Bücher bei Denkgut ([Auftrag](auftrag-denkgut-buch.md)); Buchseite, Ausgabe und Längenschätzung gibt es seit 1.1.2027 ([Plan Buchprojekte](plan-buchprojekte.md)); Interviews mit Freigabestand und eigene Fotos
-- automatische Beobachtung neuer Dokumente
-- Längenanzeige beim Schreiben
+- Satz ganzer Bücher bei Denkgut ([Auftrag](auftrag-denkgut-buch.md)); Buchseite, Ausgabe und Längenschätzung gibt es seit 1.1.2027 ([Plan Buchprojekte](plan-buchprojekte.md)). Die Fußnoten unten auf der Seite setzt Denkgut seit 1.1.2027
 - Aufräumen im Programm, Texterkennung für gescannte Seiten und die Pakete 14 und 17 des [Vereinfachungsplans](audits/vereinfachungsplan.md). Bis Paket 17
   gebaut ist, stellt eine zurückgespielte Sicherung auch Gelöschtes, Gesperrtes und Widerrufenes wieder her
-- Übersicht der Akteure über mehrere Fälle; Abnahme der Lesung an einem ungesehenen Gesetz (ADR-083)
+- Abnahme der Lesung an einem ungesehenen Gesetz (ADR-083)
 - Abschlussabnahme K4 des Vereinfachungsplans, nach dem letzten Paket, das noch gebaut wird
 - Entscheidung, ob Lesefunde mit verschwinden, wenn ein Dokument gelöscht wird (Entscheidung D im
   [Vorschlag](vorschlag-demokratie-recherche.md))

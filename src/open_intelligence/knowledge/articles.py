@@ -53,7 +53,7 @@ from open_intelligence.cases.report import (SHOWN_QUOTE, SHOWN_QUOTE_BLOCK, mark
 from open_intelligence.cases.store import CaseError, read_forms
 from open_intelligence.core.foundation import Operation, digest
 from open_intelligence.knowledge import erasure, flowown, flowtext, hash_rules, marks, shared
-from open_intelligence.data import addresses, output, protection
+from open_intelligence.data import addresses, blocks, output, protection
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.protection import Output
 from open_intelligence.data.scope import PROTECTION_LEVELS, ScopeContext
@@ -1021,7 +1021,7 @@ class HiddenWordings:
                 k._sweep(sorted({claim for _, _, claim in new}))
             else:
                 k._ask_changed(sorted({claim for _, _, claim in new}))
-            with k._db() as db:
+            with k._db() as connection, blocks.reading(connection) as db:       # one state; the public area opened once
                 for kind, number, _ in new:
                     self._decided[(kind, number)] = None
                     if kind == "claim":
@@ -1065,8 +1065,14 @@ class Articles:
     nothing (a command run on the latest version as it reads it); the command line and the Redaktion pass
     what the person saw."""
 
-    def __init__(self, knowledge: KnowledgeStore):
+    remembered = None       # only an object a page was given one for has it
+
+    def __init__(self, knowledge: KnowledgeStore, remembered=None):
+        """``remembered`` (``remembered.Remembered``): for a page that only shows, so ``approval_shown`` need not check a
+        release again while nothing changed. Nothing else asks it."""
         self.k = knowledge
+        if remembered is not None:
+            self.remembered = remembered
 
     # -- what is hidden ---------------------------------------------------------------------------
 
@@ -1376,7 +1382,7 @@ class Articles:
             if latest and latest["status"] == "approved":
                 # The recorded status is not the answer to „is it approved now“ (B-17, #198 4.12): whether the
                 # approvals of an approved version hold is asked from ``approval``, as for a collection.
-                approval = self.approval(row["slug"], latest["number"], texts=texts)
+                approval = self.approval_shown(row["slug"], latest["number"], texts=texts)
                 row["latest"]["holds"] = approval["holds"]
                 if approval["unasked"]:     # only then: whether it holds cannot be told now
                     row["latest"]["unasked"] = approval["unasked"]
@@ -1669,7 +1675,7 @@ class Articles:
     def _quote_evidence(self, claim: int) -> dict | None:
         """The one active supporting piece of evidence of a claim if it is a quote, as recorded now (reads only),
         else None: no evidence, several, or a Verlauf finding."""
-        with self.k._db() as db:
+        with self.k._db() as connection, blocks.reading(connection) as db:     # one state; the public area opened once
             rows = [dict(db.execute("SELECT * FROM evidence WHERE id = ?", (e,)).fetchone())
                     for e in self.k._active(db, claim)]
             supporting = [row for row in rows if row["direction"] == "supports"]
@@ -3130,13 +3136,27 @@ class Articles:
         unasked = texts.unasked() if version["status"] == "approved" and not holds else None
         if unasked and not all(map(not_asked, self._shown(version, texts)[0]["hidden_passages"].values())):
             unasked = None
+        return self._approval(version, holds, problems, unasked, lapsed)
+
+    def approval_shown(self, slug: str, number: int | None = None, *, texts=None) -> dict:
+        """``approval`` for a page that only shows it: not checked again while nothing it came from has changed
+        (``remembered``). Whoever decides, passes on or records asks ``approval``."""
+        if self.remembered is None:
+            return self.approval(slug, number, texts=texts)
+        version = self._raw_version(slug, number)
+        if version is not None and self.remembered.holds(self, version):
+            return self._approval(version, True, [], None, {})
+        return self.approval(slug, number, texts=texts) if version is None else self.remembered.check(self, slug, version)
+
+    @staticmethod
+    def _approval(version: dict, holds: bool, problems: list[dict], unasked: str | None, lapsed: dict) -> dict:
         return {"version": version["number"], "version_id": version["id"], "sha256": version["sha256"],
                 "status": version["status"], "holds": holds, "problems": problems, "unasked": unasked,
-                "approvals": [{"purpose": HIDDEN if lapsed[a["purpose"]] else a["purpose"],
+                "approvals": [{"purpose": HIDDEN if lapsed.get(a["purpose"]) else a["purpose"],
                                "version_sha256": a["version_sha256"], "at": a["at"],
                                "actor": a["actor"], "binding": a["binding"], "uid": a["uid"],
                                "holds": holds and a["version_sha256"] == version["sha256"]
-                               and not lapsed[a["purpose"]]}
+                               and not lapsed.get(a["purpose"])}
                               for a in version["approvals"]]}
 
     # -- comments and proposals -----------------------------------------------------------------

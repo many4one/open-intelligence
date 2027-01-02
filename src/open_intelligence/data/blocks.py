@@ -47,6 +47,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import threading
 
 from open_intelligence.data import sqlite_schema
 from open_intelligence.data.original_store import StoreError
@@ -368,6 +369,57 @@ def _unavailable(path: Path) -> str:
     return f"the blocks of {path.parent.name or 'this scope'} cannot be read"
 
 
+_kept = threading.local()       # ``.open``: {path: ((device, inode), connection nobody uses)}, inside ``opened_together``
+
+
+@contextmanager
+def opened_together():
+    """Inside this block, in this thread, ``_opened`` hands the open connection to another partition's knowledge database
+    on instead of opening it for every question (a new connection reads the whole schema first). Only the opening is
+    saved, as with ``KnowledgeStore.reading_together``: every question is asked of the database when it is asked, nothing
+    read is kept and no lock is held between two questions. The path is examined each time as before, and a connection is
+    handed on only while the same file stands there; never after an error or with a transaction open."""
+    if getattr(_kept, "open", None) is not None:
+        yield
+        return
+    _kept.open = held = {}
+    try:
+        yield
+    finally:
+        _kept.open = None
+        for _, db in held.values():
+            db.close()
+
+
+@contextmanager
+def _connected(path: Path):
+    """A connection to ``path`` for reading only: the one kept (``opened_together``), or a new one."""
+    kept = getattr(_kept, "open", None)
+    if kept is None:
+        db = sqlite_schema.open_read_only(path)
+        try:
+            yield db
+        finally:
+            db.close()
+        return
+    there = os.stat(path)
+    file, db = kept.pop(path, (None, None))
+    if db is not None and file != (there.st_dev, there.st_ino):
+        db.close()
+        db = None
+    if db is None:
+        db = sqlite_schema.open_read_only(path)
+    done = False
+    try:
+        yield db
+        done = True
+    finally:
+        if done and not db.in_transaction and path not in kept and getattr(_kept, "open", None) is kept:
+            kept[path] = (there.st_dev, there.st_ino), db
+        else:
+            db.close()
+
+
 @contextmanager
 def _opened(directory):
     """The knowledge database of the partition stored in ``directory``, open for reading only, or None where
@@ -388,15 +440,12 @@ def _opened(directory):
     except OSError as error:
         raise StoreError("store_unavailable", f"{_unavailable(path)} ({type(error).__name__})") from None
     try:
-        db = sqlite_schema.open_read_only(path)
-        try:
+        with _connected(path) as db:
             if db.execute("PRAGMA user_version").fetchone()[0] == 0 and not db.execute(
                     "SELECT 1 FROM sqlite_master LIMIT 1").fetchone():
                 yield None   # created but still empty
             else:
                 yield db
-        finally:
-            db.close()
     except sqlite3.Error as error:
         raise StoreError("store_unavailable", f"{_unavailable(path)} ({type(error).__name__})") from None
 

@@ -308,3 +308,13 @@ def test_f6_a_linked_folder_is_neither_read_nor_written(z, tmp_path):
     with pytest.raises(KnowledgeError, match="Verknüpfung"):
         filed(z).choose("kosten", reihe="analyse", actor="jutta")
     assert {path: path.read_bytes() for path in away.rglob("*.json")} == before
+
+
+def test_f7_the_page_says_how_many_pages_a_format_has(z):
+    """The browser compares the length of the text with these numbers; they are those the choice itself names."""
+    page = z["c"].get(HERE).text
+    assert re.search(r'<p [^>]*id="laenge" data-seite="1800" data-quellen="Quellen" hidden>', page)
+    for key, (least, most) in filing.SERIES_PAGES.items():
+        assert f'<option value="{key}" data-von="{least}" data-bis="{most}"' in page
+        assert f"({least} bis {most} Seiten," in filing.SERIES_WORDS[key]
+    assert re.search(r'<option value="dossier"(?! data-von)', page)
