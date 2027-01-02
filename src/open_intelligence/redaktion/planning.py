@@ -127,6 +127,7 @@ async def change_date(request: Request):
 async def laws_page(request: Request):
     _, laws = _kept(request, Laws)
     jobs, asked = request.app.state.jobs, request.query_params
+    running = jobs.running(JOB)          # before the list: one that arrives in between is shown by the next look
     found, last = laws.all(), jobs.last(JOB)
     rows = found["gesetze"]
     query, field = asked.get("q", "").strip()[:MAX_SEARCH], asked.get("gebiet", "")
@@ -149,7 +150,7 @@ async def laws_page(request: Request):
             day = datetime.fromisoformat(found["abgerufen"]).astimezone().strftime("%d.%m.%Y, %H:%M Uhr")
         except ValueError:
             day = "unbekannt"
-    return _page(request, "laws.html.j2", found=found, day=day, job=jobs.running(JOB), failed=_reason(last.error) if last and last.error else "",
+    return _page(request, "laws.html.j2", found=found, day=day, job=running, failed=_reason(last.error) if last and last.error else "",
                  picked=[shown(r) for r in rows if r["wahl"] == "auswerten"], kept=[shown(r) for r in rows if r["wahl"] == "merken"],
                  laws=[shown(r) for r in listed[(page - 1) * PAGE_SIZE:page * PAGE_SIZE]], total=len(listed), aside=aside, page=page, pages=pages,
                  states=SHOWN, state=state, query=query, field=field, fields=sorted({g for r in rows for g in r["gebiete"]}, key=str.casefold),

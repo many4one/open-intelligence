@@ -8,6 +8,7 @@ where it was."""
 
 from datetime import date, timedelta
 import json
+import threading
 import time
 from urllib.parse import parse_qs, urlsplit
 
@@ -189,6 +190,22 @@ def test_g3_a_choice_stays_and_says_what_changed(root, c, dip):
     post(c, "/gesetz/2", page, wahl="")
     assert "Das will ich auswerten" not in c.get("/gesetze").text
     assert post(c, "/gesetz/999", page, wahl="merken").status_code == 400 and post(c, "/gesetz/2x", page, wahl="merken").status_code == 400
+
+
+def test_g3_a_list_that_arrives_while_the_page_is_made_is_shown_next(c, dip, monkeypatch):
+    """The fetch ends after the page read the old list: then the page still asks to be loaded again."""
+    fetch(c)
+    jobs, read, go = c.app.state.jobs, Laws.all, threading.Event()
+    jobs.start(planning.JOB, planning.JOB, "", 0, lambda progress: go.wait(60) and {})
+
+    def ends_then(self):
+        found = read(self)
+        go.set()
+        while jobs.running(planning.JOB):
+            time.sleep(0.01)
+        return found
+    monkeypatch.setattr(Laws, "all", ends_then)
+    assert 'http-equiv="refresh"' in c.get("/gesetze").text and 'http-equiv="refresh"' not in c.get("/gesetze").text
 
 
 def test_g3_a_date_is_filled_in_from_a_bill(c, dip):
