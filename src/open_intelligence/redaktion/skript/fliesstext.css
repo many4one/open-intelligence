@@ -13,15 +13,19 @@ font:1.1875rem/1.65 "Source Serif 4",Georgia,"Times New Roman",serif}
 #blatt h3,.blatt h4{font:600 1.1875rem/1.35 "Fira Sans",system-ui,sans-serif;color:var(--tinte)}
 #blatt>h1+p,.blatt>h1+p,.blatt>h2+p,.blatt>div:first-child+div>p{font-size:1.3125rem;line-height:1.5;color:#4a5560}
 #blatt a,.blatt a{color:var(--petrol)}
-#blatt sup,.blatt sup{font:.7em/0 "Fira Sans",system-ui,sans-serif;vertical-align:super}#blatt sup a,.blatt sup a{text-decoration:none;padding:0 1px}
+#blatt sup,.blatt sup{font:.7em/0 "Fira Sans",system-ui,sans-serif;vertical-align:super}#blatt sup a,.blatt sup a{text-decoration:none;padding:.4em .3em;margin:0 -.2em;position:relative;border-radius:3px}#blatt sup a:hover,.blatt sup a:hover{background:var(--petrol);color:#fff}
 #blatt table,.blatt table{font:1rem/1.4 "Fira Sans",system-ui,sans-serif;margin:0}#blatt table,#blatt :is(td,th),.blatt table,.blatt :is(td,th){background:none;color:inherit}
 #blatt :is(td,th),.blatt :is(td,th){border:0;border-bottom:1px solid var(--linie);padding:6px 10px 6px 0;overflow-wrap:break-word}
+.belege{font:.8em "Fira Sans",system-ui,sans-serif;margin-left:.5em;white-space:nowrap;cursor:pointer;text-decoration:underline;color:var(--petrol)}
+.belege::before{content:attr(data-zahl)}#blatt sup{cursor:pointer}
 #blatt sup.auch::before,.blatt sup.auch::before{content:", "}
 .tabelle{overflow-x:auto;contain:inline-size}#blatt img,.blatt img{display:block;width:100%;height:auto;background:#fff}
 #blatt ol li,.blatt ol li{overflow-wrap:anywhere}
 .neu{border-left:4px solid #1d5fb0;padding-left:14px;background:#eef4fa}
 h1.klein{font-size:1.5rem}button.haupt{background:var(--accent);color:#fff;font-weight:600}
 #seo{border:1px solid var(--line);border-radius:4px;padding:12px 16px;margin:24px 0}#seo legend{font-weight:600;padding:0 6px}#seo details{margin-top:12px}
+.lizenz{border:1px solid var(--line);border-radius:4px;padding:8px 14px 12px;margin:12px 0}.lizenz legend{font-weight:600;padding:0 6px}
+.lizenz label{display:block;position:relative;margin:8px 0 0;padding-left:26px}.lizenz input{position:absolute;left:0;top:.3em;width:auto;margin:0}
 form.fassung{display:flex;gap:12px;align-items:center;margin:6px 0}form.fassung span{margin-right:auto}form.fassung button{margin:0;padding:2px 10px}
 aside.kontext details{margin:16px 0}aside.kontext summary{cursor:pointer;font-weight:500}
 .fest.tafel{border-left:0;background:none;padding:0}
@@ -56,3 +60,4 @@ dialog .wahl p{margin:4px 0}dialog .wahl button{margin-top:4px}dialog .original{
 #blatt .fest:not(.tafel),.blatt blockquote.zitat{background:#f3eee2;color:var(--schrift)}#blatt .fest figcaption,.blatt .muted{color:#4a5560}
 #blatt .marke{background:#e3ebf3;color:var(--schrift)}.blatt blockquote.zitat{border-left:4px solid var(--petrol);padding:8px 14px;margin-top:.6em;margin-bottom:.8em}
 @media (min-width:1201px){aside.kontext{position:sticky;top:0;align-self:start;max-height:100vh;min-height:100vh;overflow:auto;box-sizing:border-box}}
+.vorgabe{position:absolute;width:1px;height:1px;margin:0;padding:0;border:0;overflow:hidden;clip-path:inset(50%)}

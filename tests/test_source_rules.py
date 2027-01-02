@@ -236,7 +236,7 @@ def test_published_official_works_may_be_referenced_and_passed_on(provider, kind
     assert Operation.REFERENCE in current.allowed_operations and EXTERNAL not in current.allowed_operations
     disclosure = RULES.disclosure(_retrieval(provider, kind, url))
     assert disclosure.full and "§ 5 Abs." in disclosure.reason
-    assert provider not in PUBLIC_PROVIDERS  # no move into the public area
+    assert (provider in PUBLIC_PROVIDERS) is (provider == "ministry-draft-bill")  # no connector fetches the Bundesgesetzblatt
 
 
 @pytest.mark.parametrize("provider, kind, url", [

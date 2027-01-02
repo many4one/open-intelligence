@@ -6,7 +6,7 @@
 {% block body %}
 {% macro entscheiden() %}{% for decision, words in (("uebernehmen", "Übernehmen"), ("verwerfen", "Nicht übernehmen")) %}<form method="post" action="/fliesstext/{{ slug }}/nachtrag/{{ order.id }}/{{ decision }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ergebnis" value="{{ number }}"><button type="submit"{% if loop.first %} class="haupt"{% endif %}>{{ words }}</button></form>{% endfor %}{% endmacro %}
 <p><a href="/fliesstext/{{ slug }}">Zurück zum Artikel</a></p>
-<h1 class="klein">Dein Artikel mit der Ergänzung</h1>
+<h1 class="klein">{{ "Dein gekürzter Text" if short else "Dein Artikel mit der Ergänzung" }}</h1>
 <p>Auftrag: „{{ order.frage }}“</p>
 <p class="muted">Was neu oder geändert ist, hat einen blauen Rand. <a href="#neu">Zur ersten neuen Stelle</a>{% if own %} · Dein eigener Text ({{ own }} {{ "Stelle" if own == 1 else "Stellen" }}) steht Wort für Wort darin.{% endif %}</p>
 {% if left_out or gone.interviews or gone.notes or gone.words %}<div class="fehler"><p><strong>Das fehlt in der neuen Fassung:</strong></p><ul>
@@ -16,6 +16,9 @@
 {% if gone.words %}<li>{{ "dieser Satz, oder er steht jetzt anders da" if gone.words|length == 1 else "diese Sätze, oder sie stehen jetzt anders da" }}:<ul>{% for w in gone.words %}<li>{{ w }}</li>{% endfor %}</ul></li>{% endif %}</ul></div>{% endif %}
 <div class="knopfreihe">{{ entscheiden() }}</div>
 <div class="blatt">{% set ns = namespace(first=true) %}
+{% if anew %}<div class="fehler"><p><strong>{{ "Dieser Satz ist" if anew|length == 1 else "Diese " ~ anew|length ~ " Sätze sind" }} neu formuliert. Niemand hat das mit den Quellen verglichen:</strong></p><ul>{% for one in anew %}<li>{{ one }}</li>{% endfor %}</ul></div>{% endif %}
+{% if moved %}<div class="fehler"><p><strong>Hier steht jetzt eine andere Fußnote als vorher. Prüfe, ob sie diesen Satz belegt:</strong></p><ul>{% for one in moved %}<li>{{ one }}</li>{% endfor %}</ul></div>{% endif %}
+{% if cut %}<details><summary>So stand es bisher: {{ cut|length }} {{ "Absatz ist" if cut|length == 1 else "Absätze sind" }} gestrichen oder geändert</summary>{% for one in cut %}<div>{{ one }}</div>{% endfor %}</details>{% endif %}
 {% for b in blocks %}<div{% if b.new %} class="neu"{% if ns.first %} id="neu"{% endif %}{% set ns.first = false %}{% endif %}>{% if b.entry %}{{ o.quote(b.entry) }}{% elif b.quote %}{{ m.locked(b.quote, hidden) }}{% else %}{{ b.html }}{% endif %}</div>
 {% endfor %}</div>
 <div class="knopfreihe">{{ entscheiden() }}</div>

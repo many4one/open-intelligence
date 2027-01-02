@@ -545,7 +545,7 @@ def test_subjects_are_made_by_their_resolvers_only(setup):
     with pytest.raises(StoreError, match="no subject made by a resolver"):
         protection.decide_output(s["ctx"], AUTHORITY, fake, Output.INTERNAL, "x", files=[("a", "0" * 64, 1)],
                                  target=None, operation="op")
-    assert set(protection.RESOLVERS) == {"originals", "article_version", "collection_version", "claims", "case"}
+    assert set(protection.RESOLVERS) == {"originals", "article_version", "collection_version", "claims", "book", "case"}
 
 
 def test_a_case_names_every_member_and_what_goes_out_in_full(setup):

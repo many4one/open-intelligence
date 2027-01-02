@@ -8,7 +8,7 @@
 <tr><th>Datum</th><td>{{ date or "–" }}</td></tr>
 <tr><th>Datei</th><td>{{ meta.original_filename or retrieval.record_id }} · {{ retrieval.content_type or "unbekannt" }} · {{ "{:,}".format(retrieval.byte_length).replace(",", ".") }} Bytes</td></tr>
 <tr><th>Herkunft</th><td>{% if meta.public_url %}{{ meta.public_url }} <span class="muted">(angegeben, nicht geprüft)</span>{% elif provider == "local-file" %}internes Dokument{% else %}{{ provider }} · {{ retrieval.source_url }} <span class="muted">(abgerufen {{ retrieval.retrieved_at[:10] }})</span>{% endif %}</td></tr>
-<tr><th>Externe KI</th><td>{% if external.allowed %}erlaubt (ausdrückliche Wahl beim Aufnehmen; ein Lauf braucht weiterhin die Erlaubnis für diesen Lauf){% else %}nicht erlaubt{% if external.reason %}: {{ external.reason }}{% endif %}{% endif %}
+<tr><th>Externe KI</th><td>{% if external.allowed %}erlaubt{% if external.only_claude %}, aber nur Claude{% endif %} ({% if provider == "local-file" %}ausdrückliche Wahl beim Aufnehmen; {% endif %}ein Lauf braucht weiterhin die Erlaubnis für diesen Lauf){% else %}nicht erlaubt{% if external.reason %}: {{ external.reason }}{% endif %}{% endif %}
 {% if external.stored and not external.allowed %}<br><span class="muted">Beim Aufnehmen erlaubt; es gilt die Entscheidung von heute.</span>{% endif %}
 {% if meta.external_ai and meta.external_ai.reason %}<br><span class="muted">{{ meta.external_ai.reason|de }}</span>{% endif %}</td></tr>
 {% if meta.full_text_disclosure == false %}<tr><th>Weitergabe</th><td>nie im Volltext: {{ meta.full_text_ban.reason }}</td></tr>{% endif %}
@@ -16,7 +16,7 @@
 <tr><th>Schutzstufe</th><td>{{ level }}</td></tr>
 <tr><th>SHA-256</th><td><code>{{ retrieval.sha256 }}</code></td></tr>
 <tr><th>Themen</th><td>{% for t in topics %}<a href="/eintrag/{{ t.entry.id }}">{{ t.entry.title }}</a>{% if not loop.last %}, {% endif %}{% else %}keinem zugeordnet{% endfor %}</td></tr>
-<tr><th>Fälle</th><td>{% for c in cases %}<a href="/fall/{{ c.name }}">{{ c.name }}</a> <span class="muted">({{ {"hint": "Hinweis", "source": "Stellungnahme", "target": "Fassung"}[c.role] }}{% if c.status != "confirmed" %}, vorgeschlagen{% endif %})</span>{% if not loop.last %}, {% endif %}{% else %}keinem zugeordnet{% endfor %}</td></tr>
+<tr><th>Fälle</th><td>{% for c in cases %}<a href="/fall/{{ c.name }}">{{ c.name }}</a> <span class="muted">({{ {"hint": "Hinweis", "source": "Stellungnahme", "target": "Fassung", "recht": "Bisheriges Recht"}[c.role] }}{% if c.status != "confirmed" %}, vorgeschlagen{% endif %})</span>{% if not loop.last %}, {% endif %}{% else %}keinem zugeordnet{% endfor %}</td></tr>
 <tr><th>aufgenommen</th><td>{{ retrieval.stored_at[:19].replace("T", " ") }} von {{ meta.imported_by or retrieval.actor }}</td></tr>
 </table>
 <details class="karte" id="zuordnen"><summary>Themen und Fälle zuordnen <span class="muted">(ohne Kopie: dasselbe gespeicherte Original)</span></summary>

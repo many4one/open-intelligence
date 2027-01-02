@@ -20,7 +20,7 @@ TERMS = ("GLEIF LEI data is published under CC0 1.0. Registration data is self-r
          "the legal entity and validated to the level stated in registration.corroborationLevel; "
          "it is not independent proof of ownership or control.")
 HEADERS = {"Accept": "application/vnd.api+json",
-           "User-Agent": "OpenIntelligence/0.1 (+https://github.com/many4one/open-intelligence)"}
+           "User-Agent": "OpenIntelligence/0.1"}
 PAGE_SIZE = 50
 MAX_PAGES = 5
 _LEI = re.compile(r"^[A-Z0-9]{18}[0-9]{2}$")

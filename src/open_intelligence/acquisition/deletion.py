@@ -60,6 +60,7 @@ import re
 import sqlite3
 
 from open_intelligence.core.foundation import Operation
+from open_intelligence.data import addresses
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import (ScopeContext, ScopeError, WorkspaceRegistry, deletion_lock, fsync_directory,
                                          new_folders,
@@ -67,6 +68,10 @@ from open_intelligence.data.scope import (ScopeContext, ScopeError, WorkspaceReg
 
 KEPT = ("claims a person wrote in their own words on it: quoted wording erased, hidden until a person releases "
         "their text, but a paraphrase stays stored (deleting them is planned, docs/plan.md security strand)",)
+KEPT_RESERVATION = ("the address in the case's list of fetched addresses, and a stored reservation against AI for it "
+                    "(a record of its own)")
+LIFTED_RESERVATION = ("this was a stored reservation against AI: documents from its address may from now on be given to "
+                      "an external model, unless another rule forbids it")
 NOT_COVERED = ("exported folders, case packages, compare pages and report exports written outside the store "
                "(they are not under its control)",
                "copies outside the database files: backups, Time Machine, file-system and SSD remnants",
@@ -747,4 +752,7 @@ def _delete(ctx: ScopeContext, authority, retrieval_id: str, actor: str) -> Dele
             _settle(ctx.root, retrieval.retrieval_id)
             raise
         removed = None  # the record is gone, the file may not be: _purge removes it again or reports why not
-    return _purge(ctx, authority, entry, actor, removed)
+    result = _purge(ctx, authority, entry, actor, removed)
+    if retrieval.provider == addresses.PROVIDER:
+        result.kept += (KEPT_RESERVATION if retrieval.record_kind == addresses.DOCUMENT else LIFTED_RESERVATION,)
+    return result

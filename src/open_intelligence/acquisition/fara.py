@@ -63,7 +63,7 @@ CSV_ENCODINGS = ("cp1252", "iso-8859-1")  # observed Windows-1252 bytes in the b
 MAX_UNCOMPRESSED = 300 * 1024 * 1024
 MAX_RATIO = 200
 # The FARA servers refuse the default Python-urllib User-Agent (HTTP 403, observed); declare one.
-HEADERS = {"User-Agent": "OpenIntelligence/0.1 (+https://github.com/many4one/open-intelligence)"}
+HEADERS = {"User-Agent": "OpenIntelligence/0.1"}
 _NUMBER = re.compile(r"^[0-9]{1,6}$")
 _PDF = re.compile(r"^https://efile\.fara\.gov/docs/[A-Za-z0-9._()\-]{1,200}\.pdf$")
 

@@ -46,6 +46,7 @@ from pathlib import Path
 import re
 import sqlite3
 import subprocess
+import threading
 from typing import NamedTuple
 import unicodedata
 import uuid
@@ -1665,12 +1666,37 @@ class KnowledgeStore:
         # Paket 3 point 4, owner decision of 17.12.2026): hidden as withdrawn while that holds, nothing recorded
         # (``invalidations`` keeps one reason per piece, and the „changed“ stays).
         self._withdrawn_now: set[int] = set()
+        self._idle = threading.local()      # ``.kept``: the open connection nobody uses, inside ``reading_together``
 
     # -- database -------------------------------------------------------------------------------
 
     @contextmanager
+    def reading_together(self):
+        """Inside this block the operations of this object that only read hand one open connection on, instead of each
+        opening the database anew (a new connection reads the whole schema first; a text with 150 quotes asks thousands
+        of times). Only the opening is saved: every question is asked of the database when it is asked, nothing read is
+        kept, no lock is held between two operations, and what a connection is checked for when it is opened (``_db``) is
+        checked each time it is handed on. A connection is used by one operation at a time, and never handed on after an
+        error, after writing or with a transaction open."""
+        if getattr(self._idle, "kept", None) is not None:
+            yield
+            return
+        self._idle.kept = kept = []
+        try:
+            yield
+        finally:
+            self._idle.kept = None
+            for db in kept:
+                db.close()
+
+    @contextmanager
     def _db(self):
-        if self.read_only:
+        """The database for one operation. A write transaction (``_transaction``) has a connection of its own."""
+        alone, self._idle.alone = getattr(self._idle, "alone", False), False
+        kept = None if alone else getattr(self._idle, "kept", None)
+        if kept:
+            db = kept.pop()
+        elif self.read_only:
             if self.path.is_symlink() or not self.path.is_file():
                 raise KnowledgeError(f"no knowledge database in {self.ctx.label}")
             db = sqlite3.connect(sqlite_schema.read_only_uri(self.path), uri=True, timeout=5, isolation_level=None)
@@ -1678,6 +1704,7 @@ class KnowledgeStore:
             for folder in scopes.new_folders(self.path.parent):
                 folder.mkdir(mode=0o700, exist_ok=True)
             db = sqlite3.connect(self.path, timeout=5, isolation_level=None)
+        done = False
         try:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA foreign_keys=ON")
@@ -1692,9 +1719,13 @@ class KnowledgeStore:
                 # Deleted content is overwritten in the database file itself (not in copies, see block()).
                 self._upgrade(db)
             yield db
+            done = True
         finally:
             erasure.unregister(db)
-            db.close()
+            if done and kept is not None and not db.in_transaction and not db.total_changes:
+                kept.append(db)
+            else:
+                db.close()
 
     def _upgrade(self, db) -> None:
         """Bring the database to SCHEMA_VERSION in one transaction (``data.sqlite_schema.upgrade``). Each step adds
@@ -1952,6 +1983,7 @@ class KnowledgeStore:
         an empty transaction changed nothing (4.11, Änderungserfassung)."""
         if self.read_only:
             raise KnowledgeError(f"{self.ctx.label} is only read here; nothing is stored in it")
+        self._idle.alone = True         # ``_db`` reads it at once: no connection is taken from ``reading_together``
         with self._db() as db:
             if _PAGES_KEPT.get():
                 db.execute("PRAGMA cache_spill = OFF")      # before BEGIN, or it has no effect
@@ -2486,6 +2518,8 @@ class KnowledgeStore:
 
         The file name, too, was chosen by a person (README: a limit). Existing claims keep their attribution
         (``typed_sources`` lists those it differs from); ``add_verbatim_finding`` names the case's Verlauf.
+        Earlier law a case holds (``cases.prior_law``) names the day of its text behind that, for the site gives every
+        text of a law the same title; not for a file saved by hand, whose address a person stated.
         ``members``: the compared members read so far, by case (``typed_sources`` reads each case once)."""
         if case:
             from open_intelligence.cases.store import CANDIDATE_SUFFIX, CaseError, CaseStore
@@ -2505,19 +2539,33 @@ class KnowledgeStore:
         meta = retrieval.metadata or {}
         if retrieval.provider == LOCAL_FILE:
             return meta.get("original_filename") or retrieval.record_id
+        from open_intelligence.cases import prior_law
+        from open_intelligence.cases.store import CaseStore
+        recht = CaseStore(self.ctx).prior_law().get(sha256)
         return (meta.get("title") or meta.get("original_filename")
-                or f"{retrieval.provider} {retrieval.record_kind} {retrieval.record_id}")
+                or f"{retrieval.provider} {retrieval.record_kind} {retrieval.record_id}") \
+            + (f" ({prior_law.version(recht)})" if recht and not recht.get("von_hand") else "")
 
     @staticmethod
     def verbatim_text(attribution: str, quote: str) -> str:
         """The only text a verbatim claim may have: the system's source reference and the quote."""
         return f"{attribution}: „{quote}“"
 
+    def verbatim_at(self, version: int, start: int, end: int, *, case: str = "") -> list[int]:
+        """The verbatim claims of ``case`` ('': of none) made from the quote at exactly this place of a text version, by
+        id. What is recorded, hidden or not: whoever cites one asks ``status`` first."""
+        with self._db() as db:
+            return [row[0] for row in db.execute(
+                "SELECT DISTINCT c.id FROM evidence e JOIN claims c ON c.id = e.claim WHERE e.kind = 'quote' AND "
+                "e.text_version = ? AND e.char_start = ? AND e.char_end = ? AND c.rendering = 'woertlich' AND "
+                "COALESCE(c.case_name, '') = ? ORDER BY c.id", (version, start, end, case))]
+
     def add_verbatim_claim(self, *, sha256: str, quote: str, actor: str, pointer: str = "", case: str = "",
-                           kind: str = "quellenaussage") -> dict:
+                           kind: str = "quellenaussage", page: int | None = None) -> dict:
         """A verbatim claim: the source says these words. Made only from a quote verified now in the stored
         text version; its text is generated (source reference + quote) and adds nothing, so it needs no
-        human review of its wording. It is a source statement (or a register value), never a fact."""
+        human review of its wording. It is a source statement (or a register value), never a fact. ``page``: the page
+        the quote stands on, for one that stands on several (None: the first place counts)."""
         if kind not in ("quellenaussage", "registerangabe"):
             raise KnowledgeError("a verbatim claim is a source statement or a register value, never a fact")
         seen = self._seen(case)
@@ -2526,7 +2574,8 @@ class KnowledgeStore:
             if retrieval.provider not in REGISTER_PROVIDERS:
                 raise KnowledgeError(f"a register value comes from a register ({', '.join(sorted(REGISTER_PROVIDERS))}), "
                                      f"not from {retrieval.provider}; take it as a source statement")
-        version, check = self._prepare_quote({"sha256": sha256, "pointer": pointer, "quote": quote}, actor=actor)
+        version, check = self._prepare_quote({"sha256": sha256, "pointer": pointer, "quote": quote}, actor=actor,
+                                             page=page)
         self.check_case_document(case, version["original_sha256"], pointer)
         if check["status"] != "verified":
             raise KnowledgeError("the quote was not found verbatim in the stored text; a verbatim claim needs a "
@@ -3009,6 +3058,18 @@ class KnowledgeStore:
                 "UNION SELECT id, uid, claim, successor, reason, at, actor FROM supersession_ends "
                 "WHERE claim = (SELECT supersedes FROM claims WHERE id = ?) AND successor = ? ORDER BY id",
                 (claim, claim, claim))]
+
+    def hidden_among(self, claims) -> dict[int, str | None]:
+        """Per claim why its wording must not be shown, or None (``claim()["text_hidden"]``), for many at once: their
+        evidence is brought up to date first, as before every read. A claim that does not exist is not in the answer."""
+        claims, found = sorted(set(claims)), {}
+        self._sweep(claims)
+        with self._db() as db:
+            for claim in claims:
+                if db.execute("SELECT 1 FROM claims WHERE id = ?", (claim,)).fetchone():
+                    blocked = self._block(db, "claim", claim)
+                    found[claim] = blocked and f"claim {blocked}" or self._derived_hidden(db, claim)
+        return found
 
     def claim(self, claim_id: int) -> dict:
         self._sweep([claim_id])
@@ -4332,11 +4393,13 @@ class KnowledgeStore:
     # -- evidence -------------------------------------------------------------------------------
 
     @staticmethod
-    def _check_quote(text: str, quote: str, representation: str = "") -> dict:
+    def _check_quote(text: str, quote: str, representation: str = "", page: int | None = None) -> dict:
+        """``page``: only a place that begins on this page counts (None: the first place of the text)."""
         quote = " ".join((quote or "").split())
         if len(quote) < 3:
             raise KnowledgeError("a quote needs at least three characters")
-        found = list(source_text.quote_pattern(quote, representation).finditer(text))
+        found = [m for m in source_text.quote_pattern(quote, representation).finditer(text)
+                 if page is None or texts.page_of(text, m.start()) == page]
         if not found:
             return {"quote": quote, "status": "not_found", "method": "not found in the text version"}
         start, end = found[0].span()
@@ -4346,7 +4409,7 @@ class KnowledgeStore:
                 "method": f"found in the text version ({tolerated})"
                           + (f"; first of {len(found)} occurrences" if len(found) > 1 else "")}
 
-    def _prepare_quote(self, item: dict, *, actor: str) -> tuple[dict, dict]:
+    def _prepare_quote(self, item: dict, *, actor: str, page: int | None = None) -> tuple[dict, dict]:
         """(text version, check) of a newly entered quote: evidence of a claim, the quote of a verbatim claim,
         evidence a model run proposes. Only here a quote has an upper length (``MAX_QUOTE_CHARS``), refused
         before anything is read or stored. The quote is looked up in the stored text version of the original
@@ -4357,7 +4420,7 @@ class KnowledgeStore:
             raise KnowledgeError(f"a new quote may have at most {MAX_QUOTE_CHARS} characters; this one has {length}")
         version, text = self.stored_text(_text(item.get("sha256", ""), "sha256"), item.get("pointer", ""),
                                          TEXT_QUOTE, actor=actor)
-        check = self._check_quote(text, item.get("quote", ""), version["representation"])
+        check = self._check_quote(text, item.get("quote", ""), version["representation"], page)
         if check["status"] == "verified":
             check["byte_start"] = len(text[:check["start"]].encode("utf-8"))
             check["byte_end"] = len(text[:check["end"]].encode("utf-8"))

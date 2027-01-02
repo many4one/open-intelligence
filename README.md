@@ -104,6 +104,26 @@ python scripts/lobby_pilot.py examples/pilot-lobby-registers.json STORE OUT
   DIP, federal court decisions (NeuRIS, rechtsprechung-im-internet.de), Lobbyregister des
   Bundestages, U.S. LDA and FARA, GLEIF, SEC EDGAR. Originals are stored with SHA-256, source
   URL, retrieval time and source restrictions, in a public area or private workspaces.
+- **Earlier freedom-of-information requests** on FragDenStaat, searched and read through its public API; nothing
+  is stored and no request can be sent: `python -m open_intelligence.acquisition.fragdenstaat suche "WORDS"`, or
+  `anfrage NUMBER` for one request with its messages and attachments. The fields naming the requester
+  are left out; a name written in a message can still appear.
+- **Documents from internet addresses** (ADR-084): a person approves a list of addresses once, then each document is
+  stored, given a text version and put into a case. robots.txt and its waiting time are kept; sign-ins, paywalls and
+  bot checks are never passed; a page that reserves its text against AI is stored but not given to an external model
+  (if its robots.txt expressly allows Claude and shuts out others only, Claude alone may read it).
+  Documents go into the public area unless marked private. What failed is listed with the case. In the Redaktion on
+  the page „Quellen“, or with `python -m open_intelligence.cases.addresses holen CASE ADDRESS …`: it first shows the
+  list and prints the code that approves it; `liste CASE` shows what became of the addresses. Known limits: the terms
+  of use of a site are not read, only listed AI services are recognised in robots.txt, sign-ins, paywalls and bot
+  checks are recognised by simple marks, a consent page without a redirect not at all, and pages that build their text in the browser give no text.
+- **The law as it was before a change:** the same command puts a page of gesetze-im-internet.de, or its copy in the Web Archive,
+  into a case as „Bisheriges Recht“, also one saved by hand; how, says [docs/agents/lesung.md](docs/agents/lesung.md). It takes no part
+  in comparisons or marks, and its text goes into no case package; while it is blocked as a whole, no package of the
+  case is made. A reservation against AI stored for a page holds for the copies stored under their archive address too; the
+  program does not know it if the page was never fetched, or if it was found in private in another workspace only. A research result shows old and new wording side by side under „Bisher und
+  neu“. The program does not check that a copy is from before the change came into force; the texts are not the
+  official publication.
 - **Search** over stored documents: local extraction, structure-aware chunks, SQLite full-text
   index, optional semantic search with a local embedding model.
 - **Exact evidence:** quotations are checked against the stored original and resolved to
@@ -125,7 +145,8 @@ python scripts/lobby_pilot.py examples/pilot-lobby-registers.json STORE OUT
   says how, and how the key is entered with `scripts/claude-schluessel.sh`.
 - **Reading a case with a Claude session** (ADR-083): three readings and a checker collect rules, positions and their
   results as entries with verbatim quotes; code checks the quotes and makes a detailed report by time, result and
-  party, and fills the quotes of a short reading version. `python -m open_intelligence.redaktion.lesung_cli --help`;
+  party, and fills the quotes of a short reading version. The command `artikel` makes a finished article out of a draft and
+  its quotes: numbered notes with pages, the list of sources, and the quotes on it (ADR-082). `python -m open_intelligence.redaktion.lesung_cli --help`;
   the rules for the readers: [docs/agents/lesung.md](docs/agents/lesung.md). Every command needs your
   consent, because what is read goes to an external model. Only documents whose source permits that are given out, and every output is recorded first.
 - **Entity store** (SQLite) with FollowTheMoney export; equal names are never merged (kept, no active
@@ -133,8 +154,8 @@ python scripts/lobby_pilot.py examples/pilot-lobby-registers.json STORE OUT
 - **Docker** setup with a mounted data directory: [docs/deployment.md](docs/deployment.md).
 - Safe XML processing, provenance records and replaceable model adapters.
 
-Not yet built: monitoring orders, incremental runs, digests and the Lobbyregister compliance layer (after phase C);
-server operation, tenants and publication (steps D–F). See [docs/plan.md](docs/plan.md).
+Not built, and not planned now: monitoring orders, incremental runs, digests and the Lobbyregister compliance layer (they wait until
+needed); server operation and tenants (dropped on 2026-12-31). See [docs/plan.md](docs/plan.md).
 
 
 ## Quick start
@@ -254,7 +275,7 @@ uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
      **Not deleted:** claims a person wrote in their own words on this source stay. Any quoted wording
      in them is replaced, and they are hidden until a person releases their text (`claim release`),
      but a paraphrase or summary of the source is still stored. Deleting such claims too is planned in
-     the security strand (`docs/plan.md`). The cleanup is therefore not a complete deletion of
+     the security strand (`docs/schutzziele.md`). The cleanup is therefore not a complete deletion of
      everything that was ever said about the source.
      **Identifiers are never erased:** the short names of articles and collections (slugs) and the names of
      cases consist only of lowercase letters, digits and hyphens and are keys of links, addresses, exports and
@@ -368,7 +389,8 @@ uv run open-intelligence graph import <ID> --workspace case-1 --actor "your-name
 ```
 
 - Without `--workspace` every command works in the **public area** (the store
-  root). Only the official public sources above can be stored there.
+  root). Only what the program itself fetched from public sources can be stored there (the official sources above,
+  hearings, ministry pages, approved internet addresses), never an imported file.
 - Every folder the store creates is readable only by its operator (mode 0700), also the parent folders of a
   store path that does not exist yet, whichever command comes first (also an export refused on a missing store); a folder that exists already keeps its
   permissions. The Redaktion's default export folder `exporte/` is ignored by Git (#207, Paket 5).
@@ -502,9 +524,9 @@ Once a file lies in its target, the system cannot take it back; what you do with
 
 ### What is sent to a model (ADR-079)
 
-No command of the repository sends text to a chat model today (`analyze-original` and `report`, which did,
-were removed on 2026-12-11); the adapter and its guard stay for the local AI proposals planned in
-[docs/plan.md](docs/plan.md). Every single request through the adapter, also a repeated one, is
+No `open-intelligence` command sends text to a chat model (`analyze-original` and `report`, which did,
+were removed on 2026-12-11). Writer and checker of a flowing text (`scripts/fliesstext.sh`) and the buttons „Kurz
+nachfragen“ and „Anderer Stil“ of the Redaktion do, through the adapter and its guard. Every single request through the adapter, also a repeated one, is
 decided right before it is sent, for exactly its bytes and the address it goes to; the connection is made
 directly (no proxy, no redirect followed). Where a model runs decides what it may get:
 
@@ -523,7 +545,7 @@ A registration is your statement. "Local" says that the endpoint is registered a
 machine; it is **not** proof that the runtime sends nothing on, and network isolation is not enforced: keep
 the runtime without network access while it serves protected content. **Enforced network isolation is an
 open requirement: it has to be implemented and accepted before this is used productively with confidential
-documents** (`docs/plan.md`). A listing in
+documents** (`docs/schutzziele.md`). A listing in
 `OI_TRUSTED_MODEL_ENDPOINTS` never makes an endpoint local. Every run leaves a proof in the workspace
 (`modell-laeufe/`): which requests were decided and sent, to which class of endpoint, with which checks; it
 holds digests, no text. Error messages and logs hold neither the text of a request nor a key.
@@ -743,7 +765,12 @@ uv run open-intelligence case compare stromvkg --out ANSICHT_DIR --workspace fal
 ```
 
 `case collect` needs `DIP_API_KEY` and `LOBBYREGISTER_API_KEY` and calls the official
-interfaces (one request per second). Everything it finds is added as `proposed`:
+interfaces (one request per second). What it fetches is stored in the public area, as is what `case hearing` and
+`case consultation` fetch: every workspace of this store can use it, nothing is put on the internet (ADR-084). It
+stays in the workspace if that has the level `keine_externe_ki` or no level, or has blocked the document, deleted its
+text, or done so with something resting on it (deleting a whole original is no block: fetched again it is
+public, unless its text had been prepared and the very same file comes back). Copies a workspace already holds stay there; collecting again adds the public one.
+Everything it finds is added as `proposed`:
 
 - **DIP:** every document the procedure cites. Bill versions (Gesetzentwurf,
   Beschlussempfehlung und Bericht, Gesetzesbeschluss) become targets, compared as the
@@ -784,7 +811,7 @@ sources (5-word shingles): *already in the case* (Jaccard ≥ 0.8), *another ver
 case* (≥ 50 % of the shorter), or *new to the case*; `--match-only` repeats the match without network (the
 page is not fetched, and a note says so).
 Terms of bundestag.de (checked 23.11.2026): content may be downloaded for private use only; written
-statements are works of their authors, analysed in a private workspace (text and data mining, § 44b
+statements are works of their authors, stored on your own machine for analysis (text and data mining, § 44b
 UrhG), quoted within § 51 UrhG and never passed on in full (packages show excerpts). The terms do not
 forbid processing by external AI models, so it is permitted (ADR-067) when the operator switches it on.
 
@@ -815,7 +842,7 @@ stored, because its bytes are not the original (#207, Paket 5). A statement whos
 link redirects to such an address is not fetched and is listed as a problem ("redirected to
 www.bmjv.de: robots.txt of the site excludes this address"). Terms (checked 23.11.2026): the
 imprint of bundesfinanzministerium.de forbids reproducing or distributing its texts without consent;
-the statements are works of their authors, analysed in a private workspace (text and data mining,
+the statements are works of their authors, stored on your own machine for analysis (text and data mining,
 § 44b UrhG), quoted within § 51 UrhG and never passed on in full. External processing by AI models
 is permitted for every ministry unless its website explicitly forbids it (ADR-067). The imprints of BMF,
 BMAS, BMJV and BMG were checked and forbid nothing (23.11.2026); BMI and the economics ministry were not
@@ -1682,12 +1709,12 @@ uv run open-intelligence knowledge article exports --workspace fall-altersvorsor
   **passed on as excerpts**: reading and referencing (`REFERENCE`, which the command grants only for
   `preflight`, `release` and `exports`) permitted under its stored and current restrictions, its
   current rules known, and not an internal upload without a public origin. Reading and keeping a source
-  is not permission to pass it on; in doubt there is no export. Amtliche Werke kept in a workspace have
+  is not permission to pass it on; in doubt there is no export. Amtliche Werke have
   current rules of their own (`acquisition/sources.py`, `OFFICIAL_WORKS`): a law promulgated in the
   Bundesgesetzblatt (`bgbl`, § 5 Abs. 1 UrhG) and a Referentenentwurf a federal ministry published on its
   website (`ministry-draft-bill`, § 5 Abs. 2 UrhG; cite the source, do not alter it), each only for that
   kind of document from that website over https. Other documents of these providers get no rule; the
-  rule adds no external AI processing and does not make them public-area providers. Any obstacle and nothing is written;
+  rule adds no external AI processing. Any obstacle and nothing is written;
   the folder is written next to the target and moved into place only when complete.
 - The export folder (new or empty, outside the store) holds `index.html` in the KERN design, the
   `kern/` files and `manifest.json`: article, version and its SHA-256, the approval (purpose, date),
@@ -1730,7 +1757,7 @@ opens it in the browser (`--no-browser` only prints it, `--port` fixes the port)
   the block ends.
 - **Rechercheaufträge** (ADR-083): put a question about a case into a tray; nothing starts by itself. A Claude session
   told „Hol die Aufträge ab“ fetches it, shows how far it is and delivers its result: the Lesefassung and the entries by
-  time, by party, by outcome, the rules of the law and what was not found. Every quote is read again in the stored
+  time, by party, by outcome, the rules of the law, the wording before and after („Bisher und neu“) and what was not found. Every quote is read again in the stored
   original when the page is made and leads to its place there. An entry that may not be shown now is only counted.
   „Text anlegen“ makes a flowing text (ADR-082) of the Lesefassung: you change the text, its quotes are locked and can
   only be taken out. „In meinen Text übernehmen“ beside any quote puts it, locked, into such a text at the place you
@@ -1740,15 +1767,31 @@ opens it in the browser (`--no-browser` only prints it, `--port` fixes the port)
 - **The package for denkgut.eu:** „Für Denkgut ausgeben“ on the page of a released flowing text checks everything again and
   writes a folder into the export folder: the text in parts, quotes, numbered sources, pictures, the fields for search
   engines and a manifest with checksums. If anything is missing or blocked, there is no package. It contains no page and
-  uploads nothing. Format and rules: [docs/denkgut-paket.md](docs/denkgut-paket.md).
+  uploads nothing. Before the release a person chooses the licence of the article (all rights reserved, CC BY-NC or CC BY); there is
+  no release without one, and it holds for that licence only. The
+  same page sorts the article in by series (Kompakt, Analyse, Dossier) and topic; new topics can be added, and no release depends on them.
+  For the series „Dossier“ the title, link and introduction of the dossier and the number of the part are entered there too.
+  Format and rules: [docs/denkgut-paket.md](docs/denkgut-paket.md).
+- **Buchprojekte** (`/buecher`): the outline of a book. Enter chapters with a working title, what they are about, what is missing and a number of
+  pages; take in articles there are, move chapters, take them out. Say for each whether it is for the book alone or also gets a version for the
+  site, which is a text of its own. Write either yourself, or let it be researched: that puts an order into the tray for a Claude session (ADR-083), whose text
+  comes back as a proposal. The page works out how far each chapter is (planned,
+  draft, released, release no longer valid, …), whether it was read against its sources and which package was made last. All texts can be
+  read one after the other or printed as a draft. A chapter is written and released on the page of its article. A page of its own shows the
+  sources as they will be printed (short notes, one list of sources), estimates the printed pages against a wanted maximum, puts orders into the tray to
+  shorten chapters, and hands the released book out as a folder for the press ([docs/denkgut-buch.md](docs/denkgut-buch.md)). Nothing is printed or uploaded.
+  The outlines lie beside the store (`einordnung/buecher`) and hold no chapter text.
 - **The page of an article** (a flowing text, `/fliesstext/…`; guide: [docs/redaktion-editor.md](docs/redaktion-editor.md)):
   the article stands there finished and can be written in. What a person wrote is worked out from the versions, sentence by
   sentence, and stays word for word when the text is written anew in another style or extended by research: a model or a
   session gets a mark in its place, and an answer without one of the marks is refused. An order for research placed
   here comes back as a new version of the article with the addition in place; it is adopted or left as a whole. An order whose
   article went on meanwhile waits again. Below stand search title, description and address, saved with the version. One
-  click releases the version on the page. Locked quotes can be moved, taken out or seen in the stored
-  original, never changed; tables and pictures stand as blocks (pictures: folder `bilder` beside the store, one per workspace, not
+  click releases the version on the page. Above it stands whether a Claude session read this version sentence by sentence against its
+  sources (`lesung_cli gegenpruefung`) and what it left open; this stops nothing and confirms nothing. Locked quotes can be moved, taken out or seen in the stored
+  original, never changed. A numbered note shows the quotes that hang on its source; one of them can be taken out there, and
+  a blocked one hides only itself: the source stays to be read, and the text is neither saved nor released until the quote is taken
+  out (one button). Models get neither the list of sources nor these quotes. Tables and pictures stand as blocks (pictures: folder `bilder` beside the store, one per workspace, not
   reached by deletions). A text that could not be saved stays on the page. The page runs one local script and works without it as
   a plain form. „Druck“ shows the text with numbered notes: a working view, no released edition.
 - **„Kurz nachfragen“ and „Anderer Stil“** (ADR-083, point 7): two buttons that ask the model set up with
@@ -1767,11 +1810,12 @@ opens it in the browser (`--no-browser` only prints it, `--port` fixes the port)
   given at start, never a form field.
 
 **Quellen: the library of the workspace** (C1.2). The page lists every original stored in the workspace, also
-without a case (uploads and what the connectors fetched into it); the public area has its own library.
+without a case, and the public documents of its cases, marked „öffentlicher Bereich“ (ADR-084: what the connectors of
+a case fetch lies there); the public area has its own library.
 - Shown per document: title, author, origin, date, SHA-256, source rules (external AI now, passing on),
   protection level, text version and search index, and the cases and topics it belongs to.
 - Filters: origin, format, case (or „ohne Fall“), state of text and index, words of title, author or file
-  name. Full-text search in the documents of this workspace only (its own search index), best first, with
+  name. Full-text search in these documents only (the search index of this workspace), best first, with
   the passages found. The filters restrict the documents that are searched, so the limit of 200 evaluated
   passages counts passages of the filtered documents alone, and the page of a document searches in that
   document; if more passages match than were evaluated, or the search could not look at every one, the
@@ -1989,8 +2033,9 @@ article versions of one workspace; it holds no text of its own and never has mor
 - Whether a text repeats a hidden wording is found from the text (schema version 17): an article page, saving,
   approving and exporting look up the claims and quotes whose beginning occurs in the text and decide only
   these, each time anew. The time follows the length of the text, not the size of the holdings.
-- The list of articles and the list of dossiers show 50 rows per page (`?seite=N`) and ask the approval question
-  for these rows only.
+- The list of articles and, on the page „Dossiers“, the texts of the kind „dossier“ show 50 rows per page (`?seite=N`) and ask
+  the approval question for these rows only. Above them the first page of „Dossiers“ shows each dossier of the public site with all
+  its parts from this workspace, by number.
 - Approving and exporting a collection run as a job with its own page, like the export of an article. A refusal
   known within three seconds is answered on the form as before; one known later is worded the same on the page
   of the job. One job per collection at a time; a second one is refused with a message.
@@ -2057,7 +2102,7 @@ reason, which is stored.
 
 The Redaktion has three areas: on the left a permanent navigation (Übersicht, Fälle, Quellen, Themen,
 Recherche, Geteiltes Wissen, Wissensbibliothek, Organisationen, Offene Prüfungen, Artikel, Dossiers,
-Sammlungen, Buchprojekte, Exporte; the three areas not built yet are marked *Phase C* and are no links), in the middle the active work, on the right the
+Sammlungen, Buchprojekte, Exporte; the two areas not built yet, Wissensbibliothek and Organisationen, are marked *Phase C* and are no links), in the middle the active work, on the right the
 context – evidence and original text, review decisions, later AI text proposals. On smaller screens the
 context moves below the work and the navigation becomes a row at the top.
 
@@ -2122,7 +2167,7 @@ original that is not UTF-8 (for example windows-1252) with its umlauts, in the c
 or else as windows-1252 (a `charset=` written inside a plain text is not taken); the stored bytes are unchanged
 (#207, Paket 5). Every request builds its own store
 for the one workspace chosen at start. It is **not** a multi-user application and does not protect
-against other users of the same machine; users, roles and tenants are a later layer (docs/plan.md).
+against other users of the same machine; users, roles and tenants are a later layer (docs/schutzziele.md).
 The start address works once: it opens a session with a token of its own, and using the address
 again (from the shell or browser history) is refused; restart the Redaktion for a new one. A document
 chosen as evidence is bound to its original (SHA-256 and text field), not to its number S1/T3, so a
@@ -2210,6 +2255,7 @@ fixtures/      test inputs (retrieved originals, recorded source responses)
 tests/         automated tests
 docs/
   plan.md        current goal and order
+  schutzziele.md protection goals and known limits (security strand)
   c1-plan.md     phase C, first section (import, library, topics, search)
   wissensplattform.md  target picture of the knowledge platform
   eingefroren.md removed components, parts without an active user, archive tags
@@ -2223,7 +2269,7 @@ docs/
 
 - [Plan](docs/plan.md): current goal, building blocks and order; [C1 plan](docs/c1-plan.md);
   [knowledge platform](docs/wissensplattform.md) (target picture); [terms](CONTEXT.md);
-  [research planner](docs/rechercheplaner.md) (architecture accepted, ADR-073–075; not implemented yet).
+  [research planner](docs/rechercheplaner.md) (architecture accepted, ADR-073–075; deferred on 2026-12-31, not implemented).
 - [Removed components, parts without an active user, archive tags](docs/eingefroren.md).
 - [Lobbying registers](docs/lobby-registers.md) and the
   [Lobbyregister source-use requirements](docs/compliance/lobbyregister-source-use-and-reconciliation.md).

@@ -1,0 +1,9 @@
+{% extends "base.html.j2" %}
+{% block title %}Buch wird ausgegeben{% endblock %}
+{% block refresh %}<meta http-equiv="refresh" content="2">{% endblock %}
+{% block body %}
+<p><a href="/buecher/{{ book }}/ausgabe">Zurück zur Ausgabe</a></p>
+<h1>Das Buch wird ausgegeben</h1>
+<p class="meldung" role="status">{{ job.step }}{% if job.total > 1 %} ({{ job.done }} von {{ job.total }}){% endif %} · seit {{ job.seconds }} s</p>
+<p class="muted">Jedes Kapitel wird noch einmal geprüft. Diese Seite lädt sich alle zwei Sekunden neu.</p>
+{% endblock %}

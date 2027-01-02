@@ -577,9 +577,9 @@ def test_w5_one_click_releases_the_version_she_read(t):
     page = t["c"].get(HERE).text
     assert "Gefällt mir – freigeben" in page
     write(t)
-    assert post(t["c"], f"{HERE}/freigeben", page, basis_version="1").status_code == 400         # she did not read this one
+    assert post(t["c"], f"{HERE}/freigeben", page, basis_version="1", lizenz="cc-by").status_code == 400         # she did not read this one
     assert t["texts"].version("kosten")["status"] == "draft"
-    done = post(t["c"], f"{HERE}/freigeben", page, basis_version="2")
+    done = post(t["c"], f"{HERE}/freigeben", page, basis_version="2", lizenz="cc-by")
     assert done.status_code == 303 and t["texts"].version("kosten")["status"] == "approved"
     after = t["c"].get(HERE).text
     assert "freigeben</button>" not in after and "steht sie damit noch nicht" in after
@@ -588,23 +588,23 @@ def test_w5_one_click_releases_the_version_she_read(t):
 def test_w5_a_version_already_in_review_is_released_only_as_the_one_she_read(t):
     write(t)
     t["texts"].set_status("kosten", "in_review", actor="jutta")
-    refused = post(t["c"], f"{HERE}/freigeben", t["c"].get(HERE).text, basis_version="1")
+    refused = post(t["c"], f"{HERE}/freigeben", t["c"].get(HERE).text, basis_version="1", lizenz="cc-by")
     assert refused.status_code == 400 and t["texts"].version("kosten")["status"] == "in_review"
 
 
 def test_w5_an_open_proposal_stops_the_release(t):
     t["texts"].propose("kosten", 2, "Anders.", actor="jutta")
-    refused = post(t["c"], f"{HERE}/freigeben", t["c"].get(HERE).text, basis_version="1")
+    refused = post(t["c"], f"{HERE}/freigeben", t["c"].get(HERE).text, basis_version="1", lizenz="cc-by")
     assert refused.status_code == 400 and t["texts"].version("kosten")["status"] != "approved"
 
 
 def test_w5_a_refused_release_leaves_the_draft_and_a_lapsed_one_is_not_called_released(t):
     t["texts"].propose("kosten", 2, "Anders.", actor="jutta")
-    post(t["c"], f"{HERE}/freigeben", t["c"].get(HERE).text, basis_version="1")
+    post(t["c"], f"{HERE}/freigeben", t["c"].get(HERE).text, basis_version="1", lizenz="cc-by")
     assert t["texts"].version("kosten")["status"] == "draft"
     write(t, new=f"Genannt wird {SECRET}.")
     t["texts"].decide(t["texts"].proposals("kosten")[0]["id"], adopt=False, actor="jutta")
-    assert post(t["c"], f"{HERE}/freigeben", t["c"].get(HERE).text, basis_version="2").status_code == 303
+    assert post(t["c"], f"{HERE}/freigeben", t["c"].get(HERE).text, basis_version="2", lizenz="cc-by").status_code == 303
     assert ", freigegeben" in t["c"].get(HERE).text and "gilt nicht mehr" not in t["c"].get("/artikel").text
     hide_quote(t, "letter", SECRET)
     page = t["c"].get(HERE).text
@@ -615,11 +615,11 @@ def test_w5_a_style_version_of_an_earlier_text_does_not_stop_the_release(t):
     styled(t, "# Neu\n\n[[E1]]\n\n[[E2]]\n")
     page = t["c"].get(HERE).text
     assert "wartet noch auf dich" in page
-    assert post(t["c"], f"{HERE}/freigeben", page, basis_version="1").status_code == 400      # still hers to decide
+    assert post(t["c"], f"{HERE}/freigeben", page, basis_version="1", lizenz="cc-by").status_code == 400      # still hers to decide
     write(t)
     page = t["c"].get(HERE).text
     assert "Mit der Freigabe wird sie verworfen" in page and "in anderem Stil ist fertig" not in page
-    assert post(t["c"], f"{HERE}/freigeben", page, basis_version="2").status_code == 303
+    assert post(t["c"], f"{HERE}/freigeben", page, basis_version="2", lizenz="cc-by").status_code == 303
     assert [p["decision"] for p in t["texts"].proposals("kosten")] == ["rejected"]
 
 

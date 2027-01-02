@@ -1,0 +1,76 @@
+{% extends "base.html.j2" %}
+{% macro start(was, chapter="", class="") %}<form method="post" action="/buecher/{{ book.id }}" autocomplete="off"{% if class %} class="{{ class }}"{% endif %}><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="was" value="{{ was }}"><input type="hidden" name="stand" value="{{ book.stand }}">{% if chapter %}<input type="hidden" name="kapitel" value="{{ chapter }}">{% endif %}{% endmacro %}
+{% macro day(at) %}{{ at[8:10] }}.{{ at[5:7] }}.{{ at[:4] }}{% endmacro %}
+{% macro fields(id, k) %}<label for="{{ id }}titel">Arbeitstitel</label><input type="text" id="{{ id }}titel" name="titel" maxlength="{{ chapter_limits.titel[1] }}" required value="{{ k.titel }}">
+<label for="{{ id }}worum">Worum geht es?</label><textarea id="{{ id }}worum" name="worum" rows="2" maxlength="{{ chapter_limits.worum[1] }}">{{ k.worum }}</textarea>
+<label for="{{ id }}notiz">Was fehlt noch?</label><textarea id="{{ id }}notiz" name="notiz" rows="2" maxlength="{{ chapter_limits.notiz[1] }}">{{ k.notiz }}</textarea>
+<label for="{{ id }}seiten">Ungefähre Seitenzahl</label><input type="number" id="{{ id }}seiten" name="seiten" min="1" max="{{ pages_limit }}" value="{{ k.seiten }}">
+<label for="{{ id }}nummer">Nummer</label><select id="{{ id }}nummer" name="nummer"><option value="ja"{% if k.nummer != "nein" %} selected{% endif %}>Kapitel mit Nummer</option><option value="nein"{% if k.nummer == "nein" %} selected{% endif %}>ohne Nummer (Einleitung, Schluss, Anhang)</option></select>
+<label for="{{ id }}web">Webfassung</label><select id="{{ id }}web" name="web"><option value="nein"{% if k.web != "ja" %} selected{% endif %}>{{ "keine eigene; dieser Artikel steht so im Web" if k.nur_buch is defined and k.nur_buch == false and not k.warnen else "ohne, nur fürs Buch" }}</option><option value="ja"{% if k.web == "ja" %} selected{% endif %}>mit eigener Webfassung</option></select>{% endmacro %}
+{% macro read() %}<label class="wahl"><input type="checkbox" name="gelesen" value="ja"> Ich habe die Angaben noch einmal gelesen <span class="muted">(nur nötig, wenn das Programm danach fragt)</span></label>{% endmacro %}
+{% macro case(id) %}{% if cases|length == 1 %}<input type="hidden" name="fall" value="{{ cases[0].name }}">{% else %}<label for="{{ id }}">Fall, in dem recherchiert wird</label><select id="{{ id }}" name="fall"><option value="">bitte wählen</option>{% for c in cases %}<option value="{{ c.name }}">{{ c.title }}</option>{% endfor %}</select>{% endif %}{% endmacro %}
+{% macro places(id, but="", at="") %}<label for="{{ id }}">Stelle im Buch</label><select id="{{ id }}" name="nach"><option value="">am Anfang</option>{% for k in book.kapitel if k.id != but %}<option value="{{ k.id }}"{% if (at or "ende") == ("ende" if loop.last and not at else k.id) %} selected{% endif %}>nach {% if k.nr %}{{ k.nr }}. {% endif %}{{ k.titel }}</option>{% endfor %}</select>{% endmacro %}
+{% macro of(welcher) %}<input type="hidden" name="welcher" value="{{ welcher }}">{% endmacro %}
+{% macro status(t) %}<span class="status {{ words[t.stand][1] }}">{{ words[t.stand][0] }}</span>{% if t.fassung %} <span class="muted">Fassung {{ t.fassung }}</span>{% endif %}
+{% if t.freigabe %}<br>{% if t.freigabe.stand == "freigegeben" %}Freigegeben ist Fassung {{ t.freigabe.fassung }}.{% elif t.freigabe.stand == "gilt_nicht" %}Die Freigabe von Fassung {{ t.freigabe.fassung }} gilt nicht mehr.{% else %}Ob Fassung {{ t.freigabe.fassung }} freigegeben ist, lässt sich gerade nicht prüfen.{% endif %}{% endif %}
+{% if t.pruefung is defined %}<br>{% if t.pruefung %}Gegenprüfung vom {{ day(t.pruefung.am) }}: {{ t.pruefung.offen|length or "nichts" }} offen{% if t.pruefung.neu %}, {{ t.pruefung.neu }} {{ "Stelle" if t.pruefung.neu == 1 else "Stellen" }} seitdem neu{% endif %}{% else %}keine Gegenprüfung{% endif %}{% endif %}
+{% if t.paket %}<br>Paket vom {{ day(t.paket.am) }} mit Fassung {{ t.paket.fassung }}{% endif %}
+{% if t.auftrag %}<br><strong>Recherche:</strong> {% if t.auftrag.stand == "angeboten" %}<a href="/fliesstext/{{ t.slug }}/nachtrag/{{ t.auftrag.id }}">{{ orders.angeboten }}</a>{% else %}{{ orders[t.auftrag.stand] }} <a href="/auftraege/{{ t.auftrag.id }}">Auftrag</a>{% endif %}{% endif %}{% endmacro %}
+{% macro edit(t) %}{% if t.slug %}<br><a href="/fliesstext/{{ t.slug }}"><strong>Text bearbeiten</strong></a>{% endif %}{% endmacro %}
+{% macro actions(k, t, welcher, id) %}{% if t.stand == "geplant" %}{{ start("schreiben", k.id) }}{{ of(welcher) }}<button type="submit">{{ "Kapitel selbst schreiben" if welcher == "artikel" else "Webfassung selbst schreiben" }}</button></form>{% endif %}
+{% if external and cases and not t.auftrag and (t.stand in ("geplant", "ohne_text") or t.stand == "entwurf" and k.notiz) %}{{ start("recherche", k.id) }}{{ of(welcher) }}{{ case(id ~ "fall") }}<button type="submit">{{ "Recherchieren lassen" if t.stand != "entwurf" else "Fehlendes recherchieren lassen" }}</button></form>{% endif %}{% endmacro %}
+{% macro bind(k, t, welcher, id) %}{% if t.stand == "geplant" %}{% if texts %}{{ start("verbinden", k.id) }}{{ of(welcher) }}<label for="{{ id }}text">{{ "Vorhandenen Text nehmen" if welcher == "artikel" else "Vorhandenen Artikel als Webfassung nehmen" }}</label><select id="{{ id }}text" name="text" required><option value="">bitte wählen</option>{% for x in texts %}<option value="{{ x.slug }}">{{ x.title }}</option>{% endfor %}</select><button type="submit">Diesen Text nehmen</button></form>{% endif %}
+{% else %}{{ start("loesen", k.id) }}{{ of(welcher) }}<button type="submit">{{ "Text vom Kapitel lösen" if welcher == "artikel" else "Webfassung vom Kapitel lösen" }}</button> <span class="muted">Der Text bleibt unter „Artikel“.</span></form>{% endif %}{% endmacro %}
+{% block refresh %}<style>.zeilen{white-space:pre-line}.reihe{display:flex;gap:6px}.reihe button{margin:0;padding:2px 10px}td form{margin:8px 0 16px}.reihe form{margin:0}.wahl{display:block;font-weight:normal;margin:6px 0}</style>{% endblock %}
+{% block title %}{{ book.titel }}{% endblock %}
+{% block body %}
+<p><a href="/buecher">Alle Buchprojekte</a></p>
+<h1>{{ book.titel }}</h1>
+{% if book.untertitel %}<p><strong>{{ book.untertitel }}</strong></p>{% endif %}
+{% if book.leitfrage %}<p>Leitfrage: {{ book.leitfrage }}</p>{% endif %}
+<details><summary>Titel, Untertitel oder Leitfrage ändern</summary>{{ start("angaben", class="karte") }}
+<label for="titel">Titel</label><input type="text" id="titel" name="titel" maxlength="{{ limits.titel[1] }}" required value="{{ book.titel }}">
+<label for="untertitel">Untertitel</label><input type="text" id="untertitel" name="untertitel" maxlength="{{ limits.untertitel[1] }}" value="{{ book.untertitel }}">
+<label for="leitfrage">Leitfrage</label><input type="text" id="leitfrage" name="leitfrage" maxlength="{{ limits.leitfrage[1] }}" value="{{ book.leitfrage }}">
+{{ read() }}<button type="submit">Speichern</button></form></details>
+<h2 id="gliederung">Kapitel</h2>
+{% if written %}<p><a href="/buecher/{{ book.id }}/lesen">Alle Texte am Stück lesen</a> · <a href="/buecher/{{ book.id }}/lesen?ansicht=druck">Als Entwurf drucken</a> · <a href="/buecher/{{ book.id }}/ausgabe">Länge, Quellenangaben und Ausgabe für Denkgut</a></p>{% endif %}
+{% if book.kapitel %}<table>
+<tr><th>Nr.</th><th>Kapitel</th><th>Im Buch</th><th>Im Web</th><th>Fehlt noch</th><th>Reihenfolge</th></tr>
+{% for k in book.kapitel %}<tr id="kapitel-{{ k.id }}"><td>{{ k.nr or "–" }}</td>
+<td><strong>{{ k.titel }}</strong>{% if k.seiten %} <span class="muted">etwa {{ k.seiten }} {{ "Seite" if k.seiten == "1" else "Seiten" }}</span>{% endif %}
+{% if k.worum %}<br><span class="zeilen">{{ k.worum }}</span>{% endif %}
+<details><summary>Ändern</summary>
+{{ start("aendern", k.id) }}{{ fields("k" ~ loop.index, k) }}{{ read() }}<button type="submit">Speichern</button></form>
+{% if book.kapitel|length > 1 %}{{ start("stelle", k.id) }}{{ places("ort" ~ loop.index, k.id, loop.previtem.id if loop.previtem else "anfang") }}<button type="submit">Dorthin verschieben</button></form>{% endif %}
+{{ bind(k, k, "artikel", "b" ~ loop.index) }}{% if k.webfassung %}{{ bind(k, k.webfassung, "webtext", "w" ~ loop.index) }}{% endif %}
+{{ start("heraus", k.id) }}<button type="submit">Kapitel herausnehmen</button> <span class="muted">Arbeitstitel und Notizen sind dann weg, die Texte bleiben unter „Artikel“.</span></form></details></td>
+<td>{% if k.slug %}<a href="/fliesstext/{{ k.slug }}">{{ k.text }}</a><br>{% endif %}{{ status(k) }}{{ edit(k) }}
+{% if k.warnen %}<br><span class="status status-nein">„{{ prefix }}“ fehlt</span><br>Im Titel des Textes fehlt „{{ prefix }}“ am Anfang. So kann er auf die Website gelangen.{% endif %}
+{{ actions(k, k, "artikel", "rb" ~ loop.index) }}</td>
+<td>{% if k.webfassung %}{% set w = k.webfassung %}{% if w.slug %}<a href="/fliesstext/{{ w.slug }}">{{ w.text }}</a><br>{% endif %}{{ status(w) }}{{ edit(w) }}
+{% if w.nur_buch %}<br><span class="status status-nein">„{{ prefix }}“ steht im Titel</span><br>So nimmt Denkgut den Text nicht auf die Website.{% endif %}
+{{ actions(k, w, "webtext", "rw" ~ loop.index) }}{% elif k.nur_buch == false and not k.warnen %}derselbe Text, ein Artikel für die Website{% else %}nur im Buch{% endif %}</td>
+<td class="zeilen">{{ k.notiz }}</td>
+<td><div class="reihe">{% if not loop.first %}{{ start("hoch", k.id) }}<button type="submit" aria-label="{{ k.titel }} nach oben">↑</button></form>{% endif %}{% if not loop.last %}{{ start("runter", k.id) }}<button type="submit" aria-label="{{ k.titel }} nach unten">↓</button></form>{% endif %}</div></td></tr>
+{% endfor %}</table>{% else %}<p>Noch kein Kapitel.</p>{% endif %}
+{{ start("neu", class="karte") }}<strong>Neues Kapitel</strong>
+{{ fields("neu", {"titel": "", "worum": "", "notiz": "", "seiten": "", "nummer": "ja", "web": "nein"}) }}
+{{ places("nach") }}
+{% if external and cases %}{{ case("neufall") }}{% endif %}
+<button type="submit">Nur eintragen</button>{% if external and cases %} <button type="submit" name="recherche" value="ja">Eintragen und recherchieren lassen</button>{% endif %}</form>
+{% if texts %}{{ start("aufnehmen", class="karte") }}<strong>Vorhandene Artikel aufnehmen</strong>
+{% for x in texts %}<label class="wahl"><input type="checkbox" name="text" value="{{ x.slug }}"> {{ x.title }}</label>{% endfor %}
+{{ places("nachartikel") }}
+<button type="submit">In das Buch aufnehmen</button></form>{% endif %}
+{% endblock %}
+{% block context %}
+<h2>Gut zu wissen</h2>
+<p class="muted">„Recherchieren lassen“ legt einen Auftrag in den Briefkasten. Sage dann in der Claude-Sitzung: „Hol die Aufträge ab.“ Claude liest nur die Dokumente des gewählten Falls und sagt dir, welche Quellen noch fehlen. Der Text kommt als Vorschlag zurück; du übernimmst ihn oder nicht.</p>
+{% if not external %}<p>Die Schutzstufe dieses Arbeitsbereichs lässt keine externe KI zu. Recherchieren lassen geht hier nicht.</p>{% elif not cases %}<p>Zum Recherchieren braucht es einen Fall mit Dokumenten. Hier gibt es noch keinen.</p>{% endif %}
+<p class="muted">Die Webfassung ist ein eigener Text mit eigenem Titel. Änderst du das Kapitel im Buch, ändert sie sich nicht mit.</p>
+<p class="muted">„Selbst schreiben“ legt einen Text an, der nur die Überschrift hat. Der Titel eines Buchtextes beginnt mit „{{ prefix }}“; daran erkennt Denkgut, dass der Text nicht auf die Website darf.</p>
+<p class="muted">Der Freigabeknopf beim Text vermerkt auch bei einem Kapitel „Veröffentlichung auf denkgut.eu“. „{{ prefix }}“ im Titel hält ihn trotzdem von der Website fern.</p>
+<p class="muted">Hast du nach der Freigabe ein Bild ausgetauscht, sagt das nur die Seite des Textes. Dort gibst du dann noch einmal frei.</p>
+<p class="muted">Ob Denkgut ein Paket aufgenommen hat, weiß dieses Programm nicht.</p>
+{% endblock %}

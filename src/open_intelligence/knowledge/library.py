@@ -5,7 +5,8 @@ One gate for every entry point (the Redaktion today, a command or a web API late
 with its text, its passages and the forms that quote it, only if
 
 - it is stored in this scope's own partition (a workspace's library never lists another workspace; the public
-  area has its own library), or, for a single page, in a partition this scope may read;
+  area has its own library), or it is a document of one of the workspace's cases that lies in the public area
+  (ADR-084: what the connectors of a case fetch), or, for a single page, in a partition this scope may read;
 - the operator and the stored and current source rules permit reading, processing and keeping derived text
   now (the knowledge layer's ``READ_OPERATIONS``) for **every copy of the same bytes in that partition**;
 - its text is not blocked or deleted in the knowledge layer of this scope or of the public area it reads
@@ -96,10 +97,24 @@ def _own(knowledge: KnowledgeStore) -> tuple[object, list, set[str]]:
     return store, sorted(shown, key=lambda r: (r.stored_at, r.retrieval_id), reverse=True), hidden
 
 
+def _of_cases(knowledge: KnowledgeStore) -> dict[str, tuple[object, object]]:
+    """Per SHA-256 (public store, newest copy) of the public documents of this workspace's cases that it does not
+    store itself and that pass the gate."""
+    from open_intelligence.cases.store import CaseStore
+    copies = CaseStore(knowledge.ctx).public_originals(authority=knowledge.authority)
+    if not copies:
+        return {}
+    store, blocked = knowledge.ctx.readable()[-1], knowledge.ctx.blocked_among(copies)
+    return {sha256: (store, max(same, key=lambda r: (r.stored_at, r.retrieval_id)))
+            for sha256, same in copies.items() if visible(knowledge, store, same, blocked)}
+
+
 def originals(knowledge: KnowledgeStore) -> list[tuple[object, object]]:
-    """(store, retrieval) of every original of this scope's own partition that passes the gate, newest first."""
+    """(store, retrieval) of every original of this scope's own partition, and of every public document of its cases,
+    that passes the gate, newest first."""
     store, shown, _ = _own(knowledge)
-    return [(store, retrieval) for retrieval in shown]
+    found = [(store, retrieval) for retrieval in shown] + list(_of_cases(knowledge).values())
+    return sorted(found, key=lambda item: (item[1].stored_at, item[1].retrieval_id), reverse=True)
 
 
 def original(knowledge: KnowledgeStore, retrieval_id: str) -> tuple[object, object]:
@@ -160,7 +175,8 @@ def _hits(report: dict) -> dict[str, list[dict]]:
 
 def search(knowledge: KnowledgeStore, query: str, *, only=None, phrase: bool = False,
            limit: int = SEARCH_LIMIT) -> Found:
-    """Full-text hits in this scope's own originals. ``only``: search in these originals (SHA-256) alone; the
+    """Full-text hits in the originals of this scope's library (``originals``), as this scope's own index holds them;
+    with ``only`` also in a public original named there. ``only``: search in these originals (SHA-256) alone; the
     restriction is applied before ``limit``, so a filter or a single document's page searches what it names
     and is not crowded out by better passages elsewhere. Originals that do not pass the gate are no results.
     Showing excerpts needs the operator's permission to pass them on (``Operation.REFERENCE``), as every search
@@ -168,6 +184,13 @@ def search(knowledge: KnowledgeStore, query: str, *, only=None, phrase: bool = F
     knowledge.authority.require(Operation.REFERENCE)
     _, shown, hidden = _own(knowledge)
     wanted = {retrieval.sha256 for retrieval in shown}
+    if only is None:
+        wanted |= _of_cases(knowledge).keys()
+    elif further := set(only) - wanted:
+        blocked = knowledge.ctx.blocked_among(further)
+        for store in knowledge.ctx.readable()[1:]:
+            copies = store.copies_of(further, authority=knowledge.authority) if store.exists() else {}
+            wanted |= {sha256 for sha256, same in copies.items() if visible(knowledge, store, same, blocked)}
     if only is not None:
         wanted &= set(only)
     report = service.search(knowledge.ctx, query, authority=knowledge.authority, phrase=phrase, limit=limit,
@@ -180,7 +203,10 @@ def search_partitions(knowledge: KnowledgeStore, query: str, *, public: bool = F
                       limit: int = SEARCH_LIMIT, mode: str = "words", encoder=None) -> list[dict]:
     """Hits per partition this scope reads (the research view, C1.4): its own, and with ``public`` the public
     area a workspace reads. One search **per partition**, each restricted to the originals that pass the gate
-    **in that partition**; a hit is the copy of the partition whose index it was found in and of no other:
+    **in that partition**; a hit is the copy of the partition whose index it was found in and of no other. The one
+    addition: a public document of a workspace's case (``_of_cases``) is searched in the workspace's index, where its
+    text was prepared, and is a hit of the workspace with the public copy as its ``store`` and ``retrieval``; found
+    there, this one copy is no second hit of the public area:
 
     ``{"scope", "store", "retrieval", "sha256", "passages", "more", "incomplete"}``, the partitions in order,
     best first within each. ``retrieval`` is the newest copy of these bytes in that partition (every copy of
@@ -189,17 +215,24 @@ def search_partitions(knowledge: KnowledgeStore, query: str, *, public: bool = F
 
     ``mode``: ``words``, ``semantic`` or ``hybrid`` (these need ``encoder`` and embedded indexes)."""
     knowledge.authority.require(Operation.REFERENCE)
-    found = []
+    found, already = [], set()
     for store in knowledge.ctx.readable()[:2 if public else 1]:
         shown, hidden = _gated(knowledge, store)
-        if not shown:
+        held = {sha256: (store, retrieval) for sha256, retrieval in shown.items()}
+        if store.scope == knowledge.ctx.scope:
+            held |= _of_cases(knowledge)
+        if not held:
             continue
         report = service.search(knowledge.ctx, query, authority=knowledge.authority, phrase=phrase, limit=limit,
-                                partition=store.scope, only=set(shown), excluded=frozenset(hidden), mode=mode,
+                                partition=store.scope, only=set(held), excluded=frozenset(hidden), mode=mode,
                                 encoder=encoder)
         more = len(report["results"]) >= limit
         incomplete = bool(report["coverage"]["scan_limit_reached"])
         for sha256, passages in _hits(report).items():
-            found.append({"scope": store.scope, "store": store, "retrieval": shown[sha256], "sha256": sha256,
+            if sha256 in already:
+                continue
+            if held[sha256][0].scope != store.scope:
+                already.add(sha256)
+            found.append({"scope": store.scope, "store": held[sha256][0], "retrieval": held[sha256][1], "sha256": sha256,
                           "passages": passages, "more": more, "incomplete": incomplete})
     return found

@@ -27,6 +27,7 @@ import json
 import re
 import uuid
 
+from open_intelligence.cases import prior_law
 from open_intelligence.cases.report import QUOTATION_MARKS
 from open_intelligence.cases.store import CaseError, CaseStore
 from open_intelligence.data import output, protection
@@ -54,7 +55,11 @@ SPEAKER = ("text", "register", "unklar")
 CHECKED = ("offen", "bestaetigt", "berichtigt")
 FIELDS = frozenset({"nr", "typ", "thema", "aussage", "kennung", "start", "ende", "zitat", "sprecher",
                     "sprecher_beleg", "art", "anlage", "datum", "vorschrift", "bedeutung", "begruendung_nr",
-                    "erstmals", "position_nr", "regelung_nrn", "ergebnis", "gesucht", "pruefung"})
+                    "erstmals", "position_nr", "regelung_nrn", "ergebnis", "gesucht", "pruefung", "bisher", "bisher_fehlt"})
+QUOTE_FIELDS = frozenset({"kennung", "start", "ende", "zitat"})
+# What the law said before a rule, where no earlier wording stands beside it, and what then shows it: a quote of the
+# draft (its text or its reasons), a quote of the earlier law, or what was looked for.
+MISSING = {"neu": "version", "kein_gesetz": "version", "woanders": "recht", "nicht_gefunden": None}
 _PLACE = re.compile(r"([0-9a-f]{12}-[0-9a-f]{12})(?::(\d+)-(\d+))?")
 _NOT_IN_QUOTE = ("[[", "]]", "|", "`", "{{", "}}")
 _NOT_IN_TEXT = (*_NOT_IN_QUOTE, "](", "<", "\n", "\r")
@@ -62,17 +67,24 @@ _NOT_IN_TEXT = (*_NOT_IN_QUOTE, "](", "<", "\n", "\r")
 QUOTING = re.compile("[" + re.escape("".join(sorted(QUOTATION_MARKS | frozenset("‚‹›‘")))) + "]"
                      r"|(?<!\w)['’]|['’](?!\w)|^[ \t]*>(?!\s*\{\{\d+\}\}\s*$)", re.M)
 LABEL_COVERED = "Bezeichnung verdeckt"
+ROLES = {"S": "source", "T": "version", "R": "recht"}      # by the letter of a document's key in the case
+_NAMES = {"source": "Dokument", "version": "Fassung", "recht": "Bisheriges Recht"}
 
 
 class ReadingError(ValueError):
     pass
 
 
+def before(e: dict) -> list[dict]:
+    """The places in documents that show what the law said before a rule (``bisher``, ``bisher_fehlt``)."""
+    return [e[f] for f in ("bisher", "bisher_fehlt") if isinstance(e.get(f), dict) and "kennung" in e[f]]
+
+
 @dataclass(frozen=True)
 class Document:
     kennung: str            # <first 12 of the original's SHA-256>-<first 12 of its text version's>
-    key: str                # its key in the case now (S16, T3); moves when members change
-    role: str               # "version" (of the law) or "source"
+    key: str                # its key in the case now (S16, T3, R1); moves when members change
+    role: str               # "version" (of the draft), "source", or "recht" (the law before it, ``cases.prior_law``)
     label: str
     date: str
     sha256: str
@@ -83,27 +95,51 @@ class Document:
         return self.text.count("\f", 0, at) + 1 if "\f" in self.text else None
 
 
+@contextmanager
+def stores_of(k: KnowledgeStore):
+    """(store, open database) of this workspace and of the public area, whose blocks count here too."""
+    ctx, stores = k.ctx, [k]
+    if ctx.is_private:
+        public = ScopeContext.public(ctx.root, rules=ctx.rules, public_providers=ctx.public_providers)
+        shared = KnowledgeStore(public, k.authority, read_only=True)
+        if shared.path.exists() or shared.path.is_symlink():
+            stores.append(shared)
+    with ExitStack() as stack:
+        yield [(store, stack.enter_context(store._db())) for store in stores]
+
+
+def handed_out(k: KnowledgeStore, text: str, originals, *, since: tuple, unchanged, subject=None) -> str:
+    """``text``, which says something of ``originals``, for a Claude session: decided, recorded, then returned. Raises
+    and returns nothing if it is refused, if ``unchanged(stores)`` says that what is hidden changed since the reading
+    began (``since``), or if the proof cannot be recorded. ``subject``: decided about in place of ``originals`` (the draft
+    of an article, which names its own)."""
+    ctx, authority = k.ctx, k.authority
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    endpoint, operation = protection.ModelEndpoint(PROVIDER_URL), uuid.uuid4().hex
+    permit = protection.decide_model_request(ctx, authority, subject or protection.originals_subject(sorted(originals)), endpoint,
+                                             digest, operation=operation, purpose=PURPOSE, env={})
+    try:
+        protection.redeem(permit, ctx=ctx, authority=authority, way=permit.way, operation=operation,
+                          content_sha256=digest, endpoint=endpoint)
+    finally:
+        protection.withdraw(permit)
+    with stores_of(k) as stores:
+        if not unchanged(stores):
+            raise ReadingError("what is hidden here has changed since this reading began; start again")
+    protection.record_run(ctx, authority, uuid.uuid4().hex,
+                          [{"permit": permit, "transmission": protection.UNKNOWN_TRANSMISSION,
+                            "response_sha256": None, "answer_sha256": None}], since=since)
+    return text
+
+
 class Dated:
     """What the dates of the documents say about entries, the same for a session and for the pages of a person."""
 
     documents: dict[str, Document]
     k: KnowledgeStore
 
-    def _public(self) -> ScopeContext | None:
-        ctx = self.k.ctx
-        return ScopeContext.public(ctx.root, rules=ctx.rules, public_providers=ctx.public_providers) \
-            if ctx.is_private else None
-
-    @contextmanager
     def _stores(self):
-        """(store, open database) of this workspace and of the public area, whose blocks count here too."""
-        stores, public = [self.k], self._public()
-        if public:
-            shared = KnowledgeStore(public, self.k.authority, read_only=True)
-            if shared.path.exists() or shared.path.is_symlink():
-                stores.append(shared)
-        with ExitStack() as stack:
-            yield [(store, stack.enter_context(store._db())) for store in stores]
+        return stores_of(self.k)
 
     def _wordings(self, originals) -> list[re.Pattern]:
         """Every wording hidden here or in the public area of these originals, of any length (the rule for fields
@@ -175,14 +211,17 @@ class Repeats(Dated):
 
     ``written``: when the text was written ('' if it is written now). A hidden wording may be deleted for good with its
     original. The deletion does not reach the tray, so what was written there until then may still hold the words, and
-    nobody can tell: it stays hidden. What is written later is compared with the wordings that are left."""
+    nobody can tell: it stays hidden. What is written later is compared with the wordings that are left.
 
-    def __init__(self, knowledge: KnowledgeStore, case: str, written: str = ""):
+    ``originals``: those of an article, which need be in no case, in place of those of ``case``."""
+
+    def __init__(self, knowledge: KnowledgeStore, case: str = "", written: str = "", *, originals=None):
         self.k, self.written, self._gone = knowledge, written, ""
         try:
-            held = {d["sha256"] for d in marks.documents(knowledge.ctx, case).values()}
-            self._short, self._gone = self._wordings_and_gone(
-                sorted(held | CaseStore(knowledge.ctx).removed_originals(case)))
+            if originals is None:
+                originals = {d["sha256"] for docs in (marks, prior_law) for d in docs.documents(knowledge.ctx, case).values()} \
+                    | CaseStore(knowledge.ctx).removed_originals(case)
+            self._short, self._gone = self._wordings_and_gone(sorted(originals))
         except (KnowledgeError, CaseError):
             self._short = None
         self._texts = articles.Articles(knowledge)._hidden_texts(record=False)
@@ -224,9 +263,11 @@ class Reading(Dated):
         self.not_permitted: list[str] = []                  # case keys only: no text, no label
         self.unreadable: list[str] = []
         self._read: dict[str, tuple[str, str, list]] = {}   # kennung: (text version, stored text, hidden ranges)
-        offered = marks.offered_documents(knowledge.ctx, case, authority=knowledge.authority)
-        members = marks.documents(knowledge.ctx, case)
+        offered = marks.offered_documents(knowledge.ctx, case, authority=knowledge.authority) \
+            | prior_law.offered(knowledge.ctx, case, authority=knowledge.authority)
+        members = marks.documents(knowledge.ctx, case) | prior_law.documents(knowledge.ctx, case)
         self.blocked = [key for key in members if key not in offered]
+        self.holds_prior_law = any(key[0] == "R" for key in members)        # also what may not be read here
         self._originals = sorted({item["sha256"] for item in offered.values()})
         self._labelled = {key: item["label"] for key, item in offered.items()}
         labels = self._labels(self._labelled)
@@ -245,7 +286,7 @@ class Reading(Dated):
             except (KnowledgeError, StoreError, source_text.OriginalError):
                 self.unreadable.append(key)
                 continue
-            document = Document(f"{sha[:12]}-{version['sha256'][:12]}", key, "version" if key[0] == "T" else "source",
+            document = Document(f"{sha[:12]}-{version['sha256'][:12]}", key, ROLES[key[0]],
                                 labels[key], item.get("date") or "", sha, covered(text, hidden),
                                 version["representation"])
             self.documents[document.kennung] = document
@@ -289,32 +330,20 @@ class Reading(Dated):
         documents = list(documents) or list(self.documents.values())
         if not documents:
             return text         # no document may be read: only how many there are
-        originals = sorted({d.sha256 for d in documents} | set(also))
-        ctx, authority = self.k.ctx, self.k.authority
-        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-        endpoint, operation = protection.ModelEndpoint(PROVIDER_URL), uuid.uuid4().hex
-        permit = protection.decide_model_request(ctx, authority, protection.originals_subject(originals), endpoint,
-                                                 digest, operation=operation, purpose=PURPOSE, env={})
-        try:
-            protection.redeem(permit, ctx=ctx, authority=authority, way=permit.way, operation=operation,
-                              content_sha256=digest, endpoint=endpoint)
-        finally:
-            protection.withdraw(permit)
-        labels = self._labels({d.key: self._labelled[d.key] for d in documents})
-        with self._stores() as stores:
-            for d in documents:
-                version, stored, hidden = self._read[d.kennung]
-                if labels[d.key] != d.label or _hidden(stores, d.sha256, version, stored) != hidden:
-                    raise ReadingError("what is hidden here has changed since this reading began; start again")
-        protection.record_run(ctx, authority, uuid.uuid4().hex,
-                              [{"permit": permit, "transmission": protection.UNKNOWN_TRANSMISSION,
-                                "response_sha256": None, "answer_sha256": None}], since=self.since)
-        return text
+
+        def unchanged(stores) -> bool:
+            labels = self._labels({d.key: self._labelled[d.key] for d in documents})
+            return all(labels[d.key] == d.label and _hidden(stores, d.sha256, version, stored) == hidden
+                       for d in documents for version, stored, hidden in (self._read[d.kennung],))
+        return handed_out(self.k, text, {d.sha256 for d in documents} | set(also), since=self.since, unchanged=unchanged)
 
     def listing(self) -> str:
         """The documents that may be read, and how many may not."""
-        lines = [f"{d.kennung} | {d.key} | {'Fassung' if d.role == 'version' else 'Dokument'} | "
-                 f"{d.date or 'ohne Datum'} | {len(d.text)} Zeichen | {d.label}" for d in self.documents.values()]
+        def state(d: Document) -> str:      # wording of the document, read from the text the session may have
+            found = prior_law.state_in(d.text) if d.role == "recht" else ""
+            return f" | Stand laut Seite: {found}" if found else ""
+        lines = [f"{d.kennung} | {d.key} | {_NAMES[d.role]} | "
+                 f"{d.date or 'ohne Datum'} | {len(d.text)} Zeichen | {d.label}{state(d)}" for d in self.documents.values()]
         lines += [f"Gesperrt und nicht gelesen: {len(self.blocked)}",
                   f"Nicht für externe KI erlaubt und nicht gelesen: {len(self.not_permitted)}",
                   f"Ohne lesbaren Text: {len(self.unreadable)}"]
@@ -410,7 +439,9 @@ class Reading(Dated):
         return found, self.hand_out(text, self.rested(entries))
 
     def hints(self, entries) -> list[str]:
-        """What a checker should look at in entries that hold: a rule with a sentence that is older than the rule."""
+        """What a checker should look at in entries that hold: a rule with a sentence that is older than the rule, or one
+        that stands word for word in the text quoted as the law before it; one whose earlier law was not found while the case holds
+        some."""
         out = []
         for e in entries:
             if e["typ"] != "regelung":
@@ -421,6 +452,14 @@ class Reading(Dated):
                                           for v in self._versions_with(s)):
                 out.append(f"Hinweis zu Nr. {e['nr']}: Ein Teil des Zitats stand schon in einer früheren Fassung. "
                            "Ist die Regel wirklich neu?")
+            if (e.get("bisher_fehlt") or {}).get("art") == "nicht_gefunden" and self.holds_prior_law:
+                out.append(f"Hinweis zu Nr. {e['nr']}: Im Fall liegt bisheriges Recht, vielleicht auch solches, das du nicht lesen "
+                           "darfst. Frag die Bedienperson, ob die alte Fassung dabei ist.")
+            if e.get("bisher"):         # a rule that only moved (``woanders``) stands there word for word
+                d = self.document(e["bisher"]["kennung"])
+                if self._search(e["zitat"], d.text, d.representation):
+                    out.append(f"Hinweis zu Nr. {e['nr']}: Die neue Regel steht wörtlich schon im bisherigen Recht. Ist das "
+                               "wirklich die Fassung vor der Änderung?")
         return out
 
     def sound(self, entries) -> dict[int, dict]:
@@ -431,13 +470,16 @@ class Reading(Dated):
 
     def rested(self, entries) -> list[Document]:
         """What an answer about these entries rests on: the documents they quote and every version of the law, for
-        "first in" is a statement about all of them."""
-        cited = {d.kennung for d in self.cited(entries)}
-        return [d for d in self.documents.values() if d.kennung in cited or d.role == "version"]
+        "first in" is a statement about all of them; every earlier law too if one says that it was not found."""
+        cited, roles = {d.kennung for d in self.cited(entries)}, {"version"}
+        if isinstance(entries, list) and any(isinstance(e, dict) and isinstance(e.get("bisher_fehlt"), dict)
+                                             and not before(e) for e in entries):
+            roles.add("recht")
+        return [d for d in self.documents.values() if d.kennung in cited or d.role in roles]
 
     def cited(self, entries) -> list[Document]:
         """The documents the entries quote, each once."""
-        items = [i for e in entries if isinstance(e, dict) for i in (e, e.get("erstmals")) if isinstance(i, dict)] \
+        items = [i for e in entries if isinstance(e, dict) for i in (e, e.get("erstmals"), *before(e)) if isinstance(i, dict)] \
             if isinstance(entries, list) else []
         names = {i["kennung"] for i in items if isinstance(i.get("kennung"), str)}
         return [d for kennung, d in self.documents.items() if kennung in names]
@@ -496,12 +538,14 @@ class Reading(Dated):
         if e.get("pruefung", "offen") not in CHECKED:
             out.append("unbekannter Prüfvermerk")
         stray = [f for f in ("position_nr", "regelung_nrn", "ergebnis") if kind != "abgleich" and e.get(f)]
-        stray += [f for f in ("begruendung_nr", "erstmals") if kind != "regelung" and e.get(f) is not None]
+        stray += [f for f in ("begruendung_nr", "erstmals", "bisher", "bisher_fehlt") if kind != "regelung" and e.get(f) is not None]
         stray += ["zitat"] if kind not in QUOTED and e.get("zitat") is not None else []
         if stray:
             out.append(f"gehört nicht zu diesem Typ: {', '.join(stray)}")
         if kind in QUOTED:
             out += self._quote(e, "Zitat")
+            if kind != "regelung" and (d := self.documents.get(e.get("kennung"))) and d.role == "recht":
+                out.append("bisheriges Recht wird nur bei einer Regelung unter „bisher“ zitiert")
         if kind in POSITIONS:
             out += self._position(e)
         if kind == "regelung":
@@ -565,10 +609,42 @@ class Reading(Dated):
             out.append("datum ist kein Datum JJJJ-MM-TT")
         return out
 
+    def _before(self, e: dict) -> list[str]:
+        """What stands against what a rule says of the law before it. Saying nothing of it is no fault."""
+        old, missing = e.get("bisher"), e.get("bisher_fehlt")
+        if old is None and missing is None:
+            return []
+        if old is not None and missing is not None:
+            return ["bisher und bisher_fehlt schließen sich aus"]
+        if old is not None:
+            return self._evidence(old, "bisher", QUOTE_FIELDS, "recht")
+        if not isinstance(missing, dict) or not isinstance(missing.get("art"), str) or missing["art"] not in MISSING:
+            return ["bisher_fehlt braucht als art: " + ", ".join(MISSING)]
+        role = MISSING[missing["art"]]
+        if role:
+            return self._evidence(missing, "bisher_fehlt", QUOTE_FIELDS | {"art"}, role)
+        sought = missing.get("gesucht")
+        if set(missing) != {"art", "gesucht"} or not isinstance(sought, str) or not sought.strip():
+            return ["bisher_fehlt: „nicht_gefunden“ nennt unter gesucht, womit gesucht wurde, und sonst nichts"]
+        if any(sign in sought for sign in _NOT_IN_TEXT) or marks.opens_mark(sought):
+            return ["bisher_fehlt: gesucht enthält ein Zeichen, das im Bericht eine Marke wäre"]
+        return []
+
+    def _evidence(self, item, name: str, fields: frozenset, role: str) -> list[str]:
+        if not isinstance(item, dict) or set(item) != fields or not isinstance(item["kennung"], str):
+            return [f"{name} braucht genau: {', '.join(sorted(fields))}"]
+        wrong = self._quote(item, name)
+        d = self.documents.get(item["kennung"])
+        if d and d.role != role:
+            wrong.append(f"{name} wird hier aus " + ("bisherigem Recht (R1, R2 …) zitiert" if role == "recht" else
+                                                      "einer Fassung oder Begründung des Falls (T1, T2 …) zitiert"))
+        return wrong
+
     def _rule(self, e: dict, by: dict) -> list[str]:
         out, first = [], e.get("erstmals")
         if e.get("begruendung_nr") is not None and by.get(e["begruendung_nr"], {}).get("typ") != "vorgang":
             out.append("begruendung_nr nennt keinen Vorgang mit Zitat")
+        out += self._before(e)
         d = self.documents.get(e.get("kennung"))
         if d and d.role != "version":
             out.append("eine Regelung wird aus einer Fassung des Gesetzes zitiert")

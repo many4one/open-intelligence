@@ -115,7 +115,7 @@ NAV = (("Übersicht", "/", ("/",)), ("Fälle", "/faelle", ("/faelle", "/fall/", 
        ("Organisationen", None, "Phase C"),
        ("Offene Prüfungen", "/pruefungen", ("/pruefungen",)), ("Artikel", "/artikel", ("/artikel", "/fliesstext/")),
        ("Dossiers", "/dossiers", ("/dossiers",)), ("Sammlungen", "/sammlungen", ("/sammlungen", "/sammlung/")),
-       ("Buchprojekte", None, "Phase C"),
+       ("Buchprojekte", "/buecher", ("/buecher",)),
        ("Exporte", "/exporte", ("/exporte",)))
 _ENV = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"),
                    autoescape=select_autoescape(["html", "j2"]))
@@ -306,7 +306,9 @@ def _way_to_text_job(request: Request, message: str) -> dict | None:
 
 # Free text a refused form carried, shown again on the error page so that nothing typed is lost.
 KEPT_FIELDS = {"body": "Text", "text": "Text", "note": "Notiz oder Begründung", "quote": "Zitat",
-               "purpose": "Zweck", "vorschrift": "Vorschrift", "frage": "Frage", "wunsch": "Wunsch"}
+               "purpose": "Zweck", "vorschrift": "Vorschrift", "frage": "Frage", "wunsch": "Wunsch",
+               "worum": "Worum geht es?", "notiz": "Was fehlt noch?", "untertitel": "Untertitel", "leitfrage": "Leitfrage",
+               "kurz": "Kurzform", "voll": "Vollständige Angabe"}
 
 
 def _back_path(request: Request) -> str | None:
@@ -490,8 +492,12 @@ async def home(request: Request):
     ctx, cases, knowledge = _stores(request.app.state.config)
     rows = cases.list()
     counts = knowledge.claim_counts()   # the numbers alone: no claim is read for this page (K3a)
+    earlier = cases.prior_law_counts()
     for row in rows:
         row["claims"] = counts.get(row["name"], 0)
+        if count := earlier.get(row["name"]):       # kept as hints, shown as what they are (``Member.shown_role``)
+            hints = row["members"].pop("hint", count) - count
+            row["members"] |= {"recht": count, **({"hint": hints} if hints > 0 else {})}
     return _page(request, "cases.html.j2", cases=rows, label=ctx.label, other=counts.get("", 0))
 
 
@@ -523,7 +529,7 @@ async def case_page(request: Request):
     # newer version of it
     shown = cases.members_shown(name, authority=knowledge.authority, members=listed_members)
     newer = versions.newer_shown(cases, shown, authority=knowledge.authority)
-    members = [{**s.as_dict(), "key": keys.get((m.sha256, m.pointer), ""), "method": m.found_by.method.value,
+    members = [{**s.as_dict(), "role": m.shown_role, "key": keys.get((m.sha256, m.pointer), ""), "method": m.found_by.method.value,
                 "review": reviews.get(m.id), "state": member_state(m, reviews.get(m.id)),
                 "newer": newer[m.id].as_dict() if m.id in newer else None, "mark": s.mark}
                for s in shown for m in (s.member,)]
@@ -883,6 +889,7 @@ def create_app(config: Config) -> Starlette:
     from open_intelligence.redaktion.sharing import routes as sharing_routes
     from open_intelligence.redaktion.collections import routes as collection_routes
     from open_intelligence.redaktion.asking import Offers, routes as asking_routes
+    from open_intelligence.redaktion.books import routes as book_routes
     from open_intelligence.redaktion.editor import routes as editor_routes
     from open_intelligence.redaktion.orders import routes as order_routes
     from open_intelligence.redaktion.writing import routes as writing_routes
@@ -900,7 +907,7 @@ def create_app(config: Config) -> Starlette:
               Route("/aussage/{id:nr}/freigeben", release_text, methods=["POST"]),
               Route("/aussage/{id:nr}/ersetzung-beenden", end_supersession, methods=["POST"]), *source_routes(),
               Route("/textfassung/{id:nr}", text_page), *writing_routes(), *topic_routes(), *research_routes(), *sharing_routes(), *collection_routes(), *order_routes(),
-              *asking_routes(), *editor_routes(),
+              *asking_routes(), *editor_routes(), *book_routes(),
               Mount("/skript", app=StaticFiles(directory=Path(__file__).parent / "skript"), name="skript"),
               Mount("/kern", app=StaticFiles(directory=pages.KERN_DIR), name="kern")]
     app = _App(routes=routes, middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS),

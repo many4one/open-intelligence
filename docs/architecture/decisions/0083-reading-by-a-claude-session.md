@@ -62,6 +62,14 @@ being sent it. Changes none of them. Independent of the writer and checker of AD
    version, a lost mark, a new web address or a quote without an entry is refused. The page shows the new version with the
    additions marked; a person adopts or leaves it as a whole. If the article went on meanwhile, the order waits again.
 
+9. **What the law said before** (addendum of 31 December 2026). A rule may name the earlier wording (`bisher`, a quote of a
+   document held as earlier law, ADR-084) or why there is none (`bisher_fehlt`: new, no law before, elsewhere, not found), never
+   both. "No law before" needs a quote of the draft or its reasons that says so; neither the program nor the guide concludes it
+   from a new paragraph. Results without either stay valid and are shown as not recorded. Earlier law has keys of its own (R1, R2 …),
+   is quoted there and nowhere else, and is subject to every rule above: it is decided, recorded, covered and
+   hidden like the other documents, and the tray keeps its places only. That a quote is the text the new rule replaced is the
+   session's statement; code does not check it.
+
 ## Consequences
 
 - **Weaker than an API request:** the program proves what it handed out, for which originals and when. It does not
@@ -74,6 +82,8 @@ being sent it. Changes none of them. Independent of the writer and checker of AD
 - A hidden wording deleted for good with its original can no longer be compared with anything. What was written in the
   case until then (questions, results, an article begun before) may still hold it: it stays covered and goes to no
   session. What is written later is compared with the wordings that are left, so new orders work again.
+- A report on notes for which no document could be read holds only their numbers and that nothing is stored. It rests on no
+  document, so it is not recorded.
 - A document without a stored text version is counted as unreadable; no text is gained during a reading.
 - Hidden wording in a text is recognised in its own original only, as everywhere else. What a session puts in
   its own words, or quotes without quotation marks, cannot be recognised as a quote.

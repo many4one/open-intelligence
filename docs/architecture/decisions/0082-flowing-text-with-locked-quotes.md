@@ -181,3 +181,199 @@ the preview and collections go on refusing a flowing text.
   again.
 - **Limits.** Sources outside every case are not checked against blocks. No schema step; `paket.json` has a format name with a
   version, and a change of meaning gets a new one.
+
+## Addendum of 30.12.2026: quotes at the notes
+
+The owner approved stage 1 of [the plan](../../plan-zitate-an-fussnoten.md) with „Ja, Stufe 1 bauen“. A quote can hang on a
+line of the list of sources as the mark of a verbatim claim: `12. [Name](https://…) [[A340]]`. No schema step.
+
+- **Rule.** Such a quote comes from a document stored under the address of its line, or that a case holds with this address
+  (`knowledge/flownotes.py`). Saving, release and package refuse another one. Every rule of a locked quote applies as before.
+- **Blocks.** Every document stored under the address of a source, in a case or in none, is now asked for blocks and share
+  rules at release and package. This replaces the limit of 29.12.2026 that sources outside every case are not checked. A
+  document that is not stored cannot be checked. So is every other web address of the text: of a note, of a link, or on a line of
+  the list that is not written as a source.
+- **Who hangs them.** A Claude session names quotes; `lesung_cli zitate` finds them word for word, says which are missing and
+  why, and stores them only when told, as one new version with unchanged text. The release of the version before does not
+  carry over.
+- **Writing.** The marks are taken out before a person sees or edits the text and put back when it is saved: by the
+  address with its page, then by the number if only the page of the document changed. A line that cannot be assigned any
+  more is refused; a source taken out is reported with its quotes. Two lines with the same name and address are told apart by
+  their number alone.
+- **Not said.** The window beside a note states that the passage stands in the original and that the program does not check
+  whether it supports the sentence.
+- **Limits.** Text behind elements that open on a click (FAQ pages) is not in the stored text. The addresses are read in one
+  pass over the store, about 0.3 s for 100,000 documents.
+
+### Stage 2
+
+The owner approved stage 2 with „Ja, Stufe 2 bauen“ (30.12.2026).
+
+- **A hidden quote hides only itself.** This changes a protection rule, for showing only: the line of a source whose quote is
+  blocked is shown with its name and address, never with the wording. The line stays hidden as before if the name or the
+  address repeats hidden wording, or if a document under the address or behind the quote is blocked, may not be read now or
+  cannot be checked. A blocked text version of the document counts as the document. Everything else asks the
+  strict rule as before: a hidden quote stops saving, release, package and requests to a model, comments and proposals on the
+  line stay hidden, and a working copy leaves the whole line out.
+- **Taking a quote out.** One press saves a new version without the named quotes, together with what was typed. The source
+  stays; the version before keeps the quote.
+- **Models and sessions.** The list of the sources and the quotes that hang on it alone are not given to a model. No answer may
+  change that list (rule W5). The protection decision still covers every quote the text cites.
+- **Reading together.** The operations of one page share an open connection (`KnowledgeStore.reading_together`), and hidden
+  quotes are asked for in one question. No check is left out, and a connection is not handed on after an error or after writing.
+- **Print and comparison.** The printed list keeps its numbers. The comparison of versions says how many quotes came to a source
+  or went, and shows no mark.
+
+### Stage 3
+
+The owner approved stage 3 with „Gleich Stufe 3 bauen“ (30.12.2026).
+
+- **One call makes the article** (`lesung_cli artikel`, `knowledge.flowbuild`). A session gives a draft with marks like
+  `{frist}` and a file with the sources and the quotes behind the marks. The program looks up every quote as in stage 1, sets
+  the numbered notes (one per source and page), the pages and the list of sources, and hangs the quotes on it.
+- **All or nothing.** A quote that is not found, stands on several pages or cannot be checked, and a mark without an entry stop
+  the article. A mark without a quote is a mere pointer and is named as one. What the text can be refused for without its
+  quotes is asked before the first claim is stored.
+- **Two days for a paper of the register of lobbyists**, both in the name of the source. The day in the paper is given by the
+  session and must stand in the stored text outside hidden places. A day hidden in one stored copy is not taken from another, and
+  if a copy may not be read, no day is taken. The program does not check that it is the day of the paper.
+  The day it was sent comes from the register entry a case holds; without one, or if entries disagree, none is named.
+- **A new version** follows the version named with `--artikel-version`. It is refused if a sentence the author wrote or a quote
+  she put in is missing from the draft, or if words of a conversation are new or changed. What is hers is
+  read from each version she saved against the one before it, so an undo counts. Her own fields for search engines, also one she
+  took out, and the part on what was checked are kept; the notes in that part get the numbers of now. The report names how many
+  sentences she struck out come back, which quotes she took off a source hang on it again,
+  how many quotes of conversations go, source lines she wrote that go, and fewer quotes.
+- **Words of a conversation** (`flowtext.interview_quotes`) now include the paragraph after a line that ends with who speaks and
+  a colon. This makes the rule stricter wherever it is asked, also for texts a model rewrites.
+- **Hidden wording** in the draft or in a name stops the article at the look, without saying where or what. Before storing,
+  everything is looked at once more; if anything changed since the answer, nothing is stored.
+- **Origin.** The version is stored as imported, with the tools of the session, so none of its sentences counts as the author's.
+- **Limits.** The names of the other sources are the session's words and are not compared with the document. Of a paper whose PDF
+  is not stored, the text of the register is read; its notes name no page.
+
+### The licence (31.12.2026)
+
+The owner asked for a licence per article (31.12.2026).
+
+- **A choice of a person**, one of `alle-rechte`, `cc-by-nc`, `cc-by`. The page shows `alle-rechte` as chosen until she
+  chooses another (her wish of the same day); a free licence is never assumed. A release for denkgut.eu that names none is refused.
+- **Bound by the release**, as the pictures are (`binding`, no schema step). Another licence is a new release of the same version. A
+  choice for a draft is an event of its version that leaves the status as it is; the last choice is shown for the next
+  version and must be named again with its release, so a way that does not show it cannot release for denkgut.eu.
+- **In the package** as `lizenz`, behind `LICENCE_IN_PACKAGE`; on since denkgut.eu reads the field (31.12.2026).
+- **What was released or handed out before** stays valid; only a new package asks for a licence.
+
+### Series and topic (31.12.2026)
+
+The owner asked to choose the series and the topic of an article in the Redaktion, and to add topics herself.
+
+- **No part of a version, and no release binds them.** They sort an article in on the public site and say nothing about its use, so
+  they can change after a release. The package takes what is chosen when it is made.
+- **Beside the store**, in `einordnung`, like the pictures: one small file per article, one per added topic. No schema step. The
+  added topics are offered in every workspace of the store; a name that repeats wording hidden in the workspace is refused.
+- **A later block or deletion does not reach these files.** While wording is blocked (in the workspace, or everywhere if
+  it is public), a name that repeats it is not offered or shown there and stops the package, and a package handed out is named as
+  affected. The comparison starts at 20 characters, as for every field. Another workspace does not know that block: it offers the
+  name and hands it out, as it would if it were typed by hand. After a deletion nothing is left to compare with, so the name is
+  offered and goes out until a person chooses another.
+- **One list.** A name that differs only in case, signs, the order of its words or „und“ is refused, and the one there is named. So is
+  the name of a form of the public site (Brief, Kompakt, Analyse, Dossier, Sachbuch), which would refuse the package.
+- **Not required.** What is missing is a hint of the package, never an obstacle.
+- **In the package** as `reihe` and `thema`, behind `FILING_IN_PACKAGE`; on since denkgut.eu reads them (31.12.2026).
+
+### The dossier an article is a part of (31.12.2026)
+
+The owner asked to enter the title, the link and the introduction of a dossier in the Redaktion instead of a file of the public site.
+
+- **Kept once**, in `einordnung/dossiers/<address>.json` beside the store, offered in every workspace like the topics. The article
+  keeps only the address and its number. No schema step; no release binds them.
+- **The link never changes**, because released parts point to it; so a new dossier is shown once more before it is kept. Title,
+  introduction and number can change, and a package takes them as they are when it is made.
+- **Only in the series „Dossier“.** Another series sets the choice aside without losing it.
+- **Hidden wording** is treated as for a topic, in the title, the introduction and the link (also read as words), with the same limits.
+  A link has no umlaut, „ß“, accent, punctuation or hyphen of its own; wording with one of these inside is not recognised in it.
+- **Not required.** A missing dossier or a number given twice in the workspace is a hint of the package, never an obstacle.
+- **In the package** as `dossier`, behind `DOSSIER_IN_PACKAGE`; on since denkgut.eu reads the field (31.12.2026).
+
+### The reading before a release (31.12.2026)
+
+The owner wants finished articles and no review of single passages. So a Claude session that did not write the text reads every
+sentence against its sources; `lesung_cli gegenpruefung` gives it the places and files its verdicts.
+
+- **Information, no lock.** The page says above the release button whether this version was read and what is open. A release never
+  depends on it, and there is nothing to decide there. A verdict is semantic support as a model judged it: not confirmed by a person, and
+  no statement that a sentence is true.
+- **What the session sees** is decided and recorded for the draft as a whole, by the rule for a draft that goes to a model
+  (`Articles.model_subject`), then checked for hidden wording of any length. So only a draft can be read, and an article that ever used
+  a claim that is hidden now is refused, as for a research order. What stands around a quote is shown without hidden places, or not at all.
+- **Kept beside the store**, in `gegenpruefung`, one file per article; no schema step. Per place a mark (HMAC with a salt of the
+  file) of its words, the names and addresses of its sources and the claims there with their evidence state, with verdict, reason, proposal,
+  who, when and version. Of the same words twice, also what stands beside them. One filing at a time (a lock file in the folder).
+  A place with a known mark is unchanged; one that is gone does not count. A file that is not what the program writes counts as no reading.
+- **Reasons and proposals** that repeat hidden wording are refused, and covered on the page if the block came later.
+- **Limits.** The program cannot know whether another agent than the writer read, or whether it read at all. Wording in a
+  reason or a proposal is not reached by a deletion; it is covered on the page only while the program knows of it. The salt lies in the file:
+  whoever has the file can still test a guess against a mark, as against the SHA-256 of the version kept there. An unchanged sentence keeps its verdict when the
+  sentence beside it changes. The lines of the list of the sources and the locked quotes are no places of their own; other text under that
+  heading is. If the quote behind a claim is replaced between the reading and the filing, the version stays the same and the verdict is kept for the new quote.
+
+### Book projects (1.1.2027)
+
+The owner wants to see in one place which texts belong into a book, in which order, and what is still missing. Plan: [plan-buchprojekte.md](../../plan-buchprojekte.md).
+
+- **An outline, no text and no rule of its own.** `knowledge.books.Books` keeps title, subtitle, question and, per chapter, a working title,
+  what it is about, what is missing, a number of pages and the `uid` of its article, and of a second one if it has a version for the site. A chapter is a flowing text like any other: written,
+  read against its sources, released and handed out on the page of its article. Nothing here releases, locks or hands out anything.
+- **How far a chapter is** is worked out whenever the page is opened, from `Articles.approval`, the reading before a release and the packages made. A
+  release that cannot be checked now is said as such, never as released. A picture changed after the release is told on the page of the article only.
+- **Beside the store**, in `einordnung/buecher/<workspace>`, one file per book; no schema step. Unlike a dossier, a book is seen only in its
+  workspace. Every change names the state its page showed and is refused if the book changed meanwhile. Taking a chapter out never deletes an
+  article.
+- **Hidden wording** is treated as for a dossier, in every typed field, with the same limits (compared from 20 characters; nothing to compare
+  with after a deletion). So the file keeps since when the words of the book and of each chapter stand. Words older than a deletion that nobody can
+  compare any more go into no order and no new heading until the person says that they were read again.
+- **A text for the book only** has a title that begins with „Buch:“; the public site refuses it by that title. Its release still names the purpose
+  „Veröffentlichung auf denkgut.eu“. If the mark is missing from a chapter made here, the page warns; it does not stop the release.
+- **A chapter made here** holds its heading and its address and names the program as its tool, so its heading does not count as the author's own words.
+- **Reading and printing** show all chapters as their articles stand now, drafts too: a working view, no released edition. Handing out a whole
+  book: next section.
+- **For the book alone, or with a version for the site.** The two are articles of their own; neither follows the other when it changes. An
+  article written for the site can also stand in the book as it is.
+- **Research** (ADR-083): a button puts an order for the text of a chapter into the tray, made of what was typed for the book and the chapter,
+  by the rules of every order for an article. If there is no text, one with only its heading is made first, after the order was checked. The result is a
+  new version that the person takes or leaves. One open order per text. A session reads only the case named; it names missing sources
+  before it writes.
+- **Not a collection** (ADR-078): a collection orders finished, released versions and its export promises a review of every passage, so it takes no
+  flowing text.
+
+### Handing out a book (1.1.2027)
+
+The owner wants a printed book made from a book project without anyone typing chapters or sources again, and wants to say how long it may get, for
+every page costs money. Format: [denkgut-buch.md](../../denkgut-buch.md).
+
+- **A new folder, no new rule.** `knowledge.bookexport.Editions` belongs to way 1 (exports). Every chapter has to be released and needs a package that holds
+  now; a missing one of a text for the book only is made first, as its own button would. An article of the site is named with its version and
+  package, not copied. Then the whole goes through the staging and one decision (`subjects.BookSubject`) in which every chapter is asked again, under the locks of
+  the release. The release of a chapter keeps its purpose; the button is the person's decision to print these versions.
+- **Noted in the file of the book** (`ausgaben`, the last ones), not in the database: no schema step. The page says whether the book still is what was handed out.
+- **Sources as in a printed book.** One footnote to a paragraph, at the foot of its page (owner, 1.1.2027: notes at the end of the book, one to nearly every sentence, are too many and
+  nobody can read them). It stands where the last note of the paragraph stood and names each source of the paragraph once with all its places, so no
+  source and no place is lost. Lost is which sentence a source belongs to, and that one of several notes meant the whole paper; the site keeps both. Every source stands once in full in one list. An address is printed only if the source has no
+  fixed number. Names, pages and paragraphs are worked out by rules from the list of sources of the articles; a person can correct each. The paragraph
+  an article names wins; if its quote lies in another one, the person is told. Paragraphs the program worked out and pages whose printed number it did not find are listed for the person; a printed number it did find is not. Nobody checked them. Typed words are treated like those of a book: hidden wording covers
+  or stops them, and words older than a deletion have to be read again.
+- **Length is an estimate** (`booklength`), worked out from the measures of the typesetting and fitted to three typeset chapters. Front matter, footnotes, sources
+  and the empty pages of the press count. The longest chapter compared with what it has now gives first; tables, pictures, and two fifths of the running text stay.
+- **Shortening is an order** in the tray (ADR-083), one per chapter, by the rules of every order for an article. The result is a proposal. A released text
+  for the book gets a draft of the same words first, because only a draft goes to a session; the released version stays.
+- **An article of the site is never shortened for the book.** The chapter gets a text of its own, and the article becomes its version for the site.
+  The copy names the version it was made of (`Articles.copy`), and everything that depends on the past of a text follows that name: what the author wrote
+  herself, every quote the text ever used, the runs of a model, and how old its words are. So a block or a deletion counts for the copy as for the article,
+  also one that comes later. An article with results of an earlier order is refused, because blocks on their quotes are enforced through its own orders.
+- **Shortening brings nothing new.** The answer to an order to shorten comes back with an empty list of entries, and only if it is shorter, cites nothing
+  new, brings no address and no new number in digits, and leaves every unchanged sentence its
+  notes; a note that now stands at another sentence of its paragraph is named on the page. Whether the cuts changed the meaning is not checked by the program: the page names every sentence that is
+  worded anew, says that nobody compared it with the sources, and shows the old paragraphs.
+- **One address, one source**, unless a text gives one file two names: then it holds two papers, and they stay two. If two chapters name one source
+  differently, one name is printed and the person is asked to check that it is the same source.

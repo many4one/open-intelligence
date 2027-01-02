@@ -8,7 +8,7 @@
 <p><span class="status status-offen">KI-Antwort, von niemandem geprüft</span> {{ kept.modell }} · {{ m.day(kept.am[:10]) }}</p>
 {% for p in parts %}{% if p is none %}<p class="muted">{{ hidden }}</p>{% else %}
 <p>{{ p.text }} ({% for n in p.nr %}<a href="{{ base }}/nr/{{ n }}?ergebnis={{ kept.ergebnis }}">Nr.&nbsp;{{ n }}</a>{% if not loop.last %}, {% endif %}{% endfor %})</p>
-<details{% if text %} open{% endif %}><summary>Zitate dazu</summary>{% for row in p.rows %}{% if row.zitat %}<p class="muted">Nr. {{ row.nr }}{% if row.wer %} · {{ row.wer }}{% endif %}</p>{{ m.quote(row, base, kept.ergebnis, text) }}{% else %}<p class="muted">Nr. {{ row.nr }}: {{ row.aussage }}</p>{% endif %}{% endfor %}</details>{% endif %}
+<details{% if text %} open{% endif %}><summary>Zitate dazu</summary>{% for row in p.rows %}{% if row.zitat %}<p class="muted">Nr. {{ row.nr }}{% if row.wer %} · {{ row.wer }}{% endif %}</p>{% if row.bisher and row.bisher.art %}<h3>Bisher</h3>{{ m.before(row, base, kept.ergebnis, text) }}<h3>{{ m.new(row) }}</h3>{% endif %}{{ m.quote(row, base, kept.ergebnis, text) }}{% else %}<p class="muted">Nr. {{ row.nr }}: {{ row.aussage }}</p>{% endif %}{% endfor %}</details>{% endif %}
 {% else %}<p>Aus den gesendeten Einträgen ließ sich die Frage nicht beantworten.</p>{% endfor %}
 {% if kept.offen is none %}<p class="muted">{{ hidden }}</p>{% elif kept.offen %}<p><strong>Offen geblieben:</strong> {{ kept.offen }}</p>{% endif %}
 {% endblock %}

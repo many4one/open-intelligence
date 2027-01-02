@@ -10,6 +10,7 @@ Every rule lives in the domain modules; this module only reads the form and show
   quote can be verified in; the same file stored before is named with the result, only where the library
   would show it (``library.shown_copies``), with what the new copy means for passing on
   (``ImportResult.passing_on_change``);
+- documents from internet addresses (ADR-084): ``cases.addresses`` (approval of the shown list, fetching, storing);
 - adding it to a case: ``CaseStore.add`` (a confirmed member, found by hand);
 - its text version and its search index, as a background job: ``KnowledgeStore.prepare_text`` and
   ``documents.service.process`` (local extraction; Docling and OCR only where they are installed); both are
@@ -42,11 +43,12 @@ from starlette.routing import Route
 from open_intelligence.acquisition.common import LOCAL_FILE
 from open_intelligence import cli_common
 from open_intelligence.acquisition.imports import QUOTABLE, ImportRefused, import_original, passing_on_change
+from open_intelligence.cases import addresses
 from open_intelligence.cases.store import CaseError, CaseStore, FoundBy
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import PUBLIC
-from open_intelligence.data import protection
+from open_intelligence.data import addresses as stored_addresses, protection
 from open_intelligence.documents import service
 from open_intelligence.documents.chunking import ChunkConfig
 from open_intelligence.documents.extract import ExtractionConfig
@@ -101,7 +103,7 @@ def _memberships(cases) -> dict[str, list[dict]]:
     for case in cases.list():
         for member in cases.members(case["name"]):
             entry = {"name": case["name"], "title": case["title"], "status": member.status, "member": member.id,
-                     "role": member.role}
+                     "role": member.shown_role}
             if entry not in found.setdefault(member.sha256, []):
                 found[member.sha256].append(entry)
     return found
@@ -205,17 +207,21 @@ def _state(request, ctx, knowledge, retrieval, *, failures: bool = False) -> dic
 
 def _external_ai(ctx, config: Config, holder, retrieval) -> dict:
     """Whether external model processing of this original is allowed now: the one central decision, asked
-    as for a run the operator opted in to (level of this workspace, stored and current rules)."""
+    as for a run with Claude the operator opted in to (level of this workspace, stored and current rules).
+    ``only_claude``: the address of a copy is reserved against every other service (ADR-084)."""
     asking = cli_common.operator_authority(config.actor, {Operation.READ, Operation.EXTERNAL_PROCESS})
     stored = bool(retrieval.restrictions and Operation.EXTERNAL_PROCESS in retrieval.restrictions.allowed_operations)
     try:
-        # Asked of the one decision (ADR-079), for an endpoint that is neither local nor listed: the level,
+        # Asked of the one decision (ADR-079), for an endpoint that is not local: the level,
         # the blocks and every stored copy of these bytes. It permits nothing; a request is decided when sent.
         protection.examine_model_request(ctx, asking, protection.originals_subject([retrieval.sha256]),
-                                         protection.ModelEndpoint("https://external-model.invalid/v1"), env={})
+                                         protection.ModelEndpoint("https://api.anthropic.com/v1"), env={})
+        only_claude = any(stored_addresses.reserved(ctx, copy, authority=asking) is not None
+                          for store in ctx.readable() if store.exists()
+                          for copy in store.list(authority=asking, sha256=retrieval.sha256))
     except StoreError as error:
         return {"allowed": False, "reason": german(str(error.detail or error)), "stored": stored}
-    return {"allowed": True, "reason": "", "stored": stored}
+    return {"allowed": True, "reason": "", "stored": stored, "only_claude": only_claude}
 
 
 def _start(request, config: Config, retrieval):
@@ -324,6 +330,8 @@ async def sources_page(request: Request):
                  page=page, pages=pages,
                  address="/quellen?" + urlencode(kept) + ("&" if kept else ""),
                  limit=library.SEARCH_LIMIT,
+                 fetched=[{**c, "failed": [a for a in addresses.attempts(cases, c["name"]) if not a["ok"]]}
+                          for c in cases.list()] if ctx.is_private else [],
                  max_mb=MAX_UPLOAD_BYTES // 1_000_000)
 
 
@@ -355,11 +363,48 @@ def _same_file(knowledge, done, workspace: str | None) -> str:
     return text
 
 
+def _fetch_addresses(request, config: Config, ctx, cases, form):
+    """First the whole list with where each document will lie, then, with the approval of exactly this list, the
+    job that fetches it (``cases.addresses``, which checks the approval itself)."""
+    if not ctx.is_private:
+        raise InputError(REFUSED["public_area"])
+    case = str(form.get("fall", "")).strip()
+    if not case:
+        raise InputError("Bitte einen Fall wählen: Die geholten Dokumente und die Liste der Fehler gehören zu ihm")
+    title = cases.get(case)["title"]
+    order = addresses.order(case, str(form.get("adressen", "")).splitlines(), private=form.get("privat") == "ja")
+    given = str(form.get("freigabe", ""))
+    if given != order.approval(ctx.scope):
+        return _page(request, "addresses.html.j2", order=order, title=title, entries=addresses.shown(ctx, order),
+                     approval=order.approval(ctx.scope))
+
+    def work(progress):
+        job_ctx, _, job_knowledge = _stores(config)
+        return {"results": addresses.collect(job_ctx, cli_common.context(config.store, None), job_knowledge, order,
+                                             approval=given, actor=config.actor, progress=progress)}
+    try:
+        job = request.app.state.jobs.start("addresses", f"adressen:{case}", "", 0, work)
+    except RuntimeError:
+        raise InputError("für diesen Fall werden gerade schon Adressen geholt; bitte warten") from None
+    return _back(f"/quellen/auftrag/{job.id}", "Liste freigegeben")
+
+
+def _addresses_job(request, job):
+    case = job.slug.split(":", 1)[1]
+    if job.error is not None:
+        return _error(request, f"Das Holen brach ab: {german(str(job.error))} Was schon geholt war, ist gespeichert; die "
+                               "Liste des Falls unter „Quellen“ zeigt es.", back="/quellen")
+    return _page(request, "addresses_job.html.j2", job=job, case=case,
+                 results=[] if job.running else job.result["results"])
+
+
 @_guarded
 async def upload(request: Request):
     config: Config = request.app.state.config
     ctx, cases, knowledge = _stores(config)
     form = await request.form()
+    if "adressen" in form:      # the other way in on this page: documents from internet addresses (ADR-084)
+        return _fetch_addresses(request, config, ctx, cases, form)
     file = form.get("datei")
     if file is None or not hasattr(file, "read"):
         raise InputError("Datei fehlt")
@@ -414,6 +459,8 @@ async def catch_up(request: Request):
 @_guarded
 async def import_job(request: Request):
     job = request.app.state.jobs.get(request.path_params["id"])
+    if job is not None and job.kind == "addresses":
+        return _addresses_job(request, job)
     if job is None or job.kind != "import":
         return _error(request, "Dieser Auftrag ist nicht bekannt (vielleicht wurde die Redaktion neu gestartet). "
                                "Eine hochgeladene Datei bleibt gespeichert; was ihr noch fehlt, zeigt ihre Seite unter "

@@ -23,6 +23,15 @@ FORMS = ("bericht", "analyse", "kurzfassung", "feature", "reportage", "portraet"
          "kolumne", "glosse")
 OPINION_FORMS = frozenset({"kommentar", "kolumne", "glosse"})
 OPINION_LINE = "Meinung der Autorin"
+PUBLIC_PURPOSE = "Veröffentlichung auf denkgut.eu"
+# What others may do with a published text: the values as the package names them, the words a person chooses by. The page
+# shows the strictest one as chosen until a person chooses (the owner, 31.12.2026); a free one is never assumed.
+LICENCES = {"alle-rechte": "Alle Rechte vorbehalten. Andere dürfen nur zitieren.",
+            "cc-by-nc": "CC BY-NC 4.0. Übernehmen erlaubt, aber nicht gewerblich.",
+            "cc-by": "CC BY 4.0. Übernehmen erlaubt, auch gewerblich."}
+DEFAULT_LICENCE = "alle-rechte"
+FREE_LICENCES = frozenset({"cc-by-nc", "cc-by"})
+FREE_LICENCE_NOTE = "Eine einmal veröffentlichte freie Lizenz lässt sich nicht zurücknehmen."
 HINT_KINDS = ("abweichung", "ohne_beleg", "rechtschreibung", "kritik")
 SEPARATOR = "---"
 _HINT = re.compile(r"Hinweis \(([a-z_]+)\): (.+)")
@@ -32,6 +41,7 @@ _HINT = re.compile(r"Hinweis \(([a-z_]+)\): (.+)")
 _ATTRIBUTED = re.compile(r"(?:[—–―]|(?<!-)--+(?!-)|(?<=\s)-(?=\s))\s*(?:[^—–―|]{0,80}?\w[^—–―|]{0,80}?\s*[,(]\s*|"
                          r"[^\W\d_a-zäöüß][\w.'’-]*(?:,|\s+(?:(?:von|van|zu)\s+(?:de[rnm]?\s+)?|de\s+)?[^\W\d_a-zäöüß])"
                          r"[^—–―|]{0,120}?\b)\d{4}-\d{2}-\d{2}")
+_SPEAKS_NEXT = re.compile(_ATTRIBUTED.pattern + r"[)\s]*:\s*$")     # who says what the next block holds
 # A passage label at the end of a line (``articles.LABEL``).
 LABEL = re.compile(r"(?<!\s)\s*\{:\s*\.([a-zäöü_]+)\s*\}\s*$")
 _INTERVIEW = re.compile(r"— (?P<name>.+), (?P<day>\d{4}-\d{2}-\d{2})")
@@ -49,6 +59,22 @@ def form_of(parser: str | None) -> str | None:
     any other value is an ordinary article, which keeps the stricter rule (every passage reviewed)."""
     prefix, _, form = (parser or "").partition("/")
     return form if prefix == FLOW and form in FORMS else None
+
+
+def licence_name(licence: str) -> str:
+    """The name of a licence without what it allows, e.g. „CC BY 4.0“."""
+    return LICENCES[licence].partition(". ")[0]
+
+
+def licence_to_bind(given: str | None, purpose: str) -> str | None:
+    """The licence a release for ``purpose`` binds: the one named with it. An earlier choice never stands in for it, so
+    nobody releases under a licence they were not shown."""
+    if given and given not in LICENCES:
+        raise KnowledgeError("cannot approve: diese Lizenz gibt es nicht")
+    if not given and purpose == PUBLIC_PURPOSE:
+        raise KnowledgeError("cannot approve: Es ist noch keine Lizenz gewählt. Wähle auf der Seite des Artikels unter "
+                             "„Fertig?“, was andere mit dem Text tun dürfen")
+    return given or None
 
 
 def opinion_line(form: str | None) -> str | None:
@@ -232,11 +258,12 @@ def interview_quotes(body: str) -> list[str]:
     """What ``body`` gives to a person, each as one line: a block quote that is not one claim mark, and a whole
     paragraph, heading, list item or table row that holds an attribution (a dash, a name, a day JJJJ-MM-TT) or is marked as
     a quote inside; a paragraph that begins with an attribution goes with the
-    block before it, unless a colon follows the day. Not a model's to change. Words given
+    block before it, unless a colon follows the day; the block after one that ends so goes with it. Not a model's to change. Words given
     to a person in any other form are not recognised."""
-    found, before, taken = [], "", False
+    found, before, taken, next_too = [], "", False, False
     for quote, words in _blocks(body):
         plain = _plain(words)
+        named, next_too = next_too, _SPEAKS_NEXT.search(plain) is not None
         if (not re.fullmatch(r"\[\[A\d+\]\]", words)) if quote else (
                 plain.startswith((">", "＞")) or _ATTRIBUTED.search(plain)):
             if quote or not begins_with_speaker(words):
@@ -245,6 +272,9 @@ def interview_quotes(body: str) -> list[str]:
                 found[-1] += f" {words}"
             else:
                 found.append(f"{before} {words}".strip())
+            taken = True
+        elif named:                                     # the block before says who says this
+            found[-1] += f" {words}"
             taken = True
         else:
             taken = False

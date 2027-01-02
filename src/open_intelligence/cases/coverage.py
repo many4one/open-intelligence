@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 
 from open_intelligence.cases.store import CaseError, CaseStore, Method, Unreadable, left_out_note
+from open_intelligence.data import addresses
 from open_intelligence.documents import reuse
 
 SHINGLE = 5        # words per shingle
@@ -140,7 +141,8 @@ def build(store: CaseStore, name: str, authority) -> dict:
                      "rejected": sum(1 for m in sources if m.id in rejected),
                      "no_text": sum(1 for m in org["statements"] if m.role != "source")})
     rows.sort(key=lambda r: ([g for g, _, _ in GROUPS].index(r["group"]), r["name"].lower()))
-    searches = store.searches(name)
+    # addresses fetched for the case are no searches, and their list stays private to it (ADR-084)
+    searches = [s for s in store.searches(name) if s["source"] != addresses.PROVIDER]
     # computed as before; then the finished rows that name an original that may not be shown here now are left
     # out, every count stays (owner decision 6)
     hidden = store.not_shown([m.sha256 for m in register], authority=authority)

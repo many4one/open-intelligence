@@ -19,6 +19,7 @@ from starlette.routing import Route
 
 from open_intelligence.knowledge.articles import BASES, KINDS, Articles, front_matter, moves, tools_given
 from open_intelligence.knowledge.export import ExportError, Exporter
+from open_intelligence.knowledge.filing import Filing
 from open_intelligence.knowledge.flowexport import Packages
 from open_intelligence.knowledge.store import ARTICLE_LABELS, KnowledgeError
 from open_intelligence.redaktion.app import (PAGE_SIZE, Config, InputError, _back, _busy, _guarded, _number, _page,
@@ -441,10 +442,11 @@ async def export_page(request: Request):
     return await _export_view(request)
 
 
-def _exporter(config: Config, slug: str) -> Exporter:
-    """What puts this article out: the package for denkgut.eu for a flowing text (ADR-082), else the page."""
+def _exporter(config: Config, slug: str, licence: str | None = None) -> Exporter:
+    """What puts this article out: the package for denkgut.eu for a flowing text (ADR-082), else the page. ``licence``: the
+    one chosen on the page of a flowing text."""
     articles = _articles_of(config, reference=True)
-    return Packages(articles, config.order_dir.parent) if articles.flow_form(slug) else Exporter(articles)
+    return Packages(articles, config.order_dir.parent, licence=licence) if articles.flow_form(slug) else Exporter(articles)
 
 
 def _check(found: dict, number: int) -> dict:
@@ -478,6 +480,7 @@ async def release(request: Request):
     form = await request.form()
     number = _current(articles, slug, form)["number"]
     purpose = str(form.get("purpose", ""))
+    licence = str(form["lizenz"]) if "lizenz" in form else None
     folder = str(form.get("folder", "")).strip()
     if not _FOLDER.fullmatch(folder):
         raise InputError("Ordnername: Buchstaben, Ziffern, Punkt, Bindestrich, Unterstrich")
@@ -487,7 +490,7 @@ async def release(request: Request):
         raise InputError("der Ordner muss unmittelbar im Exportordner liegen (kein symbolischer Link nach außen)")
 
     def work(progress):
-        return _exporter(config, slug).export(
+        return _exporter(config, slug, licence).export(
             slug, target, purpose=purpose, actor=config.actor, number=number, progress=progress)
     return _start(request, "export", slug, purpose, number, work)
 
@@ -562,11 +565,19 @@ async def all_exports(request: Request):
 
 @_guarded
 async def dossiers(request: Request):
-    _, articles = _articles(request, reference=True)      # whether a release still holds asks for it
+    """The dossiers of the public site with their parts (``Filing.with_parts``), then the articles of the kind „dossier“, by pages."""
+    config, articles = _articles(request, reference=True)      # whether a release still holds asks for it
     listed = articles.articles_page(page=page_number(request.query_params.get("seite")), size=PAGE_SIZE,
                                     kind="dossier")
+    series, unseen, lost, unread = [], 0, 0, False
+    asked = listed["page"] == 1 and articles.k.ctx.is_private
+    if asked:       # the public area has no parts; the further pages are of the articles below
+        try:
+            series, unseen, lost = Filing(articles, config.order_dir.parent).with_parts()
+        except OSError:     # the folder beside the store cannot be read: the articles are shown all the same
+            unread = True
     return _page(request, "articles.html.j2", articles=listed["rows"], total=listed["total"], page=listed["page"],
-                 pages=listed["pages"], address="/dossiers",
+                 pages=listed["pages"], address="/dossiers", series=series, unseen=unseen, lost=lost, asked=asked, unread=unread,
                  kinds=("dossier",) + tuple(k for k in KINDS if k != "dossier"), heading="Dossiers", **_names())
 
 

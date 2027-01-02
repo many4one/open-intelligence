@@ -1,6 +1,12 @@
-{% if source %}<p>{% if source.author %}{{ source.author }}: {% endif %}<strong>{{ source.title }}</strong>{% if source.date %}, {{ source.date }}{% endif %}{% if source.page %}, Seite {{ source.page }}{% endif %}</p>
+{% if note and line %}<p>Quelle {{ number }}: <a href="{{ line.address }}" target="_blank" rel="noreferrer noopener">{{ line.label }}</a></p>
+{% if rows %}<p class="muted">{{ "Diese Stelle steht" if rows|length == 1 else "Diese Stellen stehen" }} wörtlich im Original. Ob {{ "sie" }} den Satz {{ "trägt" if rows|length == 1 else "tragen" }}, prüft das Programm nicht.</p>{% else %}<p>Zu dieser Fußnote ist kein Zitat gespeichert.</p>{% endif %}{% elif note %}<p>Diese Fußnote steht nicht im Quellenverzeichnis.</p>{% endif %}
+{% if sentence %}<p>Satz im Artikel: „{{ sentence }}“</p>
+<p class="muted">{{ "Die erste Stelle passt vermutlich zu diesem Satz. Das Programm hat sie nach Reihenfolge und Wortlaut ausgewählt." if first else "Welche Stelle zu diesem Satz gehört, ist für das Programm nicht eindeutig. Wähle selbst: Ein Klick zeigt die Stelle im Original." }}</p>{% endif %}
+{% set choose = sentence and not first %}{% for row in rows %}{% if first and loop.index == 2 %}<h2 class="klein">Weitere Stellen zu dieser Fußnote</h2>{% endif %}{% set quote, source = row.quote, row.source %}{% if choose and source %}<details class="stelle"><summary>„{{ source.excerpt.quote }}“{% if not quote.usable %} (gerade nicht verwendbar){% endif %}</summary>{% endif %}{% if source %}<p>{% if source.author %}{{ source.author }}: {% endif %}<strong>{{ source.title }}</strong>{% if source.date %}, {{ source.date }}{% endif %}{% if source.page %}, Seite {{ source.page }}{% endif %}</p>
 <div class="original">{{ source.excerpt.before }}<mark>{{ source.excerpt.quote }}</mark>{{ source.excerpt.after }}</div>
-<p><a href="{{ source.text }}" target="_blank" rel="noopener">Ganzes Dokument an dieser Stelle öffnen</a> · <a href="/aussage/{{ quote.claim }}" target="_blank" rel="noopener">Seite des Zitats (A{{ quote.claim }})</a></p>
+<p><a href="{{ source.text }}" target="_blank" rel="noopener">Ganzes Dokument an dieser Stelle öffnen</a>{% if not note %} · <a href="/aussage/{{ quote.claim }}" target="_blank" rel="noopener">Seite des Zitats (A{{ quote.claim }})</a>{% endif %}</p>
 {% if not quote.usable %}<p class="fehler">Dieses Zitat ist gerade nicht verwendbar.</p>{% endif %}
 {% else %}<p class="fehler">Die Stelle im Original kann gerade nicht gezeigt werden: Sie ist gesperrt oder nicht lesbar.</p>
-<p><a href="/aussage/{{ quote.claim }}" target="_blank" rel="noopener">Seite des Zitats (A{{ quote.claim }})</a></p>{% endif %}
+{% if not note %}<p><a href="/aussage/{{ quote.claim }}" target="_blank" rel="noopener">Seite des Zitats (A{{ quote.claim }})</a></p>{% endif %}{% endif %}
+{% if note == "fenster" and line %}<p><button type="submit" form="fliesstext" name="heraus" value="{{ number }}:{{ quote.claim }}" title="Speichert eine neue Fassung ohne dieses Zitat. Die Quelle bleibt stehen.">Zitat herausnehmen und speichern</button></p>{% endif %}{% if choose and source %}</details>{% endif %}
+{% endfor %}

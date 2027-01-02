@@ -1,11 +1,5 @@
 {% extends "base.html.j2" %}
-{% block refresh %}<style>
-.druck{overflow-wrap:anywhere;max-width:42em;font-family:Georgia,"Times New Roman",serif;line-height:1.6}
-.druck blockquote{margin:1em 2em}.druck sup{font-size:.7em;line-height:0}.druck sup.auch::before{content:", "}.druck ol,.druck ul{padding-left:1.6em}
-.druck figure{margin:1em 0}.druck img{max-width:100%}.druck table{font-size:.9rem}.druck :is(td,th){overflow-wrap:break-word}.druck .anhang{font-size:.95rem;border-top:1px solid;margin-top:2.5em}
-@media print{body,.druck{background:#fff;color:#000}nav.leiste,aside.kontext,.nur-schirm{display:none!important}.layout,.layout:has(.kontext:empty){display:block}
-.layout>main{padding:0}.druck{max-width:none;font-size:11pt}.druck h2,.druck h3{break-after:avoid}.druck blockquote{break-inside:avoid}}
-</style>{% endblock %}
+{% block refresh %}{% include "print_style.html.j2" %}{% endblock %}
 {% block title %}{{ version.title }}{% endblock %}
 {% block body %}
 <div class="nur-schirm"><p><a href="/fliesstext/{{ slug }}">Zurück zum Artikel</a></p>
@@ -15,7 +9,7 @@
 {% if opinion %}<p><strong>{{ opinion }}</strong></p>{% endif %}
 {% for block in blocks %}{{ block }}
 {% endfor %}
-{% if notes %}<section class="anhang"><h2>Anmerkungen</h2><ol>{% for n in notes %}<li>{{ n }}</li>{% endfor %}</ol></section>{% endif %}
-{% if documents %}<section class="anhang"><h2>Quellen</h2><ul>{% for d in documents %}<li>{{ d }}</li>{% endfor %}</ul></section>{% endif %}
+{% if notes %}<section class="anhang"><h2>{{ "Weitere Anmerkungen" if first > 1 else "Anmerkungen" }}</h2><ol{% if first > 1 %} start="{{ first }}"{% endif %}>{% for n in notes %}<li>{{ n }}</li>{% endfor %}</ol></section>{% endif %}
+{% if documents %}<section class="anhang"><h2>{{ "Dokumente der Zitate" if first > 1 else "Quellen" }}</h2><ul>{% for d in documents %}<li>{{ d }}</li>{% endfor %}</ul></section>{% endif %}
 </article>
 {% endblock %}

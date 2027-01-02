@@ -37,6 +37,8 @@ INSIDE = {
                                 "(/usr/lib/libproc.dylib), used only to ask locally how much memory the child holds "
                                 "(proc_pid_rusage); no content of a document is passed on",
     "graph/store.py": "the graph database, inside the store",
+    "knowledge/filing.py": "the series and the topic a person chose for an article, and the names of added topics, beside the "
+                           "store (ADR-082)",
     "knowledge/lesung_ablage.py": "the tray of research orders beside the store (ADR-083): orders and results of a "
                                   "reading, places and the session's words, no quote",
     "knowledge/store.py": "text versions and the knowledge database, inside the store",
@@ -76,7 +78,9 @@ INVENTORY = {
     "knowledge/articles.py": {"write": 1},
     "knowledge/lesung_ablage.py": {"write": 6},
     "knowledge/collections.py": {"write": 4},
+    "knowledge/bookexport.py": {"write": 5},
     "knowledge/export.py": {"write": 5},
+    "knowledge/filing.py": {"write": 1},
     "knowledge/flowexport.py": {"write": 4},
     "knowledge/store.py": {"database": 2, "write": 6},
     "knowledge/texts.py": {"process": 1},

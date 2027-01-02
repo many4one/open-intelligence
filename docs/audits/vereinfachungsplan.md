@@ -415,7 +415,7 @@ Verfahren, bei dem ein neuer Schritt die Tests der alten nicht mehr ändert (aen
   ohne zitierte Aussage ablehnen, die Stufen in einer Sammlung nicht mischen.
 - **Quellenbewertung (Q1)**: mit dem nächsten Schemaschritt, nach den Rechercheschritten R1 bis R4.
 - **Texte in der Redaktion bequem ändern**: ersetzt durch die Artikelseite nach ADR-082 (Entscheidungen vom 22. und
-  28.12.2026, [Plan für den Editor](../plan.md#plan-für-den-editor)). Früherer Plan, nicht mehr gültig (Entscheidungen A bis E, angenommen am 19.12.2026): kein grafischer
+  28.12.2026, [Plan für den Editor](../archive/2026-12-plan/plan-bis-2026-12-31.md#plan-für-den-editor)). Früherer Plan, nicht mehr gültig (Entscheidungen A bis E, angenommen am 19.12.2026): kein grafischer
   Editor, sondern acht eigene Editorschritte 0 bis 7. Markdown bleibt der einzige gespeicherte Text, jede Änderung
   geht über `Articles.save`. Reihenfolge: Pakete 9 bis 13 und Aufräumpaket, dann Editorschritte 0 bis 3 und 7
   (HTMX, Absatz ändern, Absatz und Abschnitt einfügen und Absatz löschen, Kennzeichnung per Auswahl, neuer Artikel

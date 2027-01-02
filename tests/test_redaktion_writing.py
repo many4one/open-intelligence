@@ -245,7 +245,7 @@ def test_every_page_has_the_navigation_with_planned_areas_marked_as_such(c, data
     for working in ('href="/"', 'href="/faelle"', 'href="/quellen"', 'href="/pruefungen"', 'href="/artikel"',
                     'href="/dossiers"', 'href="/exporte"'):
         assert working in nav
-    for planned in ("Wissensbibliothek", "Organisationen", "Buchprojekte"):
+    for planned in ("Wissensbibliothek", "Organisationen"):
         assert re.search(rf'<span class="geplant" aria-disabled="true">{planned} <span class="geplant-hinweis">Phase C',
                          nav), planned
     assert 'href="/artikel" aria-current="page"' in nav

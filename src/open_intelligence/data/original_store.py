@@ -532,6 +532,45 @@ class OriginalStore:
                              (self.scope, provider, record_kind, record_id)).fetchone()
         return self._row_to_retrieval(row) if row else None
 
+    def digests_of(self, provider: str, record_id: str, *, authority: OperatorAuthority) -> list[str]:
+        """The SHA-256 of everything stored of one document of a source in this partition: every version and every
+        kind of it (its PDF, full text, metadata). Each kind of the provider is reached through the index on
+        (provider, record_kind, record_id), so the effort does not grow with the holdings."""
+        authority.require(Operation.READ)
+        with self._db() as db:
+            return [row[0] for row in db.execute(
+                "WITH RECURSIVE kinds(kind) AS (SELECT min(record_kind) FROM retrievals WHERE provider = :provider "
+                "UNION ALL SELECT (SELECT min(record_kind) FROM retrievals WHERE provider = :provider "
+                "AND record_kind > kind) FROM kinds WHERE kind IS NOT NULL) "
+                "SELECT DISTINCT r.sha256 FROM kinds CROSS JOIN retrievals r ON r.provider = :provider "
+                "AND r.record_kind = kind AND r.record_id = :record WHERE r.scope = :scope",
+                {"provider": provider, "record": record_id, "scope": self.scope})]
+
+    def stored_addresses(self, *, authority: OperatorAuthority):
+        """(sha256, provider, record kind, content type, retrieved at, its web addresses as stored: requested, served
+        from, the official one a source names, passed through) of every retrieval of this partition. Reads the whole
+        partition once: there is no index on an address."""
+        authority.require(Operation.READ)
+        with self._db() as db:
+            for *row, one, two, official, passed in db.execute(
+                    "SELECT sha256, provider, record_kind, content_type, retrieved_at, source_url, final_url, "
+                    "json_extract(metadata, '$.official_link'), json_extract(metadata, '$.redirects') FROM retrievals "
+                    "WHERE scope = ?", (self.scope,)):
+                trail = json.loads(passed) if isinstance(passed, str) and passed.startswith("[") else ()
+                yield (*row, tuple(url for url in dict.fromkeys((one, two, official, *trail)) if isinstance(url, str)))
+
+    def copies_of(self, sha256s, *, authority: OperatorAuthority) -> dict[str, list[StoredRetrieval]]:
+        """Per SHA-256 its retrievals in this partition (``list`` for many, over one connection, by the index)."""
+        authority.require(Operation.READ)
+        found: dict[str, list[StoredRetrieval]] = {}
+        with self._db() as db:
+            for digest in sorted(set(sha256s)):
+                rows = db.execute(self._SELECT + " WHERE r.scope = ? AND r.sha256 = ? ORDER BY r.stored_at, "
+                                  "r.retrieval_id", (self.scope, digest)).fetchall()
+                if rows:
+                    found[digest] = [self._row_to_retrieval(row) for row in rows]
+        return found
+
     def read(self, retrieval_id: str, *, authority: OperatorAuthority) -> tuple[StoredRetrieval, bytes]:
         retrieval = self.resolve(retrieval_id, authority=authority)
         self._permitted(retrieval, authority, Operation.READ)

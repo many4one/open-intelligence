@@ -1,0 +1,17 @@
+{% extends "base.html.j2" %}
+{% block title %}Buchprojekte{% endblock %}
+{% block body %}
+<h1>Buchprojekte</h1>
+<p>Ein Buchprojekt zeigt, welche Texte in ein Buch gehören, in welcher Reihenfolge, und was noch fehlt. Geschrieben und freigegeben wird jedes Kapitel wie ein Artikel.</p>
+{% if lost %}<p class="fehler">{{ "Die Datei eines Buches ist" if lost == 1 else "Die Dateien von " ~ lost ~ " Büchern sind" }} nicht lesbar und {{ "fehlt hier. Sie bleibt" if lost == 1 else "fehlen hier. Sie bleiben" }} unverändert liegen.</p>{% endif %}
+{% if books %}<table>
+<tr><th>Buch</th><th>Kapitel</th><th>davon freigegeben</th></tr>
+{% for b in books %}<tr><td><a href="/buecher/{{ b.id }}">{{ b.titel }}</a>{% if b.untertitel %}<br><span class="muted">{{ b.untertitel }}</span>{% endif %}</td><td>{{ b.kapitel|length }}</td><td>{{ b.freigegeben }}</td></tr>
+{% endfor %}</table>{% else %}<p>Noch kein Buch.</p>{% endif %}
+<form class="karte" method="post" action="/buecher" autocomplete="off"><input type="hidden" name="csrf" value="{{ csrf }}">
+<strong>Neues Buch</strong>
+<label for="titel">Titel</label><input type="text" id="titel" name="titel" maxlength="{{ limits.titel[1] }}" required>
+<label for="untertitel">Untertitel (kann leer bleiben)</label><input type="text" id="untertitel" name="untertitel" maxlength="{{ limits.untertitel[1] }}">
+<label for="leitfrage">Leitfrage (kann leer bleiben)</label><input type="text" id="leitfrage" name="leitfrage" maxlength="{{ limits.leitfrage[1] }}">
+<button type="submit">Anlegen</button></form>
+{% endblock %}

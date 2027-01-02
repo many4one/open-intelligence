@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # collections, marks and the K1 to K3a proofs. No test file is changed for this; ``tests/test_stages.py`` checks
 # that every name is a file.
 HEAVY = frozenset({
+    "test_book_export", "test_book_length", "test_book_sources",
     "test_case_package", "test_collections", "test_deletion", "test_export", "test_k1_file_ways",
     "test_k1_model_ways", "test_k2_content_contract", "test_k2_regressions", "test_k2_trigger_proof",
     "test_k3a_child_process", "test_k3a_diagnostics", "test_k3a_docling_limits", "test_k3a_isolation",
@@ -63,7 +64,15 @@ HEAVY = frozenset({
     # the cost rule and the command line of a flowing text (ADR-082), 5 seconds or more
     "test_flow_cost", "test_flow_cli", "test_asking",
     # the page of an article, its package for the public site and the quote put into a text (ADR-082), 5 seconds or more
-    "test_flow_article", "test_flow_editor", "test_flow_export", "test_take_quote",
+    "test_flow_article", "test_flow_editor", "test_flow_export", "test_flow_notes", "test_take_quote",
+    # quotes at the notes, stage 2 (ADR-082), 5 seconds or more
+    "test_flow_notes_guard", "test_flow_build",
+    # new on the branch quellen/fragdenstaat, 5 seconds or more
+    "test_flow_filing", "test_flow_dossier", "test_flow_check",
+    # what the law said before, in a reading (ADR-083), 5 seconds or more
+    "test_prior_law_reading",
+    # book projects (ADR-082), 5 seconds or more
+    "test_books",
 })
 
 

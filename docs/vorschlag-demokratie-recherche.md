@@ -6,7 +6,7 @@ Entscheidungsvorlage. Stand: 26.12.2026.
 Reformen und anderen Ländern folgt erst nach der ersten Fassung (B, anders als hier empfohlen). Er wird drei bis
 fünf Seiten lang statt einer Analyse und entsteht außerhalb der Redaktion; Reihenfolge und Aufwand in Abschnitt 5 gelten
 insoweit nicht mehr. Alle 30 Zeilen der ersten Belegtabelle hat die Eigentümerin selbst geprüft (C). D ist offen. Maßgeblich ist der Entwicklungsplan in
-[plan.md](plan.md#entwicklungsplan-seit-dem-26122026); der Text unten bleibt als Begründung stehen.
+[plan.md](plan.md); der Text unten bleibt als Begründung stehen.
 
 ## 1. Das Wichtigste
 

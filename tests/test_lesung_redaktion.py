@@ -860,7 +860,7 @@ def requests_of_the_tray(case: str, quote: str) -> list[tuple]:
                                       actor="jutta")["claim"]
         Articles(k).create("oeffentlich", title="Kosten", actor="jutta", flow="feuilleton", tools="Claude",
                                      body=f"# Kosten\n\nDas steht dort.\n\n> [[A{public}]]\n")
-        return "/fliesstext/oeffentlich/freigeben", {"basis_version": "1"}
+        return "/fliesstext/oeffentlich/freigeben", {"basis_version": "1", "lizenz": "cc-by"}
 
     def saved(w):
         address = flowing(w)
@@ -961,5 +961,10 @@ def requests_of_the_tray(case: str, quote: str) -> list[tuple]:
         ("GET /fliesstext/{slug}/nachtrag/{id}", lambda w: (delivered(w), None)),
         ("POST /fliesstext/{slug}/nachtrag/{id}/{decision}", lambda w: (f"{delivered(w)}/uebernehmen", {"ergebnis": "1"})),
         ("POST /fliesstext/{slug}/freigeben", releasable),
+        ("POST /fliesstext/{slug}/einordnung", lambda w: (f"{flowing(w)}/einordnung", {
+            "reihe": "analyse", "thema": "+", "neu": "Wohnen und Miete", "anlegen": "ja"})),
+        ("GET /fliesstext/{slug}/dossier", lambda w: (f"{flowing(w)}/dossier", None)),
+        ("POST /fliesstext/{slug}/dossier", lambda w: (f"{flowing(w)}/dossier", {
+            "was": "anlegen", "titel": "Neue Gaskraftwerke", "einleitung": "Wie es dazu kam.", "teil": "1", "bestaetigt": "ja"})),
         ("GET /bild/{name}", pictured),
         ("POST /fliesstext/{slug}/speichern", saved))]

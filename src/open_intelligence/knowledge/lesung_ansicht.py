@@ -4,6 +4,7 @@ The kept result holds places, no quotes (``lesung_ablage``). ``View`` reads each
 words from there. An entry is **not shown at all** – not its statement, party or date either, only counted – if
 
 - its document is not shown here now, or its text version is another one than the one that was read;
+- a document counts as something else in the case now than its place needs (earlier law is no rule and no statement);
 - its quote touches wording hidden here or in the public area;
 - one of its fields repeats such wording, or that cannot be checked now;
 - it compares entries of which one is not shown.
@@ -17,18 +18,23 @@ from __future__ import annotations
 
 import re
 
+from open_intelligence.cases import prior_law
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.documents import source_text
 from open_intelligence.knowledge import articles, flowown, flowtext, marks
-from open_intelligence.knowledge.lesung import (LABEL_COVERED, POSITIONS, QUOTED, Dated, Document, ReadingError,
-                                                Repeats, _hidden, covered, joined)
+from open_intelligence.knowledge.lesung import (LABEL_COVERED, MISSING, POSITIONS, QUOTED, ROLES, Dated, Document, ReadingError,
+                                                Repeats, _hidden, before, covered, joined)
 from open_intelligence.knowledge.lesung_bericht import (CITE, FOLLOWED, GROUPS, LINK, LINKS, MARK, PLACE, STANCE, _day,
                                                         bracketed, limits, paragraphs)
 from open_intelligence.knowledge.store import TEXT_CHECK, KnowledgeError
 
 VIEWS = (("text", "Lesefassung"), ("zeit", "Nach Zeit"), ("beteiligte", "Wer was wollte"),
-         ("ergebnis", "Was hineinkam"), ("regeln", "Was im Gesetz steht"), ("luecken", "Nicht gefunden"))
+         ("ergebnis", "Was hineinkam"), ("regeln", "Was im Gesetz steht"), ("bisher", "Bisher und neu"),
+         ("luecken", "Nicht gefunden"))
 _FIELDS = ("aussage", "bedeutung", "sprecher", "vorschrift", "gesucht", "thema")
+NO_WORDING = {"neu": "Diese Vorschrift ist neu.", "kein_gesetz": "Bisher gab es dazu kein Gesetz.",
+              "woanders": "Das stand bisher an anderer Stelle.", "nicht_gefunden": "Die alte Fassung liegt nicht vor."}
+NOT_RECORDED = "Das bisherige Recht ist hier nicht erfasst."
 
 
 class View(Dated):
@@ -49,13 +55,14 @@ class View(Dated):
 
     @staticmethod
     def _places(e: dict) -> list[dict]:
-        return ([e] if e["typ"] in QUOTED else []) + ([e["erstmals"]] if e["typ"] == "regelung" else [])
+        return ([e] if e["typ"] in QUOTED else []) + ([e["erstmals"], *before(e)] if e["typ"] == "regelung" else [])
 
     def _load(self) -> None:
         cited = {i["kennung"] for e in self.all.values() for i in self._places(e)}
         shas = {kennung[:12] for kennung in cited}
         with self._stores() as stores:
-            for key, item in marks.offered_documents(self.k.ctx, self.case, authority=self.k.authority).items():
+            for key, item in (marks.offered_documents(self.k.ctx, self.case, authority=self.k.authority)
+                              | prior_law.offered(self.k.ctx, self.case, authority=self.k.authority)).items():
                 sha = item["sha256"]
                 if sha[:12] not in shas:
                     continue
@@ -67,14 +74,16 @@ class View(Dated):
                 kennung = f"{sha[:12]}-{version['sha256'][:12]}"
                 if kennung not in cited:
                     continue        # the same text twice in the case: the last one counts, as in ``Reading``
-                self.documents[kennung] = Document(kennung, key, "version" if key[0] == "T" else "source",
+                self.documents[kennung] = Document(kennung, key, ROLES[key[0]],
                                                    item["label"], item.get("date") or "", sha, covered(text, ranges),
                                                    version["representation"])
                 self.versions[kennung], self.members[kennung], self._ranges[kennung] = version["id"], item, ranges
 
     def _visible(self) -> dict[int, dict]:
-        texts = {nr: "\n".join(e[f] for f in _FIELDS if e.get(f)) for nr, e in self.all.items()}
-        standing = {nr for nr, e in self.all.items() if all(self._stands(item) for item in self._places(e))}
+        texts = {nr: "\n".join([*(e[f] for f in _FIELDS if e.get(f)), (e.get("bisher_fehlt") or {}).get("gesucht", "")])
+                 for nr, e in self.all.items()}
+        standing = {nr for nr, e in self.all.items() if all(self._stands(item) for item in self._places(e))
+                    and self._in_place(e)}
         # the words of a quote too: they may be hidden as a quote of another document
         quotes = {nr: [self.quote(item) for item in self._places(self.all[nr])] for nr in standing}
         self._repeats = Repeats(self.k, self.case, self.result["am"])
@@ -88,6 +97,15 @@ class View(Dated):
         d = self.documents.get(item["kennung"])
         return d is not None and item["ende"] <= len(d.text) \
             and not any(start < item["ende"] and item["start"] < end for start, end in self._ranges[d.kennung])
+
+    def _in_place(self, e: dict) -> bool:
+        """Whether every document quoted still counts in the case as what ``Reading`` asks for at its place."""
+        def role(item: dict) -> str:
+            return self.documents[item["kennung"]].role
+        if e["typ"] != "regelung":
+            return e["typ"] not in QUOTED or role(e) != "recht"
+        wanted = "recht" if e.get("bisher") else MISSING.get((e.get("bisher_fehlt") or {}).get("art"))
+        return role(e) == role(e["erstmals"]) == "version" and all(role(item) == wanted for item in before(e))
 
     def last_versions(self) -> set[str]:
         """Those of the day of the reading: a version blocked since does not make an earlier one the law."""
@@ -125,7 +143,8 @@ class View(Dated):
             row.update(vorschrift=e.get("vorschrift"), bedeutung=e.get("bedeutung"), frueher=self.former(e),
                        zuerst=self._source(e["erstmals"]), datum=self.document(e["erstmals"]["kennung"]).date,
                        begruendung={**self._source(reason), "nr": reason["nr"]} if reason else None,
-                       begruendung_gesperrt=e.get("begruendung_nr") is not None and reason is None)
+                       begruendung_gesperrt=e.get("begruendung_nr") is not None and reason is None,
+                       bisher=self._before(e))
         if e["typ"] in POSITIONS:
             row.update(wer=self.party(e), laut_register=e["sprecher_beleg"] == "register", art=STANCE[e["art"]],
                        datum=self.date_of(e), anlage=bool(e.get("anlage")))
@@ -136,6 +155,21 @@ class View(Dated):
             elif any(c["typ"] == "abgleich" and c["position_nr"] == e["nr"] for c in self.all.values()):
                 row["ergebnis_gesperrt"] = True
         return row
+
+    def _before(self, e: dict) -> dict:
+        """What the law said before a rule: its wording and which text of it that is, or the one sentence that says why
+        there is none (``satz``), with the quote that shows it. Without either the result does not say."""
+        missing = e.get("bisher_fehlt") or {}
+        found = {"satz": None if e.get("bisher") else NO_WORDING.get(missing.get("art"), NOT_RECORDED),
+                 "art": missing.get("art") or ("bisher" if e.get("bisher") else ""), "gesucht": missing.get("gesucht")}
+        for item in before(e):
+            found.update(self._source(item))
+            if page := prior_law.page_of(self.members[item["kennung"]].get("link")) \
+                    if self.documents[item["kennung"]].role == "recht" else None:
+                state = prior_law.state_in(self.documents[item["kennung"]].text)
+                found.update(link=page.link, archiv=bool(page.taken), hinweis=prior_law.NOT_OFFICIAL,
+                             stand="" if self._repeats(state) else state)
+        return found
 
     @staticmethod
     def party(e: dict) -> str:
@@ -178,7 +212,7 @@ class View(Dated):
                      if e["art"] == "forderung" and e["nr"] in self.compared]
             return [e for key, e in sorted(found, key=lambda f: (order.index(f[0]), self.party(f[1]).casefold(),
                                                                  f[1]["nr"])) if not outcome or key == outcome]
-        if view == "regeln":
+        if view in ("regeln", "bisher"):
             return sorted((e for e in entries if e["typ"] == "regelung"), key=lambda e: (self.former(e), e["nr"]))
         if view == "luecken":
             return [e for e in entries if e["typ"] == "fehlen"]
@@ -318,13 +352,15 @@ class View(Dated):
         orders.decide(order["id"], number, actor=actor, version=saved["number"])
         return saved
 
-    def quoted(self, number: int) -> dict:
-        """The entry ``number`` if it has a quote that may be shown now; one answer for every other number."""
+    def quoted(self, number: int, part: str = "") -> dict:
+        """The entry ``number`` if it has a quote that may be shown now; one answer for every other number. ``part``
+        "bisher": in its place the quote that shows what the law said before (``before``)."""
         e = self.by.get(number)
-        if e is None or e["typ"] not in QUOTED:
+        items = {"": [e], "bisher": before(e)}.get(part, []) if e is not None and e["typ"] in QUOTED else []
+        if not items:
             raise ReadingError("diesen Eintrag gibt es nicht, er hat kein Zitat, oder er ist gesperrt oder gerade "
                                "nicht prüfbar")
-        return e
+        return items[0]
 
     def open_text(self, slug: str) -> tuple[dict, str]:
         """(version, body) of the flowing text ``slug`` if a quote can be put into it as it stands: saving it
@@ -340,26 +376,26 @@ class View(Dated):
         store._protect_flow(body, passages)
         return version, body
 
-    def into_text(self, number: int, slug: str, place: int, *, actor: str, basis: int) -> str:
+    def into_text(self, number: int, slug: str, place: int, *, actor: str, basis: int, part: str = "") -> str:
         """Put the quote of an entry, locked, after passage ``place`` of the flowing text ``slug``: a new version,
         made from version ``basis``, which the person saw. Its claim is made last, when nothing found speaks against
         it; if the text is saved elsewhere in that moment, the claim stays in the case and the next try uses it.
         Returns the text up to the new quote."""
-        self.quoted(number)
+        self.quoted(number, part)
         version, body = self.open_text(slug)
         if version["number"] != basis:
             raise ReadingError("der Text hat inzwischen eine neuere Version; Seite neu laden")
         if place not in {p["position"] for p in articles.quote_places(body)}:
             raise ReadingError("an dieser Stelle kann kein Zitat stehen; Seite neu laden")
-        claim = self.locked(number, actor=actor)
+        claim = self.locked(number, actor=actor, part=part)
         made = articles.with_quote(body, place, claim)
         articles.Articles(self.k).save(slug, made, actor=actor, basis=basis)
         return made[:articles.read(made)[1][place]["end"]]
 
-    def locked(self, number: int, *, actor: str) -> int:
+    def locked(self, number: int, *, actor: str, part: str = "") -> int:
         """The claim a flowing text cites for the quote of an entry (made now unless the case has it). It stays in the
         case, also if no text cites it in the end."""
-        e = self.quoted(number)
+        e = self.quoted(number, part)
         if self._repeats(self._origin(e)):
             raise ReadingError("der Name der Quelle enthält gesperrten Wortlaut")
         return self._claim(e, actor)
@@ -367,7 +403,11 @@ class View(Dated):
     def _origin(self, e: dict) -> str:
         """How the claim of the quote of ``e`` names its source."""
         d = self.documents[e["kennung"]]
-        return self.k._attribution_name(d.sha256, self.members[d.kennung].get("json_pointer") or "", self.case)
+        return self.k._attribution_name(d.sha256, self.members[d.kennung].get("json_pointer") or "", self._case_of(d))
+
+    def _case_of(self, d: Document) -> str:
+        """The case the claim of a quote belongs to: earlier law is no document of the case's evidence, so to none."""
+        return "" if d.role == "recht" else self.case
 
     def _claim(self, e: dict, actor: str) -> int:
         """The verbatim claim of the quote of ``e``: the case's own if a flowing text can cite it, else a new
@@ -375,15 +415,16 @@ class View(Dated):
         d, quote = self.documents[e["kennung"]], self.quote(e)
         pointer = self.members[e["kennung"]].get("json_pointer") or ""
         text = self.k.verbatim_text(f"Laut {self._origin(e)}", quote)
-        same = [c["id"] for c in self.k.claims(case=self.case) if c.get("rendering") == "woertlich"
-                and c["text"] == text]
+        same = [n for n in self.k.verbatim_at(self.versions[d.kennung], e["start"], e["ende"])
+                if self.k.claim(n)["text"] == text] if d.role == "recht" else \
+            [c["id"] for c in self.k.claims(case=self.case) if c.get("rendering") == "woertlich" and c["text"] == text]
         statuses, rests = self.k.statuses(same), self.k.rests_on(same)
         store = articles.Articles(self.k)
         for claim in same:
             if rests[claim]["originals"] == [d.sha256] and store._locked_quote(claim, status=statuses[claim]) is None:
                 return claim
         return self.k.add_verbatim_claim(sha256=d.sha256, pointer=pointer, quote=quote, actor=actor,
-                                         case=self.case)["claim"]
+                                         case=self._case_of(d))["claim"]
 
 
 def _numbers(match) -> str:

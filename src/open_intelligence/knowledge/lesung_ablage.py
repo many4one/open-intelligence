@@ -23,7 +23,7 @@ from open_intelligence.data import protection
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import fsync_directory
 from open_intelligence.knowledge import articles, flowown, flowtext, lesung_bericht
-from open_intelligence.knowledge.lesung import (CHECKED, KINDS, POSITIONS, PROVIDER_URL, QUOTED, RESULTS, SPEAKER, STANCES,
+from open_intelligence.knowledge.lesung import (CHECKED, KINDS, MISSING, POSITIONS, PROVIDER_URL, QUOTED, RESULTS, SPEAKER, STANCES,
                                                 Reading, ReadingError, Repeats)
 from open_intelligence.knowledge.store import KnowledgeError
 
@@ -39,7 +39,8 @@ _KENNUNG = re.compile(r"[0-9a-f]{12}-[0-9a-f]{12}")
 _TEXTS = ("aussage", "bedeutung", "sprecher", "vorschrift", "gesucht", "thema", "datum")
 # What is kept of an entry, by its type. Nothing else reaches the file: it could be wording nobody looks for there.
 _COMMON, _PLACE = {"nr", "typ", "thema", "aussage", "pruefung"}, {"kennung", "start", "ende"}
-KEPT = {"regelung": _COMMON | _PLACE | {"vorschrift", "bedeutung", "begruendung_nr", "erstmals"},
+KEPT = {"regelung": _COMMON | _PLACE | {"vorschrift", "bedeutung", "begruendung_nr", "erstmals", "bisher",
+                                             "bisher_fehlt"},
         "vorgang": _COMMON | _PLACE, "abgleich": _COMMON | {"position_nr", "regelung_nrn", "ergebnis"},
         "fehlen": _COMMON | {"gesucht"},
         **{kind: _COMMON | _PLACE | {"sprecher", "sprecher_beleg", "art", "anlage", "datum"} for kind in POSITIONS}}
@@ -74,6 +75,17 @@ class Orders:
             if path.is_symlink():
                 raise ReadingError("der Ordner der Rechercheaufträge darf keine Verknüpfung sein")
         return self.folder / order
+
+    @staticmethod
+    def folders(*paths: Path) -> None:
+        """Make these folders beside the store where they are missing, each inside the one before; never through a link."""
+        for path in paths:
+            try:
+                if path.is_symlink():
+                    raise ReadingError("ein Ordner neben dem Bestand darf keine Verknüpfung sein")
+                path.mkdir(mode=0o700, exist_ok=True)
+            except OSError:
+                raise ReadingError(f"der Ordner {path.name} neben dem Bestand ist nicht benutzbar") from None
 
     @staticmethod
     def _read(path: Path) -> dict | None:
@@ -132,22 +144,34 @@ class Orders:
                 or Repeats(self.k, case, written)(question):
             raise ReadingError("die Frage wiederholt gesperrten Wortlaut, oder das lässt sich gerade nicht prüfen")
 
-    def place(self, case: str, question: str, *, actor: str, article: str = "") -> str:
-        """A new order in the tray. Returns its id. ``article``: the flowing text the answer belongs into; then the
-        result is a new version of it (``deliver``)."""
+    def may_be_asked(self, case: str, question: str) -> str:
+        """The question as an order keeps it; refused if no order of it may be placed for this case."""
         question = (question or "").replace("\r\n", "\n").strip()
         if not question or len(question) > MAX_QUESTION:
             raise ReadingError(f"die Frage braucht 1 bis {MAX_QUESTION} Zeichen")
         CaseStore(self.k.ctx).get(case)
-        if article:
-            self.packed(article)        # what stands against it is said now, to the person, not later to the session
         self._may_go_out(question, case)
+        return question
+
+    def place(self, case: str, question: str, *, actor: str, article: str = "", shorten: bool = False) -> str:
+        """A new order in the tray. Returns its id. ``article``: the flowing text the answer belongs into; then the
+        result is a new version of it (``deliver``). ``shorten``: the order only makes it shorter, so the answer comes without entries.
+        Only a draft goes to a session: a released text gets one of the same words, and the release stays with its version."""
+        version = self.packed(article)[0] if article else None   # what stands against it is said now, to the person, not later to the session
+        question = self.may_be_asked(case, question)
+        if version and version["status"] == "approved":
+            store = articles.Articles(self.k)
+            body = store.editable(article)[2]
+            end = "\n" if body.endswith("\n\n") else "\n\n"      # a version has to differ from the one before, here by an empty line
+            store.save(article, body.rstrip("\n") + end, actor=actor, basis=version["number"])
+        elif version and version["status"] not in articles.FLOW_DRAFT_STATUSES:
+            raise ReadingError("dieser Artikel ist zurückgezogen; nur ein Entwurf geht an eine Claude-Sitzung. Ändere und speichere ihn zuerst")
         order = uuid.uuid4().hex
         place = self._place(order)
-        for path in (self.folder.parent, self.folder, place):
-            path.mkdir(mode=0o700, exist_ok=True)
+        self.folders(self.folder.parent, self.folder, place)
         self._write(place / "auftrag.json", {"fall": case, "frage": question, "von": actor, "am": _now(),
-                                             **({"artikel": article} if article else {})}, new=True)
+                                             **({"artikel": article} if article else {}),
+                                             **({"kuerzen": True} if article and shorten else {})}, new=True)
         return order
 
     def shown(self, orders: list[dict]) -> list[dict]:
@@ -169,7 +193,7 @@ class Orders:
         since = step.get("am") if state in STEPS and isinstance(step.get("am"), str) else data["am"]
         return {"id": order, **{f: data[f] for f in ("fall", "frage", "von", "am")}, "stand": state, "seit": since,
                 "ergebnisse": numbers, "gemeldet": self._reported(step),
-                "artikel": data["artikel"] if isinstance(data.get("artikel"), str) else ""}
+                "artikel": data["artikel"] if isinstance(data.get("artikel"), str) else "", "kuerzen": data.get("kuerzen") is True}
 
     @staticmethod
     def _reported(step: dict) -> list[str]:
@@ -290,6 +314,10 @@ class Orders:
                     found.append((order["id"], number))
         return found, lost
 
+    def accepted_as(self, order: str, result: int) -> int:
+        """The version of the article a result of ``taken`` became."""
+        return self._read(self._place(order) / f"entschieden-{result}.json")["uebernommen_als"]
+
     # -- the session ----------------------------------------------------------------------------------
 
     def hand_out(self, order: str) -> str:
@@ -329,8 +357,7 @@ class Orders:
         out += [f"[[{name}]]: {words}" for name, words in packed.own().items()]
         out += [f"[[A{claim}]]: {words}" for claim, words in sorted(material["quotes"].items())]
         # from its first version on: a later one may have kept the words
-        begun = min(v["created_at"] for v in store.versions(slug))
-        repeats, whole = Repeats(self.k, case, begun), "\n".join([*out, ""])
+        repeats, whole = Repeats(self.k, case, store.begun(slug)), "\n".join([*out, ""])
         if any(repeats(part) for part in [whole, *packed.own().values(), *material["quotes"].values()]):
             raise ReadingError("im Artikel steht gesperrter Wortlaut, oder das lässt sich gerade nicht prüfen; er geht "
                                "an keine Claude-Sitzung")
@@ -360,7 +387,12 @@ class Orders:
         else:
             lesung_bericht.allowed(text, entries)
             self._can_become_a_text(text)
-        reading.sound(entries)
+        if found["kuerzen"]:        # nothing was read for it, so there is nothing to check and nothing new may come
+            if entries != []:
+                raise ReadingError("ein Auftrag zum Kürzen bringt nichts Neues; gib ihn mit einer leeren Liste von Einträgen ab")
+            self._only_shorter(found["artikel"], text)
+        else:
+            reading.sound(entries)
         kept = [self._without_words(reading, e) for e in entries]
         self._running(order)        # withdrawn while the entries were checked
         place = self._place(order)
@@ -374,6 +406,19 @@ class Orders:
                      "letzte_fassungen": sorted(reading.last_versions()), "eintraege": kept, "text": text,
                      **({"artikel_version": version} if found["artikel"] else {})}, new=True)
         return answer
+
+    def _only_shorter(self, slug: str, text: str) -> None:
+        """Refuse a shortened text that is not shorter than the article it was handed out as, or brings a new number or a note
+        to a sentence that did not have it. Sentences in other words are shown to the person as such (``flowown.left_out``): whether they say
+        the same, no program can tell."""
+        packed = self.packed(slug)[1]
+        old, new = packed.unpack(packed.text), packed.unpack(text)
+        if len(text) >= len(packed.text):
+            raise ReadingError("der Text ist nicht kürzer geworden")
+        if flowtext.compare_rewrite(old, new)["numbers"]:
+            raise ReadingError("im gekürzten Text steht eine neue Zahl")
+        if wrong := [words for words, right in flowown.notes_moved(old, new) if not right]:
+            raise ReadingError(f"ein Satz, der gleich geblieben ist, hat andere Fußnoten als vorher: „{wrong[0][:120]}“")
 
     def _can_become_the_article(self, slug: str, text: str, entries, version: int | None) -> None:
         now, packed, _, _ = self.packed(slug)
@@ -390,11 +435,18 @@ class Orders:
             raise ReadingError("den Teil über die Prüfung und die Angaben für Suchmaschinen setzt das Programm; lass sie weg")
         if flowown.new_addresses(before, body):
             raise ReadingError("im Text steht eine neue Internetadresse; auf eine Quelle verweist du mit {{nr 12}}")
-        if set(re.findall(r"\[\[A\d+\]\]", body)) - set(re.findall(r"\[\[A\d+\]\]", before)):
-            raise ReadingError("ein neues Zitat setzt du mit {{Nummer}}, nicht mit einer eigenen Marke")
+        def marks(part: str) -> set[str]:
+            return set(re.findall(r"\[\[A\d+\]\]", part))
+        own_mark = "ein neues Zitat setzt du mit {{Nummer}}, nicht mit einer eigenen Marke"
+        if marks(body) - marks(before):
+            raise ReadingError(own_mark)
         if not set(flowtext.interview_quotes(body)) <= set(flowtext.interview_quotes(before)) | {
                 f"{{{{{n}}}}}" for n in lesung_bericht.CITE.findall(body)}:
             raise ReadingError("ein Zitat aus einem Gespräch der Autorin wurde verändert")
+        if flowown.beside_sources(before, body) is None:
+            raise ReadingError("das Quellenverzeichnis bleibt, wie es ist; auf eine neue Quelle verweist du mit {{nr 12}}")
+        if marks(flowown.without_sources(body)) - marks(flowown.without_sources(before)):       # one that only hung on a source
+            raise ReadingError(own_mark)
         self._can_become_a_text(body)
 
     @staticmethod
@@ -414,10 +466,17 @@ class Orders:
         def placed(item: dict) -> dict:
             _, start, end = reading.locate(item)
             return {"kennung": item["kennung"], "start": start, "ende": end}
-        kept = {k: v for k, v in e.items() if k in KEPT[e["typ"]] and k != "erstmals"}
+        kept = {k: v for k, v in e.items() if k in KEPT[e["typ"]] and k not in ("erstmals", "bisher", "bisher_fehlt")}
         if e["typ"] in QUOTED:
             kept.update(placed(e))
-        return {**kept, "erstmals": placed(e["erstmals"])} if e["typ"] == "regelung" else kept
+        if e["typ"] != "regelung":
+            return kept
+        if e.get("bisher"):
+            kept["bisher"] = placed(e["bisher"])
+        if missing := e.get("bisher_fehlt"):
+            kept["bisher_fehlt"] = {"art": missing["art"], **(placed(missing) if MISSING[missing["art"]] else
+                                                              {"gesucht": missing["gesucht"]})}
+        return {**kept, "erstmals": placed(e["erstmals"])}
 
     # -- results --------------------------------------------------------------------------------------
 
@@ -492,6 +551,18 @@ def _well_formed(entries) -> bool:
     if len(by) != len(entries):
         return False
 
+    def before(old, missing) -> bool:
+        """Whether what is kept of the law before a rule is a place, or says why there is none; never both."""
+        if old is not None:
+            return missing is None and placed(old) and set(old) == {"kennung", "start", "ende"}
+        if missing is None:
+            return True
+        if not isinstance(missing, dict) or not isinstance(missing.get("art"), str) or missing["art"] not in MISSING:
+            return False
+        if MISSING[missing["art"]]:
+            return placed(missing) and set(missing) == {"art", "kennung", "start", "ende"}
+        return set(missing) == {"art", "gesucht"} and isinstance(missing["gesucht"], str)
+
     def kind(number, kinds) -> bool:
         return type(number) is int and by.get(number, {}).get("typ") in kinds
     for e in entries:
@@ -508,7 +579,8 @@ def _well_formed(entries) -> bool:
             return False
         if typ == "regelung" and not (placed(e.get("erstmals")) and set(e["erstmals"]) == {"kennung", "start", "ende"} and
                                       (e.get("begruendung_nr") is None
-                                       or kind(e["begruendung_nr"], ("vorgang",)))):
+                                       or kind(e["begruendung_nr"], ("vorgang",)))
+                                      and before(e.get("bisher"), e.get("bisher_fehlt"))):
             return False
         if typ == "abgleich" and not (kind(e.get("position_nr"), POSITIONS) and e.get("ergebnis") in RESULTS
                                       and isinstance(rules, list) and all(kind(n, ("regelung",)) for n in rules)):

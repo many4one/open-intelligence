@@ -1,5 +1,9 @@
 {% extends "base.html.j2" %}
 {% import "flow_macros.html.j2" as m %}
+{% macro lizenzwahl() %}<input type="hidden" name="lizenz_vorher" value="{{ stored_licence }}"><fieldset class="lizenz"><legend>Lizenz: Was dürfen andere mit dem Artikel tun?</legend>
+{% for key, words in licences.items() %}<label style="font-weight:400"><input type="radio" name="lizenz" value="{{ key }}" autocomplete="off" required{% if key == licence %} checked{% endif %}> {{ words }}{% if key in free %}<br><span class="muted">{{ free_note }}</span>{% endif %}</label>
+{% endfor %}</fieldset>{% endmacro %}
+{% macro pakete() %}{% for p in packages %}<p{% if p.affected %} class="fehler"{% endif %}>Paket vom {{ p.at[8:10] }}.{{ p.at[5:7] }}.{{ p.at[:4] }}{% if p.licence %}, Lizenz {{ p.licence }}{% if licences[bound] is defined and not licences[bound].startswith(p.licence ~ ".") %} (nicht die der jetzigen Freigabe){% endif %}{% elif bound and p.licence is not none %}, ohne Lizenz freigegeben{% endif %}{% if p.affected %}: Es gilt nicht mehr. {{ p.affected|map("de")|join(" ") }}{% elif p.folder_not_found %}: Der Ordner ist nicht mehr da.{% endif %}<br><span class="muted">{{ p.out_dir }}</span></p>{% endfor %}{% endmacro %}
 {% block refresh %}<link rel="stylesheet" href="/skript/fliesstext.css"><script src="/skript/fliesstext.js" defer></script>{% endblock %}
 {% block title %}{{ version.title }}{% endblock %}
 {% block body %}
@@ -9,9 +13,12 @@
 {% for p in waiting %}<p class="meldung">Eine Fassung in anderem Stil ist fertig: <a href="/fliesstext/{{ slug }}/fassung/{{ p.id }}">Ansehen</a></p>{% endfor %}
 {% for o in mine if o.angeboten %}<p class="meldung">Die Nachrecherche ist fertig: „{{ o.frage|truncate(120) }}“ <a href="/fliesstext/{{ slug }}/nachtrag/{{ o.id }}">Neue Fassung ansehen</a></p>{% endfor %}
 <p class="muted ohne-skript">Du änderst den Text zwischen den Zitaten. Die Zitate selbst bleiben, wie sie im Original stehen; du kannst sie nur ganz herausnehmen. Speichern legt eine neue Fassung an.</p>
-{% if version.protected %}<p class="fehler">{{ version.protected|de }}. An gesperrten Stellen steht „{{ hidden }}“. Ersetze oder lösche diese Zeilen, sonst wird das Speichern abgelehnt.</p>{% endif %}
-<form id="fliesstext" method="post" autocomplete="off" action="/fliesstext/{{ slug }}/speichern" data-adresse="/fliesstext/{{ slug }}" data-geaendert="{{ "ja" if refused else "" }}" data-fall="{{ case }}">
-<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}"><input type="hidden" name="zitate" value="{{ order }}">
+<button type="submit" form="fliesstext" class="vorgabe" tabindex="-1" aria-hidden="true">Speichern</button>{# the first button of the form is the one Enter presses: it only saves #}
+{% if version.barred %}<p class="fehler">{% if version.barred|length == 1 %}Zu Fußnote {{ version.barred|first }} ist ein Zitat gesperrt{% else %}Zu den Fußnoten {{ version.barred|join(", ") }} sind Zitate gesperrt{% endif %}. Die Quelle bleibt stehen. Solange das Zitat am Artikel hängt, kannst du ihn weder speichern noch freigeben.<br>
+<button type="submit" form="fliesstext" name="heraus" value="{% for number, claims in version.barred.items() %}{% for claim in claims %}{{ number }}:{{ claim }} {% endfor %}{% endfor %}">Gesperrte Zitate herausnehmen und speichern</button></p>{% endif %}
+{% if version.protected and not version.protected.endswith("quotes of sources hidden") %}<p class="fehler">{{ version.protected|de }}.{% if "[gesperrt]" in (version.body or hidden) %} An gesperrten Stellen steht „{{ hidden }}“. Ersetze oder lösche diese Zeilen, sonst wird das Speichern abgelehnt.{% endif %}</p>{% endif %}
+<form id="fliesstext" method="post" autocomplete="off" action="/fliesstext/{{ slug }}/speichern" data-adresse="/fliesstext/{{ slug }}" data-geaendert="{{ "ja" if refused else "" }}" data-fall="{{ case }}" data-belege="{{ noted }}">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}"><input type="hidden" name="zitate" value="{{ order }}"><input type="hidden" name="lizenz" value="{{ licence }}"><input type="hidden" name="lizenz_vorher" value="{{ stored_licence }}">
 <div id="felder">
 {% for part in parts %}
 <label for="text_{{ loop.index0 }}">Text {{ loop.index }}</label>
@@ -63,19 +70,35 @@
 <p class="muted">Dabei wird noch nichts gesendet. Was du selbst geschrieben hast, bleibt Wort für Wort stehen, die festen Zitate auch.</p></form>{% endif %}
 {% endif %}
 {% if own %}<details><summary>Von dir geschrieben: {{ own|length }} {{ "Stelle" if own|length == 1 else "Stellen" }}</summary>{% for words in own %}<p class="passage">{{ words }}</p>{% endfor %}</details>{% endif %}
+<h2 id="einordnung">Format und Thema</h2>
+<form id="einordnen" class="karte sichern" method="post" action="/fliesstext/{{ slug }}/einordnung" autocomplete="off"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="reihe_vorher" value="{{ filed.reihe or '' }}"><input type="hidden" name="thema_vorher" value="{{ filed.thema or '' }}">
+<label for="reihe">Format</label><select id="reihe" name="reihe"><option value="">noch nicht gewählt</option>{% for key, words in series.items() %}<option value="{{ key }}"{% if key == filed.reihe %} selected{% endif %}>{{ words }}</option>{% endfor %}</select>
+<label for="thema">Thema</label><select id="thema" name="thema"><option value="">noch nicht gewählt</option>{% if filed.thema == locked %}<option value="{{ locked }}" selected>[gesperrt]</option>{% endif %}{% for name in topics %}<option value="{{ name }}"{% if name == filed.thema %} selected{% endif %}>{{ name }}</option>{% endfor %}<option value="+">Neues Thema anlegen …</option></select>
+<div id="neuesthema"><label for="neu">Name des neuen Themas</label><input type="text" id="neu" name="neu" maxlength="{{ topic_limit }}" placeholder="nur bei „Neues Thema anlegen“"></div>
+<button type="submit">Speichern</button> <span id="einordnungsstand" class="muted" role="status" aria-live="polite"></span>
+<p class="muted">Sortiert den Artikel auf denkgut.eu ein. Du kannst beides jederzeit ändern; eine Freigabe bleibt gültig.</p></form>
+<div id="dossierwahl"{% if filed.reihe != "dossier" %} hidden{% endif %}><h2 id="dossier">Dossier</h2>
+<form class="karte sichern" method="get" action="/fliesstext/{{ slug }}/dossier"><p>{% if not part %}Noch nicht gewählt, zu welchem Dossier der Artikel gehört.{% elif part.adresse == locked %}[gesperrt]{% else %}<strong>{{ part.titel }}</strong>, Teil {{ part.teil }}<br><span class="muted">denkgut.eu/dossiers/{{ part.adresse }}/</span><br>{{ part.einleitung }}{% endif %}</p>
+<button type="submit">{{ "Dossier ändern" if part else "Dossier wählen oder anlegen" }}</button></form></div>
 <h2 id="freigeben">Fertig?</h2>
+{% if check_lines %}<div id="gegenpruefung">{% for line in check_lines %}<p{% if not loop.first %} class="muted"{% endif %}>{{ line }}</p>{% endfor %}
+{% if check and check.offen %}<details><summary>Offene Stellen ansehen</summary>{% for one in check.offen %}<div class="passage"><p>{{ one.satz }}</p><p><strong>{{ check_words[one.urteil] }}:</strong> {{ one.grund }}</p>{% if one.vorschlag %}<p><strong>Vorschlag:</strong> {{ one.vorschlag }}</p>{% endif %}</div>{% endfor %}</details>{% endif %}</div>{% endif %}
 {% if draft %}{% if others %}<p>{{ "Ein Vorschlag ist" if others == 1 else others ~ " Vorschläge sind" }} noch offen: <a href="/artikel/{{ slug }}">ansehen und entscheiden</a></p>{% endif %}
 {% for p in waiting %}<p>Eine Fassung in anderem Stil wartet noch auf dich: <a href="/fliesstext/{{ slug }}/fassung/{{ p.id }}">Ansehen und entscheiden</a></p>{% endfor %}
 {% if outdated %}<p class="muted">Eine Fassung in anderem Stil passt nicht mehr zu deinem jetzigen Text. Mit der Freigabe wird sie verworfen.</p>{% endif %}
-<form class="sichern" method="post" action="/fliesstext/{{ slug }}/freigeben"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}"><input type="hidden" name="bilder" value="{{ seen }}"><button type="submit" class="haupt">Gefällt mir – freigeben</button></form>
+<form class="sichern" method="post" action="/fliesstext/{{ slug }}/freigeben"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}"><input type="hidden" name="bilder" value="{{ seen }}">{{ lizenzwahl() }}<button type="submit" class="haupt">Gefällt mir – freigeben</button></form>
 <p class="muted">Damit steht noch nichts im Internet.</p>
 {% elif holds and broken %}<p class="fehler">{{ broken }}. Die Freigabe bleibt bestehen, aber so kannst du den Artikel nicht ausgeben. Lege das Bild wieder in den Ordner der Bilder oder nimm es aus dem Text.</p>
 {% elif holds and pictures %}<p>{{ "Das Bild" if pictures|length == 1 else "Die Bilder" }} {{ pictures|join(", ") }} {{ "ist" if pictures|length == 1 else "sind" }} nicht {{ "das" if pictures|length == 1 else "die" }}, mit {{ "dem" if pictures|length == 1 else "denen" }} du diese Fassung freigegeben hast. Sieh dir den Artikel noch einmal an.</p>
-<form class="sichern" method="post" action="/fliesstext/{{ slug }}/freigeben"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}"><input type="hidden" name="bilder" value="{{ seen }}"><button type="submit" class="haupt">Mit {{ "diesem Bild" if pictures|length == 1 else "diesen Bildern" }} freigeben</button></form>
+<form class="sichern" method="post" action="/fliesstext/{{ slug }}/freigeben"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}"><input type="hidden" name="bilder" value="{{ seen }}">{{ lizenzwahl() }}<button type="submit" class="haupt">Mit {{ "diesem Bild" if pictures|length == 1 else "diesen Bildern" }} freigeben</button></form>
+{% elif holds and not bound %}<p>Diese Fassung ist freigegeben, aber {% if public %}noch ohne Lizenz{% else %}nicht für denkgut.eu{% endif %}. Das gilt weiter. Bevor du sie für Denkgut ausgibst, wähle eine Lizenz und gib den Artikel noch einmal frei.</p>
+{{ pakete() }}<form class="sichern" method="post" action="/fliesstext/{{ slug }}/freigeben"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}"><input type="hidden" name="bilder" value="{{ seen }}">{{ lizenzwahl() }}<button type="submit" class="haupt">Mit dieser Lizenz freigeben</button></form>
 {% elif holds %}<p>Diese Fassung ist freigegeben. Auf denkgut.eu steht sie damit noch nicht. Änderst du etwas, entsteht eine neue Fassung; diese bleibt erhalten.</p>
-{% for p in packages %}<p{% if p.affected %} class="fehler"{% endif %}>Paket vom {{ p.at[8:10] }}.{{ p.at[5:7] }}.{{ p.at[:4] }}{% if p.affected %}: Es gilt nicht mehr. {{ p.affected|map("de")|join(" ") }}{% elif p.folder_not_found %}: Der Ordner ist nicht mehr da.{% endif %}<br><span class="muted">{{ p.out_dir }}</span></p>{% endfor %}
-<form class="sichern" method="post" action="/artikel/{{ slug }}/export"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}"><input type="hidden" name="purpose" value="{{ purpose }}"><input type="hidden" name="folder" value="{{ folder }}"><button type="submit" class="haupt">Für Denkgut ausgeben</button></form>
+{{ pakete() }}
+<form class="sichern" method="post" action="/artikel/{{ slug }}/export"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}"><input type="hidden" name="purpose" value="{{ purpose }}"><input type="hidden" name="folder" value="{{ folder }}"><input type="hidden" name="bilder" value="{{ seen }}">{{ lizenzwahl() }}<p id="einordnungfehlt" class="muted"{% if filed.reihe and filed.thema %} hidden{% endif %}>Format oder Thema fehlt noch. Ausgeben geht trotzdem.</p><button type="submit" class="haupt">Für Denkgut ausgeben</button>
 <p class="muted">Prüft alle Zitate, Quellen und Bilder noch einmal und legt den Artikel als Paket in einen Ordner auf deinem Rechner. Im Internet steht er damit noch nicht.</p>
+<p class="muted">Die Freigabe gilt für diese Lizenz. Wählst du eine andere, erneuere zuerst die Freigabe.</p>
+<button type="submit" formaction="/fliesstext/{{ slug }}/freigeben">Freigabe mit geänderter Lizenz erneuern</button></form>
 {% elif version.status == "approved" %}<p>Die Freigabe dieser Fassung gilt nicht mehr: Eine Stelle oder Quelle darin ist inzwischen gesperrt oder geändert. Ändere und speichere den Artikel, dann kannst du ihn neu freigeben.</p>
 {% else %}<p>Diese Fassung ist zurückgezogen. Änderst du etwas, entsteht eine neue.</p>{% endif %}
 {% if versions|length > 1 %}<details><summary>Frühere Fassungen</summary>

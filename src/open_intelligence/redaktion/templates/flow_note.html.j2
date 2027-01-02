@@ -1,0 +1,7 @@
+{% extends "base.html.j2" %}
+{% block title %}Fußnote {{ number }}{% endblock %}
+{% block body %}
+<p>{% if rewrite is not none %}<a href="/fliesstext/{{ slug }}/fassung/{{ rewrite }}">Zurück zur neuen Fassung</a>{% else %}<a href="/fliesstext/{{ slug }}?ansicht=lesen">Zurück zum Artikel</a>{% endif %}</p>
+<h1 class="klein">Zitate zu Fußnote {{ number }}</h1>
+{% include "flow_place.html.j2" %}
+{% endblock %}

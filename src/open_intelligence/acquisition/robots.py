@@ -75,10 +75,27 @@ def _matches(pattern: str, target: str, *, keep_reserved: bool) -> bool:
     anchored = pattern.endswith("$")
     body = pattern[:-1] if anchored else pattern
     # The raw ``*`` and the final ``$`` are the only operators; ``%2A`` and ``%24`` are characters.
-    regex = b".*".join(re.escape(_octets(piece, keep_reserved=keep_reserved)) for piece in body.split("*"))
-    regex = re.compile(regex + (b"$" if anchored else b""), re.DOTALL)
+    first, *pieces = (_octets(piece, keep_reserved=keep_reserved) for piece in body.split("*"))
+
+    def in_order(form: bytes) -> bool:
+        """The pieces one after the other, each at the first place it is found. The work grows with the length of
+        the address; a regular expression with several ``.*`` could take hours on a rule made for it."""
+        if not pieces:
+            return form == first if anchored else form.startswith(first)
+        if not form.startswith(first):
+            return False
+        position = len(first)
+        for piece in pieces[:-1] if anchored else pieces:
+            position = form.find(piece, position)
+            if position < 0:
+                return False
+            position += len(piece)
+        return not anchored or (len(form) - len(pieces[-1]) >= position and form.endswith(pieces[-1]))
+
+    def fits(form: bytes) -> bool:      # one line break at the end is no way around ``$``
+        return in_order(form) or (anchored and form.endswith(b"\n") and in_order(form[:-1]))
     if keep_reserved:
-        return regex.match(_octets(target, keep_reserved=True)) is not None
+        return fits(_octets(target, keep_reserved=True))
     # The wide form (a Disallow) applies when it matches the address decoded once or after any further decoding
     # up to eight (``%2541`` is ``%41`` and then ``A``): a server that decodes twice serves what it names. In
     # doubt, the exclusion applies.
@@ -91,7 +108,7 @@ def _matches(pattern: str, target: str, *, keep_reserved: bool) -> bool:
             break
         level = decoded
     seen.add(level)
-    return any(regex.match(form) is not None for form in seen)
+    return any(fits(form) for form in seen)
 
 
 def parse(text: str, agent: str) -> Rules:

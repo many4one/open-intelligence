@@ -10,6 +10,8 @@
   const wortlaute = new Map([...document.querySelectorAll("#wortlaute [data-a]")].map(e =>
     [e.dataset.a, { text: e.textContent, verwendbar: e.dataset.verwendbar === "ja" }]));
 
+  const belege = new Map((form.dataset.belege || "").split(" ").filter(Boolean).map(z => z.split(":")).map(([nr, zahl]) => [nr, Number(zahl)]));
+
   const neu = (tag, eigen = {}, ...kinder) => {
     const e = document.createElement(tag);
     for (const [k, v] of Object.entries(eigen))
@@ -85,6 +87,7 @@
     for (const k of knoten.childNodes) {
       if (k.nodeType === Node.TEXT_NODE) aus.push({ t: k.data.replace(/[\uE000-\uE003\u200B]/g, "").replace(/[ \t\r\n]+/g, " "), b, i, href });
       else if (k.nodeType !== Node.ELEMENT_NODE) continue;
+      else if (k.matches(".belege")) continue;             // how many quotes a source has: no text
       else if (k.matches(".marke")) aus.push({ a: k.dataset.a, href });
       else if (k.tagName === "BR") aus.push({ t: " ", b, i, href });
       else {
@@ -197,6 +200,12 @@
     return e;
   }
 
+  function zitatzahl(nr) {               // „3 Zitate“ behind a source: drawn by the style sheet, so it is never text
+    const zahl = belege.get(String(nr));
+    return zahl ? [neu("span", { class: "belege", contenteditable: "false", role: "button", "aria-label": `Zitate zu Quelle ${nr} zeigen`,
+      "data-nr": nr, "data-zahl": zahl === 1 ? "1 Zitat" : `${zahl} Zitate` })] : [];
+  }
+
   function block(art, zeilen, werte) {
     if (art === "quote") {
       const quelle = zeilen.join("\n"), eine = zeilen.length === 1 && zeilen[0].match(/^\s*>\s*\[\[A(\d{1,12})\]\]\s*$/);
@@ -209,7 +218,8 @@
     else {
       const quellen = zeilen.every(z => /^\[[^\[\]]+\]\(https?:/.test(z));        // the notes name these numbers: each keeps its own
       e = neu(art === "list" ? "ul" : "ol", {}, ...zeilen.map((z, i) =>       // a number out of the row keeps its own ("25. Juni")
-        neu("li", art === "numbers" && (quellen || werte[i] !== (i ? werte[i - 1] + 1 : 1)) ? { value: werte[i] } : {}, ...alsKnoten(gelesen(z)))));
+        neu("li", art === "numbers" && (quellen || werte[i] !== (i ? werte[i - 1] + 1 : 1)) ? { value: werte[i] } : {}, ...alsKnoten(gelesen(z)),
+          ...(quellen && art === "numbers" ? zitatzahl(werte[i]) : []))));
     }
     return e;
   }
@@ -301,19 +311,20 @@
   const anfang = abschnitte(), anfangsform = form.elements.form.value;
   const vorher = texte.map(f => f.value.replace(/\r\n/g, "\n"));
   const seofelder = [...document.querySelectorAll("#seo input, #seo textarea")], anfangseo = seofelder.map(f => f.value);
-  let gesendet = false, sendet = false, beiseite = false;
+  let gesendet = false, lizenzGesendet = false, sendet = false, beiseite = false;
 
   function geaendert() {
     return form.dataset.geaendert === "ja" || form.elements.form.value !== anfangsform || seofelder.some((f, i) => f.value !== anfangseo[i]) ||
       JSON.stringify(abschnitte()) !== JSON.stringify(anfang);
   }
 
-  async function sichern() {             // the page as the server answered it, or null; what is refused stays here
+  async function sichern(mit) {          // the page as the server answered it, or null; what is refused stays here
     if (sendet) return null;
     const jetzt = abschnitte();
     texte.forEach((feld, i) => { feld.value = jetzt.texte[i] === anfang.texte[i] ? vorher[i] : jetzt.texte[i]; });
     ordnung.forEach((_, i) => { wegfeld(i).checked = jetzt.weg[i]; });
     const daten = new FormData(form);
+    if (mit?.name) daten.append(mit.name, mit.value);        // the button that was pressed: a quote is taken out
     sendet = true;
     blatt.contentEditable = "false";     // nothing is typed that would not be sent
     ablehnung.hidden = true;
@@ -341,23 +352,70 @@
 
   form.addEventListener("submit", async e => {     // the page is left only when the text is stored
     e.preventDefault();
-    const fertig = await sichern();
+    e.submitter?.closest("dialog")?.fertig();
+    const fertig = await sichern(e.submitter);
     if (!fertig) return;
     try { sessionStorage.setItem("fliesstext-stelle", String(Math.round(scrollY))); } catch { /* not kept */ }
     location.assign(fertig.ziel);
   });
   for (const daneben of document.querySelectorAll("form.sichern")) daneben.addEventListener("submit", async e => {
-    if (!geaendert()) return;            // what was written goes into the store first, then the form is sent for that version
+    if (!geaendert()) { if (daneben.querySelector(".lizenz")) lizenzGesendet = true; return; }            // what was written goes into the store first, then the form is sent for that version
     e.preventDefault();
     const fertig = await sichern(), stand = fertig?.seite.querySelector("#fliesstext [name=basis_version]")?.value;
     if (!fertig) return;
     if (!stand) return location.assign(fertig.ziel);
+    // saving took out or put back sources: the person sees what it says before the text is released
+    const gesagt = new URL(fertig.ziel, location.href).searchParams.get("ok") || "";
+    if ((e.submitter?.hasAttribute("formaction") ? e.submitter.formAction : daneben.action).endsWith("/freigeben") && !/^Gespeichert als Fassung \d+\.$/.test(gesagt)) return location.assign(fertig.ziel);
+    if (e.submitter?.hasAttribute("formaction")) daneben.action = e.submitter.formAction;
     if (daneben.elements.basis_version) daneben.elements.basis_version.value = stand;
     beiseite = true;
     daneben.submit();
   });
-  addEventListener("pageshow", e => { if (e.persisted && beiseite) location.reload(); else if (e.persisted) gesendet = false; });
-  addEventListener("beforeunload", e => { if (!gesendet && geaendert()) { e.preventDefault(); e.returnValue = ""; } });
+  const einordnen = document.getElementById("einordnen");
+  let offen = 0;                         // choices the server has not answered yet
+  if (einordnen) {                       // a choice is kept at once; only a new topic has a button and a page of its own
+    const { reihe, thema, neu, reihe_vorher, thema_vorher } = einordnen.elements, knopf = einordnen.querySelector("button");
+    const stand = document.getElementById("einordnungsstand"), fehlt = document.getElementById("einordnungfehlt");
+    let vorige = Promise.resolve();
+    const zeige = () => {
+      const anlegen = thema.value === "+";
+      document.getElementById("neuesthema").hidden = knopf.hidden = !anlegen;
+      neu.required = anlegen;
+      return anlegen;
+    };
+    knopf.textContent = "Weiter";
+    zeige();
+    addEventListener("pageshow", zeige);
+    for (const wahl of [reihe, thema]) wahl.addEventListener("change", () => {
+      const anlegen = zeige();
+      if (anlegen && wahl === thema) { neu.focus(); return; }
+      const format = reihe.value, gewaehlt = anlegen ? null : thema.value;      // a topic not added yet changes nothing
+      offen += 1;
+      knopf.disabled = true;             // „Weiter“ says what was chosen before: not while that is on its way
+      stand.textContent = "Wird gespeichert …";
+      vorige = vorige.then(async () => {  // one after the other: the last choice is the one that stays
+        const daten = new URLSearchParams(new FormData(einordnen)), name = gewaehlt ?? thema_vorher.value;
+        daten.set("reihe", format);
+        daten.set("thema", name);
+        let gut = false;
+        try {                             // a redirect is the yes; the page behind it is not needed
+          gut = (await fetch(einordnen.action, { method: "POST", body: daten, credentials: "same-origin", keepalive: true, redirect: "manual" })).type === "opaqueredirect";
+        } catch { /* no answer */ }
+        if (gut) [reihe_vorher.value, thema_vorher.value] = [format, name];
+        document.getElementById("dossierwahl").hidden = reihe_vorher.value !== "dossier";
+        if (fehlt) fehlt.hidden = !!(reihe_vorher.value && thema_vorher.value);
+        offen -= 1;
+        knopf.disabled = offen > 0;
+        if (!offen) stand.textContent = gut ? "Gespeichert." : "Nicht gespeichert. Lade die Seite neu und wähle noch einmal.";
+      });
+    });
+  }
+  for (const wahl of document.querySelectorAll(".lizenz input")) wahl.addEventListener("change", () => {
+    form.elements.lizenz.value = wahl.value;         // „Speichern“ keeps the choice too
+  });
+  addEventListener("pageshow", e => { if (e.persisted && beiseite) location.reload(); else if (e.persisted) gesendet = lizenzGesendet = false; });
+  addEventListener("beforeunload", e => { if (offen || !gesendet && (geaendert() || !lizenzGesendet && form.elements.lizenz.value !== form.elements.lizenz_vorher.value)) { e.preventDefault(); e.returnValue = ""; } });
 
   // -- order in the blocks -------------------------------------------------------------------------------------------
   function ordne() {                     // only blocks at the top, and a line to write in beside every quote
@@ -573,6 +631,10 @@
     if (e.inputType === "insertParagraph") {
       const b = oben(getSelection().anchorNode), punkt = b?.tagName === "OL" && [...b.children].find(li => li.contains(getSelection().anchorNode));
       if (punkt && punkt.previousElementSibling?.getAttribute("value") === punkt.getAttribute("value")) punkt.removeAttribute("value");
+      if (b?.tagName === "OL" && b.querySelector(".belege")) for (const li of b.children) {     // the count stays with its number
+        li.querySelectorAll(".belege").forEach(z => z.remove());
+        if (li.getAttribute("value")) li.append(...zitatzahl(li.getAttribute("value")));
+      }
       if (b && /^H[1-6]$/.test(b.tagName) && (!b.textContent.trim() || b.previousElementSibling?.tagName === "H1")) {
         const p = neu("p");
         p.append(...b.childNodes);
@@ -660,6 +722,20 @@
   }
 
   // -- the blocks that stand as they are ---------------------------------------------------------------------------------------
+  blatt.addEventListener("click", e => {   // a numbered note, or the number of quotes behind a source
+    let hoch = e.target.closest("sup");
+    if (hoch && !e.target.closest("a")) {                  // on the comma between two numbers: the nearer one
+      const weit = s => { const r = (s.querySelector("a") || s).getBoundingClientRect(); return Math.max(r.left - e.clientX, e.clientX - r.right, 0); };
+      const davor = hoch.previousElementSibling;
+      if (hoch.matches(".auch") && davor?.matches("sup") && weit(davor) < weit(hoch)) hoch = davor;
+    }
+    const nr = hoch?.textContent.trim() || e.target.closest(".belege")?.dataset.nr;
+    if (!/^\d{1,4}$/.test(nr || "") || !belege.size || !getSelection().isCollapsed) return;
+    e.preventDefault();
+    const gleiche = [...blatt.querySelectorAll("sup, .roh pre")].flatMap(s => s.matches("pre")      // notes in a block shown as its source count too
+      ? Array(s.textContent.split(`[${nr}](http`).length - 1).fill(null) : s.textContent.trim() === nr ? [s] : []);
+    if (belege.has(nr)) originalFenster(nr, true, hoch ? gleiche.indexOf(hoch) + 1 : 0); else ohneZitat(nr, hoch.querySelector("a")?.href);
+  });
   blatt.addEventListener("click", e => {
     const k = e.target.closest("button[data-tun]"), b = k && k.closest(".fest");
     if (!b) return;
@@ -709,16 +785,29 @@
     return { seite, adresse: new URL(antwort.url).pathname };
   }
 
-  async function originalFenster(nummer) {
+  async function originalFenster(nummer, fussnote, stelle) {     // stelle: which of the notes with this number was clicked
     const platz = neu("div", { text: "Wird geladen …" }), schluss = zu();
     schluss.textContent = "Schließen";
-    fenster(`Zitat A${nummer} im Original`, platz, reihe(schluss));
+    fenster(fussnote ? `Zitate zu Fußnote ${nummer}` : `Zitat A${nummer} im Original`, platz, reihe(schluss));
     try {
-      const { seite } = await hole(`${ADRESSE}/zitat/${nummer}`);
+      const { seite } = await hole(`${ADRESSE}/zitat/${nummer}${fussnote ? "?fussnote=fenster" : ""}${stelle ? `&stelle=${stelle}` : ""}`);
       platz.replaceChildren(...seite.body.childNodes);
-      const kasten = platz.querySelector(".original"), marke = platz.querySelector("mark");
-      if (kasten && marke) kasten.scrollTop = marke.offsetTop - kasten.offsetTop - 80;
+      const zeigeMarke = kasten => {
+        const marke = kasten.querySelector("mark");
+        if (marke) kasten.scrollTop = marke.offsetTop - kasten.offsetTop - 80;
+      };
+      platz.querySelectorAll(".original").forEach(zeigeMarke);
+      // in a closed entry of the list nothing has a height yet
+      for (const e of platz.querySelectorAll("details.stelle")) e.addEventListener("toggle", () => { if (e.open) e.querySelectorAll(".original").forEach(zeigeMarke); });
     } catch (f) { warne(platz, f.message); }
+  }
+
+  function ohneZitat(nummer, adresse) {       // a note no quote hangs on yet: say so, and lead to its source
+    const schluss = zu();
+    schluss.textContent = "Schließen";
+    fenster(`Fußnote ${nummer}`, neu("p", { text: "Zu dieser Fußnote ist noch kein Zitat hinterlegt." }),
+      ...(/^https?:/.test(adresse || "") ? [neu("p", {}, neu("a", { href: adresse, target: "_blank", rel: "noreferrer noopener", text: "Quelle im Internet öffnen" }))] : []),
+      reihe(schluss));
   }
 
   let quelle = form.dataset.fall ? `fall:${form.dataset.fall}` : "", suche = "";

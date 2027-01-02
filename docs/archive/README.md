@@ -30,6 +30,10 @@ The Investigation-Driven Development phase ended on 2026-10-25. Reason: it
 produced extensive documentation for narrowly hard-coded extractors instead of
 general research capabilities.
 
+## 2026-12: the long plan
+
+[2026-12-plan/plan-bis-2026-12-31.md](2026-12-plan/plan-bis-2026-12-31.md): the plan until the owner shortened it on 2026-12-31.
+
 ## 2026-11: document analysis phase
 
 [2026-11-dokumentanalyse/](2026-11-dokumentanalyse/): the remediation plan of 25.10.2026. The

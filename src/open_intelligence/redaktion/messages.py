@@ -154,6 +154,16 @@ _FIELD_NAMES: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^the file name or record id of ([ST]\d+)$", "der Dateiname oder die Kennung von \\1"),
     (r"^the case$", "der Fall"),
     (r"^the text of picture (\S+)$", "die Beschriftung des Bildes \\1"),
+    (r"^the topic$", "das Thema"),
+    (r"^the title of the dossier$", "der Titel des Dossiers"),
+    (r"^the description of the dossier$", "die Beschreibung des Dossiers"),
+    (r"^the link of the dossier$", "der Link des Dossiers"),
+    (r"^the title of the book$", "der Titel des Buches"),
+    (r"^the subtitle of the book$", "der Untertitel des Buches"),
+    (r"^the heading of chapter (\d+) of the book$", "die Überschrift des \\1. Textes im Buch"),
+    (r"^a note of chapter (\d+) of the book \(\d+\)$", "eine Fußnote des \\1. Textes im Buch"),
+    (r"^source (\d+) of the book$", "die \\1. Quelle im Verzeichnis"),
+    (r"^hint (\d+) of the book$", "der \\1. Hinweis zum Buch"),
     (r"^the text$", "der Text"),
     (r"^(\d+) more fields$", "\\1 weitere Angaben"),
     (r"^it$", "der Text"),
@@ -183,6 +193,9 @@ _ONE_FIELD = (r"(?:the title of the case|"
               r"the link of [ST]\d+|"
               r"the text of report \d+|"
               r"the text of picture \S+|"
+              r"the topic|the title of the dossier|the description of the dossier|the link of the dossier|"
+              r"the (?:sub)?title of the book|the heading of chapter \d+ of the book|a note of chapter \d+ of the book \(\d+\)|"
+              r"source \d+ of the book|hint \d+ of the book|"
               r"the file name of report \d+|the file name or record id of [ST]\d+|"
               r"the case|"
               r"the text|"
@@ -430,6 +443,7 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^comment (\d+) is already resolved$", "Kommentar \\1 ist schon erledigt."),
     (r"^the operator did not allow passing sources on \(REFERENCE\) for this run$",
      "Weitergabe von Quellen ist für diesen Lauf nicht erlaubt."),
+    (r"^version (\d+) of (\S+) is not approved for '(.+)'$", "Fassung \\1 von „\\2“ ist nicht mehr für „\\3“ freigegeben."),
     (r"^version (\d+) is not approved for '(.+)'.*$", "Version \\1 ist nicht für „\\2“ freigegeben."),
     (r"^the approval of version (\d+) for '(.+)' no longer holds$",
      "Die Freigabe von Version \\1 für „\\2“ gilt nicht mehr."),
@@ -647,6 +661,12 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^no preview: (.+)$", "Keine Vorschau: {any:1}"),
     (r"^no working copy: (.+)$", "Keine Arbeitsfassung: {any:1}"),
     (r"^an original it rests on is blocked here$", "Ein Original, auf dem es beruht, ist hier gesperrt."),
+    (r"^original (\w{12}) comes from an internet address with a machine-readable reservation against AI or text and data "
+     r"mining \(ADR-084\)$",
+     "Original \\1 stammt von einer Internetadresse mit einem maschinenlesbaren Vorbehalt gegen KI oder Text- und "
+     "Data-Mining. Eine externe KI bekommt es nicht."),
+    (r"^its internet address carries a reservation against AI or text and data mining$",
+     "Die Internetadresse trägt einen Vorbehalt gegen KI oder Text- und Data-Mining."),
     (r"^original (\w{12}) may not be used for this: (.+)$", "Original \\1 darf dafür nicht verwendet werden: {any:2}"),
     (r"^original (\w{12}) cannot be read now, so nothing of it may leave$",
      "Original \\1 ist derzeit nicht lesbar; nichts davon geht hinaus."),
@@ -753,6 +773,8 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^\[\[(.+?)\]\]: the quoted place is, lies within or holds (.+)$",
      "[[\\1]]: Das Zitat steht an der Stelle {any:2}."),
     (r"^(\d+) passages hidden$", "\\1 Passagen gesperrt"),
+    (r"^1 quotes of sources hidden$", "Ein Zitat einer Quelle ist gesperrt"),
+    (r"^(\d+) quotes of sources hidden$", "\\1 Zitate von Quellen sind gesperrt"),
     (r"^the whole version is hidden$", "die ganze Version ist gesperrt"),
     (r"^the title is hidden$", "der Titel ist gesperrt"),
     (r"^claim (\d+) is protected \((.+)\); it cannot be changed or judged until its text is released$",
@@ -812,6 +834,30 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
      "ist gesperrt)."),
     (r"^the source of claim A(\d+) may not be passed on: (.+)$",
      "Die Quelle von A\\1 darf nicht weitergegeben werden: {any:2}"),
+    # the list of sources and the quotes that hang on it (``knowledge.flownotes``, ``flowown.with_quotes``)
+    (r"^claim A(\d+) is no quote from the document that source (\d+) names$",
+     "Ein Zitat an der Quelle \\2 (A\\1) stammt nicht aus dem Dokument, zu dem diese Quelle führt."),
+    (r"^the document of source (\d+) is blocked$",
+     "Das Dokument hinter der Quelle \\1 ist gesperrt. Nimm die Quelle aus dem Text oder hebe die Sperre auf."),
+    (r"^the document of source (\d+) may not be passed on: (.+)$",
+     "Das Dokument hinter der Quelle \\1 darf nicht weitergegeben werden: {any:2}"),
+    (r"^the document of the address (\S+) in the text is blocked$",
+     "Im Text steht eine Internetadresse, deren Dokument gesperrt ist (\\1). Nimm sie heraus oder hebe die Sperre auf."),
+    (r"^the document of the address (\S+) in the text may not be passed on: (.+)$",
+     "Im Text steht eine Internetadresse, deren Dokument nicht weitergegeben werden darf (\\1): {any:2}"),
+    (r"^the documents this text leads to cannot be checked now$",
+     "Die Dokumente, auf die der Text verweist, lassen sich gerade nicht prüfen."),
+    (r"^the line of source (\d+) holds (\d+) quotes and was changed so that they cannot be put back$",
+     "An der Quelle \\1 hängen Zitate (\\2). Ihre Zeile ist so geändert, dass sie sich nicht mehr sicher zuordnen lassen. Lass "
+     "Nummer und Adresse der Zeile stehen, oder nimm die Zeile ganz heraus."),
+    (r"^the new note (\d+) does not say which source it means: .*$",
+     "Bei der neuen Fußnote \\1 ist nicht klar, welche Quelle gemeint ist: Ihre Adresse oder Nummer steht mehrmals im "
+     "Verzeichnis. Gib der Fußnote die Nummer ihrer Quelle, und jeder Quelle eine eigene Nummer."),
+    (r"^claim A(\d+) does not hang on source (\d+)$",
+     "Das Zitat hängt nicht mehr an Quelle \\2. Bitte lade die Seite neu."),
+    (r"^the line of source (\d+) holds (\d+) quotes and stands outside the list of sources now$",
+     "An der Quelle \\1 hängen Zitate (\\2), aber ihre Zeile steht nicht mehr im Quellenverzeichnis. Nach „## Quellen“ darf "
+     "vor ihr keine andere Überschrift stehen."),
     (r"^(\d+) hints or proposals are not decided, e\.g\. (\d+); .*$",
      "\\1 Hinweise oder Vorschläge sind noch nicht entschieden (zum Beispiel Nr. \\2); bitte jeden übernehmen "
      "oder so lassen."),
@@ -845,6 +891,7 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     # the draft of a flowing text for a model (ADR-082): what a writer or a checker reports, and why nothing was sent
     (r"^flowing draft \((?:writer|checker|styler)\): not sent: (.+)$",
      "Nichts wurde an das Modell gesendet: {reasons:1}"),
+    (r"^article not read: (.+)$", "Der Artikel geht gerade an keine Claude-Sitzung: {reasons:1}"),     # ``flowcheck``
     (r"^flowing draft \((?:writer|checker|styler)\): not sent$", "Nichts wurde an das Modell gesendet."),
     # why the cost rule did not send an order (``knowledge.flowcost``), the missing key, the missing consent
     (r"^no price per million tokens is configured for the model, so the cost of this order cannot be bounded$",
@@ -909,7 +956,7 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^flowing draft \((?:writer|checker|styler)\): model error \(([a-z_]+)\)$",
      "Das Modell hat nicht geantwortet oder einen Fehler gemeldet (\\1). Der Lauf ist als fehlgeschlagen "
      "verzeichnet; am Text wurde nichts geändert."),
-    # why an answer was discarded (``flowroles``: W1 to W4, C1 to C4): the reason in words, the rule behind it
+    # why an answer was discarded (``flowroles``: W1 to W5, C1 to C4): the reason in words, the rule behind it
     (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(W1: .*\)$",
      "Die Antwort des Modells wurde verworfen: Sie war leer oder zu lang (Regel W1). " + _DISCARDED),
     (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(W2: .*\)$",
@@ -941,6 +988,8 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(S2: .*\)$",
      "Die Antwort des Modells wurde verworfen: Eine Stelle, die du selbst geschrieben hast, eine Tabelle oder ein Bild "
      "fehlte darin oder stand doppelt (Regel S2). " + _DISCARDED + " Du kannst es noch einmal versuchen."),
+    (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(W5: .*\)$",
+     "Die Antwort des Modells wurde verworfen: Sie ändert das Quellenverzeichnis (Regel W5). " + _DISCARDED),
     (r"^flowing draft \((?:writer|checker|styler)\): the answer was refused \(S3: .*\)$",
      "Die Antwort des Modells wurde verworfen: Sie nennt eine Internetadresse, die nicht in deinem Text stand (Regel S3). "
      + _DISCARDED),
@@ -948,7 +997,7 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
      "Diesen Text hast du ganz selbst geschrieben. Er bleibt Wort für Wort stehen, deshalb gibt es nichts umzuschreiben."),
     (r"^(?:flowing draft \(styler\): not sent: )?the text holds a mark that belongs to the program .*$",
      "In deinem Text steht eine Marke wie [[E1]] oder [[Q1]]. Die braucht das Programm selbst. Nimm sie heraus."),
-    (r"^the field (.+) has at most (\d+) characters$", "Das Feld „\1“ hat höchstens \2 Zeichen."),
+    (r"^the field (.+) has at most (\d+) characters$", r"Das Feld „\1“ hat höchstens \2 Zeichen."),
     (r"^the address of a page holds small letters, digits and hyphens only$",
      "Die Adresse der Seite besteht nur aus Kleinbuchstaben, Ziffern und Bindestrichen, zum Beispiel "
      "altersvorsorgedepot-2027."),
@@ -1032,6 +1081,8 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^a first draft is written for a flowing text that holds its title only; .*$",
      "Ein erster Entwurf wird nur für einen Fließtext geschrieben, der allein aus seinem Titel besteht; bitte die "
      "Passage nennen, die neu geschrieben werden soll."),
+    (r"^passage (\d+) belongs to the list of the sources; no model writes there$",
+     "Passage \\1 gehört zum Quellenverzeichnis; dort schreibt keine KI."),
     (r"^passage (\S+) is hidden or no passage of version (\d+)$",
      "Passage \\1 ist gesperrt oder keine Passage von Version \\2."),
     (r"^this was resolved for a request to a model; nothing of it leaves as an output$",
@@ -1216,3 +1267,26 @@ def flow_proposal_lines(proposals: list[dict], hints: list[dict]) -> list[str]:
         else:
             lines += [f"Vorschlag {head}:"] + [f"  | {line}" for line in (row["text"] or "").splitlines()]
     return lines or ["Keine Vorschläge und keine Hinweise."]
+
+
+FLOW_CHECK = {"teilweise": "Die Quelle trägt nur einen Teil", "nicht_getragen": "Die Quelle sagt das nicht",
+              "ohne_beleg": "Es fehlt eine prüfbare Quelle"}
+
+
+def flow_check_lines(check: dict | None, *, draft: bool, external: bool) -> list[str]:
+    """What the page of an article says about its reading against the sources (``flowcheck.Checks.shown``). Only a draft can be
+    read, and only where an external model may read it: otherwise nobody is sent to the session."""
+    ask = " Sage in der Claude-Sitzung: „Prüf den Artikel gegen.“" if draft and external else ""
+    if check is None:
+        return [] if not external else ["Dieser Artikel ist noch nicht gegengeprüft." + (
+            ask or " Das geht nur mit einem Entwurf. Ändere und speichere den Artikel, dann entsteht einer.")]
+
+    def count(number: int) -> str:
+        return "1 Stelle" if number == 1 else f"{number} Stellen"
+    day, still = f"{check['am'][8:10]}.{check['am'][5:7]}.{check['am'][:4]}", len(check["offen"])
+    if check["neu"]:
+        line = f"Seit der Gegenprüfung am {day} {'ist' if check['neu'] == 1 else 'sind'} {count(check['neu'])} neu zu prüfen.{ask}"
+        line += f" Aus der Gegenprüfung noch offen: {count(still)}." if still else ""
+    else:
+        line = f"Gegengeprüft am {day}: {count(check['stellen'])} gelesen, {count(still) if still else 'nichts'} offen."
+    return [line, "Das hat eine KI gelesen. Es ersetzt dein Lesen nicht."]

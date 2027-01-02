@@ -26,6 +26,8 @@ not blocked, every copy permits reading, not withdrawn). Otherwise nothing is sa
 even that it exists; the member itself is shown and handled as before. A notice names the member's number and
 label, dates and SHA-256 prefixes, never a wording.
 
+A member that holds earlier law (``cases.prior_law``) has no newer version: it is in the case because it is the older one.
+
 Known limit: only the newest stored retrieval of each record is looked at. If it may not be shown here, an older
 but still newer version that may is not named either.
 """
@@ -36,11 +38,13 @@ from dataclasses import dataclass
 import json
 import re
 import sqlite3
+import urllib.parse
 
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import LOCAL_FILE, StoreError
 from open_intelligence.documents import source_text
 
+DRAFT_PROVIDER = "ministry-draft-bill"   # cases.collect.DRAFT_PROVIDER (which imports this package)
 CHANGED, TEXT_PUBLISHED, GONE = "changed", "text-published", "gone"
 _STATEMENT = re.compile(r"^/statements/statements/(\d+)(/.*)?$")
 
@@ -74,7 +78,28 @@ def _records(ctx, authority, sha256: str, part: dict | None) -> set[tuple[str, s
     return records
 
 
-def _newest(ctx, authority, record):
+def _address(retrieval) -> tuple[str, str]:
+    """Host and path a draft bill was named by, without the query (there the ministries put the version)."""
+    url = urllib.parse.urlsplit((retrieval.metadata or {}).get("official_link") or retrieval.source_url or "")
+    return (url.hostname or "").removeprefix("www."), url.path
+
+
+def _newest_draft(ctx, authority, record, sha256: str):
+    """``_newest`` for a draft bill: its record id is a file name such as ``1-Referentenentwurf.pdf``, which other laws'
+    drafts have too, and in the public area those of every workspace lie together (ADR-084). Only what came from the
+    same address as the member's bytes is a version of it."""
+    provider, kind, record_id = record
+    stored = [r for store in ctx.readable() if store.exists()
+              for copies in store.copies_of(store.digests_of(provider, record_id, authority=authority),
+                                            authority=authority).values()
+              for r in copies if (r.provider, r.record_kind, r.record_id) == record]
+    own = {_address(r) for r in stored if r.sha256 == sha256}
+    return max((r for r in stored if _address(r) in own), key=lambda r: r.retrieved_at, default=None)
+
+
+def _newest(ctx, authority, record, sha256: str):
+    if record[0] == DRAFT_PROVIDER:
+        return _newest_draft(ctx, authority, record, sha256)
     newest = None
     for store in ctx.readable():
         if not store.exists():
@@ -139,12 +164,14 @@ def newer(cases, member, *, authority, cache: dict | None = None, part: dict | N
 
 def _newer(cases, member, authority, cache: dict, part: dict | None) -> Newer | None:
     ctx = cases.ctx
+    if member.recht:        # earlier law is meant to be the older text (``cases.prior_law``)
+        return None
     # the member itself must be showable here now; otherwise nothing is said about any version of it
     if ctx.show_state(member.sha256, (Operation.READ,), authority=authority) != "ok":
         return None
     candidates = {}
     for record in _records(ctx, authority, member.sha256, part):
-        latest = _newest(ctx, authority, record)
+        latest = _newest(ctx, authority, record, member.sha256)
         if latest is not None and latest.sha256 != member.sha256:
             candidates[latest.retrieval_id] = latest
     # the newest first; a newer version must be showable here now, otherwise nothing is said about it

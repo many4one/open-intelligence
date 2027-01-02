@@ -81,13 +81,15 @@ def traced(monkeypatch):
     return sent
 
 
-def test_a_long_read_does_not_hold_other_readers_up_behind_a_removal(tmp_path):
-    """A read in progress for 3 s: the removal's commit waits for it at most ``COMMIT_WAITS``, then lets the
-    readers in again; a reader by key never waits as long as the long read (before: about 3 s)."""
+def test_a_long_read_does_not_hold_other_readers_up_behind_a_removal(tmp_path, monkeypatch):
+    """A read in progress for 12 s: the removal's commit waits for it at most ``COMMIT_WAITS``, then lets the
+    readers in again; a reader by key never waits as long as the long read (before: as long as it). The
+    readers may wait 30 s here instead of 5 s: one that gave up would hide that it was held up."""
+    monkeypatch.setattr("open_intelligence.documents.index.TIMEOUT_SECONDS", 30)
     index = DocumentIndex(tmp_path, scope="public")
     put(index, 1, chunks=30, marked=True)
     put(index, 2)
-    holder, release = holding(index, write=False, seconds=3.0)
+    holder, release = holding(index, write=False, seconds=12.0)
     waits, stop = [], threading.Event()
 
     def read():
@@ -104,8 +106,8 @@ def test_a_long_read_does_not_hold_other_readers_up_behind_a_removal(tmp_path):
     stop.set()
     reader.join(10)
     assert "error" not in outcome and outcome["result"]["chunks"] == 30
-    assert outcome["seconds"] >= 2.5          # it could only commit once the long read had ended
-    assert max(waits) < 2.0, max(waits)       # COMMIT_WAITS end at 1 s; before, a reader waited the whole 3 s
+    assert outcome["seconds"] >= 10           # it could only commit once the long read had ended
+    assert max(waits) < 4.0, max(waits)       # COMMIT_WAITS end at 1 s; before, a reader waited the whole 12 s
     assert marked(index.path) == NONE
     checked(index.path)
 

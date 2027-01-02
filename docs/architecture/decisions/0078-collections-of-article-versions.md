@@ -41,3 +41,7 @@ Positive: a dossier or book can be approved and handed on as one thing without a
 ## Non-Decisions
 
 Parts of a book of their own (preface, levels, appendices), parts that are not articles, an article more than once in a collection, collections across workspaces, publication (step F), users and roles (step E), one consistent check across stores (step D), local AI proposals (C2.4).
+
+## Note of 1 January 2027
+
+A **book project** (`knowledge.books`, [ADR-082](0082-flowing-text-with-locked-quotes.md), „Book projects“) is not a collection of the kind „Buch“. It is the outline of a book being written: planned chapters and flowing texts, without a version, a release or an export. Collections are unchanged.

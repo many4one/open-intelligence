@@ -39,7 +39,7 @@ Arbeitsbereiche, vertrauliche Dokumentanalyse, vollständig lokale KI) und erset
 je Arbeitsbereich, darunter ein technisch verbindlicher Ausschluss externer KI, gelten für alles
 Abgeleitete; die private Bibliothek umgeht keine Grenze; die Redaktion muss später mehrere Benutzer,
 Rollen und Mandanten tragen können; lokaler, auch netzisolierter Betrieb bleibt möglich. Verbindliche
-Fassung und Vorkehrungen je Schritt: [plan.md](plan.md#dauerhafte-architekturziele-schutzstufen-mandanten-lokale-ki).
+Fassung und Vorkehrungen je Schritt: [schutzziele.md](schutzziele.md).
 
 ## Kurzfassung
 

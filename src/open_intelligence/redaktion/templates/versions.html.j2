@@ -29,7 +29,8 @@
 <h2>Version {{ diff.a }} → {{ diff.b }}</h2>
 {% for c in diff.changes %}
 <div class="passage">
-{% if c.op == "changed" %}<p class="muted">Passage {{ c.old }} → {{ c.new }}</p><p>{% for w in c.words %}{% if w.old %}<del>{{ w.old }}</del> {% endif %}{% if w.new %}<ins>{{ w.new }}</ins>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+{% if c.source %}<p class="muted">Quelle {{ c.source }}{% if c.quotes.new %} · {{ "1 Zitat" if c.quotes.new == 1 else c.quotes.new ~ " Zitate" }} dazu{% endif %}{% if c.quotes.gone %} · {{ "1 Zitat" if c.quotes.gone == 1 else c.quotes.gone ~ " Zitate" }} weg{% endif %}</p>{% endif %}
+{% if c.op == "changed" and not c.words %}{% elif c.op == "changed" %}<p class="muted">Passage {{ c.old }} → {{ c.new }}</p><p>{% for w in c.words %}{% if w.old %}<del>{{ w.old }}</del> {% endif %}{% if w.new %}<ins>{{ w.new }}</ins>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</p>
 {% elif c.op == "added" %}<p class="muted">neu: Passage {{ c.new }}</p><p><ins>{{ c.text }}</ins></p>
 {% else %}<p class="muted">entfernt: Passage {{ c.old }}</p><p><del>{{ c.text }}</del></p>{% endif %}
 </div>

@@ -14,6 +14,12 @@ Credentials (``Authorization``, ``Proxy-Authorization``, ``Cookie``, ``X-Api-Key
 ``Api-Key``) are sent only to the origin they were given for: a redirect to another
 host, even an allowed one, is followed without them, and they are not restored if a
 later redirect returns to the first host.
+
+``ANY_PUBLIC`` in place of a list of hosts (ADR-084, documents fetched from an address a person approved): every
+host name of the public internet, never an IP address or a name of the own network. It works only with a transport
+that checks the address behind the name (``public_transport``): the name is resolved once, every address must be a
+public one, and the connection goes to exactly such an address, so a name that points into the own network, also
+one changed between check and connection, is not reached.
 """
 
 from dataclasses import dataclass, field
@@ -22,6 +28,8 @@ from email.utils import parsedate_to_datetime
 from enum import StrEnum
 from hashlib import sha256
 import http.client
+import ipaddress
+import re
 import socket
 import threading
 import time
@@ -36,6 +44,7 @@ CHUNK = 65536
 RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504})
 REDIRECT_STATUS = frozenset({301, 302, 303, 307, 308})
 KEPT_HEADERS = ("content-type", "content-length", "last-modified", "etag", "date")
+RESERVING_HEADERS = ("tdm-reservation", "x-robots-tag", "content-signal", "content-usage")
 CREDENTIAL_HEADERS = frozenset({"authorization", "proxy-authorization", "cookie", "x-api-key", "api-key"})
 # One attempt (connect, headers and body) ends after this many seconds, however slowly the server sends
 # (#207, Paket 13). ``timeout`` bounds a single wait for data; a server that sends a byte now and then would
@@ -65,6 +74,24 @@ class FetchError(Exception):
                  attempts: int = 0):
         self.kind, self.detail, self.url, self.status, self.attempts = kind, detail, url, status, attempts
         super().__init__(f"{kind}: {detail}")
+
+
+_OWN_NETWORK = ("local", "localhost", "internal", "intranet", "lan", "home", "corp", "private", "localdomain",
+                "arpa", "test", "example", "invalid", "onion", "alt")
+
+
+class _AnyPublicHost(frozenset):
+    """Contains every host name that can belong to the public internet (see the module)."""
+
+    def __contains__(self, host) -> bool:
+        labels = host.split(".") if isinstance(host, str) else []
+        return (len(labels) > 1 and len(host) <= 253
+                and all(re.fullmatch(r"[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?", label) for label in labels)
+                and re.fullmatch(r"[a-z][a-z0-9-]*", labels[-1]) is not None   # no IP address in any notation
+                and labels[-1] not in _OWN_NETWORK)
+
+
+ANY_PUBLIC = _AnyPublicHost({"*"})
 
 
 @dataclass(frozen=True)
@@ -180,11 +207,51 @@ class _WatchedHTTPSConnection(http.client.HTTPSConnection):
             self._watch.attach(self.sock)
 
 
-def _watched(handler: urllib.request.HTTPSHandler) -> urllib.request.HTTPSHandler:
+def _is_public(address: str) -> bool:
+    """Whether an IP address lies in the public internet; an address that carries another one inside (IPv4 in
+    IPv6) is judged by that one; 6to4 and Teredo are not global."""
+    ip = ipaddress.ip_address(address.split("%", 1)[0])
+    checked = [ip]
+    if ip.version == 6:
+        if ip.ipv4_mapped is not None:
+            checked = [ip.ipv4_mapped]
+        elif ip in ipaddress.ip_network("64:ff9b::/96"):      # NAT64: the last four bytes are the IPv4 address
+            checked = [ipaddress.ip_address(int(ip) & 0xFFFFFFFF)]
+        elif ip.is_site_local:
+            return False
+    return all(one.is_global and not one.is_multicast and not one.is_reserved for one in checked)
+
+
+def _connect_public(address, timeout=None, source_address=None):
+    """``socket.create_connection`` for the public internet only: the name is resolved once, and one address
+    that is not public refuses the host; the connection goes to the checked addresses, never to the name."""
+    host, port = address
+    found = list(dict.fromkeys(info[4][0] for info in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)))
+    if not found or not all(_is_public(ip) for ip in found):
+        raise FetchError(FailureKind.BLOCKED_DESTINATION, "the host does not lie in the public internet",
+                         url=f"https://{host}/")
+    last = None
+    for ip in found:
+        try:
+            return socket.create_connection((ip, port), timeout, source_address)
+        except OSError as error:
+            last = error
+    raise last
+
+
+class _PublicHTTPSConnection(_WatchedHTTPSConnection):
+    """TLS and the certificate are checked against the host's name as always; only the connection is pinned."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._create_connection = _connect_public
+
+
+def _watched(handler: urllib.request.HTTPSHandler, connection=_WatchedHTTPSConnection) -> urllib.request.HTTPSHandler:
     """The handler of ``tls`` (system trust store, its own TLS context), opening connections that report their
     socket to the request's watch."""
     def https_open(req):
-        return handler.do_open(_WatchedHTTPSConnection, req, context=handler._context,
+        return handler.do_open(connection, req, context=handler._context,
                                watch=getattr(req, "oi_watch", None))
     handler.https_open = https_open
     return handler
@@ -203,9 +270,11 @@ class _UrllibResponse:
         self.headers = {k.lower(): v for k, v in raw.headers.items()}
         # A repeated Content-Encoding keeps all its values, joined as RFC 9110 joins a list: a compression named in
         # an earlier line is not hidden by a later ``identity``. Every other header keeps its last value.
-        codings = raw.headers.get_all("content-encoding")
-        if codings:
-            self.headers["content-encoding"] = ", ".join(codings)
+        # So do the headers that can reserve a text against AI (ADR-084): no line is hidden by a later one.
+        for name in ("content-encoding", *RESERVING_HEADERS):
+            values = raw.headers.get_all(name)
+            if values:
+                self.headers[name] = ", ".join(values)
 
     def read(self, size):
         if self._watch is not None:
@@ -229,8 +298,24 @@ class _UrllibResponse:
 def urllib_transport(url: str, headers: dict, timeout: float) -> RawResponse:
     """Default transport. Honors standard proxy environment variables; certificates are
     verified against the operating system's trust store (``tls``)."""
+    return _send(url, headers, timeout, urllib.request.build_opener(
+        _NoRedirect, _watched(tls.https_handler()), _WatchedHTTPHandler()))
+
+
+def public_transport(url: str, headers: dict, timeout: float) -> RawResponse:
+    """The transport for ``ANY_PUBLIC``: as ``urllib_transport``, but it connects only to addresses of the public
+    internet (``_connect_public``). Through a proxy that could not be checked, and going around one a person set
+    up would be no better: with a proxy for this address nothing is fetched."""
+    host = _host(url)
+    if urllib.request.getproxies().keys() & {"https", "all"} and not urllib.request.proxy_bypass(host):
+        raise FetchError(FailureKind.BLOCKED_DESTINATION, "a proxy is set up; behind it the destination cannot be "
+                                                          "checked", url=url)
+    return _send(url, headers, timeout, urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), _NoRedirect, _watched(tls.https_handler(), _PublicHTTPSConnection)))
+
+
+def _send(url: str, headers: dict, timeout: float, opener) -> RawResponse:
     watch = _Watch(ATTEMPT_DEADLINE)
-    opener = urllib.request.build_opener(_NoRedirect, _watched(tls.https_handler()), _WatchedHTTPHandler())
     request = urllib.request.Request(url, headers=headers, method="GET")
     request.oi_watch = watch
     try:
@@ -277,10 +362,24 @@ def _retry_after(value: str | None, now: float) -> float | None:
         return None
 
 
+def _escaped_location(location: str) -> str:
+    """A ``Location`` with octets no address may hold (raw umlauts, spaces) as percent escapes of exactly the
+    octets the server sent (``http.client`` reads headers as Latin-1)."""
+    location = location.strip()
+    try:
+        octets = location.encode("latin-1")
+    except UnicodeEncodeError:
+        octets = location.encode("utf-8")
+    return urllib.parse.quote(octets, safe="%/:?#[]@!$&'()*+,;=~")
+
+
 class Fetcher:
     def __init__(self, policy: FetchPolicy, *, transport: Transport = urllib_transport,
                  monotonic=time.monotonic, sleep=time.sleep, wall=time.time, clock=time.monotonic):
+        if policy.allowed_hosts is ANY_PUBLIC and transport is urllib_transport:
+            raise ValueError("ANY_PUBLIC needs a transport that checks the address behind the name (public_transport)")
         self.policy, self.transport = policy, transport
+        self.intervals: dict[str, float] = {}   # host -> a longer wait its robots.txt asks for
         self._monotonic, self._sleep, self._wall = monotonic, sleep, wall
         self._clock = clock   # for ATTEMPT_DEADLINE only; ``monotonic`` paces the requests
         self._last: dict[str, float] = {}
@@ -288,7 +387,7 @@ class Fetcher:
     def _throttle(self, host: str):
         last = self._last.get(host)
         if last is not None:
-            wait = self.policy.min_interval - (self._monotonic() - last)
+            wait = max(self.policy.min_interval, self.intervals.get(host, 0)) - (self._monotonic() - last)
             if wait > 0:
                 self._sleep(wait)
         self._last[host] = self._monotonic()
@@ -374,6 +473,8 @@ class Fetcher:
                         if not location:
                             raise FetchError(FailureKind.UNSAFE_REDIRECT, "redirect without location",
                                              url=current, status=status, attempts=attempts)
+                        if self.policy.allowed_hosts is ANY_PUBLIC:   # any site: raw umlauts and spaces occur
+                            location = _escaped_location(location)
                         target = urllib.parse.urljoin(current, location)
                         try:
                             following = check_url(target, self.policy.allowed_hosts)

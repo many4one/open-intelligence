@@ -14,7 +14,7 @@ import unicodedata
 
 from open_intelligence.comparison import run as comparison
 from open_intelligence.core.foundation import Operation
-from open_intelligence.data import sqlite_busy, sqlite_schema
+from open_intelligence.data import addresses, sqlite_busy, sqlite_schema
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import deletion_lock, new_folders
 from open_intelligence.documents import source_text
@@ -374,6 +374,15 @@ class Member:
     def as_dict(self) -> dict:
         return dict(self.__dict__) | {"found_by": self.found_by.as_json()}
 
+    @property
+    def recht(self) -> dict | None:
+        """What is recorded of a member that holds earlier law (``cases.prior_law``), else None."""
+        return self.found_by.get("recht") if self.role == "hint" else None
+
+    @property
+    def shown_role(self) -> str:
+        return "recht" if self.recht else self.role
+
 
 # What a member says about its original: free text a person or a source gave it (label, note, link, the details of
 # its Fundweg) and the identifiers of the original (SHA-256, retrieval id, text field). None of it is shown while the
@@ -573,6 +582,58 @@ class CaseStore:
         return [Member(r["id"], r["sha256"], r["retrieval_id"], r["role"], r["label"], r["note"], r["link"],
                        FoundBy.from_json(json.loads(r["found_by"])), r["status"], r["added_at"], r["added_by"], r["pointer"])
                 for r in rows]
+
+    def member_originals(self) -> set[str]:
+        """The SHA-256 of every original that is a member of a case here."""
+        if not self.path.exists():
+            return set()
+        with self._db() as db:
+            return {row[0] for row in db.execute("SELECT DISTINCT sha256 FROM members")}
+
+    def linked(self) -> list[tuple[str, str, str]]:
+        """(web address, SHA-256, field) of every member of a case here that has an address, whatever was decided on
+        it."""
+        if not self.path.exists():
+            return []
+        with self._db() as db:
+            return [tuple(row) for row in db.execute("SELECT DISTINCT link, sha256, pointer FROM members WHERE link != ''")]
+
+    def prior_law(self) -> dict[str, dict]:
+        """Per SHA-256 what is recorded of the originals a case here holds as earlier law (``Member.recht``)."""
+        if not self.path.exists():
+            return {}
+        with self._db() as db:
+            rows = [(row[0], json.loads(row[1]).get("recht")) for row in db.execute(
+                "SELECT sha256, found_by FROM members WHERE role = 'hint' AND found_by LIKE '%\"recht\"%' ORDER BY id DESC")]
+        return {sha256: recht for sha256, recht in rows if recht}
+
+    def prior_law_counts(self) -> dict[str, int]:
+        """Per case how many of its hints hold earlier law (``Member.recht``); a case without any is not named."""
+        if not self.path.exists():
+            return {}
+        with self._db() as db:
+            return dict(db.execute("SELECT case_name, COUNT(*) FROM members WHERE role = 'hint' "
+                                   "AND json_extract(found_by, '$.recht') IS NOT NULL GROUP BY case_name").fetchall())
+
+    def sent_days(self) -> list[tuple[str, str, str]]:
+        """(SHA-256, field, day) of every paper of the register of lobbyists that a case here got from a
+        register entry: the day the entry says it was sent."""
+        if not self.path.exists():
+            return []
+        with self._db() as db:
+            rows = [(tuple(row)[:2], FoundBy.from_json(json.loads(row[2]))) for row in db.execute(
+                "SELECT sha256, pointer, found_by FROM members WHERE found_by LIKE '%lobbyregister-statement:%'")]
+        return [(*place, found.date) for place, found in rows
+                if found.date and (found.fields.get("key") or "").startswith("lobbyregister-statement:")]
+
+    def public_originals(self, *, authority) -> dict[str, list]:
+        """Per SHA-256 the public area's copies of the originals of this workspace's cases that the workspace does not
+        store itself: what its connectors fetched (``cases.destination``). None for the public area's own cases."""
+        if not self.ctx.is_private or not (members := self.member_originals()):
+            return {}
+        own, public = self.ctx.readable()
+        held = own.copies_of(members, authority=authority) if own.exists() else {}
+        return public.copies_of(members - held.keys(), authority=authority) if public.exists() else {}
 
     def not_shown(self, sha256s, *, authority) -> set[str]:
         """Which of these originals may not be shown here now (``ScopeContext.show_states``: blocked in the
@@ -874,7 +935,9 @@ class CaseStore:
             if self.typed_label(member):
                 typed[label] = member.label
         for number, search in enumerate(self.searches(name), 1):
-            given[f"the query of search {number}"] = typed[f"the query of search {number}"] = search["query"]
+            given[f"the query of search {number}"] = search["query"]
+            if search["source"] != addresses.PROVIDER:      # a web address may hold ``[[``, as a member's link may
+                typed[f"the query of search {number}"] = search["query"]
             given[f"the note of search {number}"] = search["note"]
         return _typed_obstacles(self.ctx, authority, given, own=set(typed))
 

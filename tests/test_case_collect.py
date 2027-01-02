@@ -442,7 +442,7 @@ def test_collect_without_keys_is_a_usage_error(root, monkeypatch, capsys):
 def test_delete_keeps_the_originals(root, server, capsys):
     assert cli(root, "create", "f", "--title", "T") == 0
     assert cli(root, "collect", "f", "--dip-vorgang", "334922", "--no-lobbyregister") == 0
-    originals = context(root, "fall").originals()
+    originals = context(root, None).originals()
     stored = len(originals.list(authority=READER))
     assert stored > 0
     assert cli(root, "delete", "f") == 0

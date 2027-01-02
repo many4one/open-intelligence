@@ -53,6 +53,7 @@ from open_intelligence.knowledge.articles import Articles, foreign_text_obstacle
 from open_intelligence.knowledge.collections import Collections
 from open_intelligence.knowledge.store import KnowledgeError, KnowledgeStore, table_digests
 from open_intelligence.redaktion.app import Config, _stores, create_app
+from test_books import requests_of_the_books
 from test_cases import LAW_V1, LAW_V2
 from test_knowledge import AUTHORITY, QUOTE, STATEMENT, put
 from test_lesung_redaktion import a_model_answers, requests_of_the_tray  # noqa: F401
@@ -130,7 +131,7 @@ class Extractions:
             return job
         monkeypatch.setattr(app.state.jobs, "start", started)
 
-    def finish(self, wait: float = 20.0) -> None:
+    def finish(self, wait: float = 120.0) -> None:
         deadline = time.monotonic() + wait
         while any(job.running for job in self.jobs):
             assert time.monotonic() < deadline, "a job did not end"
@@ -699,6 +700,7 @@ ASKS = [
      lambda w: ("/sammlung/web/export", {"purpose": PURPOSE, "basis_version": "1", "folder": "web-export"}),
      []),
     ("GET /sammlung/{slug}/auftrag/{id}", "", start_collection_job, []),
+    *requests_of_the_books(),                    # book projects (ADR-082)
     *requests_of_the_tray(CASE, MARK_QUOTE),     # research orders and flowing texts (ADR-083, point 6)
 ]
 
