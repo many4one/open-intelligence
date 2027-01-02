@@ -1,17 +1,19 @@
 {% extends "base.html.j2" %}
 {% block title %}Gesetze{% endblock %}
 {% block refresh %}{% if job %}<meta http-equiv="refresh" content="2">{% endif %}{% endblock %}
-{% macro choose(l) %}<form method="post" action="/gesetz/{{ l.id }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+{% macro choose(l, own, beside) %}<form method="post" action="/gesetz/{{ l.id }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+{% for name, value in (("seite", page), ("stand", state), ("q", query), ("gebiet", field), ("platz", own), ("daneben", beside), ("bisher", l.wahl)) %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+{% if l.wahl %}<p><span class="status status-ok">{{ {"auswerten": "ausgewählt", "merken": "gemerkt", "nein": "nicht interessant"}[l.wahl] }}</span></p>{% endif %}
 <details{% if l.notiz %} open{% endif %}><summary>Notiz</summary><textarea name="notiz" rows="2" maxlength="{{ max_note }}" aria-label="Notiz">{{ l.notiz }}</textarea></details>
 {% for key, words in choices.items() %}{% if key != l.wahl %}<button type="submit" name="wahl" value="{{ key }}">{{ words|capitalize }}</button> {% else %}<button type="submit" name="wahl" value="{{ key }}">{{ "Stand gesehen, Notiz speichern" if l.vorher else "Notiz speichern" }}</button> {% endif %}{% endfor %}{% if l.wahl %}<button type="submit" name="wahl" value="">{{ "Auswahl und Notiz löschen" if l.notiz else "Auswahl aufheben" }}</button>{% endif %}</form>{% endmacro %}
-{% macro law(l) %}<tr><td><a href="https://dip.bundestag.de/vorgang/gesetz/{{ l.id }}" rel="noreferrer">{{ l.titel }}</a>
+{% macro law(l, kind, beside) %}<tr id="{{ kind }}{{ l.id }}"><td><a href="https://dip.bundestag.de/vorgang/gesetz/{{ l.id }}" rel="noreferrer">{{ l.titel }}</a>
 <br><span class="status">{{ l.stand or "Stand nicht angegeben" }}</span> <span class="muted">{% if l.tag %}letzter Schritt {{ l.tag }}{% endif %}{% if l.von %} · von: {{ l.von|join(", ") }}{% endif %}</span>
 {% if l.gebiete %}<br><span class="muted">{{ l.gebiete|join(", ") }}</span>{% endif %}
 {% if l.kommt %}<br>Tritt ganz oder in Teilen in Kraft: {{ l.kommt|join(", ") }}{% endif %}
 {% if l.vorher %}<br><strong>Neu seit deiner Auswahl.</strong> Vorher: {{ l.vorher.stand or "ohne Stand" }}{% if l.vorher.tag %}, {{ l.vorher.tag }}{% endif %}{% endif %}
 {% if l.fehlt %}<br><strong>Steht nicht mehr in der geholten Liste.</strong>{% endif %}
 {% if l.kurz %}<details><summary>Worum geht es?</summary><p>{{ l.kurz }}</p></details>{% endif %}</td>
-<td>{{ choose(l) }}<a href="/termine?gesetz={{ l.id }}#neu">Termin dazu</a></td></tr>{% endmacro %}
+<td>{{ choose(l, kind ~ l.id, kind ~ beside.id if beside else "") }}<a href="/termine?gesetz={{ l.id }}#neu">Termin dazu</a></td></tr>{% endmacro %}
 {% block body %}
 <h1>Gesetze</h1>
 <p>Woran der Bundestag gerade arbeitet. Wähle aus, was du auswerten willst.</p>
@@ -24,16 +26,17 @@
 {% if found.unlesbar %}<p class="fehler">{{ found.unlesbar }} {{ "Auswahl ließ" if found.unlesbar == 1 else "Auswahlen ließen" }} sich nicht lesen.</p>{% endif %}
 {% if picked %}<h2>Das will ich auswerten ({{ picked|length }})</h2>
 <p>Sage in der Claude-Sitzung: „Hol die ausgewählten Gesetze ab.“ Claude zeigt dir dann zuerst, welche Dokumente es dafür holen würde.</p>
-<table>{% for l in picked %}{{ law(l) }}{% endfor %}</table>{% endif %}
-{% if kept %}<h2>Gemerkt ({{ kept|length }})</h2><table>{% for l in kept %}{{ law(l) }}{% endfor %}</table>{% endif %}
+<table>{% for l in picked %}{{ law(l, "a", loop.nextitem or loop.previtem) }}{% endfor %}</table>{% endif %}
+{% if kept %}<h2>Gemerkt ({{ kept|length }})</h2><table>{% for l in kept %}{{ law(l, "a", loop.nextitem or loop.previtem) }}{% endfor %}</table>{% endif %}
 {% if found.gesetze %}<h2>Alle Gesetze</h2>
 <form method="get" action="/gesetze" class="karte"><label for="q">Suchen in Titel und Kurztext</label><input id="q" type="text" name="q" maxlength="{{ max_search }}" value="{{ query }}">
 <label for="stand">Stand</label><select id="stand" name="stand">{% for key, words in states.items() %}<option value="{{ key }}"{% if key == state %} selected{% endif %}>{{ words }}</option>{% endfor %}</select>
 <label for="gebiet">Sachgebiet</label><select id="gebiet" name="gebiet"><option value="">alle</option>{% for g in fields %}<option{% if g == field %} selected{% endif %}>{{ g }}</option>{% endfor %}</select>
 <button type="submit">Anzeigen</button></form>
 <p>{{ total }} {{ "Gesetz" if total == 1 else "Gesetze" }}, das mit dem neuesten Schritt zuerst.{% if aside %} Dazu {{ aside }}, {{ "das" if aside == 1 else "die" }} dich nicht {{ "interessiert" if aside == 1 else "interessieren" }}; die Suche zeigt auch {{ "es" if aside == 1 else "sie" }}.{% endif %}</p>
-{% if laws %}<table>{% for l in laws %}{{ law(l) }}{% endfor %}</table>{% endif %}
-{% if pages > 1 %}{% set rest = "&stand=" ~ state ~ "&q=" ~ query|urlencode ~ "&gebiet=" ~ field|urlencode %}<p>{% if page > 1 %}<a href="/gesetze?seite={{ page - 1 }}{{ rest }}">vorige Seite</a> {% endif %}Seite {{ page }} von {{ pages }}{% if page < pages %} <a href="/gesetze?seite={{ page + 1 }}{{ rest }}">nächste Seite</a>{% endif %}</p>{% endif %}
+{% set pager %}{% if pages > 1 %}{% set rest = "&stand=" ~ state ~ "&q=" ~ query|urlencode ~ "&gebiet=" ~ field|urlencode %}<p style="line-height:2;word-spacing:.5em">{% if page > 1 %}<a href="/gesetze?seite={{ page - 1 }}{{ rest }}">vorige Seite</a> {% endif %}Seite: {% for n in range(1, pages + 1) %}{% if n == page %}<strong aria-current="page">{{ n }}</strong>{% else %}<a href="/gesetze?seite={{ n }}{{ rest }}" aria-label="Seite {{ n }}">{{ n }}</a>{% endif %} {% endfor %}{% if page < pages %} <a href="/gesetze?seite={{ page + 1 }}{{ rest }}">nächste Seite</a>{% endif %}</p>{% endif %}{% endset %}{{ pager }}
+{% if laws %}<table>{% for l in laws %}{{ law(l, "g", loop.nextitem or loop.previtem) }}{% endfor %}</table>{% endif %}
+{{ pager }}
 {% elif not job %}<p>Noch keine Liste geholt.</p>{% endif %}
 {% endblock %}
 {% block context %}

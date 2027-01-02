@@ -53,29 +53,46 @@ def _label(position: dict, discovered) -> str:
     return f"{position.get('vorgangsposition')}, {prefix} {_number(discovered)} ({date})"
 
 
+class NoText(InvalidResponse):
+    """A version of a bill whose text DIP does not give now."""
+
+
+def document_kind(item) -> str:
+    return "drucksache" if item.metadata.get("document_kind") == "Drucksache" else "plenarprotokoll"
+
+
+def propose_document(intake: Intake, connector, store, position: dict, item, *, procedure_id: str,
+                     text_needed: bool = False) -> None:
+    """Store one document a procedure cites and add it to the case. ``text_needed``: a version of the bill without text is not added
+    (``NoText``), so it can be fetched again; else it becomes a hint."""
+    outcomes = collect(store, connector, [item], authority=intake.authority, restrictions=public_restrictions(),
+                       max_documents=1)
+    parts = intake.stored(outcomes)
+    number = _number(item)
+    bill = position.get("vorgangsposition") in BILL_VERSIONS and not number.startswith("zu")
+    # Text for comparison: the official PDF (page numbers), else DIP's full text; a bill
+    # version with neither stays a hint (its metadata alone cannot be compared).
+    kind = document_kind(item)
+    text_part = parts.get(f"{kind}-pdf") or parts.get(f"{kind}-text")
+    chosen = text_part or parts.get(kind)
+    if text_needed and bill and text_part is None:
+        raise NoText(f"{number}: no text")
+    if chosen is None:
+        intake.report.problems.append(f"{item.title[:80]}: nothing stored")
+        return
+    intake.propose(chosen, key=f"dip:{kind}:{item.record_id}", role="target" if bill and text_part else "hint",
+                   label=_label(position, item), link=item.link if item.link.startswith("https://") else "",
+                   found_by=FoundBy.of(Method.DIP, procedure=procedure_id, date=_date(position.get("datum")),
+                                       position=position.get("vorgangsposition"), detail=
+                                       f"DIP-Vorgang {procedure_id}: {position.get('vorgangsposition')} "
+                                       f"({position.get('zuordnung')})"))
+
+
 def collect_dip(intake: Intake, connector, store, *, procedure_id: str) -> dict:
     """Store the procedure's documents and add them to the case. Returns the procedure."""
     procedure, documents = connector.procedure(procedure_id)
     for position, item in documents:
-        outcomes = collect(store, connector, [item], authority=intake.authority, restrictions=public_restrictions(),
-                           max_documents=1)
-        parts = intake.stored(outcomes)
-        number = _number(item)
-        bill = position.get("vorgangsposition") in BILL_VERSIONS and not number.startswith("zu")
-        # Text for comparison: the official PDF (page numbers), else DIP's full text; a bill
-        # version with neither stays a hint (its metadata alone cannot be compared).
-        kind = "drucksache" if item.metadata.get("document_kind") == "Drucksache" else "plenarprotokoll"
-        text_part = parts.get(f"{kind}-pdf") or parts.get(f"{kind}-text")
-        chosen = text_part or parts.get(kind)
-        if chosen is None:
-            intake.report.problems.append(f"{item.title[:80]}: nothing stored")
-            continue
-        intake.propose(chosen, key=f"dip:{kind}:{item.record_id}", role="target" if bill and text_part else "hint",
-                       label=_label(position, item), link=item.link if item.link.startswith("https://") else "",
-                       found_by=FoundBy.of(Method.DIP, procedure=procedure_id, date=_date(position.get("datum")),
-                                           position=position.get("vorgangsposition"), detail=
-                                           f"DIP-Vorgang {procedure_id}: {position.get('vorgangsposition')} "
-                                           f"({position.get('zuordnung')})"))
+        propose_document(intake, connector, store, position, item, procedure_id=procedure_id)
     return procedure
 
 
@@ -90,6 +107,60 @@ def law_terms(procedure: dict) -> tuple[str, ...]:
         for match in re.finditer(r"\(([^()]{5,120}?[Gg]esetz)(?:\s*[–-]\s*([A-Za-zÄÖÜäöü0-9-]{3,20}))?\)", text):
             found += [" ".join(match.group(1).split()), *([match.group(2)] if match.group(2) else [])]
     return tuple(dict.fromkeys(found))
+
+
+def statement_id(number: str, index: int, statement: dict) -> str:
+    return str(statement.get("statementNumber") or f"{number}/{index}")
+
+
+def propose_entry(intake: Intake, connector, store, entry: dict, projects: list[dict], *,
+                  only: set[str] | None = None) -> list[dict]:
+    """Store a fetched register entry and add it and the statements of these ``projects`` to the case (``only``: none
+    but the statements of these ids). Returns the draft bills the entry names for them."""
+    report, number = intake.report, entry["registerNumber"]
+    outcomes = collect(store, connector, connector.discovered(entry), authority=intake.authority,
+                       restrictions=public_restrictions(), max_documents=1)
+    stored = intake.stored(outcomes, failures=False).get("registerentry")
+    if stored is None:
+        report.problems.append(f"{number}: register entry not stored")
+        return []
+    org = lobbyregister.entry_name(entry)
+    strongest = next(m for m in ("printed-matter", "title", "topic") if any(p["match"] == m for p in projects))
+    project_text = "; ".join(f"{p['number']} {p['title'][:100]} ({p['evidence']})" for p in projects)
+    base = FoundBy.of(Method.LOBBYREGISTER, register_number=number, match=strongest,
+                      regulatory_projects=[p["number"] for p in projects])
+    link = entry.get("registerEntryDetails", {}).get("detailsPageUrl") or ""
+    entered = intake.propose(stored, key=f"lobbyregister:{number}", role="hint",
+                             label=f"Lobbyregister {number}: {org}", note=ENTRY_NOTE,
+                             link=link if link.startswith("https://") else "", found_by=base.with_(detail=project_text))
+    if isinstance(entered, Refused):
+        return []  # the entry may not be read here: none of its statements, and no draft bill it names
+    for index, statement in lobbyregister.statements_for(entry, {p["number"] for p in projects}):
+        text = (statement.get("text") or {}).get("text") if isinstance(statement.get("text"), dict) else None
+        dates = sorted(g.get("sendingDate") for g in statement.get("recipientGroups") or []
+                       if isinstance(g, dict) and g.get("sendingDate"))
+        sid = statement_id(number, index, statement)
+        if only is not None and sid not in only:
+            continue
+        pdf = statement.get("pdfUrl") if str(statement.get("pdfUrl") or "").startswith("https://") else ""
+        label = f"{org}: Stellungnahme {dates[0] if dates else ''} ({sid})".replace("  ", " ")
+        own = ({statement.get("regulatoryProjectNumber")} | {
+            q.get("regulatoryProjectNumber") for q in statement.get("regulatoryProjects") or [] if isinstance(q, dict)})
+        match = next(m for m in ("printed-matter", "title", "topic")
+                     if any(p["match"] == m for p in projects if p["number"] in own))
+        found = base.with_(match=match, statement=sid, date=_date(dates[0] if dates else None),
+                           project=statement.get("regulatoryProjectNumber") or "",
+                           detail=f"{statement.get('regulatoryProjectNumber')} "
+                                  f"{str(statement.get('regulatoryProjectTitle') or '')[:100]}")
+        if isinstance(text, str) and text.strip():
+            intake.propose(stored, key=f"lobbyregister-statement:{sid}", role="source", label=label,
+                           note=STATEMENT_NOTE, link=pdf, pointer=f"/statements/statements/{index}/text/text",
+                           found_by=found)
+        else:
+            intake.propose(stored, key=f"lobbyregister-statement:{sid}", role="hint",
+                           label=label + " – kein Text im Register", note=STATEMENT_NOTE, link=pdf,
+                           pointer=f"/statements/statements/{index}", found_by=found)
+    return draft_bills(entry, {p["number"] for p in projects})
 
 
 def collect_lobbyregister(intake: Intake, connector, store, *, printed_matters: set[str], terms: tuple[str, ...],
@@ -143,47 +214,7 @@ def collect_lobbyregister(intake: Intake, connector, store, *, printed_matters: 
                                                     topics=topics)
         if not projects:
             continue  # the current entry no longer refers to the law
-        outcomes = collect(store, connector, connector.discovered(entry), authority=intake.authority,
-                           restrictions=public_restrictions(), max_documents=1)
-        stored = intake.stored(outcomes, failures=False).get("registerentry")
-        if stored is None:
-            report.problems.append(f"{number}: register entry not stored")
-            continue
-        org = lobbyregister.entry_name(entry)
-        strongest = next(m for m in ("printed-matter", "title", "topic") if any(p["match"] == m for p in projects))
-        project_text = "; ".join(f"{p['number']} {p['title'][:100]} ({p['evidence']})" for p in projects)
-        base = FoundBy.of(Method.LOBBYREGISTER, register_number=number, match=strongest,
-                          regulatory_projects=[p["number"] for p in projects])
-        link = entry.get("registerEntryDetails", {}).get("detailsPageUrl") or ""
-        entered = intake.propose(stored, key=f"lobbyregister:{number}", role="hint",
-                                 label=f"Lobbyregister {number}: {org}", note=ENTRY_NOTE,
-                                 link=link if link.startswith("https://") else "", found_by=base.with_(detail=project_text))
-        if isinstance(entered, Refused):
-            continue  # the entry may not be read here: none of its statements, and no draft bill it names
-        drafts += draft_bills(entry, {p["number"] for p in projects})
-        for index, statement in lobbyregister.statements_for(entry, {p["number"] for p in projects}):
-            text = (statement.get("text") or {}).get("text") if isinstance(statement.get("text"), dict) else None
-            dates = sorted(g.get("sendingDate") for g in statement.get("recipientGroups") or []
-                           if isinstance(g, dict) and g.get("sendingDate"))
-            sid = statement.get("statementNumber") or f"{number}/{index}"
-            pdf = statement.get("pdfUrl") if str(statement.get("pdfUrl") or "").startswith("https://") else ""
-            label = f"{org}: Stellungnahme {dates[0] if dates else ''} ({sid})".replace("  ", " ")
-            own = ({statement.get("regulatoryProjectNumber")} | {
-                q.get("regulatoryProjectNumber") for q in statement.get("regulatoryProjects") or [] if isinstance(q, dict)})
-            match = next(m for m in ("printed-matter", "title", "topic")
-                         if any(p["match"] == m for p in projects if p["number"] in own))
-            found = base.with_(match=match, statement=sid, date=_date(dates[0] if dates else None),
-                               project=statement.get("regulatoryProjectNumber") or "",
-                               detail=f"{statement.get('regulatoryProjectNumber')} "
-                                      f"{str(statement.get('regulatoryProjectTitle') or '')[:100]}")
-            if isinstance(text, str) and text.strip():
-                intake.propose(stored, key=f"lobbyregister-statement:{sid}", role="source", label=label,
-                               note=STATEMENT_NOTE, link=pdf, pointer=f"/statements/statements/{index}/text/text",
-                               found_by=found)
-            else:
-                intake.propose(stored, key=f"lobbyregister-statement:{sid}", role="hint",
-                               label=label + " – kein Text im Register", note=STATEMENT_NOTE, link=pdf,
-                               pointer=f"/statements/statements/{index}", found_by=found)
+        drafts += propose_entry(intake, connector, store, entry, projects)
     return drafts
 
 

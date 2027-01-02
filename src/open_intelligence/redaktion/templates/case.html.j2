@@ -8,6 +8,8 @@
 
 {% if topics %}<p>Themen: {% for t in topics %}<a href="/eintrag/{{ t.entry.id }}">{{ t.entry.title }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
 
+<p><a href="/fall/{{ case.name }}/neues">Nach neuen Dokumenten sehen</a></p>
+
 <h2 id="aussagen">Aussagen</h2>
 {% if claims %}
 {% if pages > 1 %}<p role="status"><strong>{{ claims_total }} Aussagen</strong> · Seite {{ page }} von {{ pages }}</p>{% endif %}

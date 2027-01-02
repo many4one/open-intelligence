@@ -142,7 +142,7 @@ class Config:
     def __init__(self, store: str, workspace: str | None, actor: str, token: str, export_dir: str | None = None,
                  manage_releases: bool = False, order_dir: str | None = None,
                  model_settings: str | None = None, model_key: str | None = None,
-                 dip_key: str | None = None):
+                 dip_key: str | None = None, register_key: str | None = None):
         if not actor.strip():
             raise ValueError("the Redaktion needs the operator's name (--actor)")
         if len(token) < 32:
@@ -162,6 +162,7 @@ class Config:
             or str(Path.home() / ".config/open-intelligence/modell.conf")
         self.model_key = model_key
         self.dip_key = dip_key      # of the Bundestag's interface, for the page „Gesetze“; without one ``DIP_API_KEY`` counts
+        self.register_key = register_key    # of the Lobbyregister, for the new documents of a case; else ``LOBBYREGISTER_API_KEY``
         self.session = secrets.token_urlsafe(32)
         self.started = False  # the start token was used
         self.csrf = hmac.new(self.session.encode(), b"csrf", hashlib.sha256).hexdigest()
@@ -897,6 +898,7 @@ def create_app(config: Config) -> Starlette:
     from open_intelligence.redaktion.books import routes as book_routes
     from open_intelligence.redaktion.editor import routes as editor_routes
     from open_intelligence.redaktion.orders import routes as order_routes
+    from open_intelligence.redaktion.news import routes as news_routes
     from open_intelligence.redaktion.planning import routes as planning_routes
     from open_intelligence.redaktion.writing import routes as writing_routes
     # Uploads stay in memory up to the limit, never in a temporary file outside the workspace (C1.0c).
@@ -913,7 +915,7 @@ def create_app(config: Config) -> Starlette:
               Route("/aussage/{id:nr}/freigeben", release_text, methods=["POST"]),
               Route("/aussage/{id:nr}/ersetzung-beenden", end_supersession, methods=["POST"]), *source_routes(),
               Route("/textfassung/{id:nr}", text_page), *writing_routes(), *topic_routes(), *research_routes(), *sharing_routes(), *collection_routes(), *order_routes(),
-              *asking_routes(), *editor_routes(), *book_routes(), *actor_routes(), *planning_routes(),
+              *asking_routes(), *editor_routes(), *book_routes(), *actor_routes(), *planning_routes(), *news_routes(),
               Mount("/skript", app=StaticFiles(directory=Path(__file__).parent / "skript"), name="skript"),
               Mount("/kern", app=StaticFiles(directory=pages.KERN_DIR), name="kern")]
     app = _App(routes=routes, middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS),

@@ -39,7 +39,7 @@ kein Maß.
 | Längenanzeige beim Schreiben, verglichen mit dem Format | gebaut am 2.1.2027 |
 | Übersicht der Organisationen über mehrere Fälle | gebaut am 2.1.2027 ([ADR-085](architecture/decisions/0085-organisations-across-workspaces.md)); liest nur Arbeitsbereiche der Schutzstufe „Standard“ |
 | Terminplaner und Übersicht der laufenden Gesetze mit Auswahl | gebaut am 2.1.2027; eine Liste für alle Arbeitsbereiche, neben dem Bestand. Der Abruf beim Bundestag braucht einmal den Zugangsschlüssel (`scripts/bundestag-schluessel.sh`) |
-| Beobachtung neuer Dokumente zu den Fällen | offen; die Gesetzesübersicht meldet schon, wenn sich der Stand eines ausgewählten Gesetzes ändert |
+| Beobachtung neuer Dokumente zu den Fällen | gebaut am 2.1.2027, auf Klick je Fall: Bundestag und Lobbyregister, erst die Liste, dann nur das Angekreuzte. Das Lobbyregister braucht einmal seinen Zugangsschlüssel (`scripts/bundestag-schluessel.sh lobbyregister`) und wurde noch nicht echt gefragt. Nichts läuft von selbst |
 | Freigabestand für Interviews, eigene Fotos | offen; ein Interview-Zitat lässt sich schon einfügen ([ADR-082](architecture/decisions/0082-flowing-text-with-locked-quotes.md)) |
 
 Jeder Schritt beginnt mit ihrer Freigabe. Neue Artikel gehen vor.

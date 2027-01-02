@@ -117,6 +117,12 @@ if "$security" find-generic-password -s open-intelligence-dip -a "$account" >/de
     exec 5< <("$security" find-generic-password -s open-intelligence-dip -a "$account" -w 2>/dev/null)
     export OI_DIP_KEY_FD=5
 fi
+# the key of the Lobbyregister, for the new documents of a case (scripts/bundestag-schluessel.sh lobbyregister)
+unset OI_REGISTER_KEY_FD
+if "$security" find-generic-password -s open-intelligence-lobbyregister -a "$account" >/dev/null 2>&1; then
+    exec 6< <("$security" find-generic-password -s open-intelligence-lobbyregister -a "$account" -w 2>/dev/null)
+    export OI_REGISTER_KEY_FD=6
+fi
 # exec: this window's process is the Redaktion itself, so whatever ends the one ends the other
 # shellcheck disable=SC2086  # the extra arguments are meant to be split
 exec "${oi[@]}" redaktion ${workspace[@]+"${workspace[@]}"} --store "$store" --actor "$actor" ${OI_STARTER_REDAKTION_ARGS:-}

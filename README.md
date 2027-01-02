@@ -2116,6 +2116,12 @@ analysis; if the stage of a marked bill changes, the page says so after the next
 in every workspace and lie beside the store in `einordnung/planung/`. `scripts/bundestag-schluessel.sh` puts the DIP key into the Keychain once.
 Bills that are still in a ministry, and future sitting days, are not in DIP.
 
+**Neue Dokumente** (link on the page of a case) asks DIP for the documents of the case's procedures and the Lobbyregister with the numbers of its
+printed matters, the short title of the law and the search terms recorded in the case. It stores nothing until a person ticks items of the
+list; those are added as proposals, through the functions of `case collect`. Items can be set aside. The list lives in memory for an hour. Nothing
+runs by itself, and draft bills, hearings and ministry pages are not looked for. `scripts/bundestag-schluessel.sh lobbyregister` puts the key of the
+Lobbyregister into the Keychain once.
+
 Part two (B6), in the same Redaktion under **Artikel**:
 
 - **Write**: create an article, edit its Markdown in the browser (a short guide to titles, labels and marks

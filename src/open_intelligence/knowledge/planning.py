@@ -1,4 +1,5 @@
-"""What to write next: the dates a person keeps (``Dates``) and the bills of the Bundestag she chooses from (``Laws``).
+"""What to write next: the dates a person keeps (``Dates``) and the bills of the Bundestag she chooses from (``Laws``). And, for each case,
+what she set aside of the new documents found for it (``Aside``).
 
 Both lie beside the store, like the dossiers (``knowledge.filing``), and are the same in every workspace, since one person plans all
 her articles in one place; the pages say so. ``einordnung/planung/termine/<id>.json`` is one date, ``einordnung/planung/gesetze.json``
@@ -9,15 +10,19 @@ the list of bills as DIP gave it last, ``einordnung/planung/auswahl/<DIP id>.jso
   evidence; a case gets its documents the usual way.
 - What a person types is refused if it repeats hidden wording of this workspace, and covered while it does, with the limits of
   ``knowledge.filing``: another workspace does not know the block, and a deletion does not reach these files.
+- What was set aside lies in ``weggelegt/<digest of workspace and case>.json`` and holds the public numbers of DIP and the Lobbyregister and
+  the day somebody looked last, no title and no name of a case. It stays when the case is deleted; a case made anew does not meet it.
 - A note is for the person alone: ``Laws.picked``, which a Claude session asks (``lesung_cli gesetze``), names number and title only.
 - Nothing in the folder is trusted: a file that is not what this module writes is counted as unreadable and never shown."""
 
 from __future__ import annotations
 
 from datetime import date
+import hashlib
 import html
 from pathlib import Path
 import re
+import threading
 import unicodedata
 import uuid
 
@@ -27,7 +32,7 @@ from open_intelligence.knowledge.lesung import ReadingError
 from open_intelligence.knowledge.lesung_ablage import Orders, _now
 from open_intelligence.knowledge.store import KnowledgeError
 
-PLANS, DATES, CHOSEN, LAWS = "planung", "termine", "auswahl", "gesetze.json"
+PLANS, DATES, CHOSEN, ASIDE, LAWS = "planung", "termine", "auswahl", "weggelegt", "gesetze.json"
 KINDS = {"aktualisieren": "Artikel aktualisieren", "schreiben": "Artikel schreiben", "termin": "Termin im Blick behalten"}
 MAX_WHAT, MAX_NOTE, MAX_SHORT = 200, 1_000, 1_200
 CHOICES = {"auswerten": "auswerten", "merken": "merken", "nein": "nicht interessant"}
@@ -38,6 +43,9 @@ ENDED = frozenset({"Abgelehnt", "Einbringung abgelehnt", "Für erledigt erklärt
                    "Abgeschlossen - Ergebnis siehe Vorgangsablauf", "Für nichtig erklärt", "Zusammengeführt mit... (siehe Vorgangsablauf)",
                    "Nicht ausgefertigt wegen Zustimmungsverweigerung des Bundespräsidenten"})
 GROUPS = {"laufend": "in Beratung", "beschlossen": "beschlossen, noch nicht verkündet", "verkuendet": "verkündet", "beendet": "gescheitert oder erledigt"}
+_FOUND = re.compile(r"dip:(?:drucksache|plenarprotokoll):[0-9]{1,12}|lobbyregister(?:-statement)?:[A-Za-z0-9/_-]{1,40}")     # ``cases.news.Item.key``
+MAX_ASIDE = 20_000
+_CHANGING = threading.Lock()     # a look ends in a job of its own while the person sets something aside
 _ID, _LAW, _DAY = re.compile("[0-9a-f]{32}"), re.compile("[0-9]{1,12}"), re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
@@ -299,3 +307,39 @@ class Laws(_Kept):
             self._refuse_hidden(notiz)
         self._write(path, {"wahl": wahl, "notiz": notiz, "titel": there["titel"], "stand": there["stand"], "datum": there["datum"],
                            "von": actor, "am": _now()})
+
+
+class Aside(_Kept):
+    """What a person set aside of the documents found for one case (``cases.news``). ``case``: its name and ``CaseStore.incarnation``."""
+
+    def __init__(self, articles, beside: Path, case: tuple[str, int]):
+        super().__init__(articles, beside)
+        named = "\n".join((articles.k.ctx.scope, case[0], str(case[1])))
+        self.path = self.folder / ASIDE / f"{hashlib.sha256(named.encode()).hexdigest()[:32]}.json"
+
+    def read(self) -> dict:
+        """``weg``: the keys set aside; ``zuletzt``: when somebody looked last, "" if never. KnowledgeError if the file is not readable."""
+        try:
+            data = None if self._linked(self.path.parent) else Orders._read(self.path) or {"weg": [], "zuletzt": ""}
+        except ReadingError:
+            data = None
+        if data is None or not isinstance(data.get("zuletzt"), str) or not isinstance(data.get("weg"), list) \
+                or not all(isinstance(key, str) and _FOUND.fullmatch(key) for key in data["weg"]):
+            raise KnowledgeError("was du zu diesem Fall weggelegt hast, ist nicht lesbar; nichts wurde geändert")
+        return data
+
+    def put(self, keys) -> None:
+        with _CHANGING:
+            kept = self.read()
+            weg = sorted({*kept["weg"], *keys})
+            if len(weg) > MAX_ASIDE or not all(_FOUND.fullmatch(key) for key in weg):
+                raise KnowledgeError("das lässt sich nicht weglegen")
+            self._write(self.path, {**kept, "weg": weg})
+
+    def clear(self) -> None:
+        with _CHANGING:
+            self._write(self.path, {**self.read(), "weg": []})
+
+    def looked(self) -> None:
+        with _CHANGING:
+            self._write(self.path, {**self.read(), "zuletzt": _now()})

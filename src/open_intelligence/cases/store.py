@@ -711,9 +711,11 @@ class CaseStore:
             raise NotReadableHere(sha256, error.code) from None
 
     def add(self, name: str, digest: str, *, role: str, label: str, authority, actor: str,
-            found_by: FoundBy, status: str = "confirmed", note: str = "", link: str = "", pointer: str = "") -> Member:
+            found_by: FoundBy, status: str = "confirmed", note: str = "", link: str = "", pointer: str = "",
+            incarnation: int | None = None) -> Member:
         """Add a stored original; ``digest`` may be a prefix of its SHA-256 (at least 12 characters).
-        ``pointer`` names a text field inside a JSON original (e.g. one statement of a register entry)."""
+        ``pointer`` names a text field inside a JSON original (e.g. one statement of a register entry).
+        ``incarnation``: the case as the caller first saw it; a later case of the name gets nothing."""
         if role not in ROLES:
             raise CaseError(f"role must be one of {', '.join(ROLES)}")
         if status not in STATUSES:
@@ -731,7 +733,7 @@ class CaseStore:
                 raise CaseError(f"kind must be one of {', '.join(comparison.VERSION_KINDS)}")
         if pointer and (not pointer.startswith("/") or len(pointer) > 300):
             raise CaseError("pointer must be a JSON pointer such as /statements/statements/0/text/text")
-        seen = self.incarnation(name)
+        seen = self.incarnation(name) if incarnation is None else incarnation
         # The rule of every reader, here for every entry point (command line, collection, Redaktion): an
         # original becomes a member only while it may be shown in this scope now (not blocked in the knowledge
         # layer, still stored, every copy permits reading). The deletion lock is held from this check to the

@@ -3,7 +3,8 @@
 T1 a date is kept, changed, done and removed, in every workspace; T2 what is past or near stands on the overview; T3 a wrong day, an empty
 or hidden text is refused, and covered where it was typed before; T4 a file nobody wrote here is counted, never shown, and a link is not
 followed. G1 the list is fetched on a click with two parameters and the key in the header; G2 stages fall into groups, an unknown one
-runs; G3 a choice survives a new list and says what changed; G4 a failed or empty answer leaves the list; G5 without a key nothing is asked."""
+runs; G3 a choice survives a new list and says what changed; G4 a failed or empty answer leaves the list; G5 without a key nothing is asked; G6 after a choice the page stays
+where it was."""
 
 from datetime import date, timedelta
 import json
@@ -16,7 +17,7 @@ from open_intelligence.data.scope import WorkspaceRegistry
 from open_intelligence.knowledge.articles import HIDDEN, Articles
 from open_intelligence.knowledge.planning import Dates, Laws, bill, day, group
 from open_intelligence.knowledge.store import KnowledgeError
-from open_intelligence.redaktion import planning
+from open_intelligence.redaktion import news, planning
 
 from conftest import FakeResponse
 from test_lesung import DRAFT, s  # noqa: F401
@@ -259,6 +260,42 @@ def test_g5_the_starter_hands_the_key_over_through_a_pipe(root, tmp_path):
     assert "KEY erfunden-0815" in lines and not any("0815" in line for line in lines if not line.startswith("KEY ")) and "0815" not in done.stderr
 
 
+def test_g6_after_a_choice_the_page_stays_where_it_was(root, c, dip):
+    import re
+    page = fetch(c)
+
+    from test_redaktion import BASE
+    c.headers["Origin"] = BASE
+
+    def choose(page, place, wahl):
+        row = page.split(f'<tr id="{place}">')[1].split("</tr>")[0]
+        given = dict(re.findall(r'<input type="hidden" name="([a-z]+)" value="([^"]*)">', row))
+        answer = c.post(f"/gesetz/{place[1:]}", data={**given, "wahl": wahl})
+        assert answer.status_code == 303
+        return answer.headers["location"]
+    assert re.findall(r'<tr id="(g\d)">', page) == ["g2", "g3", "g1"]
+    there = choose(page, "g3", "auswerten")
+    assert there.startswith("/gesetze?seite=1&stand=alle&") and there.endswith("#g3")
+    page = c.get("/gesetze?stand=alle").text
+    assert "ausgewählt</span>" in page
+    assert "#" not in choose(page, "a3", "merken")           # alone above: no row beside it
+    assert choose(page, "g3", "nein").endswith("#g1")                                                       # gone from the list: the next one
+    page = c.get("/gesetze?stand=alle&q=Gesetz").text
+    assert choose(page, "g3", "nein").endswith("#g3") and "q=Gesetz" in choose(page, "g3", "nein")          # a search shows it still
+    bad = post(c, "/gesetz/2", page, wahl="merken", platz="x\"><script>", seite="1#x", stand="//boese.example")
+    assert bad.status_code == 303 and bad.headers["location"].startswith("/gesetze?") and "#" not in bad.headers["location"] \
+        and "script" not in bad.headers["location"]
+
+
+def test_g7_every_page_of_the_list_is_one_click_away(root, c, dip, monkeypatch):
+    monkeypatch.setattr(planning, "PAGE_SIZE", 1)
+    fetch(c)
+    page = c.get("/gesetze?seite=2&stand=alle&q=Gesetz").text.replace("&amp;", "&")
+    for n in (1, 3):
+        assert page.count(f'<a href="/gesetze?seite={n}&stand=alle&q=Gesetz&gebiet=" aria-label="Seite {n}">{n}</a>') == 2       # above and below
+    assert page.count('<strong aria-current="page">2</strong>') == 2 and 'aria-label="Seite 4"' not in page
+
+
 def test_a_note_never_goes_to_a_session(root, c, dip, capsys):
     from open_intelligence.redaktion import lesung_cli
     post(c, "/gesetz/2", fetch(c), wahl="auswerten", notiz="geheimes Interview")
@@ -312,10 +349,12 @@ def the_bundestag_answers(monkeypatch):
     """For the table of every route of the Redaktion (``requests_of_the_plans``): a key, and the invented interface instead of the network."""
     monkeypatch.setattr(planning, "TRANSPORT", Bundestag([procedure(1, "Gesetz zum Strommarkt")]))
     monkeypatch.setenv("DIP_API_KEY", KEY)
+    monkeypatch.delenv("LOBBYREGISTER_API_KEY", raising=False)
+    monkeypatch.setattr(news, "TRANSPORT", planning.TRANSPORT)
 
 
 def requests_of_the_plans() -> list[tuple]:
-    """(route, special, what makes (address, form) in that test's world, marks) for the pages „Organisationen“, „Termine“ and „Gesetze“."""
+    """(route, special, what makes (address, form) in that test's world, marks) for the pages „Organisationen“, „Termine“, „Gesetze“ and „Neue Dokumente“."""
     def kept(w, kind):
         from open_intelligence import cli_common
         from open_intelligence.knowledge import lesung_ablage
@@ -337,4 +376,6 @@ def requests_of_the_plans() -> list[tuple]:
         ("POST /termin/{id}", lambda w: (a_date(w), {"schritt": "erledigt"})),
         ("GET /gesetze", lambda w: (a_bill(w) and "/gesetze", None)),
         ("POST /gesetze/holen", lambda w: ("/gesetze/holen", {})),
+        ("GET /fall/{name}/neues", lambda w: ("/fall/depot/neues", None)),
+        ("POST /fall/{name}/neues", lambda w: ("/fall/depot/neues", {"schritt": "nachsehen"})),
         ("POST /gesetz/{id}", lambda w: (a_bill(w), {"wahl": "merken"})))]

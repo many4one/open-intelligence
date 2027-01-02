@@ -34,7 +34,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _key(given: str = "OI_MODEL_KEY_FD", of: str = "the model") -> str | None:
-    """The key ``of`` the model or the Bundestag a starter hands over through a pipe, or None if there is none. ``given`` names
+    """The key ``of`` the model, the Bundestag or the Lobbyregister a starter hands over through a pipe, or None if there is none. ``given`` names
     the open file descriptor, never the key; read once. Nothing of what was read is named in an error."""
     descriptor = os.environ.pop(given, None)
     if descriptor is None:
@@ -67,7 +67,8 @@ def main(argv=None) -> int:
     try:
         cli_common.context(args.store, args.workspace)  # fails now, not at the first request
         config = Config(args.store, args.workspace, args.actor, secrets.token_urlsafe(32), export_dir=args.export_dir,
-                        manage_releases=args.manage_releases, model_key=_key(), dip_key=_key("OI_DIP_KEY_FD", "the Bundestag"))
+                        manage_releases=args.manage_releases, model_key=_key(), dip_key=_key("OI_DIP_KEY_FD", "the Bundestag"),
+                        register_key=_key("OI_REGISTER_KEY_FD", "the Lobbyregister"))
     except Exception as error:  # noqa: BLE001 - a usage error of any kind is reported, not a traceback
         print(f"error: {error}", file=sys.stderr)
         return cli_common.USAGE

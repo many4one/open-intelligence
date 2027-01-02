@@ -6,7 +6,9 @@ names nothing but the kind of procedure and the term of the Bundestag."""
 from __future__ import annotations
 
 from datetime import date, datetime
+import re
 import sqlite3
+from urllib.parse import urlencode
 
 from starlette.requests import Request
 from starlette.routing import Route
@@ -20,6 +22,7 @@ from open_intelligence.redaktion.app import PAGE_SIZE, Config, InputError, _back
 from open_intelligence.redaktion.orders import _page_of as _page_of_reading
 
 PERIOD = 21             # the term of the Bundestag since 2025
+_PLACE = re.compile("[ag][0-9]{1,12}")     # a row of the page „Gesetze“: chosen ones above (a), the list (g)
 TRANSPORT = None        # for tests: the transport of the fetcher
 JOB = "gesetze"
 SOON = 14               # days: what the overview reminds of
@@ -190,8 +193,14 @@ async def choose_law(request: Request):
     form = await request.form()
     wahl = str(form.get("wahl", ""))
     laws.choose(request.path_params["id"], wahl, str(form.get("notiz", "")), actor=config.actor)
-    return _back("/gesetze", {"auswerten": "Ausgewählt. Es steht jetzt oben unter „Das will ich auswerten“.", "merken": "Gemerkt.",
-                              "nein": "Ausgeblendet. Über die Suche findest du es wieder."}.get(wahl, "Die Auswahl ist zurückgenommen."))
+    # back to the same part of the list, and to the row clicked or, if it is gone from there, the one beside it
+    kept = {name: str(form.get(name, ""))[:200] for name in ("seite", "stand", "q", "gebiet") if form.get(name)}
+    place, search = str(form.get("platz", "")), kept.get("q", "").strip()
+    gone = wahl != str(form.get("bisher", "")) if place.startswith("a") else wahl == "nein" and not search
+    place = str(form.get("daneben", "")) if gone else place
+    return _back("/gesetze" + ("?" + urlencode(kept) if kept else ""), {"auswerten": "Ausgewählt. Es steht jetzt oben unter „Das will ich auswerten“.", "merken": "Gemerkt.",
+                              "nein": "Ausgeblendet. Über die Suche findest du es wieder."}.get(wahl, "Die Auswahl ist zurückgenommen."),
+                 place if _PLACE.fullmatch(place) else "")
 
 
 def routes() -> list[Route]:

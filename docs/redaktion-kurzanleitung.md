@@ -10,7 +10,9 @@ Die Redaktion läuft im Browser, aber nur auf deinem Rechner. Nichts davon ist i
 - **Gesetze:** „Liste beim Bundestag holen“ zeigt, woran der Bundestag arbeitet. Mit „Auswerten“ oder „Merken“ wählst du aus. Danach sagst du in der
   Claude-Sitzung: „Hol die ausgewählten Gesetze ab.“
 - Einmal vorher einrichten: `scripts/bundestag-schluessel.sh` aufrufen, den Schlüssel des Bundestags einfügen und die Redaktion neu starten.
-- Beide Listen gelten für alle Arbeitsbereiche. Schreibe nichts Vertrauliches hinein.
+- **Neue Dokumente zu einem Fall:** Im Fall auf „Nach neuen Dokumenten sehen“ klicken. Du bekommst eine Liste und kreuzt an, was in den Fall soll. Was dich
+  nicht interessiert, legst du weg. Für das Lobbyregister einmal `scripts/bundestag-schluessel.sh lobbyregister` aufrufen.
+- Die Listen unter „Termine“ und „Gesetze“ gelten für alle Arbeitsbereiche. Schreibe nichts Vertrauliches hinein.
 
 ## Starten und beenden
 
