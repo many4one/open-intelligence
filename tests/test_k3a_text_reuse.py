@@ -57,6 +57,7 @@ from test_books import requests_of_the_books
 from test_cases import LAW_V1, LAW_V2
 from test_knowledge import AUTHORITY, QUOTE, STATEMENT, put
 from test_lesung_redaktion import a_model_answers, requests_of_the_tray  # noqa: F401
+from test_planning import requests_of_the_plans, the_bundestag_answers  # noqa: F401
 from test_redaktion_library import EVERYTHING
 
 TOKEN = "t" * 43
@@ -701,6 +702,7 @@ ASKS = [
      []),
     ("GET /sammlung/{slug}/auftrag/{id}", "", start_collection_job, []),
     *requests_of_the_books(),                    # book projects (ADR-082)
+    *requests_of_the_plans(),                    # organisations, dates and bills (ADR-085)
     *requests_of_the_tray(CASE, MARK_QUOTE),     # research orders and flowing texts (ADR-083, point 6)
 ]
 

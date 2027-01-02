@@ -1,0 +1,46 @@
+{% extends "base.html.j2" %}
+{% block title %}Gesetze{% endblock %}
+{% block refresh %}{% if job %}<meta http-equiv="refresh" content="2">{% endif %}{% endblock %}
+{% macro choose(l) %}<form method="post" action="/gesetz/{{ l.id }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+<details{% if l.notiz %} open{% endif %}><summary>Notiz</summary><textarea name="notiz" rows="2" maxlength="{{ max_note }}" aria-label="Notiz">{{ l.notiz }}</textarea></details>
+{% for key, words in choices.items() %}{% if key != l.wahl %}<button type="submit" name="wahl" value="{{ key }}">{{ words|capitalize }}</button> {% else %}<button type="submit" name="wahl" value="{{ key }}">{{ "Stand gesehen, Notiz speichern" if l.vorher else "Notiz speichern" }}</button> {% endif %}{% endfor %}{% if l.wahl %}<button type="submit" name="wahl" value="">{{ "Auswahl und Notiz löschen" if l.notiz else "Auswahl aufheben" }}</button>{% endif %}</form>{% endmacro %}
+{% macro law(l) %}<tr><td><a href="https://dip.bundestag.de/vorgang/gesetz/{{ l.id }}" rel="noreferrer">{{ l.titel }}</a>
+<br><span class="status">{{ l.stand or "Stand nicht angegeben" }}</span> <span class="muted">{% if l.tag %}letzter Schritt {{ l.tag }}{% endif %}{% if l.von %} · von: {{ l.von|join(", ") }}{% endif %}</span>
+{% if l.gebiete %}<br><span class="muted">{{ l.gebiete|join(", ") }}</span>{% endif %}
+{% if l.kommt %}<br>Tritt ganz oder in Teilen in Kraft: {{ l.kommt|join(", ") }}{% endif %}
+{% if l.vorher %}<br><strong>Neu seit deiner Auswahl.</strong> Vorher: {{ l.vorher.stand or "ohne Stand" }}{% if l.vorher.tag %}, {{ l.vorher.tag }}{% endif %}{% endif %}
+{% if l.fehlt %}<br><strong>Steht nicht mehr in der geholten Liste.</strong>{% endif %}
+{% if l.kurz %}<details><summary>Worum geht es?</summary><p>{{ l.kurz }}</p></details>{% endif %}</td>
+<td>{{ choose(l) }}<a href="/termine?gesetz={{ l.id }}#neu">Termin dazu</a></td></tr>{% endmacro %}
+{% block body %}
+<h1>Gesetze</h1>
+<p>Woran der Bundestag gerade arbeitet. Wähle aus, was du auswerten willst.</p>
+{% if job %}<p class="meldung" role="status">Die Liste wird geholt, seit {{ job.seconds }} s. Diese Seite lädt sich neu.</p>
+{% else %}{% if failed %}<p class="fehler">{{ failed }} Die Liste unten ist die bisherige.</p>{% endif %}
+<form method="post" action="/gesetze/holen"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit">{{ "Liste neu holen" if found.abgerufen else "Liste beim Bundestag holen" }}</button>
+{% if found.abgerufen %}<p class="muted">{{ found.geholt }} Gesetze der {{ found.wahlperiode }}. Wahlperiode, geholt am {{ day }}</p>{% endif %}</form>{% endif %}
+{% if found.kaputt %}<p class="fehler">Die gespeicherte Liste ist nicht lesbar. Hole sie neu; deine Auswahl bleibt.</p>{% endif %}
+{% if found.gesamt > found.geholt %}<p class="fehler">Die Liste ist unvollständig: {{ found.geholt }} von {{ found.gesamt }}.</p>{% endif %}
+{% if found.unlesbar %}<p class="fehler">{{ found.unlesbar }} {{ "Auswahl ließ" if found.unlesbar == 1 else "Auswahlen ließen" }} sich nicht lesen.</p>{% endif %}
+{% if picked %}<h2>Das will ich auswerten ({{ picked|length }})</h2>
+<p>Sage in der Claude-Sitzung: „Hol die ausgewählten Gesetze ab.“ Claude zeigt dir dann zuerst, welche Dokumente es dafür holen würde.</p>
+<table>{% for l in picked %}{{ law(l) }}{% endfor %}</table>{% endif %}
+{% if kept %}<h2>Gemerkt ({{ kept|length }})</h2><table>{% for l in kept %}{{ law(l) }}{% endfor %}</table>{% endif %}
+{% if found.gesetze %}<h2>Alle Gesetze</h2>
+<form method="get" action="/gesetze" class="karte"><label for="q">Suchen in Titel und Kurztext</label><input id="q" type="text" name="q" maxlength="{{ max_search }}" value="{{ query }}">
+<label for="stand">Stand</label><select id="stand" name="stand">{% for key, words in states.items() %}<option value="{{ key }}"{% if key == state %} selected{% endif %}>{{ words }}</option>{% endfor %}</select>
+<label for="gebiet">Sachgebiet</label><select id="gebiet" name="gebiet"><option value="">alle</option>{% for g in fields %}<option{% if g == field %} selected{% endif %}>{{ g }}</option>{% endfor %}</select>
+<button type="submit">Anzeigen</button></form>
+<p>{{ total }} {{ "Gesetz" if total == 1 else "Gesetze" }}, das mit dem neuesten Schritt zuerst.{% if aside %} Dazu {{ aside }}, {{ "das" if aside == 1 else "die" }} dich nicht {{ "interessiert" if aside == 1 else "interessieren" }}; die Suche zeigt auch {{ "es" if aside == 1 else "sie" }}.{% endif %}</p>
+{% if laws %}<table>{% for l in laws %}{{ law(l) }}{% endfor %}</table>{% endif %}
+{% if pages > 1 %}{% set rest = "&stand=" ~ state ~ "&q=" ~ query|urlencode ~ "&gebiet=" ~ field|urlencode %}<p>{% if page > 1 %}<a href="/gesetze?seite={{ page - 1 }}{{ rest }}">vorige Seite</a> {% endif %}Seite {{ page }} von {{ pages }}{% if page < pages %} <a href="/gesetze?seite={{ page + 1 }}{{ rest }}">nächste Seite</a>{% endif %}</p>{% endif %}
+{% elif not job %}<p>Noch keine Liste geholt.</p>{% endif %}
+{% endblock %}
+{% block context %}
+<h2>Was diese Seite zeigt</h2>
+<p class="muted">Jedes Gesetzgebungsverfahren dieser Wahlperiode, das beim Bundestag oder Bundesrat angekommen ist, mit dem Stand, den das Bundestagssystem nennt.</p>
+<p class="muted">Entwürfe, die noch in einem Ministerium liegen, fehlen. Künftige Sitzungstage nennt die Liste auch nicht, nur das Datum des Inkrafttretens, sobald es feststeht.</p>
+<p class="muted">Liste und Auswahl gelten für alle Arbeitsbereiche. Eine Auswahl holt und schreibt noch nichts.</p>
+<p class="muted">Deine Notizen sind in jedem Arbeitsbereich zu sehen, auch in den strenger geschützten. Schreibe nichts Vertrauliches hinein. An Claude gehen nur Nummer und Titel, keine Notiz.</p>
+<p class="muted">Quelle: Deutscher Bundestag/Bundesrat – DIP. Gekürzt und geordnet durch Open Intelligence.</p>
+{% endblock %}

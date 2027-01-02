@@ -102,6 +102,12 @@ Sagt die Bedienperson „Hol die Aufträge ab“:
 4. `lesung_cli abgeben EINTRAEGE.json TEXT.md --case FALL --auftrag AUFTRAG --stand TT.MM.JJJJ`. Angenommen wird nur, was
    `pruefen` ohne Mängel besteht. In der Lesefassung steht jedes Zitat `> {{12}}` als eigener Absatz.
 
+### Ausgewählte Gesetze
+
+Sagt die Bedienperson „Hol die ausgewählten Gesetze ab“: `lesung_cli gesetze` nennt die Vorgangsnummer im DIP
+und den Titel. Lies die Dateien dahinter nicht: Ihre Notizen sind nur für sie. Zeige ihr die Liste. Ein Fall entsteht erst, wenn sie Arbeitsbereich und
+Umfang genannt hat, und Adressen aus dem Netz erst nach Freigabe der ganzen Liste (ADR-084).
+
 ### Ein Auftrag zu einem Artikel
 
 Steht im Auftrag `--- Artikel KURZNAME | Version N`, gibst du statt einer Lesefassung den **ganzen Artikel** mit der Ergänzung

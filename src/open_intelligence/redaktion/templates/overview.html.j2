@@ -19,6 +19,10 @@
 <tr><td><a href="/faelle">{{ cases|length }}</a></td><td>{{ counts.claims }}</td><td>{{ counts.usable }}</td>
 <td><a href="/pruefungen">{{ counts.open }}</a></td><td><a href="/artikel">{{ counts.articles }}</a></td><td>{{ counts.approved }}</td></tr>
 </table>
+{% if due.dates or due.lost %}<h2>Termine</h2>
+{% if due.lost %}<p class="fehler">Nicht alle Termine ließen sich lesen.</p>{% endif %}
+<ul>{% for d in due.dates %}<li><strong>{{ d.tag }}</strong> <span class="status{% if d.vorbei %} status-nein{% endif %}">{{ d.wann }}</span> {{ d.was }}</li>{% endfor %}</ul>
+<p><a href="/termine">Alle Termine</a></p>{% endif %}
 <h2>Zuletzt bearbeitete Artikel</h2>
 {% for a in articles|reverse %}{% if loop.index <= 5 %}<p><a href="/artikel/{{ a.slug }}">{{ a.title }}</a> <span class="muted">{{ a.kind }}{% if a.latest %}, Version {{ a.latest.number }}, {% if a.latest.unasked %}Freigabe gerade nicht prüfbar{% elif a.latest.status == "approved" and not a.latest.holds %}Freigabe gilt nicht mehr{% else %}{{ status_names.get(a.latest.status, a.latest.status) if status_names is defined else a.latest.status }}{% endif %}{% endif %}</span></p>{% endif %}{% else %}<p>Noch keine Artikel.</p>{% endfor %}
 <h2>Was noch kommt</h2>

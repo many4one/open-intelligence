@@ -111,6 +111,12 @@ if [ -f "${OI_MODEL_SETTINGS:-$HOME/.config/open-intelligence/modell.conf}" ] \
     exec 4< <("$security" find-generic-password -s open-intelligence-claude -a "$account" -w 2>/dev/null)
     export OI_MODEL_KEY_FD=4
 fi
+# the key of the Bundestag's interface, for the page „Gesetze“, the same way (scripts/bundestag-schluessel.sh)
+unset OI_DIP_KEY_FD
+if "$security" find-generic-password -s open-intelligence-dip -a "$account" >/dev/null 2>&1; then
+    exec 5< <("$security" find-generic-password -s open-intelligence-dip -a "$account" -w 2>/dev/null)
+    export OI_DIP_KEY_FD=5
+fi
 # exec: this window's process is the Redaktion itself, so whatever ends the one ends the other
 # shellcheck disable=SC2086  # the extra arguments are meant to be split
 exec "${oi[@]}" redaktion ${workspace[@]+"${workspace[@]}"} --store "$store" --actor "$actor" ${OI_STARTER_REDAKTION_ARGS:-}

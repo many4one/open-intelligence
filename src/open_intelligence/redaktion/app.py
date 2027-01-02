@@ -108,6 +108,7 @@ MAX_FIELD_BYTES = 12_000_000
 # The permanent navigation (target picture of the editorial workplace). Entries without an address are
 # planned for phase C and shown as such, never as working links.
 NAV = (("Übersicht", "/", ("/",)), ("Fälle", "/faelle", ("/faelle", "/fall/", "/aussage/", "/textfassung/")),
+       ("Termine", "/termine", ("/termine", "/termin/")), ("Gesetze", "/gesetze", ("/gesetze",)),
        ("Quellen", "/quellen", ("/quellen", "/quelle/")), ("Themen", "/themen", ("/themen", "/eintrag/")),
        ("Recherche", "/recherche", ("/recherche",)),
        ("Rechercheaufträge", "/auftraege", ("/auftraege",)), ("Geteiltes Wissen", "/geteilt", ("/geteilt",)),
@@ -140,7 +141,8 @@ class Config:
 
     def __init__(self, store: str, workspace: str | None, actor: str, token: str, export_dir: str | None = None,
                  manage_releases: bool = False, order_dir: str | None = None,
-                 model_settings: str | None = None, model_key: str | None = None):
+                 model_settings: str | None = None, model_key: str | None = None,
+                 dip_key: str | None = None):
         if not actor.strip():
             raise ValueError("the Redaktion needs the operator's name (--actor)")
         if len(token) < 32:
@@ -159,6 +161,7 @@ class Config:
         self.model_settings = model_settings or os.environ.get("OI_MODEL_SETTINGS") \
             or str(Path.home() / ".config/open-intelligence/modell.conf")
         self.model_key = model_key
+        self.dip_key = dip_key      # of the Bundestag's interface, for the page „Gesetze“; without one ``DIP_API_KEY`` counts
         self.session = secrets.token_urlsafe(32)
         self.started = False  # the start token was used
         self.csrf = hmac.new(self.session.encode(), b"csrf", hashlib.sha256).hexdigest()
@@ -473,12 +476,13 @@ def _guarded(handler):
 @_guarded
 async def overview(request: Request):
     from open_intelligence.knowledge.articles import Articles
+    from open_intelligence.redaktion.planning import soon
     _, cases, knowledge = _stores(request.app.state.config)
     claims = knowledge.claims()
     statuses = knowledge.statuses([c["id"] for c in claims])   # one question for the list (#198 section 4.4)
     claims = [{**c, "status": statuses[c["id"]]} for c in claims]
     articles = Articles(knowledge).articles()
-    return _page(request, "overview.html.j2", cases=cases.list(), articles=articles,
+    return _page(request, "overview.html.j2", cases=cases.list(), articles=articles, due=soon(request.app.state.config, Articles(knowledge)),
                  counts={"claims": len(claims), "usable": sum(1 for c in claims if c["status"]["usable"]),
                          "open": sum(1 for c in claims if c["status"]["needs_decision"]),
                          "articles": len(articles),
@@ -888,10 +892,12 @@ def create_app(config: Config) -> Starlette:
     from open_intelligence.redaktion.research import routes as research_routes
     from open_intelligence.redaktion.sharing import routes as sharing_routes
     from open_intelligence.redaktion.collections import routes as collection_routes
+    from open_intelligence.redaktion.actors import routes as actor_routes
     from open_intelligence.redaktion.asking import Offers, routes as asking_routes
     from open_intelligence.redaktion.books import routes as book_routes
     from open_intelligence.redaktion.editor import routes as editor_routes
     from open_intelligence.redaktion.orders import routes as order_routes
+    from open_intelligence.redaktion.planning import routes as planning_routes
     from open_intelligence.redaktion.writing import routes as writing_routes
     # Uploads stay in memory up to the limit, never in a temporary file outside the workspace (C1.0c).
     MultiPartParser.spool_max_size = MAX_BODY_BYTES
@@ -907,7 +913,7 @@ def create_app(config: Config) -> Starlette:
               Route("/aussage/{id:nr}/freigeben", release_text, methods=["POST"]),
               Route("/aussage/{id:nr}/ersetzung-beenden", end_supersession, methods=["POST"]), *source_routes(),
               Route("/textfassung/{id:nr}", text_page), *writing_routes(), *topic_routes(), *research_routes(), *sharing_routes(), *collection_routes(), *order_routes(),
-              *asking_routes(), *editor_routes(), *book_routes(),
+              *asking_routes(), *editor_routes(), *book_routes(), *actor_routes(), *planning_routes(),
               Mount("/skript", app=StaticFiles(directory=Path(__file__).parent / "skript"), name="skript"),
               Mount("/kern", app=StaticFiles(directory=pages.KERN_DIR), name="kern")]
     app = _App(routes=routes, middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS),

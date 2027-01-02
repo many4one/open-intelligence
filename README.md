@@ -2106,6 +2106,16 @@ Sammlungen, Buchprojekte, Exporte; the two areas not built yet, Wissensbibliothe
 context – evidence and original text, review decisions, later AI text proposals. On smaller screens the
 context moves below the work and the navigation becomes a row at the top.
 
+**Organisationen** (link on the page **Fälle**) shows which organisations of the Lobbyregister appear in which cases, over all
+workspaces of the protection level *Standard* (ADR-085). It reads only. Workspaces with a stricter or no level, blocked entries,
+rejected ones and entries of persons are left out; the page says how many.
+
+**Termine** keeps the days on which an article is to be written or updated; what is past or due within 14 days also stands on the overview.
+**Gesetze** lists the bills of the current term of the Bundestag with their stage (DIP, fetched on a click). A person marks those worth an
+analysis; if the stage of a marked bill changes, the page says so after the next fetch. Marking fetches and writes nothing else. Both are the same
+in every workspace and lie beside the store in `einordnung/planung/`. `scripts/bundestag-schluessel.sh` puts the DIP key into the Keychain once.
+Bills that are still in a ministry, and future sitting days, are not in DIP.
+
 Part two (B6), in the same Redaktion under **Artikel**:
 
 - **Write**: create an article, edit its Markdown in the browser (a short guide to titles, labels and marks

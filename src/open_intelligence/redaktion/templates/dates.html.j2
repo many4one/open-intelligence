@@ -1,0 +1,27 @@
+{% extends "base.html.j2" %}
+{% block title %}Termine{% endblock %}
+{% macro step(d, value, words) %}<form method="post" action="/termin/{{ d.id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="schritt" value="{{ value }}"><button type="submit">{{ words }}</button></form>{% endmacro %}
+{% block body %}
+<h1>Termine</h1>
+<p>Wann ein Artikel neu geschrieben oder aktualisiert werden soll. Die Liste gilt für alle Arbeitsbereiche.</p>
+{% if lost %}<p class="fehler">{{ lost }} {{ "Termin ließ" if lost == 1 else "Termine ließen" }} sich nicht lesen und {{ "fehlt" if lost == 1 else "fehlen" }} hier.</p>{% endif %}
+{% if dates %}
+<table>
+<tr><th>Datum</th><th>Worum geht es?</th><th>Schritte</th></tr>
+{% for d in dates %}<tr><td><strong>{{ d.tag }}</strong><br><span class="status{% if d.vorbei %} status-nein{% endif %}">{{ d.wann }}</span></td>
+<td>{{ d.was }}<br><span class="muted">{{ kinds[d.art] }}</span>{% if d.notiz %}<br><span class="muted" style="white-space:pre-line">{{ d.notiz }}</span>{% endif %}</td>
+<td><div class="knopfreihe">{{ step(d, "erledigt", "Erledigt") }}<a class="knopf" href="/termin/{{ d.id }}">Ändern</a></div></td></tr>
+{% endfor %}</table>
+{% else %}<p>Es steht kein Termin an.</p>{% endif %}
+<form class="karte" method="post" action="/termine" id="neu"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="gesetz" value="{{ law }}">
+<strong>Neuer Termin</strong>
+{% include "_date_fields.html.j2" %}
+<button type="submit">Eintragen</button></form>
+{% if done %}<details><summary>Erledigt ({{ done|length }})</summary><ul>{% for d in done %}<li>{{ d.tag }}: {{ d.was }} {{ step(d, "offen", "Wieder öffnen") }}</li>{% endfor %}</ul></details>{% endif %}
+{% endblock %}
+{% block context %}
+<h2>So funktioniert es</h2>
+<p class="muted">Überfälliges und alles in den nächsten 14 Tagen steht auch auf der Übersicht. Eine Nachricht bekommst du nicht.</p>
+<p class="muted">Was du hier schreibst, ist in jedem Arbeitsbereich zu sehen, auch in den strenger geschützten. Schreibe nichts Vertrauliches hinein.</p>
+<p class="muted">Gesetze findest du unter <a href="/gesetze">Gesetze</a>; von dort lässt sich ein Termin vorausfüllen.</p>
+{% endblock %}

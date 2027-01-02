@@ -195,6 +195,11 @@ class DIPConnector:
                 found.append((position, item))
         return procedure, found
 
+    def bills(self, period: int) -> tuple[list[dict], int]:
+        """(the bills (Gesetzgebung) of a term of the Bundestag as DIP describes them, how many it says there are)."""
+        found = self._list("vorgang", [("f.vorgangstyp", "Gesetzgebung"), ("f.wahlperiode", str(period))], MAX_PAGES * 100)
+        return found, self.stats[-1].num_found
+
     def discovered(self, kind: str, d: dict, terms: list[str], *, pdf: bool, found_by: str) -> Discovered:
         doc_id = str(d["id"])
         fundstelle = d.get("fundstelle") if isinstance(d.get("fundstelle"), dict) else {}

@@ -1,0 +1,4 @@
+<label for="datum">Datum (zum Beispiel 1.2.2027)</label><input id="datum" type="text" name="datum" maxlength="10" value="{{ given.datum }}" required>
+<label for="was">Worum geht es?</label><input id="was" type="text" name="was" maxlength="{{ max_what }}" value="{{ given.was }}" required>
+<label for="art">Was ist zu tun?</label><select id="art" name="art">{% for key, words in kinds.items() %}<option value="{{ key }}"{% if key == given.art %} selected{% endif %}>{{ words }}</option>{% endfor %}</select>
+<label for="notiz">Notiz (freiwillig)</label><textarea id="notiz" name="notiz" rows="3" maxlength="{{ max_note }}">{{ given.notiz }}</textarea>

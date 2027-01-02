@@ -1,0 +1,12 @@
+{% extends "base.html.j2" %}
+{% block title %}Termin ändern{% endblock %}
+{% set given = {"datum": d.tag, "was": d.was, "art": d.art, "notiz": d.notiz} %}
+{% block body %}
+<p><a href="/termine">Zurück zu den Terminen</a></p>
+<h1>Termin ändern</h1>
+<form class="karte" method="post" action="/termin/{{ d.id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="schritt" value="aendern">
+{% include "_date_fields.html.j2" %}
+<button type="submit">Speichern</button></form>
+<form method="post" action="/termin/{{ d.id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="schritt" value="loeschen">
+<p class="muted">Ein gelöschter Termin lässt sich nicht zurückholen.</p><button type="submit">Termin löschen</button></form>
+{% endblock %}

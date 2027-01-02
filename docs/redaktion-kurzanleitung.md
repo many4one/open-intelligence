@@ -4,6 +4,14 @@ Autorin: Jutta, erstellt mit Claude
 
 Die Redaktion läuft im Browser, aber nur auf deinem Rechner. Nichts davon ist im Netz erreichbar.
 
+## Termine und Gesetze
+
+- **Termine:** Trage ein, wann ein Artikel geschrieben oder aktualisiert werden soll. Überfälliges und alles in den nächsten 14 Tagen steht auch auf der Übersicht.
+- **Gesetze:** „Liste beim Bundestag holen“ zeigt, woran der Bundestag arbeitet. Mit „Auswerten“ oder „Merken“ wählst du aus. Danach sagst du in der
+  Claude-Sitzung: „Hol die ausgewählten Gesetze ab.“
+- Einmal vorher einrichten: `scripts/bundestag-schluessel.sh` aufrufen, den Schlüssel des Bundestags einfügen und die Redaktion neu starten.
+- Beide Listen gelten für alle Arbeitsbereiche. Schreibe nichts Vertrauliches hinein.
+
 ## Starten und beenden
 
 1. Doppelklick auf das Startsymbol. Das ist eine kleine Datei auf dem Schreibtisch, die `scripts/redaktion-starten.sh` mit deinem Bestand aufruft (zum Üben: „Redaktion Übung“).
