@@ -903,12 +903,27 @@
   }
 
   // -- beside the text ----------------------------------------------------------------------------------------------------------
+  // For orientation only: nothing is refused for its length. The list of sources at the end does not count.
+  const laengenzeile = document.getElementById("laenge"), formatwahl = document.getElementById("reihe");
+  function laengeZeigen(teile) {
+    const liste = teile.findLastIndex(([e]) => e.matches("h2") && e.textContent.trim() === laengenzeile.dataset.quellen);
+    const danach = teile.findIndex(([e], i) => i > liste && e.matches("h1,h2,h3,h4,h5,h6"));      // the list ends at the next heading
+    const zeichen = teile.filter((_, i) => liste < 0 || i < liste || (danach >= 0 && i >= danach)).map(([, t]) => t).join("\n").replace(/\s+/g, " ").trim().length;
+    const seiten = Math.max(1, Math.round(zeichen / Number(laengenzeile.dataset.seite)));
+    const wahl = formatwahl?.selectedOptions[0], { von, bis } = wahl?.dataset ?? {};
+    const name = wahl?.textContent.split(" (")[0], ziel = `${name}: ${von} bis ${bis} Seiten`;
+    const passt = !von ? "" : seiten < Number(von) ? `, kürzer als gedacht (${ziel})` : seiten > Number(bis) ? `, länger als gedacht (${ziel})` : `, passt (${ziel})`;
+    laengenzeile.textContent = `Etwa ${seiten} ${seiten === 1 ? "Seite" : "Seiten"} ohne Quellenliste${passt}`;
+  }
+  formatwahl?.addEventListener("change", () => uebersicht());
   const ueberblick = document.getElementById("ueberblick"), seostand = document.getElementById("seostand");
   let wartet = 0;
   const spaeter = () => { clearTimeout(wartet); wartet = setTimeout(uebersicht, 250); };
   function uebersicht() {
     const zahl = n => n.toLocaleString("de-DE"), mehr = (n, eins, viele) => `${n} ${n === 1 ? eins : viele}`, kopf = [...blatt.querySelectorAll("h1")];
-    const text = [...blatt.children].map(e => istFest(e) ? e.firstElementChild.textContent : e.textContent).join("\n").replace(/\s+/g, " ").trim();
+    const teile = [...blatt.children].map(e => [e, istFest(e) ? e.firstElementChild.textContent : e.textContent]);
+    laengeZeigen(teile);
+    const text = teile.map(([, t]) => t).join("\n").replace(/\s+/g, " ").trim();
     const woerter = text ? text.split(" ").length : 0, links = [...blatt.querySelectorAll("a[href]")];
     const innen = links.filter(a => a.getAttribute("href").startsWith(DENKGUT)).length, laenge = kopf[0]?.textContent.trim().length || 0;
     const meinung = form.elements.form.dataset.meinung.split(" ").includes(form.elements.form.value);

@@ -73,6 +73,9 @@ Beides sortiert den Artikel auf denkgut.eu ein. Eine Auswahl wird sofort gespeic
 | Analyse | 10 bis 25 Seiten, vertieft |
 | Dossier | Teil einer Reihe zusammengehöriger Artikel |
 
+Unter **Speichern** steht beim Schreiben, wie viele Seiten der Artikel etwa hat und ob das zum Format passt. Eine Seite sind 1.800 Zeichen mit
+Leerzeichen, die Quellenliste zählt nicht mit. Das ist nur eine Orientierung: Speichern, Freigeben und Ausgeben gehen mit jeder Länge.
+
 - **Neues Thema anlegen …** zeigt dir erst die vorhandenen Themen und fragt einmal nach. Gibt es fast denselben Namen schon,
   nennt das Programm ihn. „Klima und Energie“ gilt als „Energie und Klima“. Namen von Formaten wie „Dossier“ gehen nicht.
 - Ein neues Thema sehen alle Arbeitsbereiche dieses Bestands. Löschen geht in der Redaktion nicht.

@@ -24,7 +24,7 @@ from open_intelligence.knowledge.articles import HIDDEN, Articles
 from open_intelligence.knowledge.export import Exporter
 from open_intelligence.knowledge.flowexport import (MAX_PICTURE, PICTURE_TYPES, changed_pictures, picture_folder,
                                                     picture_sums, read_picture)
-from open_intelligence.knowledge.filing import (LOCKED, MAX_ADDRESS, MAX_INTRODUCTION, MAX_PART, MAX_TITLE, MAX_TOPIC, SERIES_WORDS,
+from open_intelligence.knowledge.filing import (LOCKED, MAX_ADDRESS, MAX_INTRODUCTION, MAX_PART, MAX_TITLE, MAX_TOPIC, PAGE, SERIES_PAGES, SERIES_WORDS,
                                                 Filing, topic_name)
 from open_intelligence.knowledge.flowcheck import Checks
 from open_intelligence.knowledge.flownotes import from_register, quote_for
@@ -90,7 +90,7 @@ def edit_page(request: Request, articles: Articles, version: dict, texts: list[s
                  own=own_places(flowown.without_quotes(stored), articles.own_text(slug, version["number"])),
                  noted=" ".join(f"{note}:{len(claims)}" for note, claims in version["noted"].items()),
                  holds=holds, bound=bound, public=public, stored_licence=articles.licence(slug) or flowtext.DEFAULT_LICENCE, licence=licence or articles.licence(slug) or flowtext.DEFAULT_LICENCE, licences=flowtext.LICENCES,
-                 filed=filed, part=filing.shown_part(slug, aside=True), topics=topics, locked=LOCKED, series=SERIES_WORDS, topic_limit=MAX_TOPIC,
+                 filed=filed, part=filing.shown_part(slug, aside=True), topics=topics, locked=LOCKED, series=SERIES_WORDS, series_pages=SERIES_PAGES, page_signs=PAGE, sources=flowown.SOURCES.lstrip("# "), topic_limit=MAX_TOPIC,
                  free=flowtext.FREE_LICENCES, free_note=flowtext.FREE_LICENCE_NOTE, pictures=pictures, broken=broken, seen=_as_seen(seen), packages=packages, purpose=PURPOSE,
                  folder=f"{slug}-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}",
                  draft=draft, states=STATES, check=check, check_words=FLOW_CHECK,

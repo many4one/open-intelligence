@@ -30,6 +30,7 @@
 </div>
 <div id="schreiben" hidden></div>
 <div class="knopfreihe" id="speicherreihe"><button type="submit">Speichern</button><span id="stand" role="status" aria-live="polite"></span></div>
+<p class="muted mit-skript" id="laenge" data-seite="{{ page_signs }}" data-quellen="{{ sources }}" hidden></p>
 <fieldset id="seo"><legend>Angaben für Suchmaschinen (SEO)</legend>
 {% for name, label in seo_fields.items() %}<label for="seo_{{ name }}">{{ label }}{% if name == "adresse" %} (kommt hinter denkgut.eu/){% endif %}</label>
 {% if name == "beschreibung" %}<textarea id="seo_{{ name }}" name="seo_{{ name }}" rows="3" maxlength="{{ seo_limits[name] }}">{{ seo.get(name, "") }}</textarea>{% else %}<input type="text" id="seo_{{ name }}" name="seo_{{ name }}" maxlength="{{ seo_limits[name] }}" value="{{ seo.get(name, "") }}">{% endif %}
@@ -72,7 +73,7 @@
 {% if own %}<details><summary>Von dir geschrieben: {{ own|length }} {{ "Stelle" if own|length == 1 else "Stellen" }}</summary>{% for words in own %}<p class="passage">{{ words }}</p>{% endfor %}</details>{% endif %}
 <h2 id="einordnung">Format und Thema</h2>
 <form id="einordnen" class="karte sichern" method="post" action="/fliesstext/{{ slug }}/einordnung" autocomplete="off"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="reihe_vorher" value="{{ filed.reihe or '' }}"><input type="hidden" name="thema_vorher" value="{{ filed.thema or '' }}">
-<label for="reihe">Format</label><select id="reihe" name="reihe"><option value="">noch nicht gewählt</option>{% for key, words in series.items() %}<option value="{{ key }}"{% if key == filed.reihe %} selected{% endif %}>{{ words }}</option>{% endfor %}</select>
+<label for="reihe">Format</label><select id="reihe" name="reihe"><option value="">noch nicht gewählt</option>{% for key, words in series.items() %}<option value="{{ key }}"{% if key in series_pages %} data-von="{{ series_pages[key][0] }}" data-bis="{{ series_pages[key][1] }}"{% endif %}{% if key == filed.reihe %} selected{% endif %}>{{ words }}</option>{% endfor %}</select>
 <label for="thema">Thema</label><select id="thema" name="thema"><option value="">noch nicht gewählt</option>{% if filed.thema == locked %}<option value="{{ locked }}" selected>[gesperrt]</option>{% endif %}{% for name in topics %}<option value="{{ name }}"{% if name == filed.thema %} selected{% endif %}>{{ name }}</option>{% endfor %}<option value="+">Neues Thema anlegen …</option></select>
 <div id="neuesthema"><label for="neu">Name des neuen Themas</label><input type="text" id="neu" name="neu" maxlength="{{ topic_limit }}" placeholder="nur bei „Neues Thema anlegen“"></div>
 <button type="submit">Speichern</button> <span id="einordnungsstand" class="muted" role="status" aria-live="polite"></span>
